@@ -1697,6 +1697,111 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect((await fs.readdir(join(gitDir, 'condash-index-recovery/resolved'))).length).toBe(1);
   }, 20_000);
 
+  // btrfs reassigns a subvolume's anonymous device number on every mount, so a
+  // terminal archive validated yesterday records a dev that no live stat matches
+  // today; identity equality ignores dev and the archive stays nonblocking (#632).
+  it('keeps a validated terminal archive nonblocking when st_dev drifts across boots', async () => {
+    const owner = await normalized();
+    await owner.rollbackCandidate(path, async () => {});
+    await owner.resolveUnchanged(async () => {});
+    expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
+    const [archiveName] = await fs.readdir(join(gitDir, 'condash-index-recovery/resolved'));
+    const manifestPath = join(
+      gitDir,
+      'condash-index-recovery/resolved',
+      archiveName,
+      'manifest.json',
+    );
+    const original = await fs.readFile(manifestPath);
+    const record = JSON.parse(original.toString('utf8'));
+    const bumped = (identity: { dev: string }) => ({
+      ...identity,
+      dev: String(Number(identity.dev) + 7),
+    });
+    record.rootIdentity = bumped(record.rootIdentity);
+    record.gitDirIdentity = bumped(record.gitDirIdentity);
+    record.privateDirectories = record.privateDirectories.map(
+      (entry: { identity: { dev: string } }) => ({
+        ...entry,
+        identity: bumped(entry.identity),
+      }),
+    );
+    const rewritten = Buffer.from(JSON.stringify(record));
+    // The retained-byte census includes the manifest itself; keep the total honest.
+    record.resources.usedBytes = record.resources.usedBytes - original.length + rewritten.length;
+    await fs.writeFile(manifestPath, Buffer.from(JSON.stringify(record)));
+    expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
+    const acquired = await acquireSyncLock(gitDir);
+    if (!acquired.acquired) throw new Error('Ordinary lock refused after dev-only drift');
+    await acquired.lock.release();
+  }, 20_000);
+
+  it('reports the drifted identity field when a recorded root identity no longer matches', async () => {
+    const owner = await create();
+    const manifestPath = join(owner.directory, 'manifest.json');
+    const record = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+    const recordedMode = String(record.rootIdentity.mode);
+    record.rootIdentity.mode = String(Number(recordedMode) + 1);
+    await fs.writeFile(manifestPath, JSON.stringify(record));
+    await expect(readRecoveryManifest(owner.directory)).rejects.toThrow(
+      new RegExp(`rootIdentity: mode: ${String(Number(recordedMode) + 1)} → ${recordedMode}`),
+    );
+    const evidence = await inspectRecoveryEvidence(gitDir);
+    expect(evidence[0]).toMatchObject({ phase: 'preparing', generation: 1 });
+  }, 20_000);
+
+  // A deferred record carries recorded file observations (identity + ancestor
+  // identities) that the resume compares against a fresh walk; a reboot's dev
+  // reassignment must not turn any of it into a refusal (sameObservation path).
+  it('claims a relinquished deferred generation after dev-only drift in recorded identities', async () => {
+    const owner = await adopted();
+    await owner.defer();
+    const manifestPath = join(owner.directory, 'manifest.json');
+    const original = await fs.readFile(manifestPath);
+    const record = JSON.parse(original.toString('utf8'));
+    const bumped = (identity: { dev: string } | null) =>
+      identity && { ...identity, dev: String(Number(identity.dev) + 7) };
+    record.rootIdentity = bumped(record.rootIdentity);
+    record.gitDirIdentity = bumped(record.gitDirIdentity);
+    record.privateDirectories = record.privateDirectories.map(
+      (entry: { identity: { dev: string } }) => ({ ...entry, identity: bumped(entry.identity) }),
+    );
+    for (const pathRecord of record.paths)
+      for (const key of ['original', 'current']) {
+        pathRecord[key].identity = bumped(pathRecord[key].identity);
+        pathRecord[key].ancestors = pathRecord[key].ancestors.map(
+          (ancestor: { identity: { dev: string } }) => ({
+            ...ancestor,
+            identity: bumped(ancestor.identity),
+          }),
+        );
+      }
+    const rewritten = Buffer.from(JSON.stringify(record));
+    // The retained-byte census includes the manifest itself; keep the total honest.
+    record.resources.usedBytes = record.resources.usedBytes - original.length + rewritten.length;
+    await fs.writeFile(manifestPath, Buffer.from(JSON.stringify(record)));
+    // The claim's observation comparison must treat dev-drifted recorded
+    // observations as unchanged: the recorded quiet eligibility survives,
+    // where a real drift would refresh it to now (claim, index-recovery.ts).
+    const recordedEligibleAtMs = record.paths[0].eligibleAtMs;
+    journal = await RecoveryJournal.claim({
+      root,
+      gitDir,
+      generation: record.generation,
+      invocation: {
+        kind: 'syncRun',
+        dryRun: false,
+        push: true,
+        integration: 'ff-only',
+        quietPeriodSeconds: 90,
+      },
+      hooks,
+    });
+    expect(journal.snapshot().phase).toBe('generating');
+    const claimed = await readRecoveryManifest(join(gitDir, 'condash-index-recovery/active'));
+    expect(claimed.paths[0].eligibleAtMs).toBe(recordedEligibleAtMs);
+  }, 20_000);
+
   it.each([
     'manifest.deferred.rename:after',
     'manifest.deferred.published-parent.fsync:before',

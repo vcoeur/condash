@@ -649,6 +649,29 @@ function fileIdentity(stat: BigIntStats): RecoveryFileIdentity {
 function same(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
+
+// `dev` reassigns across boots on filesystems with anonymous device numbers (btrfs
+// subvolumes, overlayfs, some FUSE mounts), so identity *equality* never compares it:
+// inode + path pin the object. Identities keep recording the field — v2 manifests are
+// unchanged, and the recorded value feeds the drift report when something else moves.
+function portableIdentity(identity: unknown): unknown {
+  if (!identity || typeof identity !== 'object' || !('dev' in (identity as object)))
+    return identity;
+  const { dev: _dev, ...portable } = identity as Record<string, unknown>;
+  return portable;
+}
+function sameIdentity(left: unknown, right: unknown): boolean {
+  return same(portableIdentity(left), portableIdentity(right));
+}
+function identityDriftFields(recorded: unknown, live: unknown): string {
+  const before = portableIdentity(recorded) as Record<string, unknown> | null;
+  const after = portableIdentity(live) as Record<string, unknown> | null;
+  return [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])]
+    .sort()
+    .filter((key) => !same(before?.[key], after?.[key]))
+    .map((key) => `${key}: ${String(before?.[key])} → ${String(after?.[key])}`)
+    .join(', ');
+}
 function sameReference(left: RecoveryDataReference, right: RecoveryDataReference): boolean {
   return left.file === right.file && left.sha256 === right.sha256 && left.bytes === right.bytes;
 }
@@ -669,10 +692,15 @@ function stableFileIdentity(identity: RecoveryFileIdentity | null) {
 }
 
 function sameObservation(left: RecoveryFileObservation, right: RecoveryFileObservation): boolean {
-  return same(
-    { ...left, identity: stableFileIdentity(left.identity) },
-    { ...right, identity: stableFileIdentity(right.identity) },
-  );
+  const portable = (observation: RecoveryFileObservation) => ({
+    ...observation,
+    identity: portableIdentity(stableFileIdentity(observation.identity)),
+    ancestors: observation.ancestors.map((ancestor) => ({
+      ...ancestor,
+      identity: portableIdentity(ancestor.identity),
+    })),
+  });
+  return same(portable(left), portable(right));
 }
 
 function assertRelativePath(path: string): void {
@@ -763,8 +791,10 @@ async function assertDirectories(
 ): Promise<void> {
   for (const directory of directories) {
     const stat = await fs.lstat(directory.path, { bigint: true });
-    if (!stat.isDirectory() || !same(directoryIdentity(stat), directory.identity))
-      throw new Error('Recovery ancestor identity drift');
+    if (!stat.isDirectory())
+      throw new Error(`Recovery ancestor identity drift (${directory.path})`);
+    const drift = identityDriftFields(directory.identity, directoryIdentity(stat));
+    if (drift) throw new Error(`Recovery ancestor identity drift (${directory.path}: ${drift})`);
   }
 }
 
@@ -1574,11 +1604,20 @@ export async function readRecoveryManifest(directory: string): Promise<RecoveryM
     throw new Error('Recovery manifest location drift');
   await directoryChain(record.root);
   await directoryChain(record.gitDir);
-  if (
-    !same(await checkedDirectory(record.root), record.rootIdentity) ||
-    !same(await checkedDirectory(record.gitDir), record.gitDirIdentity)
-  )
-    throw new Error('Recovery root identity drift');
+  const rootDrift = identityDriftFields(record.rootIdentity, await checkedDirectory(record.root));
+  const gitDirDrift = identityDriftFields(
+    record.gitDirIdentity,
+    await checkedDirectory(record.gitDir),
+  );
+  if (rootDrift || gitDirDrift)
+    throw new Error(
+      `Recovery root identity drift (${[
+        rootDrift && `rootIdentity: ${rootDrift}`,
+        gitDirDrift && `gitDirIdentity: ${gitDirDrift}`,
+      ]
+        .filter(Boolean)
+        .join('; ')})`,
+    );
   const expectedFiles = new Map(
     [...record.data, ...(record.preserved ?? [])].map((reference) => [reference.file, reference]),
   );
@@ -1594,8 +1633,10 @@ export async function readRecoveryManifest(directory: string): Promise<RecoveryM
   const found = new Set<string>();
   async function walk(absolute: string, prefix: string): Promise<void> {
     const identity = await checkedDirectory(absolute, true);
-    if (prefix && !same(directories.get(prefix), identity))
-      throw new Error('Recovery private directory drift');
+    if (prefix) {
+      const drift = identityDriftFields(directories.get(prefix), identity);
+      if (drift) throw new Error(`Recovery private directory drift (${prefix}: ${drift})`);
+    }
     for await (const entry of await fs.opendir(absolute)) {
       if (++entries > RECOVERY_LIMITS.entries)
         throw new Error('Recovery inventory entry limit exceeded');
@@ -1688,11 +1729,20 @@ async function manualInventory(directory: string): Promise<{
     throw new Error('Manual recovery location differs from its recorded root');
   await directoryChain(record.root);
   await directoryChain(record.gitDir);
-  if (
-    !same(await checkedDirectory(record.root), record.rootIdentity) ||
-    !same(await checkedDirectory(record.gitDir), record.gitDirIdentity)
-  )
-    throw new Error('Manual recovery root identity drift');
+  const rootDrift = identityDriftFields(record.rootIdentity, await checkedDirectory(record.root));
+  const gitDirDrift = identityDriftFields(
+    record.gitDirIdentity,
+    await checkedDirectory(record.gitDir),
+  );
+  if (rootDrift || gitDirDrift)
+    throw new Error(
+      `Manual recovery root identity drift (${[
+        rootDrift && `rootIdentity: ${rootDrift}`,
+        gitDirDrift && `gitDirIdentity: ${gitDirDrift}`,
+      ]
+        .filter(Boolean)
+        .join('; ')})`,
+    );
   const knownFiles = new Map(
     [...record.data, ...(record.preserved ?? [])].map((reference) => [reference.file, reference]),
   );
@@ -1708,8 +1758,9 @@ async function manualInventory(directory: string): Promise<{
     const before = await checkedDirectory(absolute, true);
     if (prefix) {
       const known = knownDirectories.get(prefix);
-      if (known && !same(known, before))
-        throw new Error('Recorded manual evidence directory changed');
+      const drift = known && identityDriftFields(known, before);
+      if (drift)
+        throw new Error(`Recorded manual evidence directory changed (${prefix}: ${drift})`);
       directories.push({ path: prefix, identity: before });
     }
     for await (const entry of await fs.opendir(absolute)) {
@@ -1752,10 +1803,13 @@ async function manualInventory(directory: string): Promise<{
   const inventoryFacts = {
     files: files.map((entry) => ({
       reference: entry.reference,
-      identity: stableFileIdentity(entry.identity),
+      identity: portableIdentity(stableFileIdentity(entry.identity)),
     })),
-    directories,
-    manifestIdentity: stableFileIdentity(manifestFile.identity),
+    directories: directories.map((directory) => ({
+      ...directory,
+      identity: portableIdentity(directory.identity),
+    })),
+    manifestIdentity: portableIdentity(stableFileIdentity(manifestFile.identity)),
   };
   const current = await boundedFile(
     join(directory, MANIFEST_NAME),
@@ -1833,7 +1887,7 @@ async function manualSourceBytes(
   const file = await boundedFile(join(directory, reference.file), reference.bytes, true);
   if (
     bytesHash(file.bytes) !== reference.sha256 ||
-    !same(stableFileIdentity(file.identity), stableFileIdentity(known.identity))
+    !sameIdentity(stableFileIdentity(file.identity), stableFileIdentity(known.identity))
   )
     throw new Error('Manual source bytes changed');
   return file.bytes;
@@ -2733,7 +2787,10 @@ export class RecoveryJournal {
           const path = join(owner.directory, entry.reference.file);
           const actual = await boundedFile(path, entry.reference.bytes, true);
           if (
-            !same(stableFileIdentity(actual.identity), stableFileIdentity(entry.identity)) ||
+            !sameIdentity(
+              stableFileIdentity(actual.identity),
+              stableFileIdentity(entry.identity),
+            ) ||
             bytesHash(actual.bytes) !== entry.reference.sha256
           )
             throw new Error('Reviewed private artifact changed before adoption');
@@ -2746,7 +2803,7 @@ export class RecoveryJournal {
           );
           try {
             if (
-              !same(
+              !sameIdentity(
                 stableFileIdentity(fileIdentity(await handle.stat({ bigint: true }))),
                 stableFileIdentity(entry.identity),
               )
@@ -3098,7 +3155,10 @@ export class RecoveryJournal {
       const file = await boundedFile(join(this.record.gitDir, 'condash-sync.lock'), 4096, true);
       if (
         bytesHash(file.bytes) !== receipt.ordinaryToken?.sha256 ||
-        !same(stableFileIdentity(file.identity), stableFileIdentity(receipt.ordinaryToken.identity))
+        !sameIdentity(
+          stableFileIdentity(file.identity),
+          stableFileIdentity(receipt.ordinaryToken.identity),
+        )
       )
         throw new Error('Reviewed administrative token bytes/stat changed');
       const process = await readProcessIdentity(token.pid);
@@ -3388,9 +3448,10 @@ export class RecoveryJournal {
             const known = this.record.privateDirectories.find(
               (directory) => directory.path === file,
             );
-            if (known && !same(known.identity, identity))
-              throw new Error('Recovery attribute directory drift');
-            if (!known) {
+            if (known) {
+              const drift = identityDriftFields(known.identity, identity);
+              if (drift) throw new Error(`Recovery attribute directory drift (${file}: ${drift})`);
+            } else {
               await this.persistence.syncDirectory(absolute, 'attributes.directory');
               await this.persistence.syncDirectory(
                 dirname(absolute),
