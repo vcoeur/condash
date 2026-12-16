@@ -66,13 +66,13 @@ vocabulary is `blocks.md` (`condash mdx blocks`); highlights:
   mockup or comparison, and it must read correctly in both themes via the
   `--wf-*` tokens.
 
-**Open questions live in ONE form by default** — one bottom form collecting
-every single or cross-cutting decision, holding as many questions as the
-document has open decisions, under an `### Open Questions` heading. A
-one-line pointer in the overview is fine, a second list is not. A note whose
-decision sections are independent may instead put one `question-form` below
-each decision section, so each question sits beside the options it decides —
-pick one shape and stay consistent within the note.
+**Open questions sit beside the decisions they belong to.** A note whose
+decision sections are independent puts one `question-form` below each
+decision section, so each question sits beside the options it decides —
+never collect section-owned questions at the bottom. The one bottom form
+collecting every single or cross-cutting decision, under an
+`### Open Questions` heading, is for decisions no single section owns.
+Pick one shape and stay consistent within the note.
 `single`/`multi` for clear choices, `freeform` for constraints,
 `recommended: true` for your default. Non-answerable assumptions stay as
 concise `callout`s in the relevant section. For complex plans, do a final

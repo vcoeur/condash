@@ -147,14 +147,17 @@ judgment calls to an open questions form.
 
 ## Open questions — answered in the viewer
 
-By default, a note's open decisions live in one bottom form collecting every
-single or cross-cutting decision, under an `### Open Questions` heading,
-each with a recommended default. A note with independent decision sections
-may instead put one `question-form` below each decision section, so each
-question sits beside the options it decides. What they ask follows the
-posture: **directions** for a `design`, **approval** for a `plan`,
-**feedback** for a `review`; a `note` usually has none. Non-answerable
-assumptions stay as concise `callout`s in the relevant section.
+When a note's open decisions live in independent sections, put one
+`question-form` below each decision section, so each question sits beside
+the options it decides — the reader answers beside the options, and one
+Save still writes every answer in the document. The one bottom form
+collecting every single or cross-cutting decision, under an
+`### Open Questions` heading, is for decisions no single section owns;
+never collect section-owned questions there. Each question carries a
+recommended default. What they ask follows the posture: **directions** for
+a `design`, **approval** for a `plan`, **feedback** for a `review`; a
+`note` usually has none. Non-answerable assumptions stay as concise
+`callout`s in the relevant section.
 
 condash renders the form **interactively**: the reader picks options (radio for
 `single`, checkboxes for `multi`) or types a `freeform` answer, then saves the
