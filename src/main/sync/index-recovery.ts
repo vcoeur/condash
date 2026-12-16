@@ -692,10 +692,15 @@ function stableFileIdentity(identity: RecoveryFileIdentity | null) {
 }
 
 function sameObservation(left: RecoveryFileObservation, right: RecoveryFileObservation): boolean {
-  return same(
-    { ...left, identity: portableIdentity(stableFileIdentity(left.identity)) },
-    { ...right, identity: portableIdentity(stableFileIdentity(right.identity)) },
-  );
+  const portable = (observation: RecoveryFileObservation) => ({
+    ...observation,
+    identity: portableIdentity(stableFileIdentity(observation.identity)),
+    ancestors: observation.ancestors.map((ancestor) => ({
+      ...ancestor,
+      identity: portableIdentity(ancestor.identity),
+    })),
+  });
+  return same(portable(left), portable(right));
 }
 
 function assertRelativePath(path: string): void {
@@ -1796,10 +1801,13 @@ async function manualInventory(directory: string): Promise<{
   const inventoryFacts = {
     files: files.map((entry) => ({
       reference: entry.reference,
-      identity: stableFileIdentity(entry.identity),
+      identity: portableIdentity(stableFileIdentity(entry.identity)),
     })),
-    directories,
-    manifestIdentity: stableFileIdentity(manifestFile.identity),
+    directories: directories.map((directory) => ({
+      ...directory,
+      identity: portableIdentity(directory.identity),
+    })),
+    manifestIdentity: portableIdentity(stableFileIdentity(manifestFile.identity)),
   };
   const current = await boundedFile(
     join(directory, MANIFEST_NAME),
@@ -3145,7 +3153,10 @@ export class RecoveryJournal {
       const file = await boundedFile(join(this.record.gitDir, 'condash-sync.lock'), 4096, true);
       if (
         bytesHash(file.bytes) !== receipt.ordinaryToken?.sha256 ||
-        !same(stableFileIdentity(file.identity), stableFileIdentity(receipt.ordinaryToken.identity))
+        !sameIdentity(
+          stableFileIdentity(file.identity),
+          stableFileIdentity(receipt.ordinaryToken.identity),
+        )
       )
         throw new Error('Reviewed administrative token bytes/stat changed');
       const process = await readProcessIdentity(token.pid);
@@ -3435,9 +3446,10 @@ export class RecoveryJournal {
             const known = this.record.privateDirectories.find(
               (directory) => directory.path === file,
             );
-            if (known && !same(known.identity, identity))
-              throw new Error('Recovery attribute directory drift');
-            if (!known) {
+            if (known) {
+              const drift = identityDriftFields(known.identity, identity);
+              if (drift) throw new Error(`Recovery attribute directory drift (${file}: ${drift})`);
+            } else {
               await this.persistence.syncDirectory(absolute, 'attributes.directory');
               await this.persistence.syncDirectory(
                 dirname(absolute),
