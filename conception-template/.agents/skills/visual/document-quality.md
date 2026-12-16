@@ -66,18 +66,11 @@ vocabulary is `blocks.md` (`condash mdx blocks`); highlights:
   mockup or comparison, and it must read correctly in both themes via the
   `--wf-*` tokens.
 
-**Open questions sit beside the decisions they belong to.** A note whose
-decision sections are independent puts one `question-form` below each
-decision section, so each question sits beside the options it decides —
-never collect section-owned questions at the bottom. The one bottom form
-collecting every single or cross-cutting decision, under an
-`### Open Questions` heading, is for decisions no single section owns.
-Pick one shape and stay consistent within the note.
-`single`/`multi` for clear choices, `freeform` for constraints,
-`recommended: true` for your default. Non-answerable assumptions stay as
-concise `callout`s in the relevant section. For complex plans, do a final
-open-question audit: every meaningful decision is either committed with
-rationale or in a form with a recommended default.
+**Open questions follow the open-questions rule in `SKILL.md`** — forms sit
+beside the sections they decide, and the placement and shape rules live
+there, not here. The quality bar this file owns is the final open-question
+audit: every meaningful decision is either committed with rationale or in a
+form with a recommended default.
 
 **Verification must exercise the real workflow.** Beyond typecheck/tests when
 the plan changes UI, files, or multi-app flows: at least one end-to-end smoke
