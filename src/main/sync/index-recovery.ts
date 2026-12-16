@@ -791,8 +791,10 @@ async function assertDirectories(
 ): Promise<void> {
   for (const directory of directories) {
     const stat = await fs.lstat(directory.path, { bigint: true });
-    if (!stat.isDirectory() || !sameIdentity(directoryIdentity(stat), directory.identity))
-      throw new Error('Recovery ancestor identity drift');
+    if (!stat.isDirectory())
+      throw new Error(`Recovery ancestor identity drift (${directory.path})`);
+    const drift = identityDriftFields(directory.identity, directoryIdentity(stat));
+    if (drift) throw new Error(`Recovery ancestor identity drift (${directory.path}: ${drift})`);
   }
 }
 

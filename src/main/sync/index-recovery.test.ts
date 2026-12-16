@@ -1777,8 +1777,13 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
         );
       }
     const rewritten = Buffer.from(JSON.stringify(record));
+    // The retained-byte census includes the manifest itself; keep the total honest.
     record.resources.usedBytes = record.resources.usedBytes - original.length + rewritten.length;
     await fs.writeFile(manifestPath, Buffer.from(JSON.stringify(record)));
+    // The claim's observation comparison must treat dev-drifted recorded
+    // observations as unchanged: the recorded quiet eligibility survives,
+    // where a real drift would refresh it to now (claim, index-recovery.ts).
+    const recordedEligibleAtMs = record.paths[0].eligibleAtMs;
     journal = await RecoveryJournal.claim({
       root,
       gitDir,
@@ -1793,6 +1798,8 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       hooks,
     });
     expect(journal.snapshot().phase).toBe('generating');
+    const claimed = await readRecoveryManifest(join(gitDir, 'condash-index-recovery/active'));
+    expect(claimed.paths[0].eligibleAtMs).toBe(recordedEligibleAtMs);
   }, 20_000);
 
   it.each([
