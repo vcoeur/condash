@@ -21,7 +21,7 @@ import { bootApp } from './fixtures/electron-app';
  * relations-zone fold; the left-edge accent strips are gone too, so the
  * decoration classes key the fold's subtle/strong accent — and, since the
  * 2026-08-24 hierarchy-highlight project, `linked-active` additionally wears
- * the whole-card highlight (see card-decoration.spec.ts).
+ * the plain accent state on the whole card (see card-decoration.spec.ts).
  *
  * The fixture ships `2026-04-26-sample` in `now`; `prepare` adds an older
  * sibling so "one tab links two projects" has a second card.

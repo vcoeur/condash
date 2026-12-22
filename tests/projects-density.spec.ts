@@ -57,8 +57,10 @@ const seed = async (conceptionDir: string): Promise<void> => {
   for (const [month, slug, status, title] of items) {
     const dir = join(conceptionDir, 'projects', month, slug);
     await mkdir(dir, { recursive: true });
-    // The `Closed.` entry is what buckets a done item into its month subgroup,
-    // so it belongs only on the done items — on a live one it is incoherent.
+    // The `Closed.` timeline entry is what stamps a done item's close date —
+    // the source of the card's right-aligned month label (`closedAt` →
+    // `doneMonth`) — so it belongs only on the done items — on a live one it
+    // is incoherent.
     const timeline = status === 'done' ? `\n## Timeline\n\n- ${slug.slice(0, 10)} — Closed.\n` : '';
     await writeFile(
       join(dir, 'README.md'),

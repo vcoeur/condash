@@ -821,10 +821,11 @@ async function captureForTheme(theme: Theme): Promise<void> {
       }
     }
 
-    // 3. projects-done — the Done status group. It is a collapsible subgroup
-    //    (`.group-block.subgroup`, projects-parts/cards.tsx) that defaults to
-    //    COLLAPSED, so clipping it without expanding first captured a 763×78
-    //    sliver of a header row. Click the header, then clip the expanded block.
+    // 3. projects-done — the Done status group. The month subgroups are gone
+    //    (the pane is one flat grouped list), but the group block itself
+    //    defaults to COLLAPSED, so clipping it without expanding first
+    //    captured a 763×78 sliver of a header row. Click the header, then
+    //    clip the expanded block.
     {
       const section = page.locator('.group-block[data-status="done"]').first();
       if (await section.count()) {

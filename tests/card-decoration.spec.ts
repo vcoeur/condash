@@ -17,9 +17,10 @@ import { bootApp } from './fixtures/electron-app';
  * edge belongs to the STATUS, never to the family.
  *
  * Projects linked to the FOCUSED terminal tab keep the Linked-tabs fold and
- * additionally wear a prominent whole-card highlight (accent-tinted
- * background + accent inset ring), distinct from the family hue, hover,
- * focus and star states.
+ * additionally wear a plain accent state on the whole card — a 1px accent
+ * inset ring with the background left neutral (note 05 retired the earlier
+ * tinted-background + ring double treatment) — distinct from the family
+ * hue, hover, focus and star states.
  *
  * These specs assert the classes AND the computed geometry, so a regression
  * that keeps the class but drops the geometry (or vice versa) still fails.
@@ -185,20 +186,21 @@ test('a card linked to the focused tab wears the whole-card highlight, and it cl
     expect(neutralBg).not.toBe('');
     expect(await sibling.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(neutralBg);
 
-    // Link the focused tab → the strong state AND the whole-card highlight:
-    // the background is tinted away from neutral and an accent ring (inset
-    // box-shadow) wraps the card. The unlinked sibling stays neutral.
+    // Link the focused tab → the strong state AND the plain accent state on
+    // the whole card: a 1px accent inset ring around the card while the
+    // background stays exactly neutral (note 05's decision against the
+    // tinted-background + ring double treatment). The unlinked sibling
+    // stays bare.
     await sample.locator('.link-button').click();
     await expect(sample).toHaveClass(/linked-any/);
     await expect(sample).toHaveClass(/linked-active/);
     await win.mouse.move(0, 0);
-    const highlightedBg = await sample.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(highlightedBg).not.toBe(neutralBg);
+    expect(await sample.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(neutralBg);
     expect(await sample.evaluate((el) => getComputedStyle(el).boxShadow)).toContain('inset');
     expect(await sibling.evaluate((el) => getComputedStyle(el).boxShadow)).not.toContain('inset');
 
-    // Focus moves to a NEW, unlinked tab → the highlight clears back to the
-    // exact neutral background; the card keeps only the subtle fold accent.
+    // Focus moves to a NEW, unlinked tab → the ring clears and the background
+    // stays neutral; the card keeps only the subtle fold accent.
     await spawnTab(win, 'printf "B\n"; sleep 30');
     await win.mouse.move(0, 0);
     await expect(sample).not.toHaveClass(/linked-active/);
@@ -218,9 +220,9 @@ test('the whole-card highlight coexists with the family divider on a linked mid-
     const mid = cardTitled(win, 'Mid plan');
     await mid.locator('.link-button').click();
 
-    // The highlight must not displace the family channel: the linked mid-tree
+    // The ring must not displace the family channel: the linked mid-tree
     // card keeps its in-family classes and its relations divider while the
-    // accent inset ring wraps the whole card on top of them.
+    // plain accent hairline rings the whole card on top of them.
     await expect(mid).toHaveClass(/linked-active/);
     await expect(mid).toHaveClass(/in-family/);
     await expect(mid).toHaveClass(/proj-family-\d+/);

@@ -534,10 +534,6 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--col-status, var(--text-muted)) 22%, transparent);
 }
 
-.status-select-label {
-  /* Inherits color from .status-select. */
-}
-
 .status-select-chevron {
   display: inline-flex;
   align-items: center;

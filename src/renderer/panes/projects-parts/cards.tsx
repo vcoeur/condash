@@ -534,9 +534,9 @@ export function Card(props: {
         // Link decoration: `linked-any` while any linked tab is live,
         // `linked-active` while the focused tab is among them. The two
         // strengths key the Linked-tabs fold's accent (subtle / strong) in
-        // the CSS; `linked-active` additionally wears the whole-card
-        // highlight (accent-tinted background + accent inset ring — see
-        // .row.linked-active in the CSS).
+        // the CSS; `linked-active` additionally wears the plain accent state
+        // on the whole card (a 1px accent inset ring, background neutral —
+        // see .row.linked-active in the CSS).
         'linked-any': linkedTabs().length > 0,
         'linked-active': linkedToActive(),
       }}
