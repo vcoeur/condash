@@ -53,7 +53,7 @@ Every top-level key, in one place. **Scope** is the one file the key lives in: _
 | `dashboard`             | global      | object       | —        | Live terminal-tab summarization (direct OpenAI-compatible endpoint, DeepSeek by default): `{enabled, provider, apiKey, baseUrl, model, writerModel, cardReasoning, writerReasoning, cardInputChars, intervalSec, gateOnActivity, skipIdle, historyLimit}`. Off by default; set it in **Settings → Dashboard**, which writes to the global file (the `apiKey` is a secret). [↓](#dashboard)                                                                 |
 | `voice`                 | global      | object       | `enabled: false` | OpenRouter-only dictation + on-demand readback for terminal tabs. Default **off** — `enabled` must be true before anything records or speaks. One OpenRouter key: the env file is the default source, `openrouterApiKey` is the manual fallback. Legacy Mistral fields are accepted but ignored. Edited in **Settings → Voice**. [↓](#voice) |
 | `autoSync`              | global      | object       | —        | GUI-driven periodic committer: `{enabled, intervalMinutes, quietPeriodSeconds, push, integration}`. While a conception is open, runs `condash sync run` on a timer. Off by default; set it in **Settings → Auto-commit**. [↓](#auto-commit)                                                                                    |
-| `theme`                 | global      | enum         | `system`  | Colour theme: `light` (Paper) \| `mist` (Mist) \| `dark` (Warm Gallery) \| `nocturne` (Nocturne) \| `console` (Console) \| `system` (follow the OS between Paper and Warm Gallery). [↓](#theme)                                                                     |
+| `theme`                 | global      | enum         | `system`  | Colour theme: `light` (Paper) \| `dark` (Warm Gallery) \| `system` (follow the OS between Paper and Warm Gallery). [↓](#theme)                                                                     |
 | `uiFonts`               | global      | object       | —        | Per-category UI typography `{cardTitle, heading, body, code, terminal}`, each a `{family, weight, size}` object. Any field left `default` keeps the theme's value for that surface. [↓](#uifonts)                            |
 | `layout`                | global      | object       | —        | Persisted pane layout. [↓](#layoutstate)                                                                                                                 |
 | `welcome`               | global      | object       | —        | `{ dismissed, initShown }` — first-launch welcome-screen state.                                                                                                                                                                     |
@@ -659,7 +659,7 @@ Lives at `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` on Linux (the mat
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lastConceptionPath`    | Absolute path to the conception tree condash should render. Replaces the older `conceptionPath` field — a one-shot migration on first read rewrites old files.                                                                                                                                                 |
 | `recentConceptionPaths` | Newest-first list of paths the user has opened (cap 5). Drives the **File → Open Recent** submenu and the Settings modal's recents section.                                                                                                                                                                    |
-| `theme`                 | A theme preset id (`light`, `mist`, `dark`, `nocturne`, `console`) or `system`. Persisted by `setTheme`. See [Theme](#theme).                                                                                                                                                                                                      |
+| `theme`                 | A theme preset id (`light`, `dark`) or `system`. Persisted by `setTheme`. See [Theme](#theme).                                                                                                                                                                                                      |
 | `uiFonts`               | Per-category UI typography (family, weight, size). See [UiFonts](#uifonts) below. Set in **Settings → Appearance**; applied live via the `--ui-font-*` / `--ui-weight-*` / `--ui-size-*` CSS variables. Any field unset ⇒ `default`.                                                                              |
 | `terminal.*`            | Embedded-terminal preferences. See [`terminal`](#terminal) above for every sub-key.                                                                                                                                                                                                                            |
 | `layout`                | Composite-layout state. See [LayoutState](#layoutstate) below.                                                                                                                                                                                                                                                 |
@@ -712,30 +712,20 @@ Lower numbers pack more cards per row at the same window size; higher numbers ke
 
 | Value      | Name         | Kind  | Character                                                        |
 | ---------- | ------------ | ----- | ---------------------------------------------------------------- |
-| `light`    | Paper        | light | Warm paper light — the vcoeur editorial palette.                   |
-| `mist`     | Mist         | light | Cool morning light — fog gray-blue, ink text, steel-blue accent.   |
-| `dark`     | Warm Gallery | dark  | Gold on warm black — the gallery-dark lead theme.                  |
-| `nocturne` | Nocturne     | dark  | Moonlit indigo night — periwinkle on deep blue-black.              |
-| `console`  | Console      | dark  | Terminal-native: deep ink, phosphor green, monospace throughout.   |
+| `light`    | Paper        | light | Warm ivory light with a bronze accent — the calm-neutral palette.   |
+| `dark`     | Warm Gallery | dark  | Sand-gold on warm near-black — the calm-neutral dark.              |
 | `system`   | System       | —     | Follows the OS preference between Paper and Warm Gallery.          |
 
-Each preset is **self-contained**: it carries its own palette, and `console` also
-tightens the radius scale and re-points the brand font stacks at JetBrains Mono.
-There is no separate dark/light switch — a preset's `kind` is the only place the
+Each preset is **self-contained**: it carries its own palette, and the two presets
+share one accent family (bronze light, sand-gold dark) calibrated per mode. There
+is no separate dark/light switch — a preset's `kind` is the only place the
 distinction lives, and it is what every binary subsystem (xterm, CodeMirror,
 highlight.js, mermaid) reads.
 
-`console` goes one step further than a palette: it also restyles four *shapes*
-the token set cannot reach, in `renderer/theme-console.css`. The active terminal
-tab is **reverse-video** (filled with its own accent, ink printed on top)
-instead of tinted — the active rail item got that same treatment as the base
-rule in every theme (2026-08, rail-visibility); pane titles become a tracked-out
-uppercase label behind an accent `›` with a hairline running out to the actions,
-in place of the editorial serif title and its slide-rule; status dots are
-**squares** and the chips lose their capsule ends; and step-progress bars are
-**segmented** rather than solid. App pills stay filled — that fill is the
-per-app hash-hue channel, not decoration. No other preset is affected: every
-rule in that sheet is scoped to `[data-theme='console']`.
+The registry once carried three more presets (`mist`, `nocturne`, `console`),
+cut in the 2026-12 UI redesign; their definitions live in git history. A
+settings file that still names one degrades to the OS-following pair through
+the unknown-id fallback — no migration code, and the app is never unstyled.
 
 Pick a theme in **Settings → Appearance**, where each preset renders as a card
 with a swatch of its own colours. **Selecting a card previews it immediately**

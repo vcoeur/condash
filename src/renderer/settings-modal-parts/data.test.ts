@@ -404,16 +404,16 @@ describe('mergeRawConfig — rebasing a staged draft onto a file that moved', ()
   it('takes the external value for a key the user never touched', () => {
     const base = { theme: 'dark' as const, workspace_path: '/src' };
     const ours = { theme: 'dark' as const, workspace_path: '/elsewhere' };
-    const theirs = { theme: 'console' as const, workspace_path: '/src' };
+    const theirs = { theme: 'light' as const, workspace_path: '/src' };
     expect(mergeRawConfig(base, ours, theirs)).toEqual({
-      theme: 'console',
+      theme: 'light',
       workspace_path: '/elsewhere',
     });
   });
 
   it('keeps the staged value when only the user moved a key', () => {
     const base = { theme: 'dark' as const };
-    expect(mergeRawConfig(base, { theme: 'mist' as const }, base)).toEqual({ theme: 'mist' });
+    expect(mergeRawConfig(base, { theme: 'light' as const }, base)).toEqual({ theme: 'light' });
   });
 
   it('recurses so sibling sub-keys of one top-level block both survive', () => {
@@ -432,12 +432,12 @@ describe('mergeRawConfig — rebasing a staged draft onto a file that moved', ()
     expect(
       mergeRawConfig(
         { theme: 'dark' as const },
-        { theme: 'mist' as const },
+        { theme: 'light' as const },
         {
-          theme: 'console' as const,
+          theme: 'system' as const,
         },
       ),
-    ).toEqual({ theme: 'mist' });
+    ).toEqual({ theme: 'light' });
   });
 
   it('treats an array as a leaf rather than merging it element-wise', () => {
@@ -456,9 +456,9 @@ describe('mergeRawConfig — rebasing a staged draft onto a file that moved', ()
 
   it('adopts a key added on disk that the draft never knew about', () => {
     const base = { theme: 'dark' as const };
-    const ours = { theme: 'mist' as const };
+    const ours = { theme: 'light' as const };
     const theirs = { theme: 'dark' as const, worktrees_path: '/wt' };
-    expect(mergeRawConfig(base, ours, theirs)).toEqual({ theme: 'mist', worktrees_path: '/wt' });
+    expect(mergeRawConfig(base, ours, theirs)).toEqual({ theme: 'light', worktrees_path: '/wt' });
   });
 });
 
