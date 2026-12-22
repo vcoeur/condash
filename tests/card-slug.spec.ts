@@ -173,3 +173,184 @@ test('the card step bar renders with a definite track and fill in both themes', 
     }
   }
 });
+
+/**
+ * The meta line's overflow policy, as rendered.
+ *
+ * The line collapses in one stated order (see `.meta` in projects-pane.css):
+ * slug and branch ellipsis away first, then the app dot-marks clip (their
+ * container shrinks; the marks never squeeze), then the step bar gives way
+ * to its floors, and the flex-none date / month / count hold the tail. Two
+ * review rounds watched the earlier "every participant flex-none except the
+ * slug" line paint its date past the card's edge under exactly this shape —
+ * 2 app marks + a long slug + a branch — so this pins the measured result:
+ * on a 316px card the date still ends inside the card, the marks clip
+ * instead of overlapping, the bar holds at least its 28px floor, and the
+ * line's own `overflow: hidden` (asserted, and the mechanism behind "nothing
+ * ever paints past the card edge") bounds every case including the extreme
+ * widths where even the flex-none tail can no longer fit.
+ *
+ * The 316px width is forced with a style injection: the real pane lays cards
+ * out at the window's width, so the pressure case has to be manufactured —
+ * same trick the drag ghost uses (ghost.style.width in cards.tsx), not an
+ * app-code change.
+ */
+const OVERFLOW_SLUG = LONG_SLUG;
+
+const seedOverflowFixtures = async (conceptionDir: string): Promise<void> => {
+  const fixtures: Array<{
+    slug: string;
+    title: string;
+    apps: string[];
+    branch: string;
+    timeline?: string;
+  }> = [
+    {
+      slug: `2026-04-29-${OVERFLOW_SLUG}`,
+      title: 'Overflow fixture',
+      apps: ['condash', 'vcoeur'],
+      branch: 'work/meta-overflow-policy',
+    },
+    {
+      slug: '2026-04-29-three-apps-and-a-fairly-long-slug-tail',
+      title: 'Three apps fixture',
+      apps: ['condash', 'vcoeur', 'knoten'],
+      branch: 'work/meta-overflow-policy',
+    },
+    {
+      slug: '2026-04-28-done-row-with-two-apps',
+      title: 'Done overflow fixture',
+      apps: ['condash', 'vcoeur'],
+      branch: 'work/meta-overflow-policy',
+      timeline: '\n## Timeline\n\n- 2026-04-28 — Closed.\n',
+    },
+  ];
+  for (const fixture of fixtures) {
+    const dir = join(conceptionDir, 'projects', '2026-04', fixture.slug);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'README.md'),
+      `---\ndate: ${fixture.slug.slice(0, 10)}\nkind: project\nstatus: ${
+        fixture.timeline ? 'done' : 'now'
+      }\napps:\n${fixture.apps.map((app) => `  - ${app}`).join('\n')}\nbranch: ${fixture.branch}\n---\n\n# ${
+        fixture.title
+      }\n\n## Goal\n\nFixture for the meta line's overflow policy.\n${fixture.timeline ?? ''}`,
+      'utf8',
+    );
+  }
+};
+
+test.describe('the meta line overflow policy', () => {
+  for (const theme of ['dark', 'light'] as const) {
+    test(`a 316px card collapses its meta line in the stated order (${theme})`, async () => {
+      test.setTimeout(90_000);
+      const booted = await bootApp({
+        globalConfig: { theme, layout: { projects: true, working: 'code', terminal: false } },
+        prepare: seedOverflowFixtures,
+      });
+      const page = booted.window;
+      try {
+        await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
+        // `done` is collapsed by default today; toggle only if it actually is.
+        const done = page.locator('.projects-stack > .group-block[data-status="done"]');
+        if (await done.evaluate((el) => el.classList.contains('collapsed'))) {
+          await done.locator('> .group-header').click();
+        }
+        await page.waitForSelector('.group-block[data-status="done"] .row', { timeout: 10_000 });
+        await page.addStyleTag({ content: '.projects-stack .row { width: 316px !important; }' });
+
+        const measure = (title: string | RegExp) =>
+          page
+            .locator('article.row', { has: page.locator('.title-text', { hasText: title }) })
+            .evaluate((card) => {
+              const cardStyle = getComputedStyle(card);
+              const cardContentRight =
+                card.getBoundingClientRect().right -
+                parseFloat(cardStyle.paddingRight) -
+                parseFloat(cardStyle.borderRightWidth);
+              const meta = card.querySelector<HTMLElement>('.meta')!;
+              const metaStyle = getComputedStyle(meta);
+              const apps = meta.querySelector<HTMLElement>('.meta-apps');
+              const marks = apps ? Array.from(apps.querySelectorAll<HTMLElement>('.app-mark')) : [];
+              const markRects = marks.map((mark) => {
+                const box = mark.getBoundingClientRect();
+                return { left: box.left, right: box.right };
+              });
+              const track = meta.querySelector('.progress-track');
+              const month = meta.querySelector<HTMLElement>('.meta-icon.month');
+              const date = meta.querySelector<HTMLElement>('.meta-icon.date');
+              // A meta-icon's border box overhangs its margin box by its own
+              // 4px transparent padding (margin: -2px -4px), so the box right
+              // edge can legally sit past the clip edge by exactly that
+              // padding — the painted tail is the box minus it.
+              const visibleRight = (icon: HTMLElement): number =>
+                icon.getBoundingClientRect().right -
+                parseFloat(getComputedStyle(icon).paddingRight);
+              return {
+                cardContentRight,
+                metaRight: meta.getBoundingClientRect().right,
+                metaOverflowX: metaStyle.overflowX,
+                dateRight: date ? visibleRight(date) : null,
+                appsOverflowX: apps ? getComputedStyle(apps).overflowX : null,
+                appsScrollWidth: apps ? apps.scrollWidth : null,
+                appsClientWidth: apps ? apps.clientWidth : null,
+                markRects,
+                trackWidth: track ? track.getBoundingClientRect().width : null,
+                monthRight: month ? visibleRight(month) : null,
+              };
+            });
+
+        // Case 1 — 2 app marks + long slug + branch: the shape two review
+        // rounds saw paint its date past the card's edge.
+        const twoApps = await measure(/^Overflow fixture$/);
+        expect(twoApps.metaOverflowX).toBe('hidden');
+        expect(twoApps.metaRight).toBeLessThanOrEqual(twoApps.cardContentRight + 0.5);
+        expect(twoApps.dateRight).not.toBeNull();
+        expect(twoApps.dateRight!).toBeLessThanOrEqual(twoApps.cardContentRight + 0.5);
+        expect(twoApps.appsOverflowX).toBe('hidden');
+        // The marks genuinely yielded: the container clips content it cannot
+        // show, and no mark overlaps its neighbour.
+        expect(twoApps.appsScrollWidth!).toBeGreaterThan(twoApps.appsClientWidth!);
+        for (let i = 1; i < twoApps.markRects.length; i++) {
+          expect(twoApps.markRects[i].left).toBeGreaterThanOrEqual(
+            twoApps.markRects[i - 1].right - 0.5,
+          );
+        }
+        // The bar yields third: still present, never below its 28px floor.
+        expect(twoApps.trackWidth).not.toBeNull();
+        expect(twoApps.trackWidth!).toBeGreaterThanOrEqual(27.5);
+
+        // Case 2 — 3 app marks: more pressure on the same line, same policy.
+        const threeApps = await measure(/^Three apps fixture$/);
+        expect(threeApps.metaOverflowX).toBe('hidden');
+        expect(threeApps.metaRight).toBeLessThanOrEqual(threeApps.cardContentRight + 0.5);
+        expect(threeApps.dateRight).not.toBeNull();
+        expect(threeApps.dateRight!).toBeLessThanOrEqual(threeApps.cardContentRight + 0.5);
+        expect(threeApps.appsOverflowX).toBe('hidden');
+        for (let i = 1; i < threeApps.markRects.length; i++) {
+          expect(threeApps.markRects[i].left).toBeGreaterThanOrEqual(
+            threeApps.markRects[i - 1].right - 0.5,
+          );
+        }
+        if (threeApps.trackWidth !== null) {
+          expect(threeApps.trackWidth).toBeGreaterThanOrEqual(27.5);
+        }
+
+        // Case 3 — a done row with its month label: both flex-none tails hold
+        // inside the card.
+        const doneRow = await measure(/^Done overflow fixture$/);
+        expect(doneRow.metaOverflowX).toBe('hidden');
+        expect(doneRow.metaRight).toBeLessThanOrEqual(doneRow.cardContentRight + 0.5);
+        expect(doneRow.dateRight).not.toBeNull();
+        expect(doneRow.dateRight!).toBeLessThanOrEqual(doneRow.cardContentRight + 0.5);
+        expect(doneRow.monthRight).not.toBeNull();
+        expect(doneRow.monthRight!).toBeLessThanOrEqual(doneRow.cardContentRight + 0.5);
+        if (doneRow.trackWidth !== null) {
+          expect(doneRow.trackWidth).toBeGreaterThanOrEqual(27.5);
+        }
+      } finally {
+        await booted.cleanup();
+      }
+    });
+  }
+});

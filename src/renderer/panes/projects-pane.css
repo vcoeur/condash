@@ -726,9 +726,9 @@ body[data-dragging='project'] .row {
 }
 
 /* The dated slug on the meta line, in faint mono — the item's directory name
- * verbatim, which is also what you type into a command. It is the one item
- * on the line allowed to shrink: a long slug ellipsises instead of wrapping,
- * and the tooltip carries the full text. */
+ * verbatim, which is also what you type into a command. It is first in the
+ * line's collapse order (see .meta): a long slug ellipsises instead of
+ * wrapping, and the tooltip carries the full text. */
 .row .slug {
   flex: 0 1 auto;
   min-width: 0;
@@ -742,10 +742,28 @@ body[data-dragging='project'] .row {
 }
 
 /* The one meta line: hash-dot app marks · slug · branch · PR badges · warn ·
- * spacer · step bar + n/m · date (· close month on Done rows). Never wraps:
- * the spacer yields first, then the step bar shrinks (floored at half width
- * — see .progress-track) while the slug ellipsises; the date, the month and
- * the count are flex-none and never move. */
+ * spacer · step bar + n/m · date (· close month on Done rows). Never wraps,
+ * and under width pressure it collapses in one stated order:
+ *
+ *   1. the slug and the branch ellipsis away first (min-width: 0, below);
+ *   2. the app dot-marks yield next — .meta-apps clips its trailing marks
+ *      (overflow: hidden + shrinkable there);
+ *   3. the step bar yields third, down to its floors (.progress-track /
+ *      .step-progress-inner); below ≈190px of card width (measured: the
+ *      line is exactly full at 195px, its floors bind at 190px) even those
+ *      floors no longer fit beside the flex-none tail, and the line's own
+ *      clip trims from the right — count, then date. The bar sits left of
+ *      the clip, so it never drops entirely: the trimmed thing is the date,
+ *      and only in that extreme;
+ *   4. the date, the month and the count are flex-none: they never shrink
+ *      and never wrap.
+ *
+ * overflow: hidden is the last resort that keeps every stage inside the card
+ * (the line clips, .row stays visible for its other effects). The clip edge
+ * is the line's content edge; the last meta-icon's negative margin overhangs
+ * it by 4px, but that overhang is the icon's own transparent right padding —
+ * the clipped strip is invisible, and the icon's text ends exactly at the
+ * edge, so the flex-none tail is never visibly cut at a normal width. */
 .row .meta {
   display: flex;
   align-items: center;
@@ -754,6 +772,7 @@ body[data-dragging='project'] .row {
   color: var(--text-muted);
   white-space: nowrap;
   min-width: 0;
+  overflow: hidden;
 }
 
 .row .meta-spacer {
@@ -769,7 +788,14 @@ body[data-dragging='project'] .row {
   display: inline-flex;
   align-items: center;
   gap: 4px 8px;
-  flex-shrink: 0;
+  /* Second in the meta line's collapse order (see .meta): after the slug
+     and the branch ellipsis away, the container shrinks and clips its
+     trailing marks instead of pushing the bar or date off the line. The
+     marks themselves stay flex-shrink: 0, so a mark is never squeezed —
+     the clip eats whole marks, never squashes one. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .row .app-mark {
@@ -780,6 +806,7 @@ body[data-dragging='project'] .row {
   font-size: var(--text-2xs);
   color: var(--text-faint);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .row .app-mark-dot {
@@ -935,12 +962,16 @@ body[data-dragging='project'] .row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  /* Shrinkable, with an explicit floor: without one Chrome derives the
-   * inner's automatic minimum from the track's specified width (56px), so
-   * the inner never yields and narrow rows push the date and the Done
-   * month label past the card's right edge. 52px = the track's 28px floor
-   * + the 6px gap + the count — the bar shrinks to half before anything
-   * after it moves. */
+  /* Third in the meta line's collapse order (see .meta): the shrink share is
+   * deliberately tiny (a flex item's deficit share is weighted by
+   * flex-shrink × basis, and the slug/branch/apps bases all dwarf this one)
+   * so the bar barely moves while the slug, branch and marks are still
+   * collapsing, then gives way to its floors. Without a floor Chrome derives
+   * the inner's automatic minimum from the track's specified width (56px),
+   * so the inner would never yield and narrow rows push the date and the
+   * Done month label past the card's right edge. 52px = the track's 28px
+   * floor + the 6px gap + the count. */
+  flex-shrink: 0.25;
   min-width: 52px;
 }
 
