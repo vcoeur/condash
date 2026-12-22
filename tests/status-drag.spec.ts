@@ -40,9 +40,9 @@ test('pointer-drag a card onto another lane changes its status', async () => {
     await window.mouse.move(startX, startY + 14, { steps: 3 });
 
     // The ghost is a body-appended clone of the card. It must follow the
-    // pointer: `.row` carries a filled `fade-up` entrance animation, and a CSS
-    // animation outranks the style attribute — so an un-cancelled one pinned
-    // the ghost opaque at the viewport origin for the whole gesture.
+    // pointer: the clone inherits `.row`'s transitions, and an un-cancelled
+    // transform transition eased the ghost after the cursor instead of
+    // tracking it (the ghost cancels them in beginDrag).
     const ghost = window.locator('body > article.row[aria-hidden="true"]');
     await expect(ghost).toHaveCount(1);
     const firstGhostBox = await ghost.boundingBox();
@@ -59,6 +59,15 @@ test('pointer-drag a card onto another lane changes its status', async () => {
     const dropY = laneBox.y + laneBox.height / 2;
     await window.mouse.move(dropX, dropY, { steps: 8 });
 
+    // The flat layout's drop affordance (note 07's parked issue, resolved):
+    // the hovered lane draws the accent insertion indicator the moment the
+    // pointer is over it, and the indicator is gone when the drag ends.
+    const indicator = lane.locator('.drop-indicator');
+    await expect(indicator).toBeVisible();
+    await expect
+      .poll(async () => await indicator.evaluate((el) => getComputedStyle(el).backgroundColor))
+      .not.toBe('rgba(0, 0, 0, 0)');
+
     // Ghost travel matches pointer travel — the transform tracks the cursor.
     const movedGhostBox = await ghost.boundingBox();
     if (!movedGhostBox) throw new Error('moved ghost has no bounding box');
@@ -67,6 +76,8 @@ test('pointer-drag a card onto another lane changes its status', async () => {
 
     await window.mouse.up();
     await expect(ghost).toHaveCount(0);
+    // The drop affordance clears with the gesture.
+    await expect(indicator).toHaveCount(0);
 
     // Optimistic UI moves the card immediately; the README rewrite is the
     // durable proof the drop committed.

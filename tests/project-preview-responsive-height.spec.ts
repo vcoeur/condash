@@ -23,7 +23,7 @@ async function previewGeometry(page: Page): Promise<PreviewGeometry> {
     const pane = document.querySelector<HTMLElement>('.terminal-pane');
     const backdrop = document.querySelector<HTMLElement>('.modal-backdrop');
     const modal = document.querySelector<HTMLElement>('.modal.project-preview');
-    const body = document.querySelector<HTMLElement>('.preview-body.revamped');
+    const body = document.querySelector<HTMLElement>('.preview-content');
     if (!pane || !backdrop || !modal || !body) {
       throw new Error('terminal pane or project preview geometry is unavailable');
     }

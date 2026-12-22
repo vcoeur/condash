@@ -256,3 +256,48 @@ test('a section that (re)mounts while held open is a working toggle again once t
     await booted.cleanup();
   }
 });
+
+test('the segmented status switcher narrows the list to one status and resets through All', async () => {
+  // The picked command-surface toolbar (note 07): the status lens beside the
+  // search, one segment per status with a live count. The counts answer "what
+  // would I see if I switched here", so they stay the per-section totals even
+  // while one status is selected.
+  const booted = await bootApp({ prepare });
+  try {
+    const win = booted.window;
+    const switcher = win.locator('.projects-filter-status');
+    await expect(switcher).toBeVisible();
+
+    // Live counts over the fixture: now ×2, review ×0, later ×1, backlog ×1
+    // (collapsed, but counted), done ×1.
+    const countOf = (status: string) =>
+      switcher.locator(
+        `.projects-filter-status-option[data-status="${status}"] .projects-filter-status-count`,
+      );
+    await expect(countOf('now')).toHaveText('2');
+    await expect(countOf('review')).toHaveText('0');
+    await expect(countOf('later')).toHaveText('1');
+    await expect(countOf('backlog')).toHaveText('1');
+    await expect(countOf('done')).toHaveText('1');
+
+    // Pick `later`: only its card shows; every other section stays mounted as
+    // its (forced-open) empty header — the drop lane a card drag needs.
+    await switcher.locator('.projects-filter-status-option[data-status="later"]').click();
+    await expect(
+      switcher.locator('.projects-filter-status-option[data-status="later"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(visibleTitles(win)).toHaveText(['Condash later']);
+    await expect(win.locator('.projects-filter-count')).toHaveText('1 of 5');
+
+    // The counts do not collapse to the selection: switching lenses still
+    // shows what the other sections hold.
+    await expect(countOf('now')).toHaveText('2');
+
+    // Back through All: every section returns to its resting state.
+    await switcher.locator('.projects-filter-status-option:not([data-status])').first().click();
+    await expect(visibleTitles(win)).toHaveText(['Sample project', 'Nodum now', 'Condash later']);
+    await expect(win.locator('.projects-filter-count')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});

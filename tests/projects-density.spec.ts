@@ -19,13 +19,13 @@ import { bootApp } from './fixtures/electron-app';
  *
  *   - `.projects-stack` is a flex column with `gap: 8px`, and a flex gap ADDS to
  *     a margin. Every margin in the section stack therefore renders 8px larger
- *     than it reads, which is why the 32px section margin produces a 40px gap.
+ *     than it reads, which is why the 28px section margin produces a 36px gap.
  *   - The work-on control does not take the 26px box `.row .row-action`
  *     declares — `.action-dropdown-button.row-action.work-on` resets it to
  *     `width/height: auto` at higher specificity — so its height comes from its
- *     own padding, and the chrome row's real floor is the star's 20px box.
- *   - Done's month subgroups are `.group-block`s too. They are excluded from the
- *     section margins by a `.projects-stack > ` scope and by nothing else.
+ *     own padding, and the title line's real floor is the star's 20px box.
+ *   - The grouped-list rows are contiguous: the hairline that divides two rows
+ *     is a border-top, not a gap, so `cardGap` must be 0.
  *
  * **Assert rendered distances, never declarations.** A `marginTop` readback is
  * blind to the one failure mode this file exists for — a container gap silently
@@ -120,7 +120,6 @@ test.describe('Projects pane spacing', () => {
         const stackBox = rect(stack);
         const cards = Array.from(now.querySelectorAll('.row'));
         const card = cards[0] ?? null;
-        const root = getComputedStyle(document.documentElement);
 
         return {
           laneOrder: lanes.map(
@@ -130,15 +129,14 @@ test.describe('Projects pane spacing', () => {
           emptyLaneHasPanelBelow: below !== null,
           cardCount: cards.length,
           cardGap: cards.length > 1 ? gapBetween(cards[0], cards[1]) : null,
-          // One column at this window width. Side-by-side cards would make
-          // `cardGap` a large negative pointing nowhere near the cause, so the
-          // premise is asserted rather than assumed.
+          // One column at this window width, and the rows are contiguous —
+          // the hairline that divides them is a border-top, not a gap.
           cardsShareAColumn:
             cards.length > 1 ? round(rect(cards[0]).left) === round(rect(cards[1]).left) : null,
           sectionGap: gapBetween(now, at('review')),
           // The `:not(:first-child)` half of the section-margin selector: the
-          // top panel sits flush to the stack, carrying no margin of its own.
-          topPanelOffset: lanes.length ? round(rect(lanes[0]).top - stackBox.top) : null,
+          // top section sits flush to the stack, carrying no margin of its own.
+          topSectionOffset: lanes.length ? round(rect(lanes[0]).top - stackBox.top) : null,
           aboveEmptyLane: above && firstEmpty ? gapBetween(above, firstEmpty) : null,
           belowEmptyLane: below && lastEmpty ? gapBetween(lastEmpty, below) : null,
           // Both surrounding gaps are immune to the lane's own height, so the
@@ -154,14 +152,20 @@ test.describe('Projects pane spacing', () => {
           sectionMarginTop: getComputedStyle(at('review')).marginTop,
           emptyLaneBorder: firstEmpty ? getComputedStyle(firstEmpty).borderTopWidth : null,
           emptyLaneBackground: firstEmpty ? getComputedStyle(firstEmpty).backgroundColor : null,
-          panelBorderWidth: getComputedStyle(now).borderTopWidth,
-          // The panel edge is justified relative to the card frame, so assert
-          // the relationship rather than only the absolute.
-          cardBorderWidth: card ? getComputedStyle(card).borderTopWidth : null,
-          panelRadius: getComputedStyle(now).borderTopLeftRadius,
-          radiusLgToken: root.getPropertyValue('--radius-lg').trim(),
+          // The section is a plain typographic block — no box chrome anywhere.
+          sectionBorderWidth: getComputedStyle(now).borderTopWidth,
+          sectionRadius: getComputedStyle(now).borderTopLeftRadius,
+          // The row's status edge and its divider hairline. The FIRST row in a
+          // section carries no divider (the sticky header's rule is the
+          // boundary there); every later row opens with one.
+          cardLeftBorderWidth: card ? getComputedStyle(card).borderLeftWidth : null,
+          cardTopBorderWidth: card ? getComputedStyle(card).borderTopWidth : null,
+          secondRowTopBorderWidth:
+            cards.length > 1 ? getComputedStyle(cards[1]).borderTopWidth : null,
+          cardRadius: card ? getComputedStyle(card).borderTopLeftRadius : null,
           headerRule: getComputedStyle(now.querySelector('.group-header')!).borderBottomWidth,
-          headRowHeight: card ? round(rect(card.querySelector('.head-row')!).height) : null,
+          titleLineHeight: card ? round(rect(card.querySelector('.title-line')!).height) : null,
+          titleTextHeight: card ? round(rect(card.querySelector('.title-text')!).height) : null,
           starBox: card ? round(rect(card.querySelector('.star-toggle')!).height) : null,
           workOnHeight: card
             ? round(
@@ -179,51 +183,53 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.cardsShareAColumn).toBe(true);
 
       // The premise, pinned on its own so the sums below cannot be rebalanced
-      // against it while every comment naming 8px / 32px quietly goes false.
+      // against it while every comment naming 8px / 28px quietly goes false.
       expect(geometry.stackRowGap).toBe('8px');
-      expect(geometry.sectionMarginTop).toBe('32px');
+      expect(geometry.sectionMarginTop).toBe('28px');
 
-      // Cards are discrete objects; sections are an order further apart. The
-      // 40px is that 32px margin plus the stack's 8px gap.
-      expect(geometry.cardGap).toBe(20);
-      expect(geometry.sectionGap).toBe(40);
-      expect(geometry.sectionGap).toBeGreaterThan(geometry.cardGap!);
+      // Rows are contiguous (hairline-divided, gap 0); sections are an order
+      // further apart. The 36px is that 28px margin plus the stack's 8px gap.
+      expect(geometry.cardGap).toBe(0);
+      expect(geometry.sectionGap).toBe(36);
+      expect(geometry.sectionGap).toBeGreaterThan(0);
 
-      // An empty lane floats between two panels rather than reading as the
-      // footer of the one above it: near-symmetric, never flush.
-      expect(geometry.aboveEmptyLane).toBe(32);
-      expect(geometry.belowEmptyLane).toBe(40);
-      expect(geometry.betweenEmptyLanes).toBe(32);
+      // An empty lane floats between two sections rather than reading as the
+      // footer of the one above it: symmetric, never flush.
+      expect(geometry.aboveEmptyLane).toBe(36);
+      expect(geometry.belowEmptyLane).toBe(36);
+      expect(geometry.betweenEmptyLanes).toBe(36);
       // "Empty sections collapse to a single dim line" — a line, not a panel.
-      expect(geometry.emptyLaneHeight).toBe(25);
-      // The first panel carries no margin of its own.
-      expect(geometry.topPanelOffset).toBe(0);
+      expect(geometry.emptyLaneHeight).toBeLessThan(30);
+      // The first section carries no margin of its own.
+      expect(geometry.topSectionOffset).toBe(0);
       expect(geometry.emptyLaneBorder).toBe('0px');
       expect(geometry.emptyLaneBackground).toBe('rgba(0, 0, 0, 0)');
 
-      // The panel's drawn edge, quieter than a card's 2px frame. Compared
-      // against the live token, not a literal: the point of `var(--radius-lg)`
-      // is that a re-tune reaches the panel, so a re-tune must not fail this.
-      expect(geometry.panelBorderWidth).toBe('1px');
-      expect(geometry.cardBorderWidth).toBe('2px');
-      expect(Number.parseFloat(geometry.panelBorderWidth)).toBeLessThan(
-        Number.parseFloat(geometry.cardBorderWidth!),
-      );
-      expect(geometry.panelRadius).toBe(geometry.radiusLgToken);
-      // Redundant once the panel has an edge — removing it is deliberate.
-      expect(geometry.headerRule).toBe('0px');
+      // The section carries no box chrome of its own (the boxes-in-boxes the
+      // redesign removed); the row carries the status edge and the divider —
+      // on later rows only, since the sticky header's rule already bounds the
+      // first.
+      expect(geometry.sectionBorderWidth).toBe('0px');
+      expect(geometry.cardLeftBorderWidth).toBe('3px');
+      expect(geometry.cardTopBorderWidth).toBe('0px');
+      expect(geometry.secondRowTopBorderWidth).toBe('1px');
+      expect(geometry.cardRadius).toBe('0px');
+      // The sticky header's hairline, the one drawn edge a section owns.
+      expect(geometry.headerRule).toBe('1px');
 
-      // The chrome row floors on the star, NOT on the work-on control: the
-      // control is shorter, so trimming it further would only cost hit area.
-      expect(geometry.headRowHeight).toBe(geometry.starBox);
+      // The title line floors on the serif title's line box — the star's 20px
+      // box and the work-on control are both at or under it, so trimming
+      // either control further would only cost hit area, not height.
+      expect(geometry.titleLineHeight).toBe(geometry.titleTextHeight);
       expect(geometry.starBox).toBe(20);
-      expect(geometry.workOnHeight).toBeLessThan(geometry.headRowHeight);
+      expect(geometry.starBox).toBeLessThanOrEqual(geometry.titleLineHeight);
+      expect(geometry.workOnHeight).toBeLessThan(geometry.titleLineHeight);
     } finally {
       await booted.cleanup();
     }
   });
 
-  test('Done month subgroups separate below the section order', async () => {
+  test('Done rows carry their close month as a right-aligned label', async () => {
     test.setTimeout(90_000);
     const booted = await boot('dark');
     const page = booted.window;
@@ -235,42 +241,41 @@ test.describe('Projects pane spacing', () => {
       if (await done.evaluate((el) => el.classList.contains('collapsed'))) {
         await done.locator('> .group-header').click();
       }
-      await page.waitForSelector('.group-block.subgroup', { timeout: 10_000 });
+      await page.waitForSelector('.group-block[data-status="done"] .row', { timeout: 10_000 });
 
-      const subgroups = await page.evaluate(() => {
-        const round = (n: number): number => Math.round(n);
+      const months = await page.evaluate(() => {
         const rect = (el: Element): DOMRect => el.getBoundingClientRect();
         const section = document.querySelector(
           '.projects-stack > .group-block[data-status="done"]',
         )!;
-        const header = section.querySelector(':scope > .group-header')!;
-        const blocks = Array.from(section.querySelectorAll('.group-block.subgroup'));
-        return {
-          labels: blocks.map((el) => el.querySelector('.name')?.textContent ?? ''),
-          // `.group-block.subgroup:first-child { margin-top: 0 }` — deleting it
-          // is otherwise invisible to every gap measured below.
-          firstOffsetFromHeader: blocks.length
-            ? round(rect(blocks[0]).top - rect(header).bottom)
-            : null,
-          // Rendered distances, so a gap added to `.group-body.subgroups` cannot
-          // hide behind an unchanged `margin-top`.
-          gaps: blocks.slice(1).map((el, i) => round(rect(el).top - rect(blocks[i]).bottom)),
-        };
+        const rows = Array.from(section.querySelectorAll('.row'));
+        return rows.map((row) => {
+          const label = row.querySelector<HTMLElement>('.meta .month')!;
+          // The month label is a right-aligned tail of the meta line: it must
+          // sit at the row's right edge, after every other meta item.
+          const rowBox = rect(row);
+          const labelBox = rect(label);
+          return {
+            text: label.textContent ?? '',
+            atRightEdge: Math.abs(labelBox.right - rowBox.right) < 2,
+            afterDate: labelBox.left > rect(row.querySelector('.meta .date')!).right,
+          };
+        });
       });
 
-      // Two months, newest first. The first sits flush under the section
-      // header; the rest separate a step below the 32px between whole sections.
-      // A subgroup carries no `data-empty`, so only the `.projects-stack > `
-      // scope on the section margin keeps it off 32px — that is what this pins.
-      expect(subgroups.labels).toEqual(['2026-07', '2026-06']);
-      expect(subgroups.firstOffsetFromHeader).toBe(0);
-      expect(subgroups.gaps).toEqual([16]);
+      // Newest close first (slug-descending order), each labelled with its own
+      // close month — the subgroup chrome demoted to the one row that knows it.
+      expect(months.map((m) => m.text)).toEqual(['2026-07', '2026-06']);
+      for (const m of months) {
+        expect(m.atRightEdge).toBe(true);
+        expect(m.afterDate).toBe(true);
+      }
     } finally {
       await booted.cleanup();
     }
   });
 
-  test('a done card floors its chrome row on the Link button instead of the star', async () => {
+  test('a done card floors its title line on the Link button instead of the star', async () => {
     test.setTimeout(90_000);
     const booted = await boot('dark');
     const page = booted.window;
@@ -288,7 +293,8 @@ test.describe('Projects pane spacing', () => {
         const card = document.querySelector('.group-block[data-status="done"] .row')!;
         return {
           hasStar: card.querySelector('.star-toggle') !== null,
-          headRow: round(rect(card.querySelector('.head-row')!).height),
+          titleLine: round(rect(card.querySelector('.title-line')!).height),
+          titleText: round(rect(card.querySelector('.title-text')!).height),
           link: round(rect(card.querySelector('.link-button')!).height),
           workOn: round(
             rect(card.querySelector('.title-actions .action-dropdown-button.row-action')!).height,
@@ -300,10 +306,11 @@ test.describe('Projects pane spacing', () => {
       // renders no star, so there the floor is the 19px Link button and this
       // control matches it exactly". That is a relationship, so assert the
       // relationship — a change to the Link button's padding or font would
-      // otherwise leave that sentence quietly false.
+      // otherwise leave that sentence quietly false. The title line itself
+      // floors on the serif title's line box now, not on either control.
       expect(doneCard.hasStar).toBe(false);
       expect(doneCard.workOn).toBe(doneCard.link);
-      expect(doneCard.headRow).toBe(doneCard.link);
+      expect(doneCard.titleLine).toBe(doneCard.titleText);
     } finally {
       await booted.cleanup();
     }

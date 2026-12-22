@@ -73,14 +73,22 @@ function slugDate(slug: string): string {
   return slug.slice(0, 10);
 }
 
-/** Date displayed on the card's meta row. Prefers `closedAt` for done items
- * (the "when did this finish" question matters more than "when was it
- * created" once a project is shipped), falls back to slug date for both
- * non-done items and the long tail of done items closed before the
- * `## Timeline` convention took hold. */
+/** Date the card surfaces for `p` — the same stamp the meta line shows.
+ * Prefers `closedAt` for done items (the "when did this finish" question
+ * matters more than "when was it created" once a project is shipped), falls
+ * back to slug date for both non-done items and the long tail of done items
+ * closed before the `## Timeline` convention took hold. */
 function cardDate(p: Project): string {
   if (p.status === 'done' && p.closedAt) return p.closedAt;
   return slugDate(p.slug);
+}
+
+/** Close month a Done row carries as its right-aligned label — the ISO
+ * `YYYY-MM` of the date the card shows (`cardDate`), so a project closed
+ * before the Timeline convention took hold still labels itself with its
+ * slug's month instead of lying about a close date it never recorded. */
+export function doneMonth(p: Project): string {
+  return cardDate(p).slice(0, 7);
 }
 
 /** First date for the card / popup timeline header. Always the slug's
@@ -105,75 +113,6 @@ export function lastDate(p: Project): string {
     return max;
   }
   return slugDate(p.slug);
-}
-
-export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-export interface DoneSubgroup {
-  /** Storage / display month, ISO `YYYY-MM`. */
-  month: string;
-  projects: Project[];
-}
-
-export interface DoneGrouping {
-  /** Done projects whose effective close date is within the last 7 days.
-   * Sliding window — these projects are excluded from `byMonth` so each
-   * project appears in exactly one subgroup. Empty array when nothing
-   * closed recently. */
-  recent: Project[];
-  /** Per-close-month subgroups, descending. Empty months omitted. Excludes
-   * projects already shown in `recent`. */
-  byMonth: DoneSubgroup[];
-  /** The month that should be expanded by default on first render: the
-   * current calendar month if it has any done items, otherwise the most
-   * recent month that does, otherwise null. User toggles override. */
-  defaultExpandMonth: string | null;
-}
-
-/** Split a Done bucket into the Recent window + per-close-month subgroups.
- * `today` is injected so tests can pin time without mocking Date. Unlike the
- * live sections there is no star key here — a star is dropped when its item
- * closes — so close-date-descending is the whole order. */
-export function groupDone(done: readonly Project[], today: string): DoneGrouping {
-  const sevenDaysAgo = (() => {
-    const d = new Date(today + 'T00:00:00Z');
-    d.setUTCDate(d.getUTCDate() - 7);
-    return d.toISOString().slice(0, 10);
-  })();
-  const recent: Project[] = [];
-  const byMonthMap = new Map<string, Project[]>();
-  for (const p of done) {
-    const date = cardDate(p);
-    if (date >= sevenDaysAgo) {
-      recent.push(p);
-      continue;
-    }
-    const month = date.slice(0, 7);
-    let bucket = byMonthMap.get(month);
-    if (!bucket) {
-      bucket = [];
-      byMonthMap.set(month, bucket);
-    }
-    bucket.push(p);
-  }
-  const sortDesc = (a: Project, b: Project): number => {
-    const da = cardDate(a);
-    const db = cardDate(b);
-    if (da !== db) return da < db ? 1 : -1;
-    return a.slug < b.slug ? 1 : a.slug > b.slug ? -1 : 0;
-  };
-  recent.sort(sortDesc);
-  for (const list of byMonthMap.values()) list.sort(sortDesc);
-  const byMonth: DoneSubgroup[] = [...byMonthMap.entries()]
-    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
-    .map(([month, projects]) => ({ month, projects }));
-  const currentMonth = today.slice(0, 7);
-  const defaultExpandMonth = byMonthMap.has(currentMonth)
-    ? currentMonth
-    : (byMonth[0]?.month ?? null);
-  return { recent, byMonth, defaultExpandMonth };
 }
 
 export type Group = { status: string; items: Project[] };
@@ -274,8 +213,11 @@ export function projectsTabGroups(
 
 /** The Projects-pane filter bar's value. `apps` holds canonical handles
  * (`appHandle`); `query` is the raw README-search text — the matching itself
- * is done in the main process, the renderer only receives the matched paths. */
+ * is done in the main process, the renderer only receives the matched paths.
+ * `status` is the segmented switcher's pick: `null` shows every section, a
+ * status name narrows the single list to that one section. */
 export interface ProjectFilter {
+  status: string | null;
   starredOnly: boolean;
   /** Only projects linked to the currently focused terminal tab. */
   linkedOnly: boolean;
@@ -284,6 +226,7 @@ export interface ProjectFilter {
 }
 
 export const EMPTY_PROJECT_FILTER: ProjectFilter = {
+  status: null,
   starredOnly: false,
   linkedOnly: false,
   apps: [],
@@ -294,7 +237,11 @@ export const EMPTY_PROJECT_FILTER: ProjectFilter = {
  * sections and the "N of M · Clear filters" affordance. */
 export function projectFilterActive(filter: ProjectFilter): boolean {
   return (
-    filter.starredOnly || filter.linkedOnly || filter.apps.length > 0 || filter.query.trim() !== ''
+    filter.status !== null ||
+    filter.starredOnly ||
+    filter.linkedOnly ||
+    filter.apps.length > 0 ||
+    filter.query.trim() !== ''
   );
 }
 
@@ -339,7 +286,9 @@ export function applyProjectFilter(
 ): Map<string, Project[]> {
   if (!projectFilterActive(filter)) return buckets;
   const wantedApps = new Set(filter.apps);
+  const wantedStatus = filter.status;
   const passes = (item: Project): boolean => {
+    if (wantedStatus !== null && item.status !== wantedStatus) return false;
     if (filter.starredOnly && !starred.has(item.slug)) return false;
     if (filter.linkedOnly && !linkedToActive.has(item.slug)) return false;
     if (wantedApps.size > 0 && !item.apps.some((app) => wantedApps.has(appHandle(app)))) {
