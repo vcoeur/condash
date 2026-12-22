@@ -27,113 +27,178 @@
   text-shadow: none;
 }
 
-/* Two-column body — sidebar (apps, summary, files) on the left,
- * main pane (steps + deliverables) on the right. The sidebar is a
- * fixed 280 px column; main fills the remaining space.
- *
- * The `.revamped` variant replaces the mixed sidebar with a compact
- * metadata rail and renders the main content as widget cards. */
+/* Two-pane workspace (note 06 Direction 2, amended): the head spans both
+ * panes; below it a fixed left rail of section anchors and a scrolling
+ * content column of flat sections. Exactly one scroll owner — the content
+ * column — so the modal's terminal-aware cap holds. */
 .preview-body {
   flex: 1;
-  overflow-y: auto;
-  padding: 16px 20px 20px;
-  display: grid;
-  grid-template-columns: minmax(260px, 2fr) 3fr;
-  gap: 24px;
-  align-items: start;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
 }
 
-.preview-body.revamped {
-  min-height: 0;
-  padding: 0;
+/* Left rail — the section inventory with live counts (Steps 2/6, Files 1, …)
+ * doubling as anchor navigation over the still-scrolling content: a click
+ * scrolls the content column to its section. It complements the scroll, it
+ * does not replace it. */
+.preview-rail {
+  flex: none;
+  width: 184px;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  gap: 2px;
+  padding: 12px 8px 14px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
 }
 
-.revamped-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--border-strong);
-  background: var(--bg-subtle);
-  box-shadow: var(--shadow-card);
-  font-size: 12px;
+.preview-rail-title {
+  font-size: var(--text-3xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-faint);
+  padding: 2px 10px 8px;
 }
 
-.revamped-meta-pills {
+.preview-rail-item {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-body);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.preview-rail-item:hover {
+  background: var(--bg-hover);
+}
+
+.preview-rail-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.preview-rail-label {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.revamped-meta-actions {
+.preview-rail-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrolling content column — one flat surface of typographic sections:
+ * small-caps headings + hairline dividers, spacing instead of boxes. */
+.preview-content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 4px 20px 16px;
+}
+
+.preview-section {
+  padding: 14px 0 18px;
+  border-bottom: 1px solid var(--border);
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-section:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+.preview-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.preview-section-title {
+  margin: 0;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.preview-section-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-section > p {
+  margin: 0;
+  color: var(--text-body);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* App identity + branch in the head's right cluster, in the card's hash-dot
+ * mark language (the meta strip this replaces carried chips). */
+.project-preview .app-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.project-preview .app-mark-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--app-pill-fg, var(--text-faint));
+  flex-shrink: 0;
+}
+
+.head-apps {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
 
-.meta-branch {
+.head-branch {
   font-family: var(--font-mono);
-  color: var(--text-muted);
-  background: var(--bg-elevated);
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
+  font-size: var(--text-2xs);
+  color: var(--text-faint);
+  flex-shrink: 0;
 }
 
-.revamped-main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 16px 20px 20px;
-  min-width: 0;
+.head-date {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-faint);
+  flex-shrink: 0;
 }
 
-.widget,
-.readme-widget {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: var(--shadow-card);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.widget-title {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  font-weight: 600;
-  margin: 0;
-}
-
-.widget-goal p {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-/* Files widget — a collapsible tree of the project directory (dirs + files).
+/* Files — a collapsible tree of the project directory (dirs + files).
  * Rows are full-width hover targets; the per-row actions (new file / new
  * folder / open externally) reveal on hover. */
-.widget-files {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .file-tree,
 .file-tree-children {
   list-style: none;
@@ -285,24 +350,25 @@
   border-color: var(--border);
 }
 
-.widget-progress {
-  height: 5px;
+/* Steps section footer — the resolved/total ratio bar. */
+.steps-progress {
+  height: 3px;
   background: var(--border);
-  border-radius: 3px;
+  border-radius: 2px;
   overflow: hidden;
   margin-top: 10px;
 }
 
-.widget-progress > div {
+.steps-progress > div {
   height: 100%;
   background: var(--col-done);
-  border-radius: 3px;
+  border-radius: 2px;
   transition: width 200ms ease;
 }
 
 .widget-activity {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  color: var(--text-body);
 }
 
 .widget-activity-entry {
@@ -317,6 +383,8 @@
 .widget-activity strong {
   color: var(--text);
   font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .activity-expand {
@@ -331,7 +399,7 @@
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 
@@ -340,16 +408,12 @@
   color: var(--text);
 }
 
-.readme-widget {
-  gap: 12px;
-}
-
 .readme-body {
   display: flex;
   flex-direction: column;
   gap: 18px;
   color: var(--text-body);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.6;
 }
 
@@ -361,7 +425,7 @@
 
 .readme-heading {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   color: var(--text);
   letter-spacing: 0.01em;
@@ -392,7 +456,7 @@
 
 .readme-subheading {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 700;
   line-height: 1.35;
   color: var(--text);
@@ -421,17 +485,11 @@
 
 .readme-content code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   background: var(--bg-elevated);
   color: var(--text);
   padding: 1px 4px;
   border-radius: 4px;
-}
-
-.revamped-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
 }
 
 /* Status select — sits in the modal head, picks up the status's colour
@@ -588,21 +646,6 @@
   --col-item: var(--col-done);
 }
 
-.apps-pills {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.apps-pills .pill {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
 .preview-steps {
   border-top: none;
   padding-top: 0;
@@ -690,15 +733,31 @@
   gap: 4px;
 }
 
-/* .btn--ghost (actions.css) shaped as a full-width bordered deliverable card. */
+/* .btn--ghost (actions.css) shaped as the deliverable row: label + comment
+ * on one line, the full mono path demoted to a faint secondary line under
+ * the label (note 06's recorded amendment) instead of printing inline at
+ * the label's level. */
 .deliverable-button {
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 2px;
   width: 100%;
-  border-color: var(--border);
-  padding: 6px 10px;
+  text-align: left;
+  border: none;
+  padding: 4px 6px;
+  border-radius: var(--radius-md);
+}
+
+.deliverable-button:hover {
+  background: var(--bg-hover);
+}
+
+.deliverable-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 
 .deliverable-label {
@@ -708,104 +767,18 @@
 .deliverable-desc {
   color: var(--text-muted);
   font-size: var(--text-xs);
-}
-
-.deliverable-path {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Timeline pane — full-width band pinned to the bottom of the popup,
- * collapsed by default. Header click toggles expansion. The pane is
- * meta information, intentionally below the editable sections so the
- * primary content (steps, files, deliverables) stays at eye level. */
-.preview-timeline {
-  border-top: 1px solid var(--border);
-  background: var(--bg-subtle);
-  /* Pinned band: never shrink, so the toggle stays anchored at the popup's
-   * bottom edge while the body above it scrolls. Paired with the capped list
-   * below, this keeps the whole popup bounded to its max-height (#301). */
-  flex-shrink: 0;
-}
-
-.preview-timeline-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 14px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  text-align: left;
-}
-
-.preview-timeline-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.preview-timeline-label {
-  flex: 1;
-  letter-spacing: 0.01em;
-}
-
-.preview-timeline-count {
-  font-family: var(--font-mono);
-  font-size: var(--text-3xs);
-  color: var(--text-faint);
-}
-
-.preview-timeline-list {
-  list-style: none;
-  margin: 0;
-  padding: 4px 14px 12px 36px;
-  border-top: 1px solid var(--border);
-  /* Cap the expanded list and scroll it internally so a long timeline can't
-   * grow the popup past the window's bottom edge — without this the list has
-   * no min-height floor, can't be shrunk by the flex column, and overflows
-   * the modal's max-height (the modal itself does not clip). Every entry
-   * stays reachable via this scroll (#301). */
-  max-height: clamp(140px, 30vh, 360px);
-  overflow-y: auto;
-}
-
-.preview-timeline-entry {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 3px 0;
-  font-size: var(--text-xs);
-  color: var(--text-body);
-}
-
-.preview-timeline-date {
+.deliverable-path {
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
-  color: var(--text-muted);
-  min-width: 84px;
-  flex-shrink: 0;
-}
-
-.preview-timeline-text {
-  flex: 1;
-  word-break: break-word;
-}
-
-.preview-timeline-empty {
-  padding: 6px 0;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-style: italic;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* "Part of <plan>" banner across the top of a spin-off's modal. Full-width
@@ -850,7 +823,7 @@
   font-weight: 500;
 }
 
-/* Subprojects widget on a parent (plan) modal: one row per spin-off child,
+/* Subprojects section on a parent (plan) modal: one row per spin-off child,
  * status dot + title + status pill, reusing the --col-<status> tokens. */
 .subprojects-list {
   list-style: none;
