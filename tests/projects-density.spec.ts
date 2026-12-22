@@ -68,7 +68,7 @@ const seed = async (conceptionDir: string): Promise<void> => {
   }
 };
 
-const boot = (theme: 'dark' | 'console') =>
+const boot = (theme: 'dark') =>
   bootApp({
     globalConfig: { theme, layout: { projects: true, working: 'code', terminal: false } },
     prepare: seed,
@@ -304,31 +304,6 @@ test.describe('Projects pane spacing', () => {
       expect(doneCard.hasStar).toBe(false);
       expect(doneCard.workOn).toBe(doneCard.link);
       expect(doneCard.headRow).toBe(doneCard.link);
-    } finally {
-      await booted.cleanup();
-    }
-  });
-
-  test('Console keeps its crisper panel corner', async () => {
-    test.setTimeout(90_000);
-    const booted = await boot('console');
-    const page = booted.window;
-    try {
-      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      const radii = await page.evaluate(() => {
-        const panel = document.querySelector('.projects-stack > .group-block[data-status="now"]')!;
-        return {
-          panel: getComputedStyle(panel).borderTopLeftRadius,
-          token: getComputedStyle(document.documentElement).getPropertyValue('--radius-lg').trim(),
-          md: getComputedStyle(document.documentElement).getPropertyValue('--radius-md').trim(),
-        };
-      });
-      // The panel reads `--radius-lg`, not a literal, which is the whole reason
-      // Console's "a TUI draws boxes, not pills" override reaches it. Compared
-      // against the live token, and against `--radius-md` to prove the panel is
-      // on the larger of the two rather than having fallen back to `--radius`.
-      expect(radii.panel).toBe(radii.token);
-      expect(radii.panel).not.toBe(radii.md);
     } finally {
       await booted.cleanup();
     }

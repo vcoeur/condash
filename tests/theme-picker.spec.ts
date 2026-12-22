@@ -46,8 +46,8 @@ test('selecting a card previews it across the app without persisting', async () 
     const modal = await openSettings(booted);
     expect(await activeTheme(booted)).toEqual({ id: 'light', kind: 'light' });
 
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
-    expect(await activeTheme(booted)).toEqual({ id: 'console', kind: 'dark' });
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
+    expect(await activeTheme(booted)).toEqual({ id: 'dark', kind: 'dark' });
 
     // Negative assertion, so it needs a settling window to have any force: a
     // regression that persisted the selection would do so across the IPC
@@ -76,11 +76,11 @@ test('the preview follows every selection, including after the first one', async
     await modal.locator('.theme-card[data-theme-id="dark"]').click();
     expect((await activeTheme(booted)).id).toBe('dark');
 
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
-    expect((await activeTheme(booted)).id).toBe('console');
-
     await modal.locator('.theme-card[data-theme-id="light"]').click();
     expect((await activeTheme(booted)).id).toBe('light');
+
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
+    expect((await activeTheme(booted)).id).toBe('dark');
   } finally {
     await booted.cleanup();
   }
@@ -114,7 +114,7 @@ test('the pointer alone never changes the theme', async () => {
   const booted = await bootApp({ globalConfig: { theme: 'light' } });
   try {
     const modal = await openSettings(booted);
-    await modal.locator('.theme-card[data-theme-id="console"]').hover();
+    await modal.locator('.theme-card[data-theme-id="dark"]').hover();
     expect((await activeTheme(booted)).id).toBe('light');
     // Including the gutter between cards, which fires no card-level event.
     await modal.locator('.theme-picker').hover({ position: { x: 2, y: 2 } });
@@ -128,8 +128,8 @@ test('closing without saving restores the committed theme', async () => {
   const booted = await bootApp({ globalConfig: { theme: 'light' } });
   try {
     const modal = await openSettings(booted);
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
-    expect((await activeTheme(booted)).id).toBe('console');
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
+    expect((await activeTheme(booted)).id).toBe('dark');
 
     // Esc with a staged edit raises the unsaved-edits gate; discard through it.
     await booted.window.keyboard.press('Escape');
@@ -148,17 +148,17 @@ test('a selection persists on Save and stays in force after the modal closes', a
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
   try {
     const modal = await openSettings(booted);
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
     await modal.locator('button.settings-save').click();
     await expect
       .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).theme)
-      .toBe('console');
+      .toBe('dark');
 
     await booted.window.keyboard.press('Escape');
     await expect(modal).toBeHidden();
     // The overlay dropped on unmount; the committed theme underneath is the one
     // just saved, so nothing visibly changes.
-    expect(await activeTheme(booted)).toEqual({ id: 'console', kind: 'dark' });
+    expect(await activeTheme(booted)).toEqual({ id: 'dark', kind: 'dark' });
   } finally {
     await booted.cleanup();
   }
@@ -171,12 +171,12 @@ test('arrow keys move the selection, the preview, and the tab stop together', as
     await modal.locator('.theme-card[data-theme-id="light"]').focus();
     await booted.window.keyboard.press('ArrowRight');
 
-    const mist = modal.locator('.theme-card[data-theme-id="mist"]');
-    await expect(mist).toBeFocused();
-    await expect(mist).toHaveAttribute('aria-checked', 'true');
-    await expect(mist).toHaveAttribute('tabindex', '0');
+    const dark = modal.locator('.theme-card[data-theme-id="dark"]');
+    await expect(dark).toBeFocused();
+    await expect(dark).toHaveAttribute('aria-checked', 'true');
+    await expect(dark).toHaveAttribute('tabindex', '0');
     await expect(modal.locator('.theme-card[tabindex="0"]')).toHaveCount(1);
-    expect((await activeTheme(booted)).id).toBe('mist');
+    expect((await activeTheme(booted)).id).toBe('dark');
   } finally {
     await booted.cleanup();
   }
@@ -190,11 +190,11 @@ test('the status-bar cycle persists its choice', async () => {
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
   try {
     await booted.window.locator('[aria-label="Cycle theme"]').click();
-    // Deterministic: the cycle order is THEME_VALUES, so light → mist. A
+    // Deterministic: the cycle order is THEME_VALUES, so light → dark. A
     // `.not.toBe('light')` here would also pass on an absent or garbage value.
     await expect
       .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).theme)
-      .toBe('mist');
+      .toBe('dark');
   } finally {
     await booted.cleanup();
   }

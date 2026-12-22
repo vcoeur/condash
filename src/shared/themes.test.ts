@@ -11,7 +11,7 @@ import type { Theme } from './themes';
 
 describe('theme registry', () => {
   it('exposes every preset id plus system, with no duplicates', () => {
-    expect(THEME_VALUES).toEqual(['system', 'light', 'mist', 'dark', 'nocturne', 'console']);
+    expect(THEME_VALUES).toEqual(['system', 'light', 'dark']);
     expect(new Set(THEME_VALUES).size).toBe(THEME_VALUES.length);
   });
 
@@ -32,7 +32,7 @@ describe('theme registry', () => {
 describe('resolveThemePreset', () => {
   it('resolves an explicit id regardless of the OS preference', () => {
     for (const systemPrefersDark of [true, false]) {
-      expect(resolveThemePreset('console', systemPrefersDark).id).toBe('console');
+      expect(resolveThemePreset('dark', systemPrefersDark).id).toBe('dark');
       expect(resolveThemePreset('light', systemPrefersDark).id).toBe('light');
     }
   });
@@ -43,15 +43,21 @@ describe('resolveThemePreset', () => {
   });
 
   // A settings.json written by a newer build (or hand-edited) must not leave
-  // the app unstyled — it degrades to the OS-following pair.
+  // the app unstyled — it degrades to the OS-following pair. This is the
+  // deprecation contract the dropped mist/nocturne/console ids ride: a saved
+  // dropped id reaches this path without any migration code.
   it('falls back to the OS pair for an unknown id', () => {
     const unknown = 'broadsheet' as Theme;
     expect(resolveThemePreset(unknown, true).id).toBe(SYSTEM_PAIR.dark);
     expect(resolveThemePreset(unknown, false).id).toBe(SYSTEM_PAIR.light);
   });
 
-  it('reports console as dark — the case a `theme === dark` check would miss', () => {
-    expect(resolveThemePreset('console', false).kind).toBe('dark');
+  it('reports the dropped console id as unknown — it resolves to the OS pair', () => {
+    // Not an unstyled crash: a saved console/mist/nocturne id degrades exactly
+    // like any hand-edited value once the registry no longer carries it.
+    const dropped = 'console' as Theme;
+    expect(resolveThemePreset(dropped, true).id).toBe(SYSTEM_PAIR.dark);
+    expect(resolveThemePreset(dropped, false).id).toBe(SYSTEM_PAIR.light);
   });
 });
 
@@ -76,9 +82,6 @@ describe('themeLabel', () => {
   it('labels system and each preset', () => {
     expect(themeLabel('system')).toBe('System');
     expect(themeLabel('light')).toBe('Paper');
-    expect(themeLabel('mist')).toBe('Mist');
     expect(themeLabel('dark')).toBe('Warm Gallery');
-    expect(themeLabel('nocturne')).toBe('Nocturne');
-    expect(themeLabel('console')).toBe('Console');
   });
 });

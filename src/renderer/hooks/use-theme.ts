@@ -88,13 +88,13 @@ export function useTheme(deps: UseThemeDeps): UseTheme {
 
   // Re-theme the JS-side consumers on every preset change — tracking the
   // *preset*, not `isDark()`. xterm reads its colours out of the computed CSS
-  // tokens (`themeFromCss` in xterm-mount.ts) and only re-reads on refresh, so a
-  // dark→dark switch (Warm Gallery ↔ Console) changes every one of those tokens
-  // while the boolean stays `true`; keying on `isDark()` let the memo swallow
-  // the change and left open terminals painting the old theme's background
-  // inside the new theme's panel. Sits here rather than in `handleThemeChange`
-  // so the preview overlay gets the same treatment as a committed change. Runs
-  // once on mount — harmless, the tokens already match.
+  // tokens (`themeFromCss` in xterm-mount.ts) and only re-reads on refresh, so
+  // a light→dark switch (or a future dark→dark preset pair) changes every one
+  // of those tokens while the boolean stays `true`; keying on `isDark()` let
+  // the memo swallow the change and left open terminals painting the old
+  // theme's background inside the new theme's panel. Sits here rather than in
+  // `handleThemeChange` so the preview overlay gets the same treatment as a
+  // committed change. Runs once on mount — harmless, the tokens already match.
   //
   // The two consumers are split by cost, and the split is load-bearing both ways:
   //
