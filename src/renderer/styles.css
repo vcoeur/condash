@@ -188,7 +188,9 @@
   /* Floating menus (dropdown + popover grade) — one elevation step above the
    * lift, tinted with the light shadow base instead of pure black. The token
    * exists because the Projects surfaces used to inline raw rgba() shadows;
-   * the value is the dark value scaled to the light ground. */
+   * the value is the dark value scaled to the light ground. Provenance:
+   * derived from the palette's shadow base (the shadow-card/-lift rgba
+   * family) — an extrapolation, not a note-04 swatch-table row. */
   --shadow-menu: 0 8px 24px rgba(32, 29, 25, 0.12), 0 2px 6px rgba(32, 29, 25, 0.08);
 
   /* Two families: Figtree for body/UI, Cormorant (upright serif) for display.
@@ -289,7 +291,9 @@
   --dark-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
   --dark-shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
   /* Floating menus (dropdown + popover grade) — the light --shadow-menu's
-   * dark sibling, one elevation step above the lift. */
+   * dark sibling, one elevation step above the lift. Provenance: derived
+   * from the palette's shadow base — an extrapolation, not a note-04
+   * swatch-table row. */
   --dark-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
   --dark-col-now: #66b97f;
   --dark-col-review: #d2b558;

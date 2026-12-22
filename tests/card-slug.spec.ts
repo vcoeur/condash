@@ -110,3 +110,66 @@ test('a long slug is clipped to one line instead of wrapping or widening the car
     await booted.cleanup();
   }
 });
+
+/**
+ * The meta line's step-progress bar keeps definite geometry.
+ *
+ * The track is an empty element (its fill child is absolutely positioned),
+ * so its content-based size is 0: a percentage width resolved against the
+ * content-sized `.step-progress-inner` and cycled to 0, and a flex basis on
+ * the track was ignored when the inner computed its own intrinsic width —
+ * the inner sized itself to text+gap while the 56px track overflowed it and
+ * the date painted on top of the bar. The CSS now gives the track a fixed
+ * width, which feeds that intrinsic calculation; this test pins the
+ * rendered result in both themes — track > 0, fill > 0, and the inner
+ * actually containing its track (the date never painting on the bar) — so
+ * the bar can never silently die again. Fixture steps are half-resolved so
+ * the fill's percentage is non-zero too — the geometry of an empty bar is
+ * the degenerate case this guards against.
+ */
+test('the card step bar renders with a definite track and fill in both themes', async () => {
+  const writeStepsFixture = async (conceptionDir: string): Promise<void> => {
+    const dir = join(conceptionDir, 'projects', '2026-04', '2026-04-28-stepper');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'README.md'),
+      `---\ndate: 2026-04-28\nkind: project\nstatus: now\n---\n\n# Steps fixture\n\n## Goal\n\nFixture for the meta line's step-progress bar.\n\n## Steps\n\n- [x] One\n- [ ] Two\n`,
+      'utf8',
+    );
+  };
+
+  for (const theme of ['dark', 'light'] as const) {
+    const booted = await bootApp({ globalConfig: { theme }, prepare: writeStepsFixture });
+    try {
+      const win = booted.window;
+      const card = win.locator('article.row', {
+        has: win.locator('.title-text', { hasText: 'Steps fixture' }),
+      });
+      await expect(card).toBeVisible();
+      const widths = await card.locator('.step-progress-inner').evaluate((inner) => {
+        const track = inner.querySelector<HTMLElement>('.progress-track')!;
+        const fill = track.querySelector<HTMLElement>('.progress-fill')!;
+        const date = inner.closest('.meta')!.querySelector<HTMLElement>('.meta-icon.date')!;
+        const trackBox = track.getBoundingClientRect();
+        return {
+          trackWidth: trackBox.width,
+          fillWidth: fill.getBoundingClientRect().width,
+          innerWidth: inner.getBoundingClientRect().width,
+          // The date's negative margin pulls its box left; the rect already
+          // reflects that, so a plain left-edge compare is exact.
+          dateLeft: date.getBoundingClientRect().left,
+          trackRight: trackBox.right,
+        };
+      });
+      expect(widths.trackWidth).toBeGreaterThan(0);
+      expect(widths.fillWidth).toBeGreaterThan(0);
+      // The inner must contain its own track: an inner that sizes to
+      // text+gap while the track overflows it lets the date paint on top
+      // of the bar (the failure mode the flex-basis attempt produced).
+      expect(widths.innerWidth).toBeGreaterThanOrEqual(widths.trackWidth);
+      expect(widths.dateLeft).toBeGreaterThanOrEqual(widths.trackRight);
+    } finally {
+      await booted.cleanup();
+    }
+  }
+});

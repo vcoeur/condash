@@ -743,8 +743,9 @@ body[data-dragging='project'] .row {
 
 /* The one meta line: hash-dot app marks · slug · branch · PR badges · warn ·
  * spacer · step bar + n/m · date (· close month on Done rows). Never wraps:
- * every item is flex-none or ellipsises, and the spacer is the only thing
- * that yields first. */
+ * the spacer yields first, then the step bar shrinks (floored at half width
+ * — see .progress-track) while the slug ellipsises; the date, the month and
+ * the count are flex-none and never move. */
 .row .meta {
   display: flex;
   align-items: center;
@@ -934,7 +935,13 @@ body[data-dragging='project'] .row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  /* Shrinkable, with an explicit floor: without one Chrome derives the
+   * inner's automatic minimum from the track's specified width (56px), so
+   * the inner never yields and narrow rows push the date and the Done
+   * month label past the card's right edge. 52px = the track's 28px floor
+   * + the 6px gap + the count — the bar shrinks to half before anything
+   * after it moves. */
+  min-width: 52px;
 }
 
 .row .step-progress-inner[data-complete='true'] {
@@ -946,7 +953,17 @@ body[data-dragging='project'] .row {
 }
 
 .row .step-progress-inner .progress-track {
-  width: clamp(56px, 12%, 96px);
+  /* A fixed width, not a percentage and not a flex basis: the track is an
+   * empty element (its fill child is absolutely positioned), so its
+   * content-based size is 0 — a % width resolves against the
+   * content-sized .step-progress-inner and cycles to 0, and a flex-basis
+   * is ignored when the inner computes its own intrinsic width (the inner
+   * sized itself to text+gap and the 56px track overflowed it, the date
+   * painting on top of the bar). A definite width feeds that intrinsic
+   * calculation. min-width floors the narrow-row shrink: the bar yields
+   * under pressure but never toward the 0 the clamp bug died at. */
+  width: 56px;
+  min-width: 28px;
   height: 5px;
   border-radius: 2px;
   background: var(--bg-subtle);
@@ -966,6 +983,9 @@ body[data-dragging='project'] .row {
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xs);
   color: var(--text-muted);
+  /* The count is the last thing the inner gives up — the bar shrinks
+   * before the numbers do. */
+  flex-shrink: 0;
 }
 
 /* Verbatim step list (also the preview modal's steps — the modal imports this
@@ -1220,21 +1240,18 @@ body[data-dragging='project'] .row {
   font-weight: 700;
 }
 
-/* Whole-card highlight for the active-tab relation. A card linked to the
- * FOCUSED terminal tab keeps the strong fold accent above and adds a
- * prominent whole-card treatment: an accent-tinted background and an accent
- * ring around the whole card (an inset box-shadow, so it reads past the
- * status edge and the hairlines). Deliberately distinct from every other
- * surface signal: the keyboard focus ring is an OUTER outline while this
- * ring is INNER, and the star is a glyph, never a surface wash. The tint
- * rides the theme tokens, so it resolves in both presets. */
+/* Whole-card signal for the active-tab relation. Note 05's shared decision
+ * ("the linked-active whole-card ring reduces to a plain accent state in
+ * every direction") collapses the earlier double treatment — accent-tinted
+ * background + 2px inset ring — to ONE plain accent state: a 1px accent
+ * hairline inset around the card, background left neutral (hover keeps the
+ * shared .row:hover wash). The fold's underline + count pill above carry the
+ * strong accent; this keeps the linked card readable as linked without
+ * stacking two treatments. A box-shadow, not an outline, so the keyboard
+ * focus ring — itself an accent outline — can land on the same card without
+ * either clobbering the other. */
 .row.linked-active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-.row.linked-active:hover {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* The Link button in the title-actions cluster: a quiet text action that
