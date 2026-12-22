@@ -654,9 +654,11 @@ export function Card(props: {
 
       {/* Row 2 — the one meta line, never wrapping: hash-dot app marks, the
           dated slug, the work branch, then — right-aligned — the step bar +
-          n/m and the last-activity date. Everything ellipsises or stays
-          flex-none; nothing spills to a second line. The status is the card's
-          3px left edge (note 05 Direction 2), so it is not repeated here. */}
+          n/m and the last-activity date. It collapses in the order the CSS
+          contract states (slug/branch ellipsis, then clipped app marks, then
+          the bar's floors); nothing spills to a second line or past the
+          card. The status is the card's 3px left edge (note 05 Direction 2),
+          so it is not repeated here. */}
       <div class="meta">
         <Show when={props.item.apps.length > 0}>
           <span class="meta-apps" title={props.item.apps.join(', ')}>
