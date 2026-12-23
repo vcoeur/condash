@@ -509,10 +509,8 @@ button:hover {
   height: 100%;
 }
 
-/* Workspace — flex row holding the left activity rail, the center stack
- * (top band + TerminalPane + bottom strip), and the right activity rail.
- * Activity rails host the persistent view toggles; the center hosts the
- * actual content. */
+/* Workspace — flex row between the top bar and the terminal strip: the center
+ * holds the panes, the activity rail sits on its right edge. */
 .workspace {
   flex: 1;
   display: flex;

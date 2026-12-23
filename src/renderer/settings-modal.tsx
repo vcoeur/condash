@@ -107,6 +107,8 @@ export function SettingsModal(props: {
    *  push-to-talk chord follows the setting without a reload. Verbatim:
    *  undefined → default chord, '' → disabled. */
   onChangeVoicePptShortcut?: (next: string | undefined) => void;
+  /** Fired once the modal is gone, so focus can go back to its opener. */
+  onFocusReturn: () => void;
   onClose: () => void;
 }) {
   // Conception read path: `.condash/settings.json` (canonical) or a legacy
@@ -245,7 +247,10 @@ export function SettingsModal(props: {
     // Focus the Back button on open so Tab order starts inside the modal.
     queueMicrotask(() => backButtonRef?.focus());
   });
-  onCleanup(() => document.removeEventListener('keydown', handleKeydown, true));
+  onCleanup(() => {
+    document.removeEventListener('keydown', handleKeydown, true);
+    props.onFocusReturn();
+  });
 
   // Saved-at indicator timer — shared by both writers so we only ever have one
   // pending clear in-flight, and closing the modal mid-grace doesn't fire

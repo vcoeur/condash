@@ -9,7 +9,7 @@ description: Save reusable, parameterized agent prompts as tasks, fill their mar
 
 A **task** is a reusable, parameterized agent prompt: a name, a referenced [agent](agent-clis-and-models.md), and a markdown prompt that carries fillable `{markers}`. You fill the markers in a form, click **Run**, and condash spawns the agent in a fresh terminal tab and submits the filled prompt.
 
-> **Current route.** Click **Automations** beside Settings in the top bar to open its full-window overlay. There is no Automations rail item or native View command, and opening it does not change the persisted working pane. Storage under `tasks/` is unchanged.
+> **Current route.** Click **Automations** in the right bar, just below the divider, to open its full-window overlay. There is no native View command, and opening it does not change the persisted working pane. Storage under `tasks/` is unchanged.
 
 **Back** or `Esc` returns to your working pane. Nested confirmations close before the editor; dirty editor or run fields require **Discard** or **Keep editing** on incidental dismissal, overlay replacement, or conception switching. The editor's explicit **Cancel** still cancels directly when idle. During Save/Delete, editing and Cancel are disabled; dismissal or conception switching waits for the task definition and schedule/run configuration to finish together. Utility launchers are disabled throughout a conception switch, until main IPC and the displayed path agree. Closing the overlay stops its roster subscription and running-log tails, not the main-owned scheduler; reopening seeds a fresh roster.
 
@@ -75,7 +75,7 @@ Only the tabs that actually exist are injected — no prior titles, no closed ta
 
 A task card carries a single **Run…** button — clicking it opens the **run popup**:
 
-1. Click **Automations** in the top bar and click **Run…** on a task card.
+1. Click **Automations** in the right bar and click **Run…** on a task card.
 2. At the top, the **Agent** select defaults to the task's stored agent — leave it, or switch it to run this one time with a different agent (only prompt-seedable agents are selectable). The **Run** button sits beside it.
 3. Fill the markers below — pick an app / project where prompted, edit the text fields (prefilled from defaults).
 4. A **Run mode** select and a **Keep out of logs** checkbox sit beside the agent picker, each prefilled from the task's default (below). Run mode switches this one run between **Interactive (`--prompt`)** and **One-shot (`--run`)** (disabled for an opaque agent). When *Keep out of logs* is ticked, this run's console log is routed to `.condash/manual/<slug>/` instead of the normal session logs — the tab is still visible.
@@ -127,5 +127,5 @@ Both stores — `.condash/scheduled/<slug>/` and `.condash/manual/<slug>/` — a
 - **[Agent CLIs and model providers](agent-clis-and-models.md)** — define the agents a task references, including the `promptFlags` a task needs.
 - **[The Logs pane](logs-pane.md)** — where the Task-runs store is browsed.
 - **[Retired Deliverables pane](deliverables-pane.md)** — historical description of the removed aggregate; item-level deliverables remain available from project previews.
-- **[Terminal diagnostics](performance-pane.md)** — performance readings from the top-bar **Diagnostics** overlay.
+- **[Terminal diagnostics](performance-pane.md)** — performance readings from the **Diagnostics** overlay.
 - **[The embedded terminal](terminal.md)** — where a running task's agent tab opens.

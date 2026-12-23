@@ -64,7 +64,7 @@ export function DashboardSection(props: DashboardSectionProps): JSX.Element {
         <>
           <p class="settings-hint">
             Periodically summarize what your terminal tabs are doing, surfaced as live tab titles, a
-            hover popover, and the Dashboard handle next to Terminal. Off by default.
+            hover popover, and the Dashboard tab in the terminal strip. Off by default.
           </p>
           <p class="settings-hint">
             <strong>Privacy:</strong> when enabled, recent terminal output is sent to the configured

@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { Agent, TermDeath } from '@shared/types';
 import { isAbnormalDeath } from '@shared/term-death-shape';
-import { RefreshIcon } from '../icons';
+import { RefreshIcon, TerminalIcon } from '../icons';
 import { createDropdownMenu } from '../dropdown-menu';
 import { SpawnDropdown } from './column-parts/spawn-dropdown';
 import { VoiceControls } from './column-parts/voice-controls';
@@ -89,10 +89,11 @@ export interface TerminalColumnProps {
   /** Configured agents (the `agents` settings list). One menu item each, in
    *  config order, alongside the "New shell" option. */
   agents: readonly Agent[];
-  /** True when the surrounding pane is currently visible. Together with
-   *  `dashboardActive` it drives the active state of the in-strip Dashboard
-   *  pseudo-tab. */
+  /** True when the surrounding pane is currently visible. Drives the Terminal
+   *  button and, together with `dashboardActive`, the Dashboard pseudo-tab. */
   paneOpen: boolean;
+  onTogglePane: () => void;
+  toggleDisabled: boolean;
   dnd: DragDropController;
   /** Refs for the xterm host (one per column; the parent stashes them so
    *  it can re-parent xterm elements on column moves). */
@@ -175,6 +176,21 @@ export function TerminalColumn(props: TerminalColumnProps) {
   return (
     <div class="terminal-column" classList={{ active: props.isActiveColumn }}>
       <div class="terminal-header">
+        {/* Outside `.terminal-tabs`, so no number of tabs can push it away. */}
+        <Show when={props.col === 'left'}>
+          <button
+            type="button"
+            class="nav-toggle"
+            classList={{ active: props.paneOpen }}
+            aria-pressed={props.paneOpen}
+            aria-label="Terminal"
+            title="Terminal"
+            disabled={props.toggleDisabled}
+            onClick={() => props.onTogglePane()}
+          >
+            <TerminalIcon />
+          </button>
+        </Show>
         <div
           class="terminal-tabs"
           classList={{

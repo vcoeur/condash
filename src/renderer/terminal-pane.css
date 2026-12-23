@@ -10,7 +10,7 @@
 }
 
 /* Closed state — the body collapses but the tab strip stays visible
- * (carrying the persistent Terminal handle, the spawn buttons, and
+ * (carrying the persistent Terminal button, the spawn buttons, and
  * the live tabs). The whole pane shrinks to the strip's natural
  * height (~32px), so the strip behaves as a permanent bottom bar
  * with the same component as when the pane is expanded. */
@@ -22,9 +22,9 @@
 }
 
 /* Dashboard body — shown in the bottom band in place of the terminal columns
- * when the Dashboard handle is active. The columns stay mounted (their xterm
+ * when the Dashboard tab is active. The columns stay mounted (their xterm
  * hosts are hidden) so terminals survive the switch; the tab strips stay
- * visible above, carrying the Terminal / Dashboard handles. */
+ * visible above, carrying the Terminal button and the Dashboard tab. */
 .terminal-pane.dashboard-active .terminal-host,
 .terminal-pane.diagnostics-active .terminal-host {
   display: none;
@@ -54,13 +54,6 @@
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-/* "Terminal" pill — sits inline at the left of the tab strip, in the
- * left column only. Acts as the persistent toggle for the pane: when
- * the pane is closed, the strip is the only thing visible at the
- * bottom of the window and clicking the pill expands the body; when
- * open, clicking the pill collapses the body. Active styling marks
- * the pill while the body is showing. Matches the Projects / Code /
- * Knowledge activity-rail items in shape. */
 .terminal-columns {
   flex: 1;
   display: grid;

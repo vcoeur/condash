@@ -31,11 +31,10 @@ async function bandBox(booted: BootedApp): Promise<{ x: number; width: number }>
  * Where the handle sits *within the band*, 0–1.
  *
  * Must subtract the band's own left edge: the splitter's `x` is viewport-
- * absolute, so dividing it by the band width folds in ~73px of fixed left chrome
- * (activity rail + workspace padding). That offset does not scale with the
- * viewport, so it lands differently at each width — it showed up as a ~0.047
- * drift on a splitter that was in fact exactly proportional, consuming almost
- * the whole tolerance below and leaving the assertion unable to see real drift.
+ * absolute, so dividing it by the band width folds in the fixed chrome on the
+ * band's left. That offset does not scale with the viewport, so it lands
+ * differently at each width and reads as drift on a splitter that is in fact
+ * exactly proportional.
  */
 async function splitFraction(booted: BootedApp): Promise<number> {
   const [splitter, band] = await Promise.all([splitterBox(booted), bandBox(booted)]);

@@ -399,7 +399,7 @@ export function ModalHost(props: ModalHostProps) {
                   kind === 'automations' ? 'Automations' : kind === 'logs' ? 'Logs' : 'Diagnostics'
                 }
                 childOpen={surfaceChildOpen}
-                onFocusReturn={props.requestFocusReturn}
+                onFocusReturn={() => props.requestFocusReturn(kind)}
                 onClose={() => props.setActiveModal(null)}
               >
                 <Show when={kind === 'automations'}>
@@ -450,6 +450,7 @@ export function ModalHost(props: ModalHostProps) {
           onChangeUiFonts={handleUiFontsChange}
           onChangeVoiceEnabled={onChangeVoiceEnabled}
           onChangeVoicePptShortcut={onChangeVoicePptShortcut}
+          onFocusReturn={() => props.requestFocusReturn('settings')}
           onClose={() => setSettingsOpen(false)}
         />
       </Show>

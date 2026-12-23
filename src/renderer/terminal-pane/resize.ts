@@ -1,15 +1,13 @@
 import type { Setter } from 'solid-js';
-import {
-  MAX_PANE_HEIGHT_VH,
-  MAX_SPLIT_RATIO,
-  MIN_PANE_HEIGHT,
-  MIN_SPLIT_RATIO,
-  writeLayout,
-} from './persistence';
+import { clampPaneHeight, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, writeLayout } from './persistence';
 
 export interface ResizeDeps {
+  /** The user's chosen height, the one that is persisted. */
+  savedPaneHeight: () => number;
+  setSavedPaneHeight: Setter<number>;
+  /** The chosen height capped to the current window. */
   paneHeight: () => number;
-  setPaneHeight: Setter<number>;
+  setWindowHeight: Setter<number>;
   splitRatio: () => number;
   setSplitRatio: Setter<number>;
   /** Re-fit every live terminal to its host — called on every drag tick so the
@@ -53,7 +51,7 @@ export function createResizeHandlers(deps: ResizeDeps): {
   };
 
   const persist = (): void => {
-    writeLayout({ paneHeight: deps.paneHeight(), splitRatio: deps.splitRatio() });
+    writeLayout({ paneHeight: deps.savedPaneHeight(), splitRatio: deps.splitRatio() });
   };
 
   const startSplitterDrag = (startEvent: MouseEvent, container: HTMLElement): void => {
@@ -83,11 +81,12 @@ export function createResizeHandlers(deps: ResizeDeps): {
     startEvent.preventDefault();
     const startY = startEvent.clientY;
     const startHeight = deps.paneHeight();
-    const maxHeight = Math.floor(window.innerHeight * MAX_PANE_HEIGHT_VH);
     const onMove = (e: MouseEvent) => {
       const delta = startY - e.clientY;
-      const next = Math.max(MIN_PANE_HEIGHT, Math.min(maxHeight, startHeight + delta));
-      deps.setPaneHeight(next);
+      const next = clampPaneHeight(startHeight + delta, window.innerHeight);
+      // No visible change: keep a saved height the window is currently capping.
+      if (next === deps.paneHeight()) return;
+      deps.setSavedPaneHeight(next);
       scheduleRefit();
     };
     const onUp = () => {
@@ -102,5 +101,11 @@ export function createResizeHandlers(deps: ResizeDeps): {
     window.addEventListener('mouseup', onUp);
   };
 
-  return { startSplitterDrag, startHeightDrag, onWindowResize: refit };
+  // The height is applied to the DOM first, so one refit measures the final host.
+  const onWindowResize = (): void => {
+    deps.setWindowHeight(window.innerHeight);
+    refit();
+  };
+
+  return { startSplitterDrag, startHeightDrag, onWindowResize };
 }

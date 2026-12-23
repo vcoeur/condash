@@ -391,9 +391,9 @@ async function boot(theme: Theme): Promise<Booted> {
       }`,
     })
     .catch(() => undefined);
-  // Wait for the activity rail so we know the renderer mounted. The rail
-  // is always rendered (it hosts the Projects item), so it's a stable
-  // mount landmark independent of whether a conception path is loaded.
+  // Wait for the activity rail so we know the renderer mounted. It is always
+  // rendered, so it's a stable mount landmark independent of whether a
+  // conception path is loaded.
   await page.locator('.rail').first().waitFor({ state: 'visible', timeout: 15_000 });
   // Opt into the test-only xterm registry (`xterm-mount.ts`) before any terminal
   // mounts, so `readTerminalText()` can read the shell's output for the terminal
@@ -792,16 +792,15 @@ async function captureForTheme(theme: Theme): Promise<void> {
     });
     await shoot(page, theme, 'dashboard-overview');
 
-    // 2. activity-rail — a narrow clip of the rail itself. It is the app's
-    //    primary navigation and the one element both shortcut pages need to
-    //    show; a full-window shot renders it 52px wide and unreadable. Clipped
+    // 2. activity-rail — a narrow clip of the right bar. A full-window shot
+    //    renders it 48px wide and unreadable. Clipped
     //    to the icon block, not the rail's full height — the rest is
     //    empty and would render the strip unreadably thin in a docs column.
     {
       await requireContent(page, 'activity-rail', {
         root: '.rail',
         items: '.rail-item',
-        minItems: 6,
+        minItems: 8,
       });
       const rail = await page.locator('.rail').first().boundingBox();
       const lastItem = await page.locator('.rail-item').last().boundingBox();

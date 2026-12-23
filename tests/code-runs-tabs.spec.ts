@@ -293,7 +293,7 @@ for (const theme of ['light', 'dark']) {
         })
         .toBe(false);
 
-      // The root owns selection, not the CodeView instance destroyed by these rail actions.
+      // The root owns selection, not the CodeView instance destroyed by these right-bar actions.
       const rail = page.getByRole('complementary', { name: 'Activity rail' });
       await rail.getByRole('button', { name: 'Code (Ctrl+Shift+C)', exact: true }).click();
       await expect(page.locator('.repos-pane')).toHaveCount(0);
