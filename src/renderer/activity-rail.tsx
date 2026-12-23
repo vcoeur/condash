@@ -8,32 +8,28 @@ import {
   KnowledgeIcon,
   LogsIcon,
   ResourcesIcon,
-  SettingsIcon,
   SkillsIcon,
 } from './icons';
 
-export type UtilityWindow = 'automations' | 'logs' | 'diagnostics' | 'settings';
-
-interface RailItemDef<Key> {
-  key: Key;
+interface RailItemDef {
+  key: WorkingSurface;
   label: string;
   icon: () => JSX.Element;
 }
 
-/** Toggles: each shows or hides its pane in the working slot. */
-const PANE_ITEMS: RailItemDef<WorkingSurface>[] = [
+/** What the conception holds. */
+const CONTENT_ITEMS: RailItemDef[] = [
   { key: 'code', label: 'Code (Ctrl+Shift+C)', icon: CodeIcon },
   { key: 'knowledge', label: 'Knowledge', icon: KnowledgeIcon },
   { key: 'resources', label: 'Resources', icon: ResourcesIcon },
   { key: 'skills', label: 'Skills', icon: SkillsIcon },
 ];
 
-/** Launchers: each opens a full window, so none carries a pressed state. */
-const WINDOW_ITEMS: RailItemDef<UtilityWindow>[] = [
+/** What runs on it, and what those runs leave behind. */
+const ACTIVITY_ITEMS: RailItemDef[] = [
   { key: 'automations', label: 'Automations', icon: AutomationsIcon },
   { key: 'logs', label: 'Logs', icon: LogsIcon },
   { key: 'diagnostics', label: 'Diagnostics', icon: DiagnosticsIcon },
-  { key: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
 
 /** Pixels between a button and its tooltip. */
@@ -49,14 +45,12 @@ export interface ActivityRailProps {
   /** The surface currently filling the working pane. */
   workingSurface: WorkingSurface | 'none';
   disabled: boolean;
-  windowsDisabled: boolean;
+  /** A pane or conception change is waiting: clicks do nothing until it ends. */
+  busy: boolean;
   onToggleWorking: (next: WorkingSurface) => void;
-  /** `opener` is the clicked button, where focus returns on close. */
-  onOpenWindow: (next: UtilityWindow, opener: HTMLElement) => void;
-  registerWindowButton: (key: UtilityWindow, button: HTMLElement) => void;
 }
 
-/** The bar on the right edge: working-pane toggles, then window launchers. */
+/** The bar on the right edge: one toggle per surface of the working pane. */
 export function ActivityRail(props: ActivityRailProps) {
   let rail!: HTMLElement;
   let tooltipOwner: HTMLElement | null = null;
@@ -80,6 +74,23 @@ export function ActivityRail(props: ActivityRailProps) {
   const followOwner = (): void => showTooltip(tooltipOwner);
   const itemOf = (event: Event): HTMLElement | null =>
     (event.target as Element).closest<HTMLElement>('.rail-item');
+
+  const renderItem = (item: RailItemDef): JSX.Element => (
+    <button
+      type="button"
+      class="rail-item"
+      classList={{ active: props.workingSurface === item.key }}
+      aria-pressed={props.workingSurface === item.key}
+      aria-label={item.label}
+      title={item.label}
+      disabled={props.disabled}
+      // Not `disabled`: that would take the focus off the button just used.
+      aria-disabled={props.busy}
+      onClick={() => props.onToggleWorking(item.key)}
+    >
+      <item.icon />
+    </button>
+  );
 
   onMount(() => {
     const resizeObserver = new ResizeObserver(followOwner);
@@ -105,38 +116,9 @@ export function ActivityRail(props: ActivityRailProps) {
       onFocusOut={() => showTooltip(null)}
       onScroll={followOwner}
     >
-      <For each={PANE_ITEMS}>
-        {(item) => (
-          <button
-            type="button"
-            class="rail-item"
-            classList={{ active: props.workingSurface === item.key }}
-            aria-pressed={props.workingSurface === item.key}
-            aria-label={item.label}
-            title={item.label}
-            disabled={props.disabled}
-            onClick={() => props.onToggleWorking(item.key)}
-          >
-            <item.icon />
-          </button>
-        )}
-      </For>
+      <For each={CONTENT_ITEMS}>{renderItem}</For>
       <div class="rail-divider" />
-      <For each={WINDOW_ITEMS}>
-        {(item) => (
-          <button
-            ref={(button) => props.registerWindowButton(item.key, button)}
-            type="button"
-            class="rail-item"
-            aria-label={item.label}
-            title={item.label}
-            disabled={props.windowsDisabled}
-            onClick={(event) => props.onOpenWindow(item.key, event.currentTarget)}
-          >
-            <item.icon />
-          </button>
-        )}
-      </For>
+      <For each={ACTIVITY_ITEMS}>{renderItem}</For>
       <Show when={tooltip()}>
         {(current) => (
           <Portal>

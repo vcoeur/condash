@@ -287,6 +287,16 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
   };
 
+  /** What a dialog that hid the band gave the focus back to as it closed. The
+   *  band's return refocuses and repaints the terminal over several frames:
+   *  none of that may take the focus from there. */
+  let returnedFocus: Element | null = null;
+  const focusTerm = (term: XtermHandle['term']): void => {
+    if (returnedFocus && document.activeElement === returnedFocus) return;
+    returnedFocus = null;
+    term.focus();
+  };
+
   /** Focus + fit the active DOM Terminal, if one exists. */
   const focusActiveDom = (): void => {
     const id = activeIdIn(activeColumn());
@@ -297,7 +307,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       // retries until the host is laid out, so a tab shown before its flex box
       // settles still fills the host rather than stranding at 80×24.
       fitWhenReady(id);
-      handle.term.focus();
+      focusTerm(handle.term);
     }
   };
 
@@ -1022,6 +1032,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     void activeIds();
     void activeColumn();
     void isSplit();
+    returnedFocus = null;
     queueMicrotask(focusActive);
   });
   createEffect(() => {
@@ -1075,6 +1086,7 @@ export function createTerminalController(props: TerminalPaneProps) {
   // This also covers reopening a closed pane (`props.open` false → true), whose
   // hosts are hidden by the same CSS.
   let bandWasVisible = false;
+  let bandWasMasked = false;
   createEffect(() => {
     const visible = props.open && props.bottomView === 'terminal';
     // The repaint below is gated on an actual hidden→visible transition, NOT on
@@ -1085,8 +1097,21 @@ export function createTerminalController(props: TerminalPaneProps) {
     // round-trip through a live agent TUI on unrelated UI events.
     const cameIntoView = visible && !bandWasVisible;
     bandWasVisible = visible;
-    if (!visible) return;
+    const dialogClosed = cameIntoView && bandWasMasked;
+    bandWasMasked = props.masked;
+    if (!visible) {
+      returnedFocus = null;
+      return;
+    }
     queueMicrotask(() => {
+      const focused = document.activeElement;
+      // Focus inside a dialog means none closed: the user asked for the terminal over it.
+      if (
+        dialogClosed &&
+        focused !== document.body &&
+        !focused?.closest('.terminal-pane, [aria-modal="true"]')
+      )
+        returnedFocus = focused;
       // The hosts were CSS-hidden while the Dashboard body showed, so the
       // just-restored host may still read 0×0 this microtask — fitWhenReady
       // retries until it is laid out rather than one-shot no-opping on it. This
@@ -1309,7 +1334,7 @@ export function createTerminalController(props: TerminalPaneProps) {
           // `tooShort`: a ≤1-row terminal can't lose a row.
           // `frameExact`: the grid already IS the pty's screen; nudging it would
           // only shear its bottom row (automatic repaints only).
-          live.term.focus();
+          focusTerm(live.term);
           markSettled();
           return;
         }
@@ -1380,7 +1405,7 @@ export function createTerminalController(props: TerminalPaneProps) {
             markSettled();
           }, 150);
           try {
-            live.term.focus();
+            focusTerm(live.term);
           } catch {
             /* term disposed */
           }

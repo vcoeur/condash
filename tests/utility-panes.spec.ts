@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,7 @@ async function probeIpc(
   await app.evaluate(
     ({ ipcMain }, { channels, held }) => {
       const state: Probe = { calls: {}, held: new Set(held), release: {} };
-      (globalThis as unknown as { overlayProbe: Probe }).overlayProbe = state;
+      (globalThis as unknown as { ipcProbe: Probe }).ipcProbe = state;
       const handlers = (
         ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> }
       )._invokeHandlers;
@@ -56,16 +56,14 @@ async function probeIpc(
 
 async function calls(app: ElectronApplication, channel: string): Promise<unknown[][]> {
   return app.evaluate(
-    (_, channel) =>
-      (globalThis as unknown as { overlayProbe: Probe }).overlayProbe.calls[channel] ?? [],
+    (_, channel) => (globalThis as unknown as { ipcProbe: Probe }).ipcProbe.calls[channel] ?? [],
     channel,
   );
 }
 
 async function release(app: ElectronApplication, channel: string): Promise<void> {
   await app.evaluate(
-    (_, channel) =>
-      (globalThis as unknown as { overlayProbe: Probe }).overlayProbe.release[channel]?.(),
+    (_, channel) => (globalThis as unknown as { ipcProbe: Probe }).ipcProbe.release[channel]?.(),
     channel,
   );
 }
@@ -109,7 +107,7 @@ async function seedLogs(root: string, label: string): Promise<string> {
 }
 
 async function secondTree(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'condash-overlay-second-'));
+  const root = await mkdtemp(join(tmpdir(), 'condash-panes-second-'));
   await mkdir(join(root, '.condash'), { recursive: true });
   await writeFile(join(root, '.condash', 'settings.json'), '{}');
   await mkdir(join(root, 'projects', '2026-10', '2026-10-02-second'), { recursive: true });
@@ -122,93 +120,292 @@ async function secondTree(): Promise<string> {
   return root;
 }
 
-test('full-window utility overlays preserve drafts, close children first and restore focus', async () => {
+const FIXTURE_AGENT = {
+  id: 'fixture',
+  label: 'Fixture',
+  command: '/bin/echo',
+  promptFlags: true,
+};
+
+/** A bar button, activated from script: an open dialog covers the bar itself. */
+async function activate(page: Page, name: string): Promise<void> {
+  await page
+    .getByRole('button', { name, exact: true })
+    .evaluate((button: HTMLButtonElement) => button.click());
+}
+
+function railButton(page: Page, name: string): Locator {
+  return page.locator('.rail').getByRole('button', { name, exact: true });
+}
+
+async function focusIsInside(locator: Locator): Promise<boolean> {
+  return locator.evaluate((element) => element.contains(document.activeElement));
+}
+
+test('every right-bar button shows its pane next to Projects and hides it again', async () => {
+  const booted = await bootApp({
+    prepare: seedTask,
+    globalConfig: { layout: { terminal: true }, agents: [FIXTURE_AGENT] },
+  });
+  const { window } = booted;
+  try {
+    const band = (await window.locator('.top-band').boundingBox())!;
+    for (const [label, content] of [
+      ['Automations', '.tasks-pane'],
+      ['Logs', '.logs-pane'],
+      ['Diagnostics', '.perf-view'],
+    ]) {
+      const button = railButton(window, label);
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await expect(window.locator('.rail-item[aria-pressed="true"]')).toHaveCount(1);
+      await expect(window.locator(`.pane-working ${content}`)).toBeVisible();
+      await expect(window.locator('.pane-projects')).toBeVisible();
+      await expect(window.locator('.top-band-splitter')).toBeVisible();
+      await expect(window.locator('.terminal-pane')).not.toHaveClass(/closed/);
+      const pane = (await window.locator('.pane-working').boundingBox())!;
+      expect(pane.height).toBe(band.height);
+      expect(pane.x + pane.width).toBe(band.x + band.width);
+      // Escape belongs to dialogs: a pane stays, as Code does.
+      await window.keyboard.press('Escape');
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      await expect(window.locator('.pane-working')).toHaveCount(0);
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('unsaved automation edits survive every way out of the pane until discarded', async () => {
+  test.setTimeout(60_000);
   const booted = await bootApp({
     prepare: async (root) => {
       await seedTask(root);
-      await seedLogs(root, 'narrow-fixture');
+      await seedLogs(root, 'guarded');
     },
-    globalConfig: {
-      agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo', promptFlags: true }],
-    },
+    globalConfig: { agents: [FIXTURE_AGENT], terminal: { logging: { retentionDays: 0 } } },
   });
   const { window, app } = booted;
   try {
-    await window.setViewportSize({ width: 760, height: 650 });
-    await mkdir('tests/screenshots-out/overlays', { recursive: true });
-    for (const label of ['Automations', 'Logs', 'Diagnostics', 'Settings']) {
-      await expect(window.getByRole('button', { name: label, exact: true })).toBeInViewport();
-    }
-    await window.screenshot({ path: 'tests/screenshots-out/overlays/narrow-header.png' });
-    const launch = window.getByRole('button', { name: 'Automations', exact: true });
-    await launch.click();
-    const parent = window.locator('.surface-overlay');
-    expect(await parent.boundingBox()).toMatchObject({ x: 0, y: 0, width: 760, height: 650 });
+    const prompt = window.getByRole('alertdialog', { name: 'Discard automation edits?' });
+    const keepEditing = prompt.getByRole('button', { name: 'Keep editing', exact: true });
+    const settings = window.locator('.settings-modal');
+    await railButton(window, 'Automations').click();
     await window.locator('.tasks-row').click();
-    await window.locator('.tasks-editor-delete').click();
-    await window.keyboard.press('Tab');
-    expect(
-      await window.getByRole('alertdialog').evaluate((el) => el.contains(document.activeElement)),
-    ).toBe(true);
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.confirm-modal')).toHaveCount(0);
-    await expect(window.locator('.tasks-editor-modal')).toBeVisible();
-    await expect(parent).toBeVisible();
     const name = window.locator('.tasks-editor input[type="text"]').first();
     await name.fill('Unsaved edit');
-    await window.keyboard.press('Escape');
-    await expect(window.getByRole('alertdialog')).toContainText('Discard automation edits?');
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.confirm-modal')).toHaveCount(0);
-    await expect(name).toHaveValue('Unsaved edit');
-    await window.locator('.surface-back').evaluate((el: HTMLButtonElement) => el.click());
-    await expect(window.getByRole('alertdialog')).toBeVisible();
-    await window.getByRole('button', { name: 'Keep editing', exact: true }).click();
-    await expect(name).toHaveValue('Unsaved edit');
+
+    const openLogFromSearch = async (): Promise<void> => {
+      await sendMenu(app, 'search');
+      await window.locator('.search-modal-input').fill('searchable');
+      await window.getByRole('radio', { name: 'Logs' }).click();
+      await window.locator('.search-row').first().click();
+    };
+    const departures: Record<string, () => Promise<void>> = {
+      'its own button': () => activate(window, 'Automations'),
+      'another button': () => activate(window, 'Logs'),
+      'the View menu': () => sendMenu(app, 'show-knowledge'),
+      'a log found by search': openLogFromSearch,
+      quitting: () => sendMenu(app, 'request-quit'),
+    };
+    for (const [departure, leave] of Object.entries(departures)) {
+      await leave();
+      await expect(prompt, departure).toBeVisible();
+      await keepEditing.click();
+      await expect(prompt).toHaveCount(0);
+      await expect(name, departure).toHaveValue('Unsaved edit');
+      await expect(railButton(window, 'Automations')).toHaveAttribute('aria-pressed', 'true');
+    }
+
+    // Settings only covers the editor; the prompt still shows above it.
     await sendMenu(app, 'open-settings');
-    await expect(window.getByRole('alertdialog')).toBeVisible();
-    await window.getByRole('button', { name: 'Keep editing', exact: true }).click();
-    await expect(window.locator('.settings-modal')).toHaveCount(0);
-    await window.screenshot({ path: 'tests/screenshots-out/overlays/narrow-editor.png' });
-    // A genuine backdrop click requires the same discard decision as Escape.
-    await window
-      .locator('.tasks-editor-modal')
-      .locator('..')
-      .click({ position: { x: 3, y: 3 } });
-    await window.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(settings).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+    await sendMenu(app, 'show-code');
+    await keepEditing.click();
+    await window.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await expect(name).toHaveValue('Unsaved edit');
+
+    // Discarding goes through with the change that asked.
+    await openLogFromSearch();
+    await prompt.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(window.locator('.logs-modal')).toBeVisible();
+    await expect(railButton(window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
+    await window.keyboard.press('Escape');
+
+    // The refused request above was not kept for later.
+    await railButton(window, 'Automations').click();
     await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
-    await expect(parent).toBeVisible();
-    await window.locator('.tasks-run').click();
-    await window.locator('.tasks-fill-scroll input').fill('typed run fields');
-    await window.keyboard.press('Escape');
-    await expect(window.getByRole('alertdialog')).toBeVisible();
-    await window.screenshot({ path: 'tests/screenshots-out/overlays/narrow-discard.png' });
-    await window.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(window.locator('.tasks-fill-modal')).toHaveCount(0);
-    await window.keyboard.press('Escape');
-    await expect(parent).toHaveCount(0);
-    await expect(launch).toBeFocused();
-    for (const label of ['Logs', 'Diagnostics']) {
-      const button = window.getByRole('button', { name: label, exact: true });
-      await button.click();
-      await expect(parent).toHaveCount(1);
-      await window.keyboard.press('Shift+Tab');
-      expect(await parent.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-      await window.screenshot({
-        path: `tests/screenshots-out/overlays/narrow-${label.toLowerCase()}.png`,
-      });
-      if (label === 'Logs') {
-        await window.locator('.logs-session-card').first().click();
-        await expect(window.locator('.logs-line')).toContainText([
-          'narrow-fixture searchable transcript',
-        ]);
-        await window.screenshot({ path: 'tests/screenshots-out/overlays/narrow-log-viewer.png' });
-        await window.keyboard.press('Escape');
-        await expect(parent).toBeVisible();
+    await railButton(window, 'Logs').click();
+    await expect(window.locator('.logs-session-card').first()).toBeVisible();
+    await expect(window.locator('.logs-modal')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('dialogs of a pane take focus, keep Tab inside, close child first and give focus back', async () => {
+  test.setTimeout(90_000);
+  const booted = await bootApp({
+    prepare: async (root) => {
+      await seedTask(root);
+      await seedLogs(root, 'keyboard');
+    },
+    globalConfig: {
+      agents: [FIXTURE_AGENT],
+      layout: { terminal: true },
+      terminal: { logging: { retentionDays: 0 } },
+    },
+  });
+  const { window } = booted;
+  try {
+    // A live terminal asks for the focus each time a dialog stops hiding it.
+    await window.evaluate(
+      (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'sleep 120' }),
+      booted.conceptionDir,
+    );
+    await expect(window.locator('.terminal-pane .xterm')).toBeVisible();
+    const terminal = window.locator('.terminal-pane');
+    const settleFocus = (): Promise<void> => window.waitForTimeout(700);
+    const tabStaysInside = async (dialog: Locator): Promise<void> => {
+      for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab']) {
+        await window.keyboard.press(key);
+        expect(await focusIsInside(dialog)).toBe(true);
       }
-      await window.keyboard.press('Escape');
-      await expect(parent).toHaveCount(0);
-      await expect(button).toBeFocused();
+    };
+
+    await railButton(window, 'Automations').click();
+    const card = window.locator('.tasks-row');
+    const editor = window.locator('.tasks-editor-modal');
+    const confirm = window.getByRole('alertdialog');
+    await card.focus();
+    await window.keyboard.press('Enter');
+    await expect(editor).toBeVisible();
+    await expect(terminal).toHaveClass(/closed/);
+    expect(await focusIsInside(editor)).toBe(true);
+    await tabStaysInside(editor);
+
+    const remove = window.locator('.tasks-editor-delete');
+    await remove.focus();
+    await window.keyboard.press('Enter');
+    await expect(confirm).toBeVisible();
+    await tabStaysInside(confirm);
+    await window.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(editor).toBeVisible();
+    await expect(remove).toBeFocused();
+
+    const name = window.locator('.tasks-editor input[type="text"]').first();
+    await name.fill('Renamed');
+    await window.keyboard.press('Escape');
+    await expect(confirm).toContainText('Discard automation edits?');
+    await tabStaysInside(confirm);
+    await window.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(name).toBeFocused();
+    await window.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(window.locator('.tasks-row-name')).toHaveText('Renamed');
+    await expect(terminal).not.toHaveClass(/closed/);
+    await settleFocus();
+    await expect(card).toBeFocused();
+
+    // A backdrop click asks the same question as Escape.
+    const run = window.locator('.tasks-run');
+    await run.click();
+    const fill = window.locator('.tasks-fill-modal');
+    await expect(fill).toBeVisible();
+    await tabStaysInside(fill);
+    await window.locator('.tasks-fill-scroll input').fill('typed run fields');
+    await fill.locator('..').click({ position: { x: 3, y: 3 } });
+    await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(fill).toHaveCount(0);
+    await settleFocus();
+    await expect(run).toBeFocused();
+
+    await railButton(window, 'Logs').click();
+    const session = window.locator('.logs-session-card').first();
+    await session.focus();
+    await window.keyboard.press('Enter');
+    const viewer = window.locator('.logs-modal');
+    await expect(viewer).toBeVisible();
+    await expect(terminal).toHaveClass(/closed/);
+    await tabStaysInside(viewer);
+    await window.getByRole('button', { name: 'Delete this session', exact: true }).click();
+    await tabStaysInside(confirm);
+    await window.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(viewer).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
+    await settleFocus();
+    await expect(session).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the panes stay whole at the smallest working-pane width', async () => {
+  const booted = await bootApp({
+    prepare: async (root) => {
+      await seedTask(root);
+      const wide = join(root, 'tasks', 'long-name');
+      await mkdir(wide, { recursive: true });
+      await writeFile(
+        join(wide, 'task.json'),
+        JSON.stringify({ name: 'Summarise what every repository changed', agent: 'missing-agent' }),
+      );
+      await writeFile(join(wide, 'prompt.md'), 'Check {APP} for {A_RATHER_LONG_FIELD_NAME:x}');
+      await seedLogs(root, 'a-command-with-a-rather-long-name');
+    },
+    globalConfig: {
+      agents: [FIXTURE_AGENT],
+      layout: { projectsSplit: 0.9 },
+      terminal: { logging: { retentionDays: 0 } },
+    },
+  });
+  const { window } = booted;
+  try {
+    await mkdir('tests/screenshots-out/utility-panes', { recursive: true });
+    await window.setViewportSize({ width: 1000, height: 900 });
+    for (const [label, content] of [
+      ['Automations', '.tasks-row'],
+      ['Logs', '.logs-session-card'],
+      ['Diagnostics', '.perf-vital'],
+    ]) {
+      await railButton(window, label).click();
+      await expect(window.locator(content).first()).toBeVisible();
+      if (label === 'Logs') await window.locator('.logs-month-header').click();
+      const pane = window.locator('.pane-working');
+      expect((await pane.boundingBox())!.width).toBe(200);
+      await window.screenshot({
+        path: `tests/screenshots-out/utility-panes/narrow-${label.toLowerCase()}.png`,
+      });
+      // Whatever sticks out must sit in something that scrolls sideways or
+      // shows an ellipsis.
+      const cutOff = await pane.evaluate((root) => {
+        const right = root.getBoundingClientRect().right;
+        const handled = (element: Element): boolean => {
+          for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
+            const style = getComputedStyle(at);
+            if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+              if (at.getBoundingClientRect().right <= right + 1) return true;
+            }
+            if (style.textOverflow === 'ellipsis' && at !== element) return true;
+          }
+          return false;
+        };
+        return [...root.querySelectorAll('*')]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return box.width > 0 && box.right > right + 1 && !handled(element);
+          })
+          .map((element) => `${element.tagName}.${element.getAttribute('class')}`);
+      });
+      expect(cutOff, label).toEqual([]);
     }
   } finally {
     await booted.cleanup();
@@ -239,25 +436,26 @@ test('dirty conception switches require a decision and delayed task reads cannot
     await switchConception(app, second);
     await window.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(window.locator('.status-bar-path')).toHaveText(second);
-    await expect(window.locator('.surface-overlay')).toHaveCount(0);
+    // The pane stays selected and starts afresh on the new conception.
+    await expect(window.locator('.tasks-row')).toHaveCount(1);
+    await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
     await switchConception(app, booted.conceptionDir);
     await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
     await probeIpc(app, ['readTask'], ['readTask']);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
     await window.locator('.tasks-row').click();
     await expect.poll(async () => (await calls(app, 'readTask')).length).toBe(1);
     await switchConception(app, second);
     await expect(window.locator('.status-bar-path')).toHaveText(second);
     await release(app, 'readTask');
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
     await expect(window.locator('.tasks-row')).toHaveCount(1);
     await expect(window.locator('.tasks-editor-modal, .tasks-fill-modal')).toHaveCount(0);
-    // A held switch: the overlay closes, fill editing cannot start during it,
+    // A held switch: the pane goes blank, fill editing cannot start during it,
     // and an overlapping switch request is refused until the path agrees.
     await probeIpc(app, ['openConception'], ['openConception']);
     const overlap = switchConception(app, booted.conceptionDir);
     await expect.poll(async () => (await calls(app, 'openConception')).length).toBe(1);
-    await expect(window.locator('.surface-overlay')).toHaveCount(0);
+    await expect(window.locator('.tasks-pane')).toHaveCount(0);
+    await expect(window.locator('.pane-working')).toBeVisible();
     await window.evaluate(() =>
       (document.querySelector('.tasks-run') as HTMLElement | null)?.click(),
     );
@@ -271,7 +469,6 @@ test('dirty conception switches require a decision and delayed task reads cannot
     // The refused overlapping request for `second` leaves the committed
     // destination — the first tree — in place.
     await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
     await window.locator('.tasks-run').click();
     await expect(window.locator('.tasks-fill-modal')).toBeVisible();
     await window.locator('.tasks-fill-scroll input').fill('keep run');
@@ -331,7 +528,7 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await expect(window.locator('.logs-session-card')).toHaveCount(1);
     expect(await calls(app, 'logsListSessions')).toHaveLength(1);
     await expect(window.locator('.logs-month-header')).toHaveCount(1);
-    await window.screenshot({ path: 'tests/screenshots-out/overlays/logs-archive.png' });
+    await window.screenshot({ path: 'tests/screenshots-out/utility-panes/logs-archive.png' });
     await window.locator('.logs-month-header').click();
     await expect(window.locator('.logs-session-card')).toHaveCount(2);
     expect(await calls(app, 'logsListSessions')).toHaveLength(2);
@@ -345,7 +542,7 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await expect(window.locator('.logs-modal')).toBeVisible();
     await window.keyboard.press('Escape');
     await expect(window.locator('.logs-modal')).toHaveCount(0);
-    await expect(window.locator('.surface-overlay')).toBeVisible();
+    await expect(window.locator('.logs-pane')).toBeVisible();
     await window.getByRole('tab', { name: 'Task runs', exact: true }).click();
     await expect(window.locator('.logs-taskruns')).toContainText('first-tree');
     await sendMenu(app, 'search');
@@ -353,13 +550,13 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await window.getByRole('radio', { name: 'Logs' }).click();
     await window.locator('.search-row').first().click();
     await expect(window.locator('.logs-modal')).toBeVisible();
-    await expect(window.locator('.surface-overlay')).toHaveCount(1);
     await window.keyboard.press('Escape');
-    await window.keyboard.press('Escape');
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(window.locator('.logs-modal')).toHaveCount(0);
-    await window.keyboard.press('Escape');
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
+    // Shown, not toggled: the pane that was open is still there.
+    await expect(railButton(window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
+    await railButton(window, 'Logs').click();
+    await railButton(window, 'Logs').click();
+    await expect(window.locator('.logs-modal')).toHaveCount(0);
     await expect(window.locator('.logs-session-card')).toHaveCount(1);
     await probeIpc(
       app,
@@ -373,17 +570,14 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
       .poll(async () =>
         app.evaluate(() =>
           Boolean(
-            (globalThis as unknown as { overlayProbe: Probe }).overlayProbe.release
-              .logsDeleteSession,
+            (globalThis as unknown as { ipcProbe: Probe }).ipcProbe.release.logsDeleteSession,
           ),
         ),
       )
       .toBe(true);
     expect(await calls(app, 'logsDeleteSession')).toHaveLength(1);
-    await window.keyboard.press('Escape');
-    await window.keyboard.press('Escape');
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.surface-overlay')).toHaveCount(0);
+    await activate(window, 'Logs');
+    await expect(window.locator('.logs-pane')).toHaveCount(0);
     await release(app, 'logsDeleteSession');
     await window.evaluate(() => window.condash.getConceptionPath());
     expect(await calls(app, 'logsListDays')).toHaveLength(0);
@@ -410,7 +604,6 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
       .toBe(second);
     await release(app, 'logsReadSession');
     await release(app, 'logsListTaskRuns');
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(window.locator('.logs-pane')).toContainText('second-tree');
     await expect(window.locator('.logs-pane')).not.toContainText('first-tree');
     await expect(window.locator('.logs-modal')).toHaveCount(0);
@@ -440,7 +633,6 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
         link,
       ),
     ).toBe('rejected');
-    await window.keyboard.press('Escape');
     await probeIpc(app, ['search'], ['search']);
     await sendMenu(app, 'search');
     await window.locator('.search-modal-input').fill('searchable');
@@ -448,21 +640,21 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await expect
       .poll(async () =>
         app.evaluate(() =>
-          Boolean((globalThis as unknown as { overlayProbe: Probe }).overlayProbe.release.search),
+          Boolean((globalThis as unknown as { ipcProbe: Probe }).ipcProbe.release.search),
         ),
       )
       .toBe(true);
     await switchConception(app, booted.conceptionDir);
     await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
     await release(app, 'search');
-    await expect(window.locator('.search-modal, .surface-overlay, .logs-modal')).toHaveCount(0);
+    await expect(window.locator('.search-modal, .logs-modal')).toHaveCount(0);
   } finally {
     await booted.cleanup();
     await rm(second, { recursive: true, force: true });
   }
 });
 
-test('Diagnostics is on-demand and retains Terminal identity, layout and recorder state', async () => {
+test('Diagnostics is on-demand and retains Terminal identity and recorder state', async () => {
   const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
   const { window, app } = booted;
   try {
@@ -480,7 +672,6 @@ test('Diagnostics is on-demand and retains Terminal identity, layout and recorde
     await window.clock.install();
     await window.clock.runFor(3000);
     expect(await calls(app, 'perfVitals')).toHaveLength(0);
-    const layout = await window.evaluate(() => window.condash.getLayout());
     const sessions = await window.evaluate(() => window.condash.termList());
     const button = window.getByRole('button', { name: 'Diagnostics', exact: true });
     await button.click();
@@ -490,17 +681,17 @@ test('Diagnostics is on-demand and retains Terminal identity, layout and recorde
       (await window.locator('.perf-tab-name > span').first().boundingBox())!.width,
     ).toBeGreaterThan(100);
     await expect(window.locator('.terminal-pane .perf-view')).toHaveCount(0);
+    await expect(window.locator(`.terminal-tab[data-sid="${session.id}"]`)).toBeVisible();
     await window.locator('.perf-toggle').click();
     await expect(window.locator('.perf-toggle')).toContainText('Recording');
     await window.clock.runFor(3000);
     await expect
       .poll(async () => (await calls(app, 'perfVitals')).length)
       .toBeGreaterThanOrEqual(2);
-    await window.locator('.surface-back').click();
+    await button.click();
     const closedCalls = (await calls(app, 'perfVitals')).length;
     await window.clock.runFor(6000);
     expect(await calls(app, 'perfVitals')).toHaveLength(closedCalls);
-    expect(await window.evaluate(() => window.condash.getLayout())).toEqual(layout);
     expect((await window.evaluate(() => window.condash.termList())).map((s) => s.id)).toEqual(
       sessions.map((s) => s.id),
     );
@@ -516,11 +707,11 @@ test('Diagnostics is on-demand and retains Terminal identity, layout and recorde
     await recording.uncheck();
     await window.keyboard.press('Escape');
     await button.click();
+    await button.click();
     await expect(window.locator('.perf-toggle')).toHaveText('Record');
     await window.locator('.perf-toggle').click();
     await window.locator('.perf-toggle').click();
     await expect(window.locator('.perf-toggle')).toHaveText('Record');
-    await window.locator('.surface-back').click();
     await window.evaluate((id) => window.condash.termClose(id), session.id);
   } finally {
     await booted.cleanup();
@@ -569,7 +760,7 @@ test('Automations closes roster polling and running tails without stopping a rea
     await expect(window.locator('.tasks-run-log')).toContainText('local scheduled fixture', {
       timeout: 12_000,
     });
-    await window.locator('.surface-back').click();
+    await railButton(window, 'Automations').click();
     await window.clock.install();
     const rosterCalls = (await calls(app, 'listRunningTaskRuns')).length;
     const tailCalls = (await calls(app, 'logsReadSession')).length;
@@ -589,7 +780,6 @@ test('Automations closes roster polling and running tails without stopping a rea
     expect((await calls(app, 'termSpawn'))[0][0]).toMatchObject({
       command: expect.stringContaining('Review typed local run'),
     });
-    await window.locator('.surface-back').click();
     const manual = await window.evaluate(() => window.condash.termList());
     expect(manual).toHaveLength(1);
     await expect(window.locator(`.terminal-tab[data-sid="${manual[0].id}"]`)).toBeVisible();
@@ -607,30 +797,26 @@ test('Automations closes roster polling and running tails without stopping a rea
   }
 });
 
-for (const working of ['automations', 'logs']) {
-  test(`legacy ${working} selection boots as Code without changing task files`, async () => {
-    const booted = await bootApp({
-      prepare: seedTask,
-      globalConfig: { layout: { projects: true, working, terminal: false, projectsSplit: 0.43 } },
-    });
-    try {
-      const before = await readFile(
-        join(booted.conceptionDir, 'tasks', 'fixture', 'prompt.md'),
-        'utf8',
-      );
-      expect(await booted.window.evaluate(() => window.condash.getLayout())).toEqual({
-        projects: true,
-        working: 'code',
-        terminal: false,
-        projectsSplit: 0.43,
-      });
-      await booted.window.getByRole('button', { name: 'Automations', exact: true }).click();
-      await expect(booted.window.locator('.tasks-row')).toHaveCount(1);
-      expect(
-        await readFile(join(booted.conceptionDir, 'tasks', 'fixture', 'prompt.md'), 'utf8'),
-      ).toBe(before);
-    } finally {
-      await booted.cleanup();
-    }
+test('a surface saved by another version boots as Code without changing task files', async () => {
+  const booted = await bootApp({
+    prepare: seedTask,
+    globalConfig: {
+      layout: { projects: true, working: 'unknown', terminal: false, projectsSplit: 0.43 },
+    },
   });
-}
+  try {
+    const promptFile = join(booted.conceptionDir, 'tasks', 'fixture', 'prompt.md');
+    const before = await readFile(promptFile, 'utf8');
+    expect(await booted.window.evaluate(() => window.condash.getLayout())).toEqual({
+      projects: true,
+      working: 'code',
+      terminal: false,
+      projectsSplit: 0.43,
+    });
+    await railButton(booted.window, 'Automations').click();
+    await expect(booted.window.locator('.tasks-row')).toHaveCount(1);
+    expect(await readFile(promptFile, 'utf8')).toBe(before);
+  } finally {
+    await booted.cleanup();
+  }
+});

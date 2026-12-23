@@ -7,8 +7,22 @@
 // `main/menu.ts` all reference these shapes — so the main process and the
 // renderer must agree on one definition.
 
-/** A selectable right-pane surface; Dashboard lives in the bottom band. */
-export type WorkingSurface = 'code' | 'knowledge' | 'resources' | 'skills';
+/**
+ * Every surface the right pane can show, in right-bar order; Dashboard lives in
+ * the bottom band. The settings schema and the migrator both read this list: a
+ * surface one of them misses would make every later layout save fail.
+ */
+export const WORKING_SURFACES = [
+  'code',
+  'knowledge',
+  'resources',
+  'skills',
+  'automations',
+  'logs',
+  'diagnostics',
+] as const;
+
+export type WorkingSurface = (typeof WORKING_SURFACES)[number];
 
 /** Persisted independent Projects, working-slot and Terminal visibility. */
 export interface LayoutState {

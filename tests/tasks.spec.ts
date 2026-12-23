@@ -1,6 +1,6 @@
 /**
  * Tasks pane e2e — boots the production build against a fixture conception that
- * carries one agent and one task, opens the Automations overlay,
+ * carries one agent and one task, opens the Automations pane,
  * verifies the card +
  * marker chips, then opens the fill view and checks the app picker plus the
  * live preview substitution. Doubles as the manual-verification screenshot

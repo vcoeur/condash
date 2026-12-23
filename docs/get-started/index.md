@@ -178,7 +178,7 @@ The Projects pane is showing five empty sections — `NOW`, `REVIEW`, `LATER`, `
 
 ??? info "…unless you're looking at the Welcome screen instead"
 
-    On a tree that has **no projects and no `knowledge/` content**, condash shows a **Welcome screen** with four cards — **Create your first project**, **Open my tree**, **Read the welcome doc**, **Open the documentation site** — plus the tree path with an inline **edit** button that jumps to Settings, and a **Don't show this again** link.
+    On a tree that has **no projects and no `knowledge/` content**, condash shows a **Welcome screen** with four cards — **Create your first project**, **Open my tree**, **Read the welcome doc**, **Open the documentation site** — plus the tree path with an inline **edit** button that jumps to Settings, and a **Don't show this again** link. Choosing a pane, from the right bar, the View menu or a log found by Search, puts the Welcome screen away until you restart condash.
 
     The template init seeds `knowledge/`, so a folder you just initialised shows the Welcome screen once anyway — the init marks it to appear a single time — and it does not reappear on later launches. You'll also see the Welcome screen if you point condash at a bare directory and decline the init, or open a tree you manage entirely from your editor.
 
@@ -277,7 +277,7 @@ Three ways to change an item's status: **drag its card** to another section, pre
 
 ### Reference and utilities
 
-Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the four working panes — **Code**, **Knowledge**, **Resources**, **Skills** — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. Below its divider, the right bar launches **Automations**, **Logs**, and **Diagnostics** as session-only full-window overlays, and opens **Settings**. Item-level `## Deliverables` remain in project previews; there is no aggregate Deliverables route.
+Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, then **Automations**, **Logs**, **Diagnostics** below a divider — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain in project previews; there is no aggregate Deliverables route.
 
 | Route | What it is | Guide |
 |---|---|---|

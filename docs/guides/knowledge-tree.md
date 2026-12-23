@@ -75,7 +75,7 @@ Titles come from the first `# Heading` line of the file. If the file has no top-
 
 ## The Knowledge pane
 
-Knowledge is a **right-slot working surface**, sharing that slot with Code, Resources, and Skills. Open it from the right bar's **Knowledge** button (or **View → Working pane → Show Knowledge**) — the selection is persisted, so Knowledge is where you left it on the next launch. The buttons below the right bar's divider launch full windows, not working panes.
+Knowledge is a **right-slot working surface**, sharing that slot with the other panes of the right bar. Open it from the right bar's **Knowledge** button (or **View → Working pane → Show Knowledge**) — the selection is persisted, so Knowledge is where you left it on the next launch.
 
 The explorer shows the tree's top level as tiles, with subdirectories as collapsible folders:
 

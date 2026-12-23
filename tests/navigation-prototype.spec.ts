@@ -24,14 +24,15 @@ async function seedNavigationFixture(conceptionDir: string): Promise<void> {
   );
 }
 
-const PANE_LABELS = ['Code', 'Knowledge', 'Resources', 'Skills'];
-const WINDOW_LABELS = ['Automations', 'Logs', 'Diagnostics', 'Settings'];
-const TOGGLE_LABELS = ['Projects', ...PANE_LABELS, 'Terminal'];
+const CONTENT_LABELS = ['Code', 'Knowledge', 'Resources', 'Skills'];
+const ACTIVITY_LABELS = ['Automations', 'Logs', 'Diagnostics'];
+const BAR_LABELS = [...CONTENT_LABELS, ...ACTIVITY_LABELS];
+const TOGGLE_LABELS = ['Projects', ...BAR_LABELS, 'Terminal'];
 
 /** A navigation button, looked up only in the place it belongs. */
 function navButton(window: Page, label: string): Locator {
-  const place =
-    label === 'Projects' ? '.status-bar' : label === 'Terminal' ? '.terminal-header' : '.rail';
+  const inTopBar = label === 'Projects' || label === 'Settings';
+  const place = inTopBar ? '.status-bar' : label === 'Terminal' ? '.terminal-header' : '.rail';
   const name = label === 'Code' ? 'Code (Ctrl+Shift+C)' : label;
   return window.locator(place).getByRole('button', { name, exact: true });
 }
@@ -79,7 +80,7 @@ test('the three button groups toggle independently and preserve hidden layouts o
               : child.getAttribute('title')?.split(' (')[0],
           ),
         ),
-    ).toEqual([...PANE_LABELS, 'separator', ...WINDOW_LABELS]);
+    ).toEqual([...CONTENT_LABELS, 'separator', ...ACTIVITY_LABELS]);
     await navButton(window, 'Projects').click();
     await expect(navButton(window, 'Projects')).toHaveAttribute('aria-pressed', 'false');
     for (const label of ['Code', 'Knowledge', 'Resources', 'Skills']) {
@@ -133,7 +134,7 @@ test('the three button groups toggle independently and preserve hidden layouts o
   }
 });
 
-test('one click swaps any working pane, and windows open over the unchanged layout', async () => {
+test('one click swaps any working pane, and the shown pane comes back after a restart', async () => {
   // Four Electron boots (initial + three restarts) plus the in-page waits
   // overrun the 30 s default; repo convention for boot-heavy specs is 90 s.
   test.setTimeout(90_000);
@@ -146,16 +147,21 @@ test('one click swaps any working pane, and windows open over the unchanged layo
 
     // Each button exists once in the whole window, in its own place.
     const items = window.locator('.rail-item');
-    await expect(items).toHaveCount(8);
-    for (const label of [...TOGGLE_LABELS, ...WINDOW_LABELS]) {
+    await expect(items).toHaveCount(7);
+    for (const label of [...TOGGLE_LABELS, 'Settings']) {
       await expect(navButton(window, label)).toBeVisible({ timeout: 10_000 });
       const name = label === 'Code' ? 'Code (Ctrl+Shift+C)' : label;
       await expect(window.getByRole('button', { name, exact: true })).toHaveCount(1);
       await expect(navButton(window, label)).toHaveAttribute('title', name);
     }
-    for (const label of WINDOW_LABELS) {
-      await expect(navButton(window, label)).not.toHaveAttribute('aria-pressed');
-    }
+    await expect(navButton(window, 'Settings')).not.toHaveAttribute('aria-pressed');
+    // Settings sits between Search and the theme button.
+    expect(
+      await navButton(window, 'Settings').evaluate((button) => [
+        button.previousElementSibling?.getAttribute('title'),
+        button.nextElementSibling?.getAttribute('title'),
+      ]),
+    ).toEqual([expect.stringContaining('Search'), expect.stringContaining('Theme')]);
     const viewLabels = await app.evaluate(({ Menu }) => {
       const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'View');
       return view?.submenu?.items.flatMap((item) => [
@@ -184,44 +190,39 @@ test('one click swaps any working pane, and windows open over the unchanged layo
     await expect(window.locator('.repos-pane')).toBeVisible();
     await expect(window.getByText('Fixture knowledge')).toHaveCount(0);
 
-    // Automations and Logs open overlays without replacing the working pane.
+    // Automations and Logs replace the working pane as any other surface does.
     await navButton(window, 'Resources').click();
     await expect(window.getByText('Fixture resource')).toBeVisible();
     await navButton(window, 'Skills').click();
     await expect(window.getByText('fixture-skill')).toBeVisible();
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
+    await navButton(window, 'Automations').click();
     await expect(window.getByRole('heading', { name: 'Automations' })).toBeVisible();
-    await window.locator('.surface-back').click();
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
+    await expect(window.getByText('fixture-skill')).toHaveCount(0);
+    await navButton(window, 'Logs').click();
     await expect(window.locator('.logs-pane')).toBeVisible();
-    // Closing the utility overlay leaves the right bar available to select Code.
-    await window.locator('.surface-back').click();
-    await navButton(window, 'Code').click();
-    await expect(window.locator('.repos-pane')).toBeVisible();
+    await expect(window.locator('.tasks-pane')).toHaveCount(0);
 
     // View → Working pane shows/selects rather than toggling active panes.
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
-    await expect(window.locator('.logs-pane')).toBeVisible();
-    await window.keyboard.press('Escape');
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await expect(window.getByRole('heading', { name: 'Automations' })).toBeVisible();
-    await window.keyboard.press('Escape');
     await sendMenu(app, 'show-knowledge');
     await expect(window.getByText('Fixture knowledge')).toBeVisible();
+    await expect(window.locator('.logs-pane')).toHaveCount(0);
 
-    // Working-pane selection persists; utility overlays do not reopen on restart.
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
+    // The selection persists, whichever surface it is.
+    await navButton(window, 'Logs').click();
     await expect(window.locator('.logs-pane')).toBeVisible();
     const restartedOnLogs = await booted.restart();
-    await expect(restartedOnLogs.window.locator('.logs-pane')).toHaveCount(0);
-    await expect(restartedOnLogs.window.getByText('Fixture knowledge')).toBeVisible();
-    await restartedOnLogs.window.getByRole('button', { name: 'Automations', exact: true }).click();
+    await expect(restartedOnLogs.window.locator('.logs-pane')).toBeVisible();
+    await expect(navButton(restartedOnLogs.window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
+    await navButton(restartedOnLogs.window, 'Automations').click();
     await expect(
       restartedOnLogs.window.getByRole('heading', { name: 'Automations' }),
     ).toBeVisible();
     const restartedOnAutomations = await booted.restart();
-    await expect(restartedOnAutomations.window.locator('.surface-overlay')).toHaveCount(0);
-    await expect(restartedOnAutomations.window.locator('.logs-pane')).toHaveCount(0);
+    await expect(
+      restartedOnAutomations.window.getByRole('heading', { name: 'Automations' }),
+    ).toBeVisible();
+    await sendMenu(restartedOnAutomations.app, 'show-knowledge');
+    await expect(restartedOnAutomations.window.getByText('Fixture knowledge')).toBeVisible();
 
     // Terminal is a bottom-band toggle, not another right-pane surface.
     const terminalButton = navButton(restartedOnAutomations.window, 'Terminal');
@@ -250,17 +251,15 @@ test('one click swaps any working pane, and windows open over the unchanged layo
     });
     await expect(terminalPane).not.toHaveClass(/closed/);
 
-    // Diagnostics is a session-only full-window overlay, not a terminal body.
+    // Diagnostics is a working pane, not a terminal body.
     await restartedOnAutomations.window
       .getByRole('button', { name: 'Diagnostics', exact: true })
       .click();
     await expect(restartedOnAutomations.window.getByText('Terminal diagnostics')).toBeVisible();
-    await expect(restartedOnAutomations.window.locator('.surface-overlay')).toHaveAttribute(
-      'aria-label',
-      'Diagnostics',
-    );
+    await expect(restartedOnAutomations.window.locator('.pane-working .perf-view')).toBeVisible();
     await expect(restartedOnAutomations.window.locator('.terminal-pane .perf-pane')).toHaveCount(0);
     const afterDiagnostics = await booted.restart();
+    await expect(afterDiagnostics.window.locator('.pane-working .perf-view')).toBeVisible();
     await expect(afterDiagnostics.window.locator('.terminal-pane.diagnostics-active')).toHaveCount(
       0,
     );
@@ -352,13 +351,8 @@ test('Logs replaces the previous conception’s sessions while selected', async 
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
     }, secondConception);
     await expect(window.locator('.status-bar-path')).toHaveText(secondConception);
-    await expect(window.locator('.surface-overlay')).toHaveCount(0);
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(window.locator('.logs-pane')).toContainText('Sep 28');
     await expect(window.locator('.logs-pane')).not.toContainText('Sep 29');
-    await expect(window.locator('.modal.logs-modal')).toHaveCount(0);
-    await window.keyboard.press('Escape');
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(window.locator('.modal.logs-modal')).toHaveCount(0);
   } finally {
     await booted.cleanup();
@@ -401,7 +395,7 @@ test('each button sits next to what it opens and stays put when clicked', async 
       expect(band.width).toBe(size.width - 48 - 16);
 
       const tops: number[] = [];
-      for (const label of [...PANE_LABELS, ...WINDOW_LABELS]) {
+      for (const label of BAR_LABELS) {
         tops.push((await boxOf(navButton(window, label))).y);
       }
       expect(tops).toEqual([...tops].sort((left, right) => left - right));
@@ -456,29 +450,9 @@ test('the three groups share one switched-on look', async () => {
   }
 });
 
-test('windows opened from the right bar give focus back to their button', async () => {
-  test.setTimeout(60_000);
-  const booted = await bootApp();
-  const { window } = booted;
-  try {
-    for (const label of ['Automations', 'Logs', 'Diagnostics']) {
-      const button = navButton(window, label);
-      for (const open of [() => button.click(), () => button.press('Enter')]) {
-        await open();
-        await expect(window.locator('.surface-overlay')).toHaveAttribute('aria-label', label);
-        await window.keyboard.press('Escape');
-        await expect(window.locator('.surface-overlay')).toHaveCount(0);
-        await expect(button).toBeFocused();
-      }
-    }
-  } finally {
-    await booted.cleanup();
-  }
-});
-
 test('Settings gives focus back however it was opened and closed', async () => {
   test.setTimeout(60_000);
-  const booted = await bootApp();
+  const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
   const { app, window } = booted;
   try {
     const settings = window.locator('.settings-modal');
@@ -494,17 +468,17 @@ test('Settings gives focus back however it was opened and closed', async () => {
       await expect(button).toBeFocused();
     }
 
-    // Replacing another window: back to the button that opened the first one.
-    for (const label of ['Automations', 'Logs', 'Diagnostics']) {
+    // From the menu: back to whatever had the focus.
+    for (const label of ACTIVITY_LABELS) {
       await navButton(window, label).click();
-      await expect(window.locator('.surface-overlay')).toHaveAttribute('aria-label', label);
       await sendMenu(app, 'open-settings');
       await expect(settings).toBeVisible();
-      await expect(window.locator('.surface-overlay')).toHaveCount(0);
       await pressEscape();
       await expect(settings).toHaveCount(0);
       await expect(navButton(window, label)).toBeFocused();
+      await expect(navButton(window, label)).toHaveAttribute('aria-pressed', 'true');
     }
+    await navButton(window, 'Code').click();
 
     // From the menu with nothing focused: Settings' own button, never <body>.
     await window.evaluate(() => (document.activeElement as HTMLElement).blur());
@@ -521,6 +495,19 @@ test('Settings gives focus back however it was opened and closed', async () => {
     await pressEscape();
     await expect(settings).toHaveCount(0);
     await expect(addRepository).toBeFocused();
+
+    // With a live terminal, which refocuses itself once Settings uncovers it.
+    await window.evaluate(
+      (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'sleep 120' }),
+      booted.conceptionDir,
+    );
+    await expect(window.locator('.terminal-pane .xterm')).toBeVisible();
+    await button.click();
+    await expect(settings).toBeVisible();
+    await pressEscape();
+    await expect(settings).toHaveCount(0);
+    await window.waitForTimeout(700);
+    await expect(button).toBeFocused();
   } finally {
     await booted.cleanup();
   }
@@ -564,7 +551,7 @@ test('focus rings are drawn whole in the right bar and on the Projects button', 
       expect(scrolls).toBe(height === 700);
       // Tab first, so the browser treats the focus as coming from the keyboard.
       await window.keyboard.press('Tab');
-      for (const label of ['Projects', ...PANE_LABELS, ...WINDOW_LABELS]) {
+      for (const label of ['Projects', ...BAR_LABELS]) {
         await navButton(window, label).focus();
         await expectWholeRing(label);
       }
@@ -597,7 +584,7 @@ test('the terminal height follows a shrinking window and comes back when it grow
         () => JSON.parse(localStorage.getItem('condash:term:layout:v1') ?? '{}').paneHeight,
       );
     const expectBarReachable = async (): Promise<void> => {
-      for (const label of [...PANE_LABELS, ...WINDOW_LABELS]) {
+      for (const label of BAR_LABELS) {
         await navButton(window, label).scrollIntoViewIfNeeded();
         await expectHittable(navButton(window, label));
       }
@@ -649,6 +636,11 @@ test('the terminal height follows a shrinking window and comes back when it grow
     await dragTerminalTo(window, 680);
     await window.waitForTimeout(400);
     expect(await savedHeight()).toBe(1062);
+    // Nor is a slip of a pixel or two.
+    await dragTerminalTo(window, 678);
+    await window.waitForTimeout(400);
+    expect(await savedHeight()).toBe(1062);
+    expect(await paneHeight()).toBe(680);
 
     await window.setViewportSize({ width: 1600, height: 1250 });
     await expect.poll(paneHeight).toBe(1062);
@@ -774,7 +766,7 @@ test('every right-bar button and tooltip stays reachable above a tall terminal',
         .poll(async () => (await boxOf(window.locator('.terminal-pane'))).height)
         .toBe(paneHeight);
 
-      for (const label of [...PANE_LABELS, ...WINDOW_LABELS]) {
+      for (const label of BAR_LABELS) {
         const button = navButton(window, label);
         await button.scrollIntoViewIfNeeded();
         await button.hover();
@@ -803,7 +795,7 @@ test('every right-bar button and tooltip stays reachable above a tall terminal',
 
       // Keyboard: Tab walks the whole bar, scrolling as it goes.
       await navButton(window, 'Code').focus();
-      for (const label of [...PANE_LABELS, ...WINDOW_LABELS].slice(1)) {
+      for (const label of BAR_LABELS.slice(1)) {
         await window.keyboard.press('Tab');
         const button = navButton(window, label);
         await expect(button).toBeFocused();
@@ -815,8 +807,6 @@ test('every right-bar button and tooltip stays reachable above a tall terminal',
         expect(tip.y + tip.height / 2).toBeCloseTo(box.y + box.height / 2, 0);
       }
     }
-    await navButton(window, 'Settings').click();
-    await expect(window.locator('.settings-modal')).toBeVisible();
   } finally {
     await booted.cleanup();
   }
@@ -831,8 +821,9 @@ test('with no conception open the top bar is absent and every other button is di
     await expect(window.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
     await expect(window.locator('.status-bar')).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Projects', exact: true })).toHaveCount(0);
-    await expect(window.locator('.rail-item')).toHaveCount(8);
-    for (const label of [...PANE_LABELS, ...WINDOW_LABELS, 'Terminal']) {
+    await expect(window.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
+    await expect(window.locator('.rail-item')).toHaveCount(7);
+    for (const label of [...BAR_LABELS, 'Terminal']) {
       await expect(navButton(window, label)).toBeDisabled();
     }
   } finally {

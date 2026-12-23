@@ -1,6 +1,8 @@
-/* Diagnostics overlay — live main-thread vitals plus per-tab memory trajectory. */
+/* Diagnostics pane — live main-thread vitals plus per-tab memory trajectory. */
 
 .perf-view {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -13,6 +15,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -84,8 +87,15 @@
   font-size: var(--text-2xs);
 }
 
+/* Four columns cannot shrink with a narrow pane: the table scrolls instead. */
+.perf-table-scroll {
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
 .perf-table {
   width: 100%;
+  min-width: 420px;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: var(--text-xs);

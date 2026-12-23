@@ -73,6 +73,7 @@ export function TaskEditor(props: {
       class="tasks-editor-modal"
       ariaLabel={d().editingSlug ? `Edit ${d().editingSlug}` : 'New task'}
       title={d().editingSlug ? `Edit ${d().editingSlug}` : 'New task'}
+      managesFocus
       onClose={close}
     >
       <section class="tasks-editor" aria-busy={props.busy()}>

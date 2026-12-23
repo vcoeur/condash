@@ -17,7 +17,7 @@ Each guide answers one specific question.
 
 **The panes**
 
-Each button sits next to what it opens: **Projects** at the start of the top bar, **Terminal** at the start of the terminal strip, and the four working panes (**Code**, **Knowledge**, **Resources**, **Skills**) in the right bar. Clicking an active button hides its pane; clicking an inactive working button selects it without changing Projects visibility. Hidden state persists across restarts, including empty and terminal-only layouts. The View menu shows working panes without toggling them and retains the Terminal toggle. Below its divider, the right bar opens **Automations**, **Logs**, and **Diagnostics** as full-window overlays, and **Settings**; the first three have no native View route.
+Each button sits next to what it opens: **Projects** at the start of the top bar, **Terminal** at the start of the terminal strip, and the working panes (**Code**, **Knowledge**, **Resources**, **Skills**, then **Automations**, **Logs**, **Diagnostics** below a divider) in the right bar. Clicking an active button hides its pane; clicking an inactive working button selects it without changing Projects visibility. Hidden state persists across restarts, including empty and terminal-only layouts. The View menu shows working panes without toggling them and retains the Terminal toggle. **Automations**, **Logs**, and **Diagnostics** have no native View route. The **Settings** icon sits in the top bar, next to Search.
 
 - **[The Projects pane](projects-pane.md)** — the status stack, changing status, creating items, closing and reopening.
 - **[The Code pane](code-pane.md)** — what the repo cards, branch rows, and worktrees mean.

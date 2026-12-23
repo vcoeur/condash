@@ -1,4 +1,5 @@
 import { render } from 'solid-js/web';
+import { createStore, reconcile } from 'solid-js/store';
 import {
   createEffect,
   createMemo,
@@ -9,17 +10,27 @@ import {
   onCleanup,
   untrack,
 } from 'solid-js';
-import type { KnowledgeNode, ResourceNode, SkillNode, TreeEvent } from '@shared/types';
+import type {
+  KnowledgeNode,
+  ResourceNode,
+  SkillNode,
+  TreeEvent,
+  WorkingSurface,
+} from '@shared/types';
 import type { TaskListItem } from '@shared/tasks';
 import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
+import { returnFocus } from './modal-helpers';
 import { ProjectsView } from './panes/projects';
 import { KnowledgeView } from './panes/knowledge';
 import { CodeView } from './panes/code';
 import { ResourcesView } from './panes/resources';
 import { SkillsView } from './panes/skills';
+import { TasksView } from './panes/tasks';
+import { LogsView } from './panes/logs';
+import { PerfView } from './panes/perf-view';
 import { usableActionTemplates, type Section } from './settings-modal-parts/data';
 import { getBootstrap } from './bootstrap';
 import { startRendererPerf } from './perf-renderer';
@@ -53,8 +64,8 @@ import { useWelcome } from './hooks/use-welcome';
 import { useSkillsScope } from './hooks/use-skills-scope';
 import { useTreeEvents } from './hooks/use-tree-events';
 import type { Deliverable, Project } from '@shared/types';
-import { ActivityRail, type UtilityWindow } from './activity-rail';
-import { ProjectsIcon } from './icons';
+import { ActivityRail } from './activity-rail';
+import { ProjectsIcon, SettingsIcon } from './icons';
 import { StatusBarIndicators } from './status-bar-indicators';
 import './styles.css';
 import './ui-fonts.css';
@@ -97,8 +108,11 @@ function App() {
     requestFocusReturn,
     clearFocusReturn,
     registerLeaveGuard,
+    leaveThen,
     withConceptionChange,
     transitionPending,
+    conceptionChanging,
+    setPaneDialogOpen,
     modal,
     setModal,
     previewPath,
@@ -145,30 +159,22 @@ function App() {
       conceptionPath,
       () => {
         setLogsOpenRequest(null);
-        if (['automations', 'logs', 'diagnostics', 'search'].includes(activeModal()?.kind ?? ''))
-          setActiveModal(null);
+        if (activeModal()?.kind === 'search') setActiveModal(null);
       },
       { defer: true },
     ),
   );
 
-  const windowButtons: Partial<Record<UtilityWindow, HTMLElement>> = {};
+  let settingsButton: HTMLButtonElement | undefined;
   createEffect(() => {
-    const closed = focusReturnPending();
-    if (!closed) return;
+    if (!focusReturnPending()) return;
     if (activeModal() !== null) {
       clearFocusReturn();
       return;
     }
     if (transitionPending()) return;
-    // A menu or shortcut has no opener button, and an opener can be gone or
-    // hidden by now: the closed window's own button takes the focus instead.
-    const opener = focusReturnTarget();
-    const launcher = windowButtons[closed];
-    const target = opener?.isConnected && opener !== document.body ? opener : launcher;
-    if (target?.matches(':disabled')) return;
-    target?.focus();
-    if (document.activeElement !== target) launcher?.focus();
+    // After this update: only then is a terminal that Settings hid focusable again.
+    queueMicrotask(() => returnFocus(focusReturnTarget(), settingsButton));
     clearFocusReturn();
   });
 
@@ -181,9 +187,31 @@ function App() {
     toggleWorking,
     ensureTerminalOpen,
     setTerminalAutoCollapsed,
+    terminalAutoCollapsed,
     topBandStyle,
     startSplitterDrag,
   } = useLayout({ flashToast });
+
+  // Every change of the working pane goes through its unsaved-edit guard.
+  const showWorking = (next: WorkingSurface): void => {
+    selectWorking(next);
+    hideWelcomeForSession();
+  };
+  const changeWorking = (next: WorkingSurface): void => leaveThen(() => showWorking(next));
+  const showSessionLog = (path: string): void =>
+    leaveThen(() => {
+      setLogsOpenRequest({
+        path,
+        conceptionPath: conceptionPath()!,
+        nonce: nextLogsOpenNonce(),
+      });
+      showWorking('logs');
+    });
+
+  // The conception the Automations, Logs and Diagnostics panes belong to. They
+  // are unmounted while it changes, so nothing of the old one stays on screen
+  // and nothing can be edited against a tree the window does not name yet.
+  const paneConception = (): string | null => (conceptionChanging() ? null : conceptionPath());
 
   // Bottom-band body selector. The strip's Dashboard tab and terminal tabs
   // switch which body shows; re-selecting the active Dashboard tab closes the
@@ -320,14 +348,18 @@ function App() {
   });
   const agents = () => agentsResource() ?? [];
 
-  const [tasks, setTasks] = createSignal<readonly TaskListItem[]>([]);
+  // Reconciled by slug, so a reload keeps the row a closing editor gives focus to.
+  const [taskList, setTaskList] = createStore<{ rows: TaskListItem[] }>({ rows: [] });
+  const tasks = (): readonly TaskListItem[] => taskList.rows;
+  const setTasks = (rows: TaskListItem[]): void =>
+    setTaskList('rows', reconcile(rows, { key: 'slug' }));
   let taskOwner = 0;
   let taskRevision = 0;
   let taskInFlight = false;
   let taskDirtyAgain = false;
   let taskDisposed = false;
-  const tasksEligible = () =>
-    !taskDisposed && !!conceptionPath() && activeModal()?.kind === 'automations';
+  const tasksShown = createMemo(() => layout().working === 'automations' && !!paneConception());
+  const tasksEligible = () => !taskDisposed && tasksShown();
   const readTasks = async (): Promise<void> => {
     if (!tasksEligible() || taskInFlight || !taskDirtyAgain) return;
     taskInFlight = true;
@@ -351,7 +383,7 @@ function App() {
     void readTasks();
   };
   createEffect(
-    on([conceptionPath, () => activeModal()?.kind === 'automations'], () => {
+    on([conceptionPath, tasksShown], () => {
       taskOwner++;
       taskRevision++;
       taskDirtyAgain = false;
@@ -593,6 +625,7 @@ function App() {
   };
   const {
     shouldShowWelcome,
+    hideWelcomeForSession,
     handleWelcomeOpenTree,
     handleWelcomeTakeTour,
     handleWelcomeOpenDocs,
@@ -663,7 +696,7 @@ function App() {
     setAboutOpen,
     setHelpDoc,
     toggleTerminal,
-    selectWorking,
+    selectWorking: changeWorking,
     toggleDashboardBand: () => selectBottomBand('dashboard'),
     handleRefresh: () => handleRefresh(),
     handlePick: () => handlePick(),
@@ -723,6 +756,16 @@ function App() {
             title="Search (Ctrl+K)"
           >
             ⌘K
+          </button>
+          <button
+            ref={settingsButton}
+            type="button"
+            class="status-bar-action icon-only"
+            onClick={() => setSettingsOpen(true)}
+            title="Settings"
+            aria-label="Settings"
+          >
+            <SettingsIcon />
           </button>
           <button
             type="button"
@@ -940,18 +983,67 @@ function App() {
                     </Show>
                   </section>
                 </Show>
+
+                <Show when={layout().working === 'automations'}>
+                  <section class="pane pane-working">
+                    <Show when={paneConception()} keyed>
+                      <TasksView
+                        tasks={tasks}
+                        reload={reloadTasks}
+                        hasConception={() => !!conceptionPath()}
+                        conceptionPath={conceptionPath}
+                        agents={agents}
+                        projects={() => projects() ?? []}
+                        apps={appOptions}
+                        flashToast={flashToast}
+                        onChildOpen={setPaneDialogOpen}
+                        registerLeaveGuard={registerLeaveGuard}
+                        onRun={(agentId, text, taskName, opts) =>
+                          void bridge.runTask(agentId, text, taskName, opts)
+                        }
+                      />
+                    </Show>
+                  </section>
+                </Show>
+
+                <Show when={layout().working === 'logs'}>
+                  <section class="pane pane-working">
+                    <Show when={paneConception()} keyed>
+                      <LogsView
+                        conceptionPath={conceptionPath}
+                        openRequest={logsOpenRequest}
+                        refreshSignal={logsRefreshTick}
+                        onRequestConsumed={() => setLogsOpenRequest(null)}
+                        onChildOpen={setPaneDialogOpen}
+                      />
+                    </Show>
+                  </section>
+                </Show>
+
+                <Show when={layout().working === 'diagnostics'}>
+                  <section class="pane pane-working">
+                    <Show when={paneConception()} keyed>
+                      <PerfView sessions={allSessions} title="Terminal diagnostics" />
+                    </Show>
+                  </section>
+                </Show>
               </div>
             </Show>
           </Show>
         </div>
 
         <ActivityRail
-          workingSurface={layout().working}
+          // Welcome stands in for the panes: none is on screen to toggle off.
+          workingSurface={shouldShowWelcome() ? 'none' : layout().working}
           disabled={!handlesEnabled()}
-          windowsDisabled={!handlesEnabled() || transitionPending()}
-          onToggleWorking={toggleWorking}
-          onOpenWindow={(kind, opener) => setActiveModal({ kind }, opener)}
-          registerWindowButton={(kind, button) => (windowButtons[kind] = button)}
+          busy={transitionPending()}
+          onToggleWorking={(next) =>
+            leaveThen(() => {
+              const onScreen = !shouldShowWelcome() && layout().working === next;
+              if (onScreen) toggleWorking(next);
+              else showWorking(next);
+            })
+          }
         />
       </div>
 
@@ -959,6 +1051,7 @@ function App() {
           only its strip remains, so the strip's Terminal button stays reachable. */}
       <TerminalPane
         open={layout().terminal}
+        masked={terminalAutoCollapsed()}
         onToggle={toggleTerminal}
         toggleDisabled={!handlesEnabled()}
         bottomView={bottomView()}
@@ -983,19 +1076,9 @@ function App() {
 
       <ModalHost
         liveViewEvents={liveViewEvents}
-        activeModal={activeModal}
-        setActiveModal={setActiveModal}
         requestFocusReturn={requestFocusReturn}
-        registerLeaveGuard={registerLeaveGuard}
         onChangeVoiceEnabled={handleVoiceEnabledChange}
         onChangeVoicePptShortcut={setVoicePptShortcut}
-        tasks={tasks}
-        reloadTasks={() => void reloadTasks()}
-        agents={agents}
-        apps={appOptions}
-        allSessions={allSessions}
-        logsOpenRequest={logsOpenRequest}
-        logsRefreshTick={logsRefreshTick}
         previewProject={previewProject}
         projects={() => projects() ?? []}
         handleOpenProject={handleOpenProject}
@@ -1038,9 +1121,7 @@ function App() {
         setMdxPath={setMdxPath}
         searchModalOpen={searchModalOpen}
         setSearchModalOpen={setSearchModalOpen}
-        setLogsOpenRequest={setLogsOpenRequest}
-        nextLogsOpenNonce={nextLogsOpenNonce}
-        showSessionLogs={() => setActiveModal({ kind: 'logs' })}
+        showSessionLog={showSessionLog}
         settingsOpen={settingsOpen}
         setSettingsOpen={setSettingsOpen}
         settingsSection={settingsSection}

@@ -9,7 +9,7 @@ description: Where condash keeps its configuration — one scrolling modal, two 
 
 **When to read this.** You want to change something — your theme, your shell, the repos on the Code pane, an agent launcher — and you'd rather click than hand-edit JSON. Or you set a value and it didn't take, and you need to understand which file won.
 
-Open it from **File → Settings** (or `Ctrl+,`). It's a full-viewport modal, not a popover. Everything it edits is plain JSON on disk — the modal is a convenience over the same two files documented in **[Config files](../reference/config.md)**; nothing here is exclusive to the UI.
+Open it from the **Settings** icon in the top bar, **File → Settings**, or `Ctrl+,`. It's a full-viewport modal, not a popover. Everything it edits is plain JSON on disk — the modal is a convenience over the same two files documented in **[Config files](../reference/config.md)**; nothing here is exclusive to the UI.
 
 ![Settings modal — the left rail grouped under Personal · this machine and This conception, with the Appearance section and its scope chip on the right](../assets/screenshots/settings-modal-light.png#only-light)
 ![Settings modal — the left rail grouped under Personal · this machine and This conception, with the Appearance section and its scope chip on the right](../assets/screenshots/settings-modal-dark.png#only-dark)
