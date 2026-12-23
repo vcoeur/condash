@@ -88,6 +88,8 @@ export interface UseLayout {
    *  Cleared by any user terminal toggle. Driven by the height-modal effect in
    *  App so a doc/overlay reclaims the terminal's band while it is open. */
   setTerminalAutoCollapsed: (collapsed: boolean) => void;
+  /** Whether that mask is on. */
+  terminalAutoCollapsed: () => boolean;
   /** Grid columns inside the top band. Three states:
    *   - both Projects and working visible: split with the user-resizable
    *     Projects width on the left.
@@ -232,6 +234,7 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     toggleWorking,
     ensureTerminalOpen,
     setTerminalAutoCollapsed,
+    terminalAutoCollapsed: autoCollapsed,
     topBandStyle,
     startSplitterDrag,
   };

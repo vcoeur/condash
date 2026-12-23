@@ -1,5 +1,5 @@
 import { type JSX, Show } from 'solid-js';
-import { createBackdropClose, useModalEscHandler } from './modal-helpers';
+import { createBackdropClose, useDialogFocus, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose } from './icons';
 
@@ -35,6 +35,12 @@ export interface ModalProps {
   closeTitle?: string;
   /** aria-label on the close button. Defaults to "Close". */
   closeLabel?: string;
+  /** Set by confirmations and dialogs opened from a pane: take focus, keep Tab inside,
+   *  give focus back, and answer Escape only while on top. */
+  managesFocus?: boolean;
+  /** With `managesFocus`, what takes the focus on open. Defaults to Close, which
+   *  loses nothing when Enter presses it. */
+  firstFocus?: () => HTMLElement | undefined;
   /** Modal body. */
   children: JSX.Element;
 }
@@ -53,18 +59,14 @@ export interface ModalProps {
  */
 export function Modal(props: ModalProps): JSX.Element {
   let panel!: HTMLDivElement;
-  useModalEscHandler(
-    () => props.onClose(),
-    () => {
-      const surface = panel.closest('.surface-overlay');
-      if (!surface) return true;
-      return (
-        [...surface.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')]
-          .filter((dialog) => dialog.getClientRects().length > 0)
-          .at(-1) === panel
-      );
-    },
-  );
+  let closeButton!: HTMLButtonElement;
+  const ownsEscape = props.managesFocus
+    ? useDialogFocus(
+        () => panel,
+        () => props.firstFocus?.() ?? closeButton,
+      )
+    : undefined;
+  useModalEscHandler(() => props.onClose(), ownsEscape);
   const backdrop = createBackdropClose(() => props.onClose());
 
   return (
@@ -80,6 +82,7 @@ export function Modal(props: ModalProps): JSX.Element {
         role={props.role ?? 'dialog'}
         aria-modal="true"
         aria-label={props.ariaLabel}
+        tabindex={props.managesFocus ? -1 : undefined}
       >
         <header class="modal-head" classList={props.headClass ? { [props.headClass]: true } : {}}>
           <Show
@@ -90,6 +93,7 @@ export function Modal(props: ModalProps): JSX.Element {
           </Show>
           {props.headExtra}
           <Button
+            ref={closeButton}
             variant="default"
             tone="stop"
             class="btn--modal-head"

@@ -9,6 +9,7 @@ import {
   Show,
 } from 'solid-js';
 import { Modal } from './modal';
+import { isInTopmostDialog } from './modal-helpers';
 import { Button } from './actions';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { highlightCode } from './markdown';
@@ -241,7 +242,7 @@ export function MdxModal(props: {
     }
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
     if (event.shiftKey || event.altKey) return;
-    if (!dirty() || saving()) return;
+    if (!dirty() || saving() || !isInTopmostDialog(bodyRef)) return;
     event.preventDefault();
     event.stopPropagation();
     void saveAll();

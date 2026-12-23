@@ -9,12 +9,12 @@ description: Watch per-tab memory level, growth rate, and throttle state live â€
 
 **When to read this.** The UI stutters, a tab disappeared without you closing it, or you want to know *which* tab is eating the machine before it takes the app down with it.
 
-> **Current route.** Click **Diagnostics** in the right bar, just above Settings. Terminal diagnostics opens as a full-window overlay, with no native View command. The interactive Terminal and Dashboard remain in the bottom band. Storage and the sampler are unchanged.
+> **Current route.** Click **Diagnostics** in the right bar. Terminal diagnostics fills the working pane, beside Projects; a second click hides it. It has no native View command. The interactive Terminal and Dashboard remain in the bottom band. Storage and the sampler are unchanged.
 
-**Back** or `Esc` closes the overlay and restores launcher focus. Vitals poll only while it is open; closing does not stop recording, dispose terminal tabs, or change persisted terminal visibility/height. **Record** changes the same immediate recorder preference exposed in Settings.
+The selection is persisted across restarts. Vitals poll only while the pane is shown; hiding it does not stop recording, dispose terminal tabs, or change persisted terminal visibility/height. **Record** changes the same immediate recorder preference exposed in Settings.
 
-![Diagnostics overlay with live vitals](../assets/screenshots/diagnostics-overlay-light.png#only-light)
-![Diagnostics overlay with live vitals](../assets/screenshots/diagnostics-overlay-dark.png#only-dark)
+![Diagnostics pane with live vitals, beside the Projects pane](../assets/screenshots/diagnostics-pane-light.png#only-light)
+![Diagnostics pane with live vitals, beside the Projects pane](../assets/screenshots/diagnostics-pane-dark.png#only-dark)
 
 ## What it answers
 

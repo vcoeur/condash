@@ -44,9 +44,9 @@ beforeEach(() => {
   });
 });
 
-function bootWelcome() {
+function bootWelcome(loaded = true) {
   const [conceptionPath] = createSignal<string | null>('/c');
-  const [projectsLoaded] = createSignal(true);
+  const [projectsLoaded, setProjectsLoaded] = createSignal(loaded);
   let welcome!: ReturnType<typeof useWelcome>;
   const dispose = createRoot((disposeRoot) => {
     welcome = useWelcome({
@@ -58,7 +58,7 @@ function bootWelcome() {
     });
     return disposeRoot;
   });
-  return { welcome, dispose };
+  return { welcome, dispose, setProjectsLoaded };
 }
 
 describe('useWelcome — handleTemplateInit sequences the marker writes', () => {
@@ -96,6 +96,45 @@ describe('useWelcome — handleTemplateInit sequences the marker writes', () => 
     // won't persist) — and the effect then attempts the true-write.
     expect(setWelcomeInitShown).toHaveBeenCalledWith(false);
     expect(setWelcomeInitShown).toHaveBeenCalledWith(true);
+    dispose();
+  });
+});
+
+describe('useWelcome — hiding for the session', () => {
+  it('hides the welcome on screen without saving a dismissal', async () => {
+    const { welcome, dispose } = bootWelcome();
+    await flushEffects();
+    expect(welcome.shouldShowWelcome()).toBe(true);
+
+    welcome.hideWelcomeForSession();
+
+    expect(welcome.shouldShowWelcome()).toBe(false);
+    expect(window.condash.setWelcomeDismissed).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('stays away when a pane was chosen before the projects loaded', async () => {
+    const { welcome, dispose, setProjectsLoaded } = bootWelcome(false);
+    await flushEffects();
+
+    welcome.hideWelcomeForSession();
+    setProjectsLoaded(true);
+
+    expect(welcome.shouldShowWelcome()).toBe(false);
+    dispose();
+  });
+
+  it('shows again after a template init', async () => {
+    setWelcomeInitShown.mockResolvedValue(undefined);
+    const { welcome, dispose } = bootWelcome();
+    await flushEffects();
+    welcome.hideWelcomeForSession();
+
+    welcome.handleTemplateInit();
+    await flushEffects();
+
+    expect(welcome.shouldShowWelcome()).toBe(true);
+    expect(setWelcomeInitShown).toHaveBeenLastCalledWith(true);
     dispose();
   });
 });

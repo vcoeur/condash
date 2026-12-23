@@ -146,6 +146,9 @@ async function seedLog(root: string, archived = false) {
   );
 }
 
+/** A second tree here holds no project: its Welcome screen would hide the pane. */
+const WELCOME_SEEN = { welcome: { dismissed: true } };
+
 async function seedTask(root: string, name: string) {
   const dir = join(root, 'tasks', 'fixture');
   await mkdir(dir, { recursive: true });
@@ -163,27 +166,26 @@ test('review: keyboard-only Logs can reach an archive when no recent sessions ex
     await page.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(page.locator('.logs-month-header')).toHaveCount(1);
     await expect(page.locator('.logs-session-card')).toHaveCount(0);
-    await expect(page.locator('.surface-back')).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
+    await page.locator('.logs-pane').getByRole('button', { name: 'Refresh' }).focus();
+    await page.keyboard.press('Tab');
     await expect(page.locator('.logs-month-header')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('.logs-session-card')).toHaveCount(1);
-    const visited: string[] = [];
-    for (let index = 0; index < 10; index += 1) {
-      await page.keyboard.press('Tab');
-      visited.push(await page.evaluate(() => document.activeElement?.className.toString() ?? ''));
-    }
-    expect(visited.some((className) => className.includes('logs-month-header'))).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.logs-session-card')).toBeFocused();
   } finally {
     await booted.cleanup();
   }
 });
 
-test('review: a completed delete must not refetch Logs after its overlay is disposed', async () => {
+test('review: a completed delete must not refetch Logs after its pane is disposed', async () => {
   const second = await mkdtemp(join(tmpdir(), 'condash-review-logs-next-'));
   await mkdir(join(second, '.condash'), { recursive: true });
   await writeFile(join(second, '.condash', 'settings.json'), '{}');
-  const booted = await bootApp({ prepare: (root) => seedLog(root) });
+  const booted = await bootApp({
+    prepare: (root) => seedLog(root),
+    globalConfig: WELCOME_SEEN,
+  });
   try {
     const { window: page, app } = booted;
     await page.getByRole('button', { name: 'Logs', exact: true }).click();
@@ -206,14 +208,19 @@ test('review: a completed delete must not refetch Logs after its overlay is disp
     await app.evaluate(({ BrowserWindow }, path) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
     }, second);
-    await expect(page.locator('.surface-overlay')).toHaveCount(0);
+    await expect(page.locator('.status-bar-path')).toHaveText(second);
+    await expect(page.locator('.logs-pane')).toBeVisible();
+    const before = await app.evaluate(
+      () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
+    );
     await releaseResult(app);
     // A real main round-trip is a barrier behind delivery of the held result.
     await page.evaluate(() => window.condash.getConceptionPath());
     const counts = await app.evaluate(
       () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
     );
-    expect(counts).toEqual({ logsDeleteSession: 1 });
+    expect(counts).toEqual(before);
+    expect(counts.logsDeleteSession).toBe(1);
   } finally {
     await releaseResult(booted.app);
     await booted.cleanup();
@@ -229,11 +236,14 @@ test('review: an in-flight conception switch cannot open an editor against the h
   const booted = await bootApp({
     prepare: (root) => seedTask(root, 'Visible first-tree task'),
     globalConfig: {
+      ...WELCOME_SEEN,
       agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo', promptFlags: true }],
     },
   });
   try {
     const { window: page, app } = booted;
+    await page.getByRole('button', { name: 'Automations', exact: true }).click();
+    await expect(page.locator('.tasks-row')).toContainText('Visible first-tree task');
     await holdResult(app, 'openConception', []);
     await app.evaluate(({ BrowserWindow }, path) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
@@ -253,29 +263,15 @@ test('review: an in-flight conception switch cannot open an editor against the h
     await page
       .getByRole('button', { name: 'Automations', exact: true })
       .evaluate((button: HTMLButtonElement) => button.click());
-    const openedDuringSwitch = (await page.locator('.surface-overlay').count()) > 0;
-    if (openedDuringSwitch) {
-      await page.locator('.tasks-row').click();
-      const name = page.locator('.tasks-editor input').first();
-      await expect(name).toBeVisible();
-      await name.fill('Edited under the wrong conception header');
-      await page.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(page.locator('.tasks-editor-modal')).toHaveCount(0);
-      await expect(page.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
-      const firstDefinition = JSON.parse(
-        await readFile(join(booted.conceptionDir, 'tasks', 'fixture', 'task.json'), 'utf8'),
-      );
-      const secondDefinition = JSON.parse(
-        await readFile(join(second, 'tasks', 'fixture', 'task.json'), 'utf8'),
-      );
-    }
+    await expect(page.locator('.tasks-pane')).toHaveCount(0);
     const switchCalls = await app.evaluate(
       () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
     );
     expect(switchCalls.openConception).toBe(1);
     await releaseResult(app);
     await expect(page.locator('.status-bar-path')).toHaveText(second);
-    expect(openedDuringSwitch).toBe(false);
+    // The refused click did not hide the pane either.
+    await expect(page.locator('.tasks-row')).toContainText('Hidden second-tree task');
   } finally {
     await releaseResult(booted.app);
     await booted.cleanup();
@@ -308,7 +304,7 @@ test('review: picker transition owns the root until renderer commit and rejects 
     await page
       .getByRole('button', { name: 'Automations', exact: true })
       .evaluate((button: HTMLButtonElement) => button.click());
-    await expect(page.locator('.surface-overlay')).toHaveCount(0);
+    await expect(page.locator('.tasks-pane')).toHaveCount(0);
     const calls = await app.evaluate(
       () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
     );
@@ -325,16 +321,20 @@ test('review: picker transition owns the root until renderer commit and rejects 
 
 for (const entry of ['menu', 'picker'] as const) {
   for (const outcome of ['success', 'failure'] as const) {
-    test(`review: ${entry} conception ${outcome} restores the overlay launcher after transition`, async () => {
-      const second = await mkdtemp(join(tmpdir(), 'condash-review-focus-next-'));
+    test(`review: ${entry} conception ${outcome} remounts the open pane and frees the bar`, async () => {
+      const second = await mkdtemp(join(tmpdir(), 'condash-review-switch-next-'));
       await mkdir(join(second, '.condash'), { recursive: true });
       await writeFile(join(second, '.condash', 'settings.json'), '{}');
-      const booted = await bootApp();
+      const booted = await bootApp({
+        prepare: (root) => seedLog(root),
+        globalConfig: WELCOME_SEEN,
+      });
       try {
         const { window: page, app } = booted;
-        const launcher = page.getByRole('button', { name: 'Logs', exact: true });
-        await launcher.click();
-        await expect(page.locator('.surface-overlay')).toBeVisible();
+        const button = page.getByRole('button', { name: 'Logs', exact: true });
+        await button.click();
+        await page.locator('.logs-session-card').click();
+        await expect(page.locator('.logs-modal')).toBeVisible();
         if (entry === 'picker') {
           await app.evaluate(({ dialog }, path) => {
             dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
@@ -353,10 +353,11 @@ for (const entry of ['menu', 'picker'] as const) {
         } else {
           await sendMenu(app, 'open-folder');
         }
-        await expect(page.locator('.surface-overlay')).toHaveCount(0);
         await expect(page.locator('.status-bar-path')).toHaveText(second);
-        await expect(launcher).not.toBeDisabled();
-        await expect(launcher).toBeFocused();
+        await expect(page.locator('.logs-pane')).toBeVisible();
+        await expect(page.locator('.logs-session-card, .logs-modal')).toHaveCount(0);
+        await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+        await expect(button).toHaveAttribute('aria-pressed', 'true');
       } finally {
         await booted.cleanup();
         await rm(second, { recursive: true, force: true });
@@ -446,17 +447,16 @@ test('review: a rename completes destination config before clearing the source c
         ),
       )
       .toBe(true);
-    const overlay = page.locator('.surface-overlay');
+    const editor = page.locator('.tasks-editor-modal');
     await page.keyboard.press('Escape');
-    await expect(overlay).toHaveCount(1);
+    await expect(editor).toHaveCount(1);
     await releaseResult(app);
     await expect
       .poll(async () => (await page.evaluate(() => window.condash.getTaskConfig())).fixture)
       .toBeUndefined();
     const config = await page.evaluate(() => window.condash.getTaskConfig());
     expect(config['renamed-task']?.schedule).toBe('3h');
-    await page.keyboard.press('Escape');
-    await expect(overlay).toHaveCount(0);
+    await expect(editor).toHaveCount(0);
   } finally {
     await releaseResult(booted.app);
     await booted.cleanup();
@@ -539,9 +539,9 @@ test('review: a committed task delete also clears its task configuration', async
         ),
       )
       .toBe(true);
-    const overlay = page.locator('.surface-overlay');
+    const editor = page.locator('.tasks-editor-modal');
     await page.keyboard.press('Escape');
-    await expect(overlay).toHaveCount(1);
+    await expect(editor).toHaveCount(1);
     await expect(page.locator('.tasks-editor')).toHaveAttribute('aria-busy', 'true');
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
     await releaseResult(app);
@@ -557,8 +557,7 @@ test('review: a committed task delete also clears its task configuration', async
     await expect
       .poll(async () => (await page.evaluate(() => window.condash.getTaskConfig())).fixture)
       .toBeUndefined();
-    await page.keyboard.press('Escape');
-    await expect(overlay).toHaveCount(0);
+    await expect(editor).toHaveCount(0);
   } finally {
     await releaseResult(booted.app);
     await booted.cleanup();
@@ -567,7 +566,7 @@ test('review: a committed task delete also clears its task configuration', async
 
 for (const action of ['Save', 'Delete'] as const) {
   for (const stage of ['before-read', 'after-read'] as const) {
-    for (const departure of ['overlay', 'root'] as const) {
+    for (const departure of ['pane', 'root'] as const) {
       test(`review: held ${action} config ${stage} keeps mutation ownership through ${departure} departure`, async ({}, testInfo) => {
         const second = await mkdtemp(join(tmpdir(), 'condash-mutation-next-'));
         await mkdir(join(second, '.condash'), { recursive: true });
@@ -591,6 +590,7 @@ for (const action of ['Save', 'Delete'] as const) {
             );
           },
           globalConfig: {
+            ...WELCOME_SEEN,
             dashboard: { enabled: false },
             autoSync: { enabled: false },
             terminal: { memory: { enabled: false, appScope: { enabled: false } } },
@@ -655,7 +655,6 @@ for (const action of ['Save', 'Delete'] as const) {
           await cancel.evaluate((button: HTMLButtonElement) => button.click());
           await page.keyboard.press('Escape');
           await expect(editor).toBeVisible();
-          await expect(page.locator('.surface-overlay')).toHaveCount(1);
           await releaseResult(app);
           await expect
             .poll(() =>
@@ -702,11 +701,12 @@ for (const action of ['Save', 'Delete'] as const) {
             ).toBeDisabled();
           } else {
             await page
-              .locator('.surface-back')
+              .getByRole('button', { name: 'Logs', exact: true })
               .evaluate((button: HTMLButtonElement) => button.click());
           }
           await expect(page.locator('.status-bar-path')).toHaveText(conceptionDir);
           await expect(editor).toBeVisible();
+          await expect(page.locator('.logs-pane')).toHaveCount(0);
           const before = await app.evaluate(() => {
             const probe = (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe;
             return { calls: probe.calls, configCompleted: probe.configCompleted === true };
@@ -717,7 +717,9 @@ for (const action of ['Save', 'Delete'] as const) {
           await page.screenshot({ path: testInfo.outputPath('held-task-config.png') });
           await releaseTaskConfigRead(app);
           await expect(editor).toHaveCount(0);
-          await expect(page.locator('.surface-overlay')).toHaveCount(0);
+          await expect(
+            page.locator(departure === 'pane' ? '.logs-pane' : '.tasks-pane'),
+          ).toBeVisible();
           const after = await app.evaluate(() => {
             const probe = (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe;
             return { calls: probe.calls, configCompleted: probe.configCompleted === true };

@@ -9,12 +9,12 @@ description: Save reusable, parameterized agent prompts as tasks, fill their mar
 
 A **task** is a reusable, parameterized agent prompt: a name, a referenced [agent](agent-clis-and-models.md), and a markdown prompt that carries fillable `{markers}`. You fill the markers in a form, click **Run**, and condash spawns the agent in a fresh terminal tab and submits the filled prompt.
 
-> **Current route.** Click **Automations** in the right bar, just below the divider, to open its full-window overlay. There is no native View command, and opening it does not change the persisted working pane. Storage under `tasks/` is unchanged.
+> **Current route.** Click **Automations** in the right bar, just below the divider. It fills the working pane, beside Projects and above the terminal; a second click hides it, and the selection is persisted. There is no native View command. Storage under `tasks/` is unchanged.
 
-**Back** or `Esc` returns to your working pane. Nested confirmations close before the editor; dirty editor or run fields require **Discard** or **Keep editing** on incidental dismissal, overlay replacement, or conception switching. The editor's explicit **Cancel** still cancels directly when idle. During Save/Delete, editing and Cancel are disabled; dismissal or conception switching waits for the task definition and schedule/run configuration to finish together. Utility launchers are disabled throughout a conception switch, until main IPC and the displayed path agree. Closing the overlay stops its roster subscription and running-log tails, not the main-owned scheduler; reopening seeds a fresh roster.
+`Esc` closes a confirmation before the editor, and never hides the pane. Dirty editor or run fields require **Discard** or **Keep editing** before anything drops them: an incidental dismissal, another working pane (from the right bar, the View menu or a log found by Search), a conception switch, or **File → Quit**. Closing the window itself does not ask. Settings opens over the editor and leaves it alone. The editor's explicit **Cancel** still cancels directly when idle. During Save/Delete, editing and Cancel are disabled; dismissal or conception switching waits for the task definition and schedule/run configuration to finish together. The right bar is disabled throughout a conception switch, until main IPC and the displayed path agree. Hiding the pane stops its roster subscription and running-log tails, not the main-owned scheduler; showing it again seeds a fresh roster.
 
-![Automations overlay — six task cards with agents, marker chips, and Run… buttons](../assets/screenshots/tasks-pane-light.png#only-light)
-![Automations overlay — six task cards with agents, marker chips, and Run… buttons](../assets/screenshots/tasks-pane-dark.png#only-dark)
+![Automations pane — six task cards with agents, marker chips, and Run… buttons, beside the Projects pane](../assets/screenshots/tasks-pane-light.png#only-light)
+![Automations pane — six task cards with agents, marker chips, and Run… buttons, beside the Projects pane](../assets/screenshots/tasks-pane-dark.png#only-dark)
 
 ## Where tasks live
 
@@ -127,5 +127,5 @@ Both stores — `.condash/scheduled/<slug>/` and `.condash/manual/<slug>/` — a
 - **[Agent CLIs and model providers](agent-clis-and-models.md)** — define the agents a task references, including the `promptFlags` a task needs.
 - **[The Logs pane](logs-pane.md)** — where the Task-runs store is browsed.
 - **[Retired Deliverables pane](deliverables-pane.md)** — historical description of the removed aggregate; item-level deliverables remain available from project previews.
-- **[Terminal diagnostics](performance-pane.md)** — performance readings from the **Diagnostics** overlay.
+- **[Terminal diagnostics](performance-pane.md)** — performance readings from the **Diagnostics** pane.
 - **[The embedded terminal](terminal.md)** — where a running task's agent tab opens.

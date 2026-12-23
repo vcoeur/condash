@@ -58,9 +58,9 @@ type LogsViewMode = 'sessions' | 'taskruns';
 export function LogsView(props: {
   conceptionPath: Accessor<string | null>;
   openRequest?: Accessor<LogsOpenRequest | null>;
-  /** Consume search activation so reopening the overlay cannot replay it. */
+  /** Consume search activation so reopening the pane cannot replay it. */
   onRequestConsumed?: () => void;
-  /** Nested viewer/confirmation owns Escape before the overlay. */
+  /** Report whether the viewer or its delete confirmation is open. */
   onChildOpen?: (open: boolean) => void;
   /** Bumped by View → Refresh. Refetches days + sessions when it changes
    *  (deferred, so the initial createResource fetch isn't doubled). */
@@ -93,6 +93,7 @@ export function LogsView(props: {
   const [activePath, setActivePath] = createSignal<string | null>(null);
   const [pendingDelete, setPendingDelete] = createSignal<TermLogSessionMeta | null>(null);
   createEffect(() => props.onChildOpen?.(activePath() !== null || pendingDelete() !== null));
+  onCleanup(() => props.onChildOpen?.(false));
 
   // "Task runs" view — the segregated `.condash/{scheduled,manual}/` store.
   const [view, setView] = createSignal<LogsViewMode>('sessions');

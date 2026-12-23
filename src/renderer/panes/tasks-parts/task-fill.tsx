@@ -117,6 +117,7 @@ export function TaskFill(props: {
       class="tasks-fill-modal"
       ariaLabel={`Run ${props.fill().def.name}`}
       title={`Run ${props.fill().def.name}`}
+      managesFocus
       onClose={props.onDismiss}
     >
       <section class="tasks-editor tasks-fill">

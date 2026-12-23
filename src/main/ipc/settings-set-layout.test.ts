@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORKING_SURFACES } from '../../shared/types/layout';
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() },
@@ -82,12 +83,10 @@ describe('setLayout (lazily-imported config-schema seam)', () => {
     // `working` validator must cover every value the TS type allows, because
     // `updateLayout` spreads the persisted layout into every later write — one
     // unlisted surface would make every subsequent layout save throw for as
-    // long as it stayed selected. Enumerate from the type's DEFAULT_LAYOUT +
-    // a literal over the union so a new surface cannot silently go untested.
+    // long as it stayed selected.
     const { DEFAULT_LAYOUT } = await import('../settings');
     const { drainSettingsQueue } = await import('../settings');
-    const surfaces = ['code', 'knowledge', 'resources', 'skills'] as const;
-    for (const working of surfaces) {
+    for (const working of WORKING_SURFACES) {
       await handlers.setLayout(trustedEvent, { ...validLayout, working });
       await drainSettingsQueue();
       expect(await handlers.getLayout(trustedEvent)).toMatchObject({
@@ -97,12 +96,10 @@ describe('setLayout (lazily-imported config-schema seam)', () => {
     }
   });
 
-  it('rejects a retired shape: leftView key or a hidden working pane', async () => {
-    for (const working of ['automations', 'logs']) {
-      await expect(handlers.setLayout(trustedEvent, { ...validLayout, working })).rejects.toThrow(
-        /setLayout/,
-      );
-    }
+  it('rejects an unknown surface and a retired shape: leftView key or null pane', async () => {
+    await expect(
+      handlers.setLayout(trustedEvent, { ...validLayout, working: 'retired' }),
+    ).rejects.toThrow(/setLayout/);
     // The strict schema is the migration backstop: a layout carrying the
     // retired `leftView` key, or `working: null` (the retired hide state), is
     // rejected at the IPC boundary rather than persisted. migrateRawSettings

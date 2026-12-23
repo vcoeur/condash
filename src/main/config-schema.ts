@@ -22,7 +22,7 @@ import type {
 } from '../shared/types';
 import { UI_FONTS, UI_FONT_SIZES, UI_FONT_WEIGHTS } from '../shared/types';
 import { THEME_VALUES } from '../shared/themes';
-import { MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '../shared/types/layout';
+import { MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT, WORKING_SURFACES } from '../shared/types/layout';
 import { isSectionMarker, type RawRepo, type RawSubmoduleRepo } from '../shared/config-types';
 import { migrateRawSettings } from './config-migrate';
 import {
@@ -386,11 +386,7 @@ export const layoutSchema = z
   .object({
     // Projects visibility persists independently of the working pane.
     projects: z.boolean(),
-    // Hand-listed — keep in sync with `WorkingSurface` in
-    // shared/types/layout.ts. An unlisted surface would not just fail one
-    // save: updateLayout spreads the persisted layout into every later write,
-    // so ONE stale value breaks every subsequent layout save too.
-    working: z.enum(['code', 'knowledge', 'resources', 'skills', 'none']),
+    working: z.enum([...WORKING_SURFACES, 'none']),
     terminal: z.boolean(),
     /** Splitter position as a fraction of the band width. The bounds are loose
      *  on purpose — the renderer's px clamp is the real constraint, and a
