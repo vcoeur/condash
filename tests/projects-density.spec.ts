@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
@@ -17,24 +17,18 @@ import { bootApp } from './fixtures/electron-app';
  * Three things here are invisible to a reader of the CSS alone, and are what
  * this spec is really guarding:
  *
- *   - `.projects-stack` is a flex column with `gap: 8px`, and a flex gap ADDS to
- *     a margin. Every margin in the section stack therefore renders 8px larger
- *     than it reads, which is why the 28px section margin produces a 36px gap.
+ *   - `.projects-stack` has no flex gap, so a section's margin is the whole
+ *     distance to the one above it. A gap added back would silently inflate
+ *     every margin in the stack.
  *   - The work-on control does not take the 26px box `.row .row-action`
  *     declares — `.action-dropdown-button.row-action.work-on` resets it to
  *     `width/height: auto` at higher specificity — so its height comes from its
  *     own padding, and the title line's real floor is the star's 20px box.
- *   - The grouped-list rows are contiguous: the hairline that divides two rows
- *     is a border-top, not a gap, so `cardGap` must be 0.
+ *   - The column count is `cardMinWidth.projects` reaching `.card-grid` through
+ *     two CSS variables; any broken hop leaves the setting silently inert.
  *
- * **Assert rendered distances, never declarations.** A `marginTop` readback is
- * blind to the one failure mode this file exists for — a container gap silently
- * adding to the margin — so every distance below is measured between two
- * rectangles. There are exactly two exceptions, the stack's own `gap` and the
- * section `margin-top`, asserted as declarations *because* they are the shared
- * premise of all those comments: pinning only the sums would let someone
- * rebalance gap against margin and leave every number in the prose false while
- * the suite stayed green.
+ * **Assert rendered distances, never declarations**, so every distance below is
+ * measured between two rectangles.
  *
  * **What belongs here.** Every geometry fact a comment actually claims — in
  * this file or in the rules it covers. That is the completion bar and also the
@@ -76,6 +70,13 @@ const boot = (theme: 'dark') =>
     prepare: seed,
   });
 
+/** Rendered column count of the NOW section's card grid. */
+const nowColumns = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const cards = Array.from(document.querySelectorAll('.group-block[data-status="now"] .row'));
+    return new Set(cards.map((card) => Math.round(card.getBoundingClientRect().left))).size;
+  });
+
 test.describe('Projects pane spacing', () => {
   test('cards, sections and empty lanes render their declared distances', async () => {
     // An Electron cold start can eat most of the default 30s budget, which
@@ -95,12 +96,7 @@ test.describe('Projects pane spacing', () => {
         const at = (status: string): Element =>
           lanes.find((el) => el.getAttribute('data-status') === status)!;
 
-        // Mirrors the CSS selector, which excludes `now` from the empty-lane
-        // margin. This fixture always has cards in `now`, so the exclusion
-        // never fires here — the mirror keeps the predicate correct, it does
-        // not cover that branch, which stays untested.
-        const isEmptyLane = (el: Element): boolean =>
-          el.getAttribute('data-empty') === 'true' && el.getAttribute('data-status') !== 'now';
+        const isEmptyLane = (el: Element): boolean => el.getAttribute('data-empty') === 'true';
         const firstEmptyIndex = lanes.findIndex(isEmptyLane);
         let lastEmptyIndex = firstEmptyIndex;
         while (
@@ -131,13 +127,11 @@ test.describe('Projects pane spacing', () => {
           emptyLaneHasPanelBelow: below !== null,
           cardCount: cards.length,
           cardGap: cards.length > 1 ? gapBetween(cards[0], cards[1]) : null,
-          // One column at this window width, and the rows are contiguous —
-          // the hairline that divides them is a border-top, not a gap.
+          // One column at this window width.
           cardsShareAColumn:
             cards.length > 1 ? round(rect(cards[0]).left) === round(rect(cards[1]).left) : null,
           sectionGap: gapBetween(now, at('review')),
-          // The `:not(:first-child)` half of the section-margin selector: the
-          // top section sits flush to the stack, carrying no margin of its own.
+          // The top section sits flush to the stack, with no margin of its own.
           topSectionOffset: lanes.length ? round(rect(lanes[0]).top - stackBox.top) : null,
           aboveEmptyLane: above && firstEmpty ? gapBetween(above, firstEmpty) : null,
           belowEmptyLane: below && lastEmpty ? gapBetween(lastEmpty, below) : null,
@@ -148,23 +142,14 @@ test.describe('Projects pane spacing', () => {
             lastEmptyIndex > firstEmptyIndex && firstEmptyIndex >= 0
               ? gapBetween(lanes[firstEmptyIndex], lanes[firstEmptyIndex + 1])
               : null,
-          // Asserted directly, not inferred: this is the premise every spacing
-          // comment in the pane is written against.
-          stackRowGap: getComputedStyle(stack).rowGap,
-          sectionMarginTop: getComputedStyle(at('review')).marginTop,
+          listInset: card ? round(rect(card).left - stackBox.left) : null,
           emptyLaneBorder: firstEmpty ? getComputedStyle(firstEmpty).borderTopWidth : null,
           emptyLaneBackground: firstEmpty ? getComputedStyle(firstEmpty).backgroundColor : null,
           // The section is a plain typographic block — no box chrome anywhere.
           sectionBorderWidth: getComputedStyle(now).borderTopWidth,
           sectionRadius: getComputedStyle(now).borderTopLeftRadius,
-          // The row's status edge and its divider hairline. The FIRST row in a
-          // section carries no divider (the sticky header's rule is the
-          // boundary there); every later row opens with one.
-          cardLeftBorderWidth: card ? getComputedStyle(card).borderLeftWidth : null,
-          cardTopBorderWidth: card ? getComputedStyle(card).borderTopWidth : null,
-          secondRowTopBorderWidth:
-            cards.length > 1 ? getComputedStyle(cards[1]).borderTopWidth : null,
-          cardRadius: card ? getComputedStyle(card).borderTopLeftRadius : null,
+          cardBorderWidth: card ? getComputedStyle(card).borderWidth : null,
+          cardShadow: card ? getComputedStyle(card).boxShadow : null,
           headerRule: getComputedStyle(now.querySelector('.group-header')!).borderBottomWidth,
           titleLineHeight: card ? round(rect(card.querySelector('.title-line')!).height) : null,
           titleTextHeight: card ? round(rect(card.querySelector('.title-text')!).height) : null,
@@ -184,22 +169,17 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.cardCount).toBe(3);
       expect(geometry.cardsShareAColumn).toBe(true);
 
-      // The premise, pinned on its own so the sums below cannot be rebalanced
-      // against it while every comment naming 8px / 28px quietly goes false.
-      expect(geometry.stackRowGap).toBe('8px');
-      expect(geometry.sectionMarginTop).toBe('28px');
+      // Cards are separate boxes 8px apart; two sections that both show cards
+      // sit twice as far from each other.
+      expect(geometry.cardGap).toBe(8);
+      expect(geometry.sectionGap).toBe(16);
+      expect(geometry.listInset).toBe(12);
 
-      // Rows are contiguous (hairline-divided, gap 0); sections are an order
-      // further apart. The 36px is that 28px margin plus the stack's 8px gap.
-      expect(geometry.cardGap).toBe(0);
-      expect(geometry.sectionGap).toBe(36);
-      expect(geometry.sectionGap).toBeGreaterThan(0);
-
-      // An empty lane floats between two sections rather than reading as the
-      // footer of the one above it: symmetric, never flush.
-      expect(geometry.aboveEmptyLane).toBe(36);
-      expect(geometry.belowEmptyLane).toBe(36);
-      expect(geometry.betweenEmptyLanes).toBe(36);
+      // An empty or folded section (`done` starts collapsed) is one line, so it
+      // packs tight against its neighbours on both sides.
+      expect(geometry.aboveEmptyLane).toBe(4);
+      expect(geometry.belowEmptyLane).toBe(4);
+      expect(geometry.betweenEmptyLanes).toBe(4);
       // "Empty sections collapse to a single dim line" — a line, not a panel.
       expect(geometry.emptyLaneHeight).toBeLessThan(30);
       // The first section carries no margin of its own.
@@ -207,15 +187,11 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.emptyLaneBorder).toBe('0px');
       expect(geometry.emptyLaneBackground).toBe('rgba(0, 0, 0, 0)');
 
-      // The section carries no box chrome of its own (the boxes-in-boxes the
-      // redesign removed); the row carries the status edge and the divider —
-      // on later rows only, since the sticky header's rule already bounds the
-      // first.
+      // The section carries no box chrome of its own; a standalone card wears
+      // one even neutral hairline, with no status edge and no resting shadow.
       expect(geometry.sectionBorderWidth).toBe('0px');
-      expect(geometry.cardLeftBorderWidth).toBe('3px');
-      expect(geometry.cardTopBorderWidth).toBe('0px');
-      expect(geometry.secondRowTopBorderWidth).toBe('1px');
-      expect(geometry.cardRadius).toBe('0px');
+      expect(geometry.cardBorderWidth).toBe('1px');
+      expect(geometry.cardShadow).toBe('none');
       // The sticky header's hairline, the one drawn edge a section owns.
       expect(geometry.headerRule).toBe('1px');
 
@@ -226,6 +202,177 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.starBox).toBe(20);
       expect(geometry.starBox).toBeLessThanOrEqual(geometry.titleLineHeight);
       expect(geometry.workOnHeight).toBeLessThan(geometry.titleLineHeight);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+
+  test('cards split into columns when the pane is wide enough, keyed on cardMinWidth.projects', async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({
+      globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+      prepare: seed,
+    });
+    const page = booted.window;
+    try {
+      await page.setViewportSize({ width: 900, height: 900 });
+      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
+      expect(await nowColumns(page)).toBe(1);
+
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await expect.poll(() => nowColumns(page)).toBe(2);
+      // Side by side, and 8px apart horizontally too.
+      const columnGap = await page.evaluate(() => {
+        const [first, second] = Array.from(
+          document.querySelectorAll('.group-block[data-status="now"] .row'),
+        ).map((card) => card.getBoundingClientRect());
+        return { x: Math.round(second.left - first.right), y: second.top - first.top };
+      });
+      expect(columnGap).toEqual({ x: 8, y: 0 });
+
+      // A taller card (an opened fold) leaves its row neighbour at its own height.
+      const cards = page.locator('.group-block[data-status="now"] .row');
+      const before = (await cards.nth(1).boundingBox())!.height;
+      await cards.nth(0).evaluate((card) => {
+        card.style.minHeight = '300px';
+      });
+      expect((await cards.nth(1).boundingBox())!.height).toBe(before);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+
+  test('a smaller cardMinWidth.projects yields more columns at the same width', async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({
+      globalConfig: {
+        layout: { projects: true, working: 'none', terminal: false },
+        cardMinWidth: { projects: 400 },
+      },
+      prepare: seed,
+    });
+    const page = booted.window;
+    try {
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
+      await expect.poll(() => nowColumns(page)).toBe(3);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+
+  test('the meta line stays inside the card at the narrowest pane width', async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({
+      globalConfig: {
+        layout: { projects: true, working: 'none', terminal: false },
+        cardMinWidth: { projects: 240 },
+      },
+      prepare: seed,
+    });
+    const page = booted.window;
+    try {
+      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
+      // Just over two 240px columns: the narrowest a grid cell gets here.
+      await page.setViewportSize({ width: 590, height: 900 });
+      await expect.poll(() => nowColumns(page)).toBe(2);
+      const overflowing = await page.evaluate(
+        () =>
+          Array.from(document.querySelectorAll('.row')).filter((card) => {
+            const date = card.querySelector('.meta .date')!.getBoundingClientRect();
+            const track = card.querySelector('.progress-track')!.getBoundingClientRect();
+            return date.right > card.getBoundingClientRect().right || track.width < 28;
+          }).length,
+      );
+      expect(overflowing).toBe(0);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+
+  test('the last column keeps its right border when cards have a fractional width', async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({
+      globalConfig: {
+        theme: 'dark',
+        layout: { projects: true, working: 'none', terminal: false },
+        cardMinWidth: { projects: 360 },
+      },
+      prepare: seed,
+    });
+    const page = booted.window;
+    try {
+      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
+      const chrome = await page.evaluate(
+        () =>
+          window.innerWidth -
+          document.querySelector('.projects-pane')!.getBoundingClientRect().width,
+      );
+      await page.setViewportSize({ width: 765 + chrome, height: 900 });
+      await expect.poll(() => nowColumns(page)).toBe(2);
+      const card = page.locator('.group-block[data-status="now"] .row').nth(1);
+      const box = (await card.boundingBox())!;
+      expect(box.width % 1).toBe(0.5);
+
+      // Read the painted pixels: a clipped border still has its full box.
+      const clip = {
+        x: Math.floor(box.x),
+        y: Math.floor(box.y),
+        width: Math.ceil(box.width) + 2,
+        height: Math.ceil(box.height),
+      };
+      const png = (await page.screenshot({ clip })).toString('base64');
+      const painted = await page.evaluate(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const middle = Math.floor(image.height / 2);
+        const pixel = (x: number, y: number): string =>
+          context.getImageData(x, y, 1, 1).data.join();
+        return {
+          surface: pixel(4, middle),
+          outside: pixel(image.width - 1, middle),
+          rightEdge: [4, 3, 2].map((fromEnd) => pixel(image.width - fromEnd, middle)),
+        };
+      }, png);
+      expect(painted.surface).not.toBe(painted.outside);
+      // Clipped, the edge goes straight from the card's surface to the pane's.
+      expect(
+        painted.rightEdge.filter((color) => ![painted.surface, painted.outside].includes(color)),
+      ).toHaveLength(1);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+
+  test('a branch or app list too long for the meta line ends in an ellipsis', async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({
+      globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+      prepare: async (conceptionDir) => {
+        const dir = join(conceptionDir, 'projects', '2026-08', '2026-08-26-long-branch');
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, 'README.md'),
+          `---\ndate: 2026-08-26\nkind: project\nstatus: now\nbranch: consolidate-the-divergent-settings-loaders-again\napps:\n  - condash\n  - conception\n  - agentsconf\n---\n\n# Long branch\n`,
+          'utf8',
+        );
+      },
+    });
+    const page = booted.window;
+    try {
+      await page.setViewportSize({ width: 556, height: 900 });
+      const card = page.locator('.row', { hasText: 'Long branch' });
+      for (const part of ['.meta-icon.branch', '.meta-apps']) {
+        // `text-overflow` draws nothing in a flex container, whatever it declares.
+        const cut = await card.locator(part).evaluate((el) => ({
+          truncated: el.scrollWidth > el.clientWidth,
+          display: getComputedStyle(el).display,
+          textOverflow: getComputedStyle(el).textOverflow,
+        }));
+        expect(cut).toEqual({ truncated: true, display: 'block', textOverflow: 'ellipsis' });
+      }
     } finally {
       await booted.cleanup();
     }
@@ -259,7 +406,8 @@ test.describe('Projects pane spacing', () => {
           const labelBox = rect(label);
           return {
             text: label.textContent ?? '',
-            atRightEdge: Math.abs(labelBox.right - rowBox.right) < 2,
+            // Within the card's own right padding and border.
+            atRightEdge: Math.abs(labelBox.right - rowBox.right) < 8,
             afterDate: labelBox.left > rect(row.querySelector('.meta .date')!).right,
           };
         });

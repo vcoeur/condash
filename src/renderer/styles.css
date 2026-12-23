@@ -56,8 +56,8 @@
 }
 
 :root {
-  /* Light theme — the calm-neutral vcoeur palette (candidate A, UI redesign
-   * 2026-12): warm ivory page, warm-grey text ramp, bronze accent. The dark
+  /* Light theme — the calm-neutral vcoeur palette: warm ivory
+   * page, warm-grey text ramp, bronze accent. The dark
    * sibling shares the same accent family, calibrated per mode, so both
    * presets read as one app. */
   --bg: #faf9f6;
@@ -190,7 +190,7 @@
    * exists because the Projects surfaces used to inline raw rgba() shadows;
    * the value is the dark value scaled to the light ground. Provenance:
    * derived from the palette's shadow base (the shadow-card/-lift rgba
-   * family) — an extrapolation, not a note-04 swatch-table row. */
+   * family), not a value of the palette itself. */
   --shadow-menu: 0 8px 24px rgba(32, 29, 25, 0.12), 0 2px 6px rgba(32, 29, 25, 0.08);
 
   /* Two families: Figtree for body/UI, Cormorant (upright serif) for display.
@@ -260,7 +260,7 @@
  *
  * Two-layer dark surface: page (--bg) sits below an inner panel (--bg-panel)
  * used by Projects and other content stacks, with cards (--bg-elevated) on
- * top. Calm-neutral dark (candidate A, UI redesign 2026-12): the surface
+ * top. Calm-neutral dark: the surface
  * family flattens toward neutral warm brown-grey — less of the old saturated
  * tan cast — and borders become solid warm greys instead of accent-alpha
  * hairlines (solid values retune cleanly and keep the calm-neutral direction
@@ -292,8 +292,7 @@
   --dark-shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
   /* Floating menus (dropdown + popover grade) — the light --shadow-menu's
    * dark sibling, one elevation step above the lift. Provenance: derived
-   * from the palette's shadow base — an extrapolation, not a note-04
-   * swatch-table row. */
+   * from the palette's shadow base, not a value of the palette itself. */
   --dark-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
   --dark-col-now: #66b97f;
   --dark-col-review: #d2b558;
@@ -527,8 +526,8 @@ button:hover {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 16px;
-  gap: 16px;
+  padding: 8px;
+  gap: 8px;
 }
 
 /* Unified-layout top band — Projects + working surface (Code or

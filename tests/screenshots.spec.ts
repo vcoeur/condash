@@ -822,7 +822,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
     }
 
     // 3. projects-done — the Done status group. The month subgroups are gone
-    //    (the pane is one flat grouped list), but the group block itself
+    //    (the pane is one grouped list), but the group block itself
     //    defaults to COLLAPSED, so clipping it without expanding first
     //    captured a 763×78 sliver of a header row. Click the header, then
     //    clip the expanded block.
@@ -846,7 +846,8 @@ async function captureForTheme(theme: Theme): Promise<void> {
           minItems: 2,
         });
         const box = await section.boundingBox();
-        if (box) await shootClip(page, theme, 'projects-done', box);
+        // 4px is the gap to the folded section above; more would slice it in.
+        if (box) await shootClip(page, theme, 'projects-done', box, 4);
         // Collapse it again: an expanded Done group pushes the unknown-status
         // group (shot 12) below the fold.
         await section.locator('.group-header').first().click();

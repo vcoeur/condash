@@ -56,6 +56,15 @@ test('starring a card floats it to the top of its section and persists', async (
 
     // Star the trailing card.
     const alphaCard = win.locator('article.row', { hasText: 'Alpha project' });
+    // The reveal's fade must not replace the button's own hover transitions.
+    for (const button of ['.star-toggle', '.work-on']) {
+      const properties = await alphaCard
+        .locator(button)
+        .evaluate((el) => getComputedStyle(el).transitionProperty);
+      expect(properties).toContain('opacity');
+      expect(properties).toContain('background');
+      expect(properties).toContain('color');
+    }
     await alphaCard.locator('.star-toggle').click();
 
     // Re-order is immediate — the pane's sort depends on the store signal.
@@ -105,7 +114,7 @@ test('clicking the star does not open the card preview', async () => {
 });
 
 test('the star rides the title line, with the dated slug on the meta line below', async () => {
-  // The card is two rows (note 05 Direction 2): kind glyph + serif title with
+  // The card is two rows: kind glyph + serif title with
   // the star and the action cluster on the same baseline, then one meta line
   // under it carrying the dated slug. Nothing else asserts that arrangement —
   // a stray flex rule can drop the star to its own line or float the slug up
@@ -156,6 +165,23 @@ test('a pre-seeded starred slug is honoured on first paint', async () => {
     await expect(
       win.locator('article.row', { hasText: 'Alpha project' }).locator('.star-toggle'),
     ).toHaveClass(/starred/);
+
+    // At rest — pointer away, nothing focused — the starred star shows, at the
+    // card's edge; the other actions stay hidden, and so does an unset star.
+    await win.mouse.move(0, 0);
+    const starredCard = win.locator('article.row', { hasText: 'Alpha project' });
+    const plainCard = win.locator('article.row', { hasText: 'Sample project' });
+    await expect(starredCard.locator('.star-toggle')).toHaveCSS('opacity', '1');
+    await expect(starredCard.locator('.link-button')).toHaveCSS('opacity', '0');
+    await expect(starredCard.locator('.work-on')).toHaveCSS('opacity', '0');
+    await expect(plainCard.locator('.star-toggle')).toHaveCSS('opacity', '0');
+    const star = (await starredCard.locator('.star-toggle').boundingBox())!;
+    const card = (await starredCard.boundingBox())!;
+    expect(card.x + card.width - (star.x + star.width)).toBeLessThan(10);
+
+    // Hidden actions are still reachable by keyboard, and focus reveals them.
+    await plainCard.locator('.work-on').focus();
+    await expect(plainCard.locator('.star-toggle')).toHaveCSS('opacity', '1');
   } finally {
     await booted.cleanup();
   }

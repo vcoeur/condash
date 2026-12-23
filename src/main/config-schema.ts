@@ -319,7 +319,7 @@ const terminalMemorySettings = z
  *  is empty — same effective behaviour as the previous `.min(1)` constraint
  *  but without the failed-save UX. */
 /** One user-configurable action template for project cards or the
- *  "+ New project" button. `label` and `template` accept empty strings so a
+ *  Projects pane's "+ New" menu. `label` and `template` accept empty strings so a
  *  freshly-added row is schema-valid; the project-card dropdown skips entries
  *  whose `template` is empty.
  *

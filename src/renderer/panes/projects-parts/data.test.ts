@@ -260,6 +260,17 @@ describe('filter bar — collectAppHandles + applyProjectFilter', () => {
     });
   });
 
+  it('picks the unknown bucket for items whose raw status is not a known one', () => {
+    const grouped = groupByStatus([
+      withApps('2026-05-04-e', 'wip', []),
+      withApps('2026-05-01-c', 'now', []),
+    ]);
+    const filter = { ...EMPTY_PROJECT_FILTER, status: '?' };
+    const result = slugsOf(applyProjectFilter(grouped, filter, new Set(), null, new Set()));
+    expect(result['?']).toEqual(['2026-05-04-e']);
+    expect(result.now).toEqual([]);
+  });
+
   it('combines the status pick with the other predicates', () => {
     const filter = { ...EMPTY_PROJECT_FILTER, status: 'now', apps: ['painting-manager'] };
     expect(slugsOf(applyProjectFilter(buckets, filter, new Set(), null, new Set()))).toEqual({

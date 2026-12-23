@@ -27,11 +27,17 @@ The status values and their meanings are defined in [Status model](../reference/
 
 ## What a card carries
 
-Two lines. The first is the **title line**: the item's **kind glyph** — a small monochrome outline marking the kind (diamond = project, triangle = incident, page = document; a README whose `kind:` didn't parse gets none), hover it for the word — followed by the **title**, which stays on one line and ellipsises when it runs out of room. On the same line at the right edge sits the card's action cluster — the **star** (absent on a `done` card, which cannot be starred), the **Link** button, and the work-on dropdown — which **reveals on hover or keyboard focus** (it is never hover-only: tabbing or clicking the card reveals it too). Below that, one **meta line that never wraps**: a coloured **dot mark per app** (the `#app` handle in faint mono beside its dot), the item's **dated slug** — its directory name verbatim, `YYYY-MM-DD-` prefix included; hover it when the card is too narrow to show it all — the `branch:`, a badge per open PR on that branch, a warn glyph for a non-canonical status, then right-aligned the step progress and the **date** of the item's last timeline entry. (Commands take the short form — the slug with that date prefix dropped — which is what `condash projects <verb> <slug>` resolves and what the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions) expands to.)
+Two lines. The first is the **title line**: the item's **kind glyph** — a small monochrome outline marking the kind (diamond = project, triangle = incident, page = document; a README whose `kind:` didn't parse gets none), hover it for the word — followed by the **title**, which stays on one line and ellipsises when it runs out of room. On the same line at the right edge sits the card's action cluster — the work-on dropdown, the **Link** button, and the **star** (absent on a `done` card, which cannot be starred) — which **reveals on hover or keyboard focus** (it is never hover-only: tabbing or clicking the card reveals it too). Two of them stay visible at rest because they tell you something: the star of a starred card, and a **Link (suggested)** button. Below that, one **meta line that never wraps**: a coloured **dot mark per app** (the `#app` handle in faint mono beside its dot), the item's **dated slug** — its directory name verbatim, `YYYY-MM-DD-` prefix included; hover it when the card is too narrow to show it all — the `branch:`, a badge per open PR on that branch, a warn glyph for a non-canonical status, then right-aligned the step progress and the **date** of the item's last timeline entry. (Commands take the short form — the slug with that date prefix dropped — which is what `condash projects <verb> <slug>` resolves and what the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions) expands to.)
 
-Each card also wears a **3px status edge** on its left, in the section's status colour — a card stays scannable even in a filtered or mixed view where its section header is off-screen.
+Inside a section the cards sit in **one column on a narrow pane and split into more as it widens**. The threshold is the minimum card width under Settings → Appearance ([`cardMinWidth.projects`](../reference/config.md#cardminwidth)): lower it to get columns sooner.
 
-A card's **status edge is the only colour a standalone card carries**. A parent and its subprojects share one hue on the hairline that divides the card's relations zone, so a plan and its spin-offs still read as one group at a glance — hierarchy is never reordering, indenting or nesting cards. Every other divider stays neutral. A card whose only relation is a `parent:` that no longer resolves shows the raw slug in a quiet **Part of ↑** row with no colour — there is no second card for a hue to tie it to. A card in a family also grows a **Part of ↑** row (child) or a **Subprojects** fold (parent) — collapsed by default, one row per child once opened; the open/closed state is remembered per parent. See [Parent / subprojects](../reference/readme-format.md#parent-subprojects).
+The status is shown by the section header (dot and label), not on the card. A card's **edges are reserved for the parent / child hierarchy**, in a hue the whole family shares:
+
+- **solid left edge** — the item has subprojects;
+- **dashed right edge** — the item has a parent;
+- **both** — a middle node, with a parent and subprojects of its own.
+
+A standalone card has only its neutral border. Hierarchy never reorders, indents or nests cards. A card whose `parent:` no longer resolves keeps the dashed right edge in a neutral colour — there is no second card for a hue to tie it to — and shows the raw slug in its **Part of ↑** row. A card in a family also grows a **Part of ↑** row (child) or a **Subprojects** fold (parent) — collapsed by default, one row per child once opened; the open/closed state is remembered per parent. See [Parent / subprojects](../reference/readme-format.md#parent-subprojects).
 
 ### Linking a card to terminal tabs { #card-tab-links }
 
@@ -41,7 +47,7 @@ A link can also be written **for you, by a project action**. The built-in **Work
 
 The button can also **suggest** the link. condash scans each tab's recent output for project slugs, short slugs and branch names, and when the focused tab keeps naming one project the card's button reads **Link (suggested)**, filled with the accent colour — the strongest treatment on the card frame short of a real relation — so a tab that is plainly working on a project offers the link instead of waiting to be told. Only non-`done` projects are recognised, a window that names several projects at once (a listing, a tree-wide grep) is treated as evidence for nothing, and an ambiguous window suggests nothing rather than guessing. A suggestion is **not** a link: it decorates only the button, it drives neither the card highlight nor the Active-tab filter, and clicking writes exactly the ordinary relation the plain button writes. The scan keeps up with brand-new projects too — a tab that printed a project's slug before that project existed (the `condash projects create` case, where the tab goes quiet the moment the command returns) is re-scored the moment the needle set learns the slug. Nothing is scanned or stored beyond the app, and the matched text is never shown.
 
-A linked card shows a **"Linked tabs" fold** in its relations zone — a caret + "Linked tabs" + the tab count, **collapsed by default**, its open/closed state remembered per card like the Subprojects fold. Expanding it lists the linked tabs (one row per tab, the label captured at link time), each with a **focus** arrow — activates that tab in the terminal — and an **×** that unlinks exactly that one. The header is tinted with the link accent and carries a **full-width accent underline** — **subtle** (a washed-out underline) while any linked tab is live, **stronger** (a solid underline, accent-filled count) while the currently focused tab is among them. While the focused tab is linked, the whole card also wears a **plain accent state** — a 1px accent inset ring around the card, the background left neutral (note 05's decision to retire the earlier tinted-background + ring double treatment) — which stays distinct from the family's divider hue, hover, the keyboard focus ring, and the star, and disappears the moment the focused tab is not among the linked ones (or the last tab unlinks, from the fold or the tab's context menu, or because the tab closed).
+A linked card shows a **"Linked tabs" fold** in its relations zone — a caret + "Linked tabs" + the tab count, **collapsed by default**, its open/closed state remembered per card like the Subprojects fold. Expanding it lists the linked tabs (one row per tab, the label captured at link time), each with a **focus** arrow — activates that tab in the terminal — and an **×** that unlinks exactly that one. The header is tinted with the link accent and carries a **full-width accent underline** — **subtle** (a washed-out underline) while any linked tab is live, **stronger** (a solid underline, accent-filled count) while the currently focused tab is among them. While the focused tab is linked, the whole card also wears a **plain accent state** — a 1px accent inset ring around the card, the background left neutral — which stays distinct from the family's edge hue, hover, the keyboard focus ring, and the star, and disappears the moment the focused tab is not among the linked ones (or the last tab unlinks, from the fold or the tab's context menu, or because the tab closed).
 
 Links are **session-lifetime**: they are stored locally (a versioned `localStorage` key, never the tree or `settings.json`), they survive an app reload while their tabs are alive, and they **die with their tab** — closing a tab removes every relation of it, so the fold rows and the decoration clear reactively (re-linking is one click). Restarting a tab re-points its links onto the new session. A card row's label is captured when the link is made and stays until the pair is unlinked and re-linked; the tab itself always shows its true name. On the tab side, the linked projects appear in the tab's hover popover and can be unlinked from its context menu — the tab itself is never decorated. See [Use the embedded terminal → Tab links](terminal.md#tab-links).
 
@@ -49,7 +55,7 @@ Links are **session-lifetime**: they are stored locally (a versioned `localStora
 
 Three ways, all equivalent:
 
-1. **Drag the card** to another section — while you drag, the section under the pointer draws an accent hairline as the drop line.
+1. **Drag the card** to another section — while you drag, the section under the pointer is tinted and draws an accent rule under its header. The card lands where the section's sort order puts it, not at the pointer.
 2. **`Ctrl`/`Cmd`+`1`…`5`** with the card focused — the shortcut row for `now`, `review`, `later`, `backlog`, `done`.
 3. Click the **status pill** in the item modal's header and pick a value.
 
@@ -57,21 +63,30 @@ All three rewrite the README's `status:` line in place — `status:` for YAML-fr
 
 ## Search and filter the pane { #filter }
 
-A bar between the pane title and the sections narrows the cards in place — no result list, no modal — with controls that **AND** together:
+The single row at the top of the pane holds the filters, then **+ New ▾** and **Refresh**. The filters narrow the cards in place — no result list, no modal — and **AND** together. The row stays one line and keeps the search field usable down to a 480px pane with every filter on, so it gives up a little more at each step down (every name and count stays in the tooltip):
+
+| Pane width | What changes |
+|---|---|
+| 1300px and up | Every label. |
+| 900px and up | Unselected statuses show only their dot and count; **Starred**, **Active tab** and **Clear filters** are icons. |
+| 760px and up | The match count moves to the **Clear filters** tooltip. |
+| 640px and up | The selected status drops its name, and **+ New** its label. |
+| Below 640px | Only the selected status shows its count; the section headers below carry the others. |
+| Below 480px | **Apps** is an icon. The row holds down to 380px with one status picked; more filters at once may take a second line. |
 
 - **Search READMEs…** — every term (same query grammar as the [search modal](search.md), served from the same in-memory index) must occur in the item's `README.md` — title, goal, steps, timeline — or in its dated slug; `notes/` are not consulted, and the rest of the path never counts, so `readme` or `md` match nothing by themselves while a month like `2026-07` matches that month's items. Two characters minimum. Cards whose README does not match drop out. `Esc` in the field clears the query.
-- **The status switcher** — a segmented control beside the search: **All** plus one segment per status, each showing its dot and a live count of what that section holds. Picking a status narrows the stack to that one section; **All** restores it. The counts stay the per-section totals even while one status is selected.
+- **The status switcher** — a segmented control beside the search: **All** plus one segment per status, each with its dot, its name and a live count of what that section holds (a narrower pane hides some of them, see above). Picking a status narrows the stack to that one section; **All** restores it. The counts stay the per-section totals even while one status is selected.
 - **Starred** — a toggle: only [starred](#star) items.
 - **Active tab** — a toggle: only items [linked to the currently focused terminal tab](#card-tab-links). Disabled while no tab is focused (the **Link** button never spawns a tab, so with none open there is nothing to filter by); with the toggle on and an unlinked tab focused, everything hides — **0 of N** is a true result, not a bug, and the usual **Clear filters** affordance resets it.
 - **Apps** — a multiselect over every app handle the current items mention, **any-of**: an item tagged with any selected app passes. The trigger shows how many are picked; **Clear apps** inside the menu resets it.
 
-While a filter is active the bar shows **N of M** and a **Clear filters** link. Every section stays in place — one that filtered down to nothing shows as its empty header, still a drop lane for a card you drag — and any section that has matches is forced open — including the collapsed-by-default `backlog` and `done` — so a match is never behind a fold; its header stops being a toggle for the duration. Drop the filter and the folds you set come back exactly as they were. The filter is a lens on the current session: it is not persisted, and it never touches the tree.
+While a filter is active the row shows **N of M** (from 900px up) and a **Clear filters** button (an **×** on a compact row). Every section stays in place — one that filtered down to nothing shows as its empty header, still a drop lane for a card you drag — and any section that has matches is forced open — including the collapsed-by-default `backlog` and `done` — so a match is never behind a fold; its header stops being a toggle for the duration. Drop the filter and the folds you set come back exactly as they were. The filter is a lens on the current session: it is not persisted, and it never touches the tree.
 
 Need notes and knowledge too, or a ranked result with snippets? That is the [search modal](search.md).
 
 ## Star the items that matter { #star }
 
-Each **live** card carries a **star** in its title-line action cluster, which reveals on hover or keyboard focus. Click it to pin that item to the **top of its status section**; click again to unpin. The star is the section's first sort key, so a starred item leads regardless of its date, and the usual order (newest first) decides the rest.
+Each **live** card carries a **star** at the right end of its title line. A starred card always shows it; an unstarred one reveals it on hover or keyboard focus. Click it to pin that item to the **top of its status section**; click again to unpin. The star is the section's first sort key, so a starred item leads regardless of its date, and the usual order (newest first) decides the rest.
 
 **A done item carries no star.** The pin marks what you are working on now, so it is dropped when the item closes — the card in the `done` band has no star button, and the `done` band sorts by close date alone. The removal is not tied to *how* the item closed: the pane reconciles the starred set against the items it has loaded, so a close through the pane, through `condash projects close` in a terminal while the app is open, or through a README you edited by hand all come back unstarred, as do stars stranded on items closed before this rule existed. Reopening an item does not bring its star back — the slug is gone from the config, not hidden.
 
@@ -84,10 +99,9 @@ Read the list from a shell with `condash config get starredProjects`. There is n
 
 ## Create an item
 
-Three entry points open the same **New project** modal:
+Two entry points open the same **New project** modal:
 
-- the **+ New project ▾** button riding the `NOW` section header,
-- the **+ New** button in the pane header,
+- **+ New ▾** in the pane's top row, then **New project (modal)** — the menu's first row. Any [starter prompts](../reference/config.md#terminalnewprojectactions) you configured follow it.
 - **File → New project…** (`Ctrl+N`).
 
 The modal asks for four things, in this order:

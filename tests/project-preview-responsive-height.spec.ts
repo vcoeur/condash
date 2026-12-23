@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
@@ -157,9 +158,163 @@ test('the wide project preview follows terminal ResizeObserver height and keeps 
     expect(collapsed.paneHeight).toBeGreaterThan(0);
     expect(collapsed.terminalHeight).toBeCloseTo(collapsed.paneHeight, 0);
     expect(collapsed.maxHeight).toBeCloseTo(
-      Math.min(0.85 * 960, 900, 960 - collapsed.terminalHeight - BACKDROP_PADDING * 2),
+      960 - collapsed.terminalHeight - BACKDROP_PADDING * 2,
       0,
     );
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the preview head keeps its title readable and its close button inside the modal', async () => {
+  const branch = 'consolidate-the-divergent-settings-loaders-again';
+  const apps = ['condash', 'conception', 'agentsconf', 'painting-manager'];
+  const booted = await bootApp({
+    prepare: async (conceptionDir) => {
+      // A forge origin, so the head also carries Copy link: its fullest form.
+      execFileSync('git', ['-C', conceptionDir, 'init', '-b', 'main']);
+      execFileSync('git', [
+        '-C',
+        conceptionDir,
+        'remote',
+        'add',
+        'origin',
+        'https://github.com/owner/conception.git',
+      ]);
+      const dir = join(conceptionDir, 'projects', '2026-09', '2026-09-12-crowded-head');
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, 'README.md'),
+        `---\ndate: 2026-09-12\nkind: project\nstatus: backlog\nbranch: ${branch}\napps:\n${apps
+          .map((app) => `  - ${app}\n`)
+          .join('')}---\n\n# Consolidate the divergent settings loaders into one\n`,
+        'utf8',
+      );
+    },
+  });
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator('.projects-filter-status-option[data-status="backlog"]').click();
+    await page.locator('.row .title-text', { hasText: 'Consolidate' }).click();
+    const preview = page.locator('.modal.project-preview');
+    await expect(preview.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible();
+    await expect(preview.locator('.head-branch')).toHaveAttribute('title', `branch: ${branch}`);
+    await expect(preview.locator('.head-apps')).toHaveAttribute('title', apps.join(', '));
+
+    for (const width of [1000, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+      const head = await preview.evaluate((modal) => {
+        const title = modal.querySelector('.modal-title')!;
+        const centres = Array.from(modal.querySelector('.modal-head')!.children)
+          .filter((item) => !item.classList.contains('modal-head-spacer'))
+          .map((item) => {
+            const box = item.getBoundingClientRect();
+            return box.top + box.height / 2;
+          });
+        return {
+          closeOverhang:
+            modal.querySelector('[aria-label="Close"]')!.getBoundingClientRect().right -
+            modal.getBoundingClientRect().right,
+          titleWidth: title.getBoundingClientRect().width,
+          titleFullWidth: title.scrollWidth,
+          rowSpread: Math.max(...centres) - Math.min(...centres),
+        };
+      });
+      expect(head.closeOverhang).toBeLessThan(0);
+      expect(head.titleWidth).toBeGreaterThanOrEqual(Math.min(160, head.titleFullWidth));
+      expect(head.rowSpread).toBeLessThan(3);
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the preview title is cut only once the apps and branch are down to their floor', async () => {
+  test.setTimeout(90_000);
+  const titles = [
+    'Short title',
+    'Consolidate the divergent settings loaders into one',
+    'Consolidate the divergent settings loaders into one module that every pane reads',
+    'Consolidate the divergent settings loaders into one module that every pane reads, and remove the three that no longer have a caller',
+  ];
+  const booted = await bootApp({
+    prepare: async (conceptionDir) => {
+      for (const [index, title] of titles.entries()) {
+        const slug = `2026-09-1${index}-title-${index}`;
+        const dir = join(conceptionDir, 'projects', '2026-09', slug);
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, 'README.md'),
+          `---\ndate: 2026-09-12\nkind: project\nstatus: now\nbranch: condash-ui-redesign\napps:\n  - condash\n  - conception\n---\n\n# ${title}\n`,
+          'utf8',
+        );
+      }
+    },
+  });
+  try {
+    const page = booted.window;
+    const found: string[] = [];
+    let cutCount = 0;
+    let wholeCount = 0;
+    for (const [index, title] of titles.entries()) {
+      await page.locator('.row .title-text').getByText(title, { exact: true }).click();
+      const preview = page.locator('.modal.project-preview');
+      await expect(preview.locator('.modal-title')).toHaveText(title);
+      for (const width of [1000, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+        // Fractional steps: the title has to survive a sub-pixel shortage too.
+        const result = await preview.evaluate((modal) => {
+          const head = modal.querySelector('.modal-head')!;
+          const titleEl = head.querySelector<HTMLElement>('.modal-title')!;
+          const widthOf = (selector: string) =>
+            head.querySelector(selector)!.getBoundingClientRect().width;
+          const probe = titleEl.cloneNode(true) as HTMLElement;
+          probe.style.cssText = 'position: absolute; width: max-content; max-width: none';
+          head.append(probe);
+          const fullWidth = probe.getBoundingClientRect().width;
+          probe.remove();
+
+          const wrong: string[] = [];
+          let cut = 0;
+          let whole = 0;
+          const start = modal.getBoundingClientRect().width;
+          for (let shrink = 0; shrink <= 160; shrink += 0.3) {
+            (modal as HTMLElement).style.width = `${start - shrink}px`;
+            const shown = titleEl.getBoundingClientRect().width;
+            if (shown >= fullWidth) {
+              whole++;
+              continue;
+            }
+            cut++;
+            const apps = widthOf('.head-apps');
+            const branch = widthOf('.head-branch');
+            const free =
+              head.querySelector('.modal-head-spacer')!.getBoundingClientRect().left -
+              titleEl.getBoundingClientRect().right -
+              parseFloat(getComputedStyle(head).columnGap);
+            if (apps > 36 || branch > 36 || free > 0.1) {
+              wrong.push(
+                `modal ${start - shrink}: title ${shown} of ${fullWidth}, apps ${apps}, branch ${branch}, free ${free}`,
+              );
+            }
+          }
+          (modal as HTMLElement).style.width = '';
+          return { wrong, cut, whole };
+        });
+        found.push(...result.wrong.map((line) => `title ${index} @${width}, ${line}`));
+        cutCount += result.cut;
+        wholeCount += result.whole;
+      }
+      await preview.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(preview).toHaveCount(0);
+    }
+    expect(found).toEqual([]);
+    // Both outcomes occurred, so neither branch above was vacuous.
+    expect(cutCount).toBeGreaterThan(0);
+    expect(wholeCount).toBeGreaterThan(0);
   } finally {
     await booted.cleanup();
   }

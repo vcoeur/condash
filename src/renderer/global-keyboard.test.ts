@@ -2,7 +2,7 @@
  * Handler-wiring tests for the global keyboard listener — the layer the
  * pure ptt.ts helpers cannot reach.
  *
- * The review defect this pins (note 06 MINOR-1): a chord keydown while a
+ * The review defect this pins: a chord keydown while a
  * recording is already live (held-chord auto-repeat, or a chord press over a
  * click-recording) must be absorbed — preventDefault + stopPropagation — or
  * it falls through to the focused xterm's textarea and types Ctrl+Space
