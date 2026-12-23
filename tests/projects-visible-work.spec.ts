@@ -82,8 +82,10 @@ async function bootHidden(hold = 0): Promise<HiddenBoot> {
   return { booted, gate: gate! };
 }
 
-const railProjects = (booted: HiddenBoot) =>
-  booted.booted.window.locator('.rail').getByRole('button', { name: 'Projects', exact: true });
+const projectsToggle = (booted: HiddenBoot) =>
+  booted.booted.window
+    .locator('.status-bar')
+    .getByRole('button', { name: 'Projects', exact: true });
 
 const badge = (booted: HiddenBoot, number: number) =>
   booted.booted.window.locator('.pane-projects .pr-badge').filter({ hasText: `#${number}` });
@@ -111,7 +113,7 @@ test('showing the pane fires exactly one batch carrying the latest list', async 
     await sleep(SETTLE_MS);
     expect(await gate.count()).toBe(0);
 
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await expect(booted.window.locator('.pane-projects')).toBeVisible();
     await expect(booted.window.getByText('Fixture PR probe')).toBeVisible();
 
@@ -129,9 +131,9 @@ test('list churn while hidden queues nothing; re-show fires one further batch', 
   const ctx = await bootHidden();
   const { booted, gate } = ctx;
   try {
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await waitForCount(() => gate.count(), 1);
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await expect(booted.window.locator('.pane-projects')).toBeHidden();
 
     // Real watcher churn: a second branch-bearing project lands while hidden.
@@ -147,7 +149,7 @@ test('list churn while hidden queues nothing; re-show fires one further batch', 
     expect(await gate.count()).toBe(1);
 
     // Re-show: one further batch, not one per churn event.
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await expect(booted.window.getByText('Second probe project')).toBeVisible();
     await waitForCount(() => gate.count(), 2);
     await sleep(SETTLE_MS);
@@ -166,17 +168,17 @@ test('a reply released mid-hide never outlives the re-show batch it lost to', as
     expect(await gate.count()).toBe(0);
 
     // Show: the first batch parks on the gate.
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await waitForCount(() => gate.count(), 1);
 
     // Hide, then land the held reply into the retained index (invisibly).
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await expect(booted.window.locator('.pane-projects')).toBeHidden();
     await gate.releaseWithValue(0, [prPayload(2, 'feature-probe')]);
 
     // Re-show: the retained index paints #2 instantly while the fresh batch
     // (second held call) is still parked.
-    await railProjects(ctx).click();
+    await projectsToggle(ctx).click();
     await expect(booted.window.locator('.pane-projects')).toBeVisible();
     await waitForCount(() => gate.count(), 2);
     await expect(badge(ctx, 2)).toBeVisible();

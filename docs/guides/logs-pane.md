@@ -9,7 +9,7 @@ description: Browse saved terminal-session transcripts by day, read them in the 
 
 **When to read this.** A terminal tab did something interesting yesterday and it is long gone from the scrollback — or a scheduled task ran overnight and you want to see what it said.
 
-> **Current route.** Click **Logs** beside Settings in the top bar. It opens a full-window overlay, not a rail pane or native View command. Logs remain outside the default search index.
+> **Current route.** Click **Logs** in the right bar. It opens a full-window overlay, not a working pane, and has no native View command. Logs remain outside the default search index.
 
 The overlay leaves your persisted working-pane selection intact. **Back** or `Esc` returns to that pane; a viewer or delete confirmation closes first on `Esc`. Lists and viewers close on a conception switch. Search activation is one-shot: closing and reopening Logs does not reopen the previous hit.
 

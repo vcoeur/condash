@@ -20,7 +20,14 @@ import {
   REPAINT_NUDGE_MS,
 } from './nudge-machine';
 import { decideFit, MAX_FIT_ATTEMPTS } from './fit-when-ready';
-import { allocateColorSlot, deleteMeta, readLayout, readMeta, setMeta } from './persistence';
+import {
+  allocateColorSlot,
+  clampPaneHeight,
+  deleteMeta,
+  readLayout,
+  readMeta,
+  setMeta,
+} from './persistence';
 import { createResizeHandlers } from './resize';
 import { createSearchController } from './search';
 import { createTransitionBuffers } from './transition-buffers';
@@ -57,7 +64,9 @@ export function createTerminalController(props: TerminalPaneProps) {
   const [activeColumn, setActiveColumn] = createSignal<Column>('left');
 
   const initialLayout = readLayout();
-  const [paneHeight, setPaneHeight] = createSignal(initialLayout.paneHeight);
+  const [savedPaneHeight, setSavedPaneHeight] = createSignal(initialLayout.paneHeight);
+  const [windowHeight, setWindowHeight] = createSignal(window.innerHeight);
+  const paneHeight = (): number => clampPaneHeight(savedPaneHeight(), windowHeight());
   const [splitRatio, setSplitRatio] = createSignal(initialLayout.splitRatio);
 
   // Track the column where the next default-spawn should land — set when the
@@ -970,8 +979,10 @@ export function createTerminalController(props: TerminalPaneProps) {
 
   // ---- column / pane resize ----
   const resize = createResizeHandlers({
+    savedPaneHeight,
+    setSavedPaneHeight,
     paneHeight,
-    setPaneHeight,
+    setWindowHeight,
     splitRatio,
     setSplitRatio,
     refitAll: () => {
