@@ -9,7 +9,7 @@
 // track released in the same flush that hides the buttons, and disposal
 // (column unmount, conception switch) cancels capture and playback too.
 //
-// Streaming (design note 04): the same recording state machine drives the
+// Streaming: the same recording state machine drives the
 // realtime stream when main accepts the stream start — chunks flow through
 // the recorder's per-chunk tap, accumulated partials ride back via
 // `onVoicePartial` and surface on `partial()` for the live-caption strip.

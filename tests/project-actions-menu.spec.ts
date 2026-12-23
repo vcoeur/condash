@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
 
 const PROJECT_ACTIONS = [
@@ -55,10 +57,7 @@ test('new project action menu opens and shows configured items', async () => {
   });
 
   try {
-    const nowHeader = booted.window
-      .locator('.group-block[data-status="now"] .group-header')
-      .first();
-    const trigger = nowHeader.locator('.action-dropdown-button');
+    const trigger = booted.window.locator('.projects-toolbar .new-project-button');
     await expect(trigger).toBeVisible();
     await trigger.click();
 
@@ -70,25 +69,43 @@ test('new project action menu opens and shows configured items', async () => {
     await expect(items.filter({ hasText: 'Spec starter' })).toBeVisible();
     await expect(items.filter({ hasText: 'New project' })).toBeVisible();
 
+    // Portalled out of the pane and actually painted, not clipped by it.
+    const paint = await menu.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const probe = document.elementFromPoint(rect.left + 10, rect.bottom - 8);
+      return { escaped: !el.closest('.projects-pane'), hit: el.contains(probe) };
+    });
+    expect(paint).toEqual({ escaped: true, hit: true });
+
     await booted.window.keyboard.press('Escape');
     await expect(menu).not.toBeVisible();
+
+    // The default row opens the create modal.
+    await trigger.click();
+    await items.filter({ hasText: 'New project (modal)' }).click();
+    await expect(booted.window.locator('.new-project-modal')).toBeVisible();
   } finally {
     await booted.cleanup();
   }
 });
 
-test('+ New project button is fully opaque on an empty NOW lane', async () => {
-  const booted = await bootApp();
+test('the create control does not depend on the NOW section', async () => {
+  const booted = await bootApp({
+    prepare: async (conceptionDir) => {
+      const readme = join(conceptionDir, 'projects', '2026-04', '2026-04-26-sample', 'README.md');
+      const content = await readFile(readme, 'utf8');
+      await writeFile(readme, content.replace('**Status**: now', '**Status**: later'), 'utf8');
+    },
+  });
   try {
-    const nowBlock = booted.window.locator('.group-block[data-status="now"]').first();
-    await nowBlock.waitFor({ state: 'visible' });
-
-    const headerAction = nowBlock.locator('.group-header-action').first();
-    const opacity = await headerAction.evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return style.opacity;
-    });
-    expect(opacity).toBe('1');
+    const win = booted.window;
+    await expect(win.locator('.group-block[data-status="now"]')).toHaveAttribute(
+      'data-empty',
+      'true',
+    );
+    await expect(win.locator('.new-project-button')).toHaveCount(1);
+    await expect(win.locator('.projects-toolbar .new-project-button')).toBeEnabled();
+    await expect(win.locator('.projects-stack .new-project-button')).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

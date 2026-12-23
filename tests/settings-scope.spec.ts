@@ -225,3 +225,65 @@ test('settings modal: a UI-font category applies live and round-trips to setting
     await booted.cleanup();
   }
 });
+
+test('settings modal: the UI-font sizes scale each surface from its own default size', async () => {
+  test.setTimeout(60_000);
+  const booted = await bootApp({ extraConfig: {} });
+  try {
+    const win = booted.window;
+    const modal = await openSettings(booted);
+    const size = modal.locator('[aria-label="Card & list titles size"]');
+    await size.scrollIntoViewIfNeeded();
+    const cardTitle = win.locator('.row .title').first();
+    const sizeAfter = async (choice: 'default' | 'sm' | 'lg'): Promise<number> => {
+      if ((await size.inputValue()) !== choice) {
+        await size.selectOption(choice);
+        await modal.locator('button.settings-save').click();
+      }
+      const root = win.locator(':root');
+      if (choice === 'default') await expect(root).not.toHaveAttribute('data-ui-size-card-title');
+      else await expect(root).toHaveAttribute('data-ui-size-card-title', choice);
+      return cardTitle.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    };
+    const standard = await sizeAfter('default');
+    expect(await sizeAfter('sm')).toBeLessThan(standard);
+    expect(await sizeAfter('lg')).toBeGreaterThan(standard);
+    await sizeAfter('default');
+
+    // A scale of 1 must change nothing: a rule that names another base than its
+    // element's stylesheet does shows up here.
+    const drifted = await win.evaluate(() => {
+      const surfaces: Array<[category: string, html: string]> = [
+        ['card-title', '<div class="row"><h3 class="title" data-probe></h3></div>'],
+        ['card-title', '<div class="project-preview"><b class="modal-title" data-probe></b></div>'],
+        ['card-title', '<h3 class="knowledge-card-title" data-probe></h3>'],
+        ['card-title', '<span class="tasks-row-name" data-probe></span>'],
+        ['heading', '<h2 class="about-app-name" data-probe></h2>'],
+        ['heading', '<section class="settings-section"><h2 data-probe></h2></section>'],
+        ['code', '<span class="tasks-agent" data-probe></span>'],
+        ['code', '<span class="repo-name app-pill" data-probe></span>'],
+        ['code', '<span class="repo-dirname" data-probe></span>'],
+        ['terminal', '<input class="terminal-tab-rename" data-probe>'],
+        ['terminal', '<span class="logs-modal-title" data-probe></span>'],
+      ];
+      const root = document.documentElement;
+      return surfaces.flatMap(([category, html]) => {
+        const host = document.createElement('div');
+        host.innerHTML = html;
+        document.body.append(host);
+        const probe = host.querySelector('[data-probe]')!;
+        const base = getComputedStyle(probe).fontSize;
+        root.style.setProperty(`--ui-size-${category}`, '1');
+        root.setAttribute(`data-ui-size-${category}`, 'probe');
+        const scaled = getComputedStyle(probe).fontSize;
+        root.style.removeProperty(`--ui-size-${category}`);
+        root.removeAttribute(`data-ui-size-${category}`);
+        host.remove();
+        return base === scaled ? [] : [`${html}: ${base} became ${scaled}`];
+      });
+    });
+    expect(drifted).toEqual([]);
+  } finally {
+    await booted.cleanup();
+  }
+});

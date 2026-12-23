@@ -24,7 +24,7 @@ import {
   linkedTabsOf,
   unlinkProjectFromTab,
 } from '../../link-store';
-import { Group, firstDate, lastDate, readCollapseMap, writeCollapseEntry } from './data';
+import { doneMonth, Group, firstDate, lastDate, readCollapseMap, writeCollapseEntry } from './data';
 import { KindGlyph, StarIcon, StepProgress, WarnIcon } from './icons';
 
 // Status lane the pointer currently hovers during a card drag (null = none).
@@ -76,17 +76,6 @@ export function GroupBlock(props: {
   /** Override collapsed state — e.g. when a search filter is active and the
    * group has matches, force it open so results aren't hidden. */
   forceOpen?: boolean;
-  /** Optional body override. When provided, replaces the default cards loop
-   * — used by the Done section to render per-month subgroups instead of a
-   * flat card list. The outer header / collapse / drag-drop chrome is
-   * unchanged. */
-  bodySlot?: () => any;
-  /** Optional trailing element rendered inside the header row, right of the
-   * count. Used by the NOW section to surface the "+ New project" button on
-   * the same row as the section title (saves a row of vertical space and
-   * anchors the affordance to the section it acts on). The slot's click is
-   * stopped from propagating so it doesn't toggle the section. */
-  headerAction?: () => any;
   onOpen: (project: Project) => void;
   onDropProject: (path: string, newStatus: string) => void;
   onWorkOn: (project: Project) => void;
@@ -148,106 +137,19 @@ export function GroupBlock(props: {
         <span class="dot" aria-hidden="true" />
         <span class="name">{props.group.status}</span>
         <span class="count">{props.group.items.length}</span>
-        <Show when={props.headerAction}>
-          <span class="group-header-spacer" />
-          <span class="group-header-action" onClick={(e) => e.stopPropagation()}>
-            {props.headerAction!()}
-          </span>
+        {/* In the header so it sticks with it: the drop target stays visible in
+            a section longer than the pane, and drawing it moves no card. The
+            card lands where the section's sort puts it, so a line between two
+            grid cells would promise a position the drop does not honour. */}
+        <Show when={overStatus() === props.group.status}>
+          <span class="drop-indicator" aria-hidden="true" />
         </Show>
       </header>
       <Show when={isOpen() && !isEmpty()}>
-        <Show
-          when={props.bodySlot}
-          fallback={
-            <div class="group-body card-grid">
-              <For each={props.group.items}>
-                {(item) => (
-                  <Card
-                    item={item}
-                    onOpen={props.onOpen}
-                    onWorkOn={props.onWorkOn}
-                    onToggleStar={props.onToggleStar}
-                    onFocusTab={props.onFocusTab}
-                    onChangeStatus={onChangeStatus}
-                    projectActions={props.projectActions}
-                    onProjectAction={props.onProjectAction}
-                  />
-                )}
-              </For>
-            </div>
-          }
-        >
-          {props.bodySlot!()}
-        </Show>
-      </Show>
-    </section>
-  );
-}
-
-/** Nested collapsible block used inside the Done section for the "Recent
- * (last 7 days)" pinned window and the per-close-month subgroups. Reuses
- * the GroupBlock chrome (caret, name, count) and the same persisted-collapse
- * map keyed under names like `done.recent` and `done.2026-05`, so user
- * toggles survive page reloads exactly like the outer status sections. */
-export function SubGroup(props: {
-  label: string;
-  items: Project[];
-  storageKey: string;
-  defaultExpanded: boolean;
-  /** Override collapsed state — the pane's filter bar forces every subgroup
-   * with matches open, same as `GroupBlock.forceOpen`. */
-  forceOpen?: boolean;
-  /** Title attribute on the header — used to explain non-obvious shapes
-   * like the Recent window's deliberate overlap with the month subgroups. */
-  hint?: string;
-  onOpen: (project: Project) => void;
-  onWorkOn: (project: Project) => void;
-  onToggleStar: (project: Project) => void;
-  /** Focus a linked terminal tab from a card row's arrow. */
-  onFocusTab: (sid: string) => void;
-  /** Same shape as GroupBlock.onDropProject — threaded so cards in done
-   * subgroups still respond to the Cmd/Ctrl+1..N keyboard shortcut. */
-  onChangeStatus?: (path: string, newStatus: string) => void;
-  projectActions?: ActionTemplate[];
-  onProjectAction?: (project: Project, action: ActionTemplate) => void;
-}) {
-  const initialStored = readCollapseMap()[props.storageKey];
-  const [userExpanded, setUserExpanded] = createSignal<boolean | null>(
-    typeof initialStored === 'boolean' ? initialStored : null,
-  );
-  const isOpen = (): boolean => {
-    if (props.forceOpen) return true;
-    const ux = userExpanded();
-    if (ux !== null) return ux;
-    return props.defaultExpanded;
-  };
-  const toggle = (): void => {
-    // Same rule as GroupBlock, guarded here for the same reason (the handler
-    // binding is one-shot): no flip while the filter holds the fold open.
-    if (props.forceOpen) return;
-    const next = !isOpen();
-    setUserExpanded(next);
-    writeCollapseEntry(props.storageKey, next);
-  };
-  return (
-    <section class="group-block subgroup" classList={{ collapsed: !isOpen() }} data-status="done">
-      <header
-        class="group-header"
-        classList={{ 'held-open': !!props.forceOpen }}
-        onClick={toggle}
-        title={
-          props.forceOpen
-            ? 'Held open by the filter'
-            : (props.hint ?? (isOpen() ? 'Collapse' : 'Expand'))
-        }
-      >
-        <Caret expanded={isOpen()} />
-        <span class="name">{props.label}</span>
-        <span class="count">{props.items.length}</span>
-      </header>
-      <Show when={isOpen()}>
+        {/* One `<For>` over the section's `Group` identity: the
+            reference-keyed loop is what keeps untouched cards mounted. */}
         <div class="group-body card-grid">
-          <For each={props.items}>
+          <For each={props.group.items}>
             {(item) => (
               <Card
                 item={item}
@@ -255,7 +157,7 @@ export function SubGroup(props: {
                 onWorkOn={props.onWorkOn}
                 onToggleStar={props.onToggleStar}
                 onFocusTab={props.onFocusTab}
-                onChangeStatus={props.onChangeStatus}
+                onChangeStatus={onChangeStatus}
                 projectActions={props.projectActions}
                 onProjectAction={props.onProjectAction}
               />
@@ -365,13 +267,8 @@ export function Card(props: {
     // Pure visual feedback — keep the clone (and its cloned buttons) out of
     // the accessibility tree.
     ghost.setAttribute('aria-hidden', 'true');
-    // The clone inherits `.row`'s entrance animation (`fade-up … both`) and its
-    // `transform` transition, and both outrank the style attribute in the
-    // cascade: the animation's filled final keyframe pins `transform:
-    // translateY(0)` (and `opacity: 1`) forever, so every positionGhost write
-    // is ignored and the ghost sits opaque at the viewport origin for the whole
-    // gesture. Cancel both — the transition too, so the ghost tracks the
-    // pointer exactly instead of easing after it.
+    // The clone inherits `.row`'s transitions; cancel them so the ghost
+    // tracks the pointer exactly instead of easing after it.
     ghost.style.animation = 'none';
     ghost.style.transition = 'none';
     ghost.style.position = 'fixed';
@@ -603,30 +500,21 @@ export function Card(props: {
       classList={{
         draggable: isDraggable(),
         // Family colour class (proj-family-<n>) — only on a card that is in a
-        // family: it sets --row-stripe to a stable hue shared by a parent and
-        // its subprojects, so the pair reads as one group. A standalone card
-        // takes no class and keeps the neutral frame; colour on this pane
-        // means "belongs together", nothing else. See project-color.ts.
-        // `in-family` is what the CSS keys the title tint on.
+        // family: it sets --row-stripe, the hue of the directional edges
+        // below, shared by the whole family (shared/project-color.ts).
         'in-family': inFamily(),
         [familyColorClass()]: inFamily(),
-        // Relationship decoration: the family frame is reduced to directional
-        // edges only — a narrow solid LEFT edge for a parent (has spin-off
-        // children), a narrow dashed RIGHT edge for a subproject (has a
-        // `parent:`); a mid-tree node wears both at once, and a standalone
-        // card keeps the full neutral frame — see .row.is-parent /
-        // .row.is-subproject in the CSS. Cards are never reordered, indented
-        // or nested to express hierarchy — it is decoration only.
+        // The card's edges are reserved for the hierarchy: solid left = has
+        // children, dashed right = has a parent, both = mid-tree. Cards are
+        // never reordered, indented or nested to express it.
         'is-parent': children().length > 0,
         'is-subproject': !!props.item.parent,
         // Link decoration: `linked-any` while any linked tab is live,
         // `linked-active` while the focused tab is among them. The two
         // strengths key the Linked-tabs fold's accent (subtle / strong) in
-        // the CSS; `linked-active` additionally wears the whole-card
-        // highlight (accent-tinted background + accent inset ring — see
-        // .row.linked-active in the CSS). Never a border-edge bar: the card
-        // edges carry only the family frame (v1's left-edge strips were
-        // removed by the user's review).
+        // the CSS; `linked-active` additionally wears the plain accent state
+        // on the whole card (a 1px accent inset ring, background neutral —
+        // see .row.linked-active in the CSS).
         'linked-any': linkedTabs().length > 0,
         'linked-active': linkedToActive(),
       }}
@@ -641,15 +529,87 @@ export function Card(props: {
       onPointerCancel={handlePointerCancel}
       onKeyDown={handleKeyDown}
     >
-      <div class="row-head">
-        {/* Row 1 — the chrome line: star, the item's dated slug, and the
-            work-on action pinned to the right. Kept to one line: the slug
-            ellipsises before the action can move. */}
-        <div class="head-row">
-          {/* Star: first thing on the card, so the eye reads "is this one of
-              mine?" before anything else. Filled when starred, dim outline when
-              not — a starred card also sorts to the top of its section. Gone
-              once the item is done, which nothing can be starred at. */}
+      {/* Row 1 — the title line: kind glyph + serif title, with the card's two
+          actions and the star at the right edge. The actions reveal on hover /
+          keyboard focus; a starred star and a suggested Link always show. */}
+      <div class="title-line">
+        {/* The title is never clamped to less than one line — a long title
+            ellipsises (single-hierarchy row) instead of wrapping
+            into a block; the full text stays in the tooltip via the
+            aria-label above. An `unknown` kind is a README the parser
+            couldn't type; that gets no glyph rather than a made-up one. */}
+        <h3 class="title">
+          <Show when={props.item.kind !== 'unknown'}>
+            <KindGlyph kind={props.item.kind} />
+          </Show>
+          <span class="title-text">{props.item.title}</span>
+        </h3>
+        <div class="title-actions">
+          {/* Order matters: a starred star and a suggested Link stay visible
+              at rest, so they sit last, at the card's edge, where the hidden
+              actions before them leave no visible hole. */}
+          <ActionDropdownButton
+            trigger={<TerminalIcon />}
+            triggerTitle={`Paste 'work on ${props.item.slug}' into the terminal — opening a shell if none is live — and link that tab`}
+            defaultLabel={`Work on ${shortSlug(props.item.slug)}`}
+            items={props.projectActions ?? []}
+            onItem={(idx) => {
+              if (idx === -1) {
+                props.onWorkOn(props.item);
+              } else {
+                const action = props.projectActions?.[idx];
+                if (action) props.onProjectAction?.(props.item, action);
+              }
+            }}
+            class="row-action work-on"
+          />
+          {/* Link — bind this card to the currently focused terminal tab.
+              Each click adds one relation (many-to-many, never a replace);
+              unlink lives on the Linked-tabs fold's per-tab rows below and
+              in the tab's context menu. Disabled without a focused tab:
+              linking never spawns one. Hidden entirely while the focused tab
+              is already among the linked ones — a second link of the same
+              pair is a no-op the button has nothing to say about, and the
+              fold (visible by construction in that state, the card wearing
+              `linked-active`) is where undoing it lives. */}
+          <Show when={!linkedToActive()}>
+            <button
+              type="button"
+              class="link-button"
+              classList={{ suggested: isSuggested() }}
+              disabled={!canLink()}
+              title={
+                !canLink()
+                  ? 'Open a terminal tab first, then link this project'
+                  : isSuggested()
+                    ? `The focused tab (${activeSession()!.label}) mentions ${props.item.slug} — link it to ${props.item.title}`
+                    : `Link ${props.item.title} to the focused tab (${activeSession()!.label})`
+              }
+              aria-label={
+                isSuggested()
+                  ? 'Link this project to the focused terminal tab, which mentions it'
+                  : 'Link this project to the focused terminal tab'
+              }
+              onClick={(event) => {
+                event.stopPropagation();
+                const active = activeSession();
+                if (!active) return;
+                linkProject(props.item.slug, active.sid, active.label);
+                // The write unmounts this button (the pair is now linked);
+                // hand focus to the fold toggle that just appeared. The
+                // microtask lands after Solid commits the signal write.
+                queueMicrotask(() => {
+                  cardEl?.querySelector<HTMLButtonElement>('button.linked-tabs-toggle')?.focus();
+                });
+              }}
+            >
+              {isSuggested() ? 'Link (suggested)' : 'Link'}
+            </button>
+          </Show>
+          {/* Star: the card's pin state, riding the action cluster. Filled
+              when starred, dim outline when not — a starred card also sorts
+              to the top of its section. Gone once the item is done, which
+              nothing can be starred at. */}
           <Show when={starrable()}>
             <button
               type="button"
@@ -668,137 +628,78 @@ export function Card(props: {
               <StarIcon filled={starred()} />
             </button>
           </Show>
-          {/* The item's own identifier, written exactly as its directory name
-              — dated slug, `YYYY-MM-DD-` prefix included. The date is part of
-              the identifier here rather than a second stamp beside it; the
-              last-activity date stays on the meta row. The tooltip repeats the
-              slug for a card narrow enough to ellipsise it. */}
-          <span class="slug" title={`slug: ${props.item.slug}`}>
-            {props.item.slug}
+        </div>
+      </div>
+
+      {/* Row 2 — the one meta line, never wrapping: hash-dot app marks, the
+          dated slug, the work branch, then — right-aligned — the step bar +
+          n/m and the last-activity date. Under pressure the marks, the slug
+          and the branch ellipsis together, then the bar shrinks to its floor;
+          nothing spills to a second line or past the card. The status is the
+          section header's, so the card does not repeat it. */}
+      <div class="meta">
+        <Show when={props.item.apps.length > 0}>
+          <span class="meta-apps" title={props.item.apps.join(', ')}>
+            <For each={props.item.apps}>
+              {(app) => (
+                <span class={`app-mark ${appColorClass(app)}`}>
+                  <span class="app-mark-dot" aria-hidden="true" />
+                  {appPillText(app)}
+                </span>
+              )}
+            </For>
           </span>
-          <div class="title-actions">
-            {/* Link — bind this card to the currently focused terminal tab.
-                Each click adds one relation (many-to-many, never a replace);
-                unlink lives on the Linked-tabs fold's per-tab rows below and
-                in the tab's context menu. Disabled without a focused tab:
-                linking never spawns one. Hidden entirely while the focused tab
-                is already among the linked ones — a second link of the same
-                pair is a no-op the button has nothing to say about, and the
-                fold (visible by construction in that state, the card wearing
-                `linked-active`) is where undoing it lives. */}
-            <Show when={!linkedToActive()}>
-              <button
-                type="button"
-                class="link-button"
-                classList={{ suggested: isSuggested() }}
-                disabled={!canLink()}
-                title={
-                  !canLink()
-                    ? 'Open a terminal tab first, then link this project'
-                    : isSuggested()
-                      ? `The focused tab (${activeSession()!.label}) mentions ${props.item.slug} — link it to ${props.item.title}`
-                      : `Link ${props.item.title} to the focused tab (${activeSession()!.label})`
-                }
-                aria-label={
-                  isSuggested()
-                    ? 'Link this project to the focused terminal tab, which mentions it'
-                    : 'Link this project to the focused terminal tab'
-                }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  const active = activeSession();
-                  if (!active) return;
-                  linkProject(props.item.slug, active.sid, active.label);
-                  // The write unmounts this button (the pair is now linked);
-                  // hand focus to the fold toggle that just appeared. The
-                  // microtask lands after Solid commits the signal write.
-                  queueMicrotask(() => {
-                    cardEl?.querySelector<HTMLButtonElement>('button.linked-tabs-toggle')?.focus();
-                  });
-                }}
-              >
-                {isSuggested() ? 'Link (suggested)' : 'Link'}
-              </button>
-            </Show>
-            <ActionDropdownButton
-              trigger={<TerminalIcon />}
-              triggerTitle={`Paste 'work on ${props.item.slug}' into the terminal — opening a shell if none is live — and link that tab`}
-              defaultLabel={`Work on ${shortSlug(props.item.slug)}`}
-              items={props.projectActions ?? []}
-              onItem={(idx) => {
-                if (idx === -1) {
-                  props.onWorkOn(props.item);
-                } else {
-                  const action = props.projectActions?.[idx];
-                  if (action) props.onProjectAction?.(props.item, action);
-                }
+        </Show>
+        {/* The item's own identifier, written exactly as its directory name
+            — dated slug, `YYYY-MM-DD-` prefix included. The date is part of
+            the identifier here rather than a second stamp beside it; the
+            last-activity date closes the line. */}
+        <span class="slug" title={`slug: ${props.item.slug}`}>
+          {props.item.slug}
+        </span>
+        <Show when={props.item.branch}>
+          <span class="meta-icon branch" title={`branch: ${props.item.branch}`}>
+            {props.item.branch}
+          </span>
+        </Show>
+        <For each={prsForProject(props.item)}>
+          {(pr) => (
+            <button
+              class="meta-icon pr-badge"
+              classList={{ draft: pr.isDraft }}
+              title={`${pr.isDraft ? 'Draft PR' : 'Open PR'} #${pr.number}: ${pr.title}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                void window.condash.openExternal(pr.url);
               }}
-              class="row-action work-on"
-            />
-          </div>
-        </div>
-
-        {/* Row 2 — kind glyph + title. The glyph is inline at the head of the
-            title so the text flows on under it; the title is never clamped —
-            a long title takes the lines it needs. An `unknown` kind is a
-            README the parser couldn't type; that gets no glyph rather than a
-            made-up one. */}
-        <h3 class="title">
-          <Show when={props.item.kind !== 'unknown'}>
-            <KindGlyph kind={props.item.kind} />
-          </Show>
-          <span class="title-text">{props.item.title}</span>
-        </h3>
-
-        {/* Single compact meta row: app pills, branch/PR/warn, a spacer, then
-            a mini progress indicator and the last-activity date. The status is
-            shown in the section header, so it is omitted here; the head row's
-            slug carries the item's *creation* date, which is a different
-            stamp. */}
-        <div class="meta meta-bottom">
-          <Show when={props.item.apps.length > 0}>
-            <span class="meta-icon apps" title={props.item.apps.join(', ')}>
-              <For each={props.item.apps}>
-                {(app) => <span class={`app-pill ${appColorClass(app)}`}>{appPillText(app)}</span>}
-              </For>
-            </span>
-          </Show>
-          <Show when={props.item.branch}>
-            <span class="meta-icon branch" title={`branch: ${props.item.branch}`}>
-              {props.item.branch}
-            </span>
-          </Show>
-          <For each={prsForProject(props.item)}>
-            {(pr) => (
-              <button
-                class="meta-icon pr-badge"
-                classList={{ draft: pr.isDraft }}
-                title={`${pr.isDraft ? 'Draft PR' : 'Open PR'} #${pr.number}: ${pr.title}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void window.condash.openExternal(pr.url);
-                }}
-              >
-                <IconExternal />
-                <span>#{pr.number}</span>
-              </button>
-            )}
-          </For>
-          <Show when={statusUnknown()}>
-            <span class="meta-icon warn" title={`Unknown status: ${props.item.status}`}>
-              <WarnIcon />
-              {props.item.status}
-            </span>
-          </Show>
-          <span class="meta-spacer" />
-          <StepProgress counts={props.item.stepCounts} />
-          <span
-            class="meta-icon date"
-            title={`first: ${firstDate(props.item)} · last: ${lastDate(props.item)}`}
-          >
-            {lastDate(props.item)}
+            >
+              <IconExternal />
+              <span>#{pr.number}</span>
+            </button>
+          )}
+        </For>
+        <Show when={statusUnknown()}>
+          <span class="meta-icon warn" title={`Unknown status: ${props.item.status}`}>
+            <WarnIcon />
+            {props.item.status}
           </span>
-        </div>
+        </Show>
+        <span class="meta-spacer" />
+        <StepProgress counts={props.item.stepCounts} />
+        <span
+          class="meta-icon date"
+          title={`first: ${firstDate(props.item)} · last: ${lastDate(props.item)}`}
+        >
+          {lastDate(props.item)}
+        </span>
+        {/* Done rows carry their close month as a right-aligned mono label —
+            the month-subgroup chrome the pane dropped demoted to the one row
+            that actually knows its month. */}
+        <Show when={props.item.status === 'done'}>
+          <span class="meta-icon month" title={`Closed in ${doneMonth(props.item)}`}>
+            {doneMonth(props.item)}
+          </span>
+        </Show>
       </div>
       {/* Relations zone at the bottom of the card, hairline-separated from the
           head so parent/subproject links read as a distinct area rather than

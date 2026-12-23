@@ -41,9 +41,9 @@
   src: url('./vendor/fonts/cormorant-latin.woff2') format('woff2');
 }
 
-/* UI REVAMP EXPERIMENT (ui-modern-revamp, throwaway preview): vendored
-   JetBrains Mono variable — the console-native direction's UI face. Same
-   fontsource/latin pattern as Figtree above. */
+/* Vendored variable mono — JetBrains Mono. Same fontsource/latin pattern as
+   Figtree above. Carried in the brand mono base stack (--font-mono-base) as
+   the first real family after the ui-monospace platform default. */
 @font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
@@ -56,75 +56,74 @@
 }
 
 :root {
-  /* Warm-paper light theme — the vcoeur editorial page palette (bold
-   * redesign, 2026-07): warm pink-paper page, purple primary, pink accent.
-   * Replaces the older oat/indigo scheme so the light mode reads as the same
-   * crafted identity as the gallery-dark lead theme. */
-  --bg: #faf6f8;
+  /* Light theme — the calm-neutral vcoeur palette: warm ivory
+   * page, warm-grey text ramp, bronze accent. The dark
+   * sibling shares the same accent family, calibrated per mode, so both
+   * presets read as one app. */
+  --bg: #faf9f6;
   --bg-panel: var(--bg);
   --bg-base: var(--bg-panel);
   --bg-elevated: #ffffff;
-  --bg-subtle: #f5f0f3;
+  --bg-subtle: #f2f0ea;
   --bg-tertiary: var(--bg-subtle);
-  --bg-hover: #f0eaf0;
-  --text: #1a1418;
+  --bg-hover: #ebe8e0;
+  --text: #201d19;
   --text-primary: var(--text);
-  --text-body: #423b40;
-  --text-muted: #665c64;
-  /* Kept dark enough to clear AA over the warm-paper bg. */
-  --text-faint: #837984;
-  --border: #ede5eb;
-  --border-strong: #ddd2da;
-  --accent: #672167;
-  /* Pink accent — the vcoeur hover/CTA hue, used where a warmer accent reads. */
-  --accent-hover: #e04e88;
-  --accent-soft: #f6e4ef;
+  --text-body: #45413a;
+  --text-muted: #6d685e;
+  /* De-emphasised 11px meta only — it gates at 3:1, not AA text. */
+  --text-faint: #8b8578;
+  --border: #e6e3da;
+  --border-strong: #d2cec2;
+  --accent: #7d6134;
+  /* Hover step of the bronze — darker, not lighter, so it keeps its weight
+   * on the ivory ground (the light half of the calibrated pair). */
+  --accent-hover: #66502a;
+  --accent-soft: #f1e9d9;
   /* Ink to print ON the accent — backs the rail's reverse-video active
    * (solid accent pill + ink icon) and any other filled-accent surface. */
   --accent-ink: #ffffff;
-  --warn: #b03020;
+  --warn: #b0433a;
 
-  /* Status palette — a saturated green→blue→gray temperature scale so the
-   * six statuses are still distinguishable at 8 px. The previous mauve-to-
-   * gray gradient read as one hue at small sizes. The arc:
+  /* Status palette — a green→blue→gray temperature scale so the six
+   * statuses are still distinguishable at 8 px. The arc:
    *   now      = green (urgent — work this now)
    *   review   = gold-yellow (attention needed, next-up)
    *   soon     = amber (queued for the near term)
    *   later    = blue (cool, planned but parked)
    *   backlog  = blue-gray (cold storage)
    *   done     = neutral gray (archived)
-   * Light-mode values; dark-mode mirrors below. */
-  --col-now: #2e9e4a;
-  --col-review: #ba9921;
-  --col-soon: #c09010;
-  --col-later: #3a78c2;
-  --col-backlog: #5b7088;
-  --col-done: #5a6068;
-  --col-unknown: #8e44ad;
+   * Light-mode values; dark-mode mirrors below. Unknown rides the warn red
+   * family — one fewer hue, and it reads as a caution everywhere. */
+  --col-now: #2f8b4e;
+  --col-review: #8f7a24;
+  --col-soon: #b0781f;
+  --col-later: #4a7cb8;
+  --col-backlog: #6e7a86;
+  --col-done: #7a756b;
+  --col-unknown: #b06a5e;
 
   /* Code-pane semantic accents — separate from the status gradient so a
    * "running" or "dirty" indicator reads on its own terms. running shares a
-   * hue with the new green --col-now but they never co-occur (Code pane vs
-   * Projects pane).
-   *   running = saturated green (live, "go").
-   *   dirty   = warm orange — clearly warmer than the cool blue --col-later. */
-  --col-running: #2d8a4e;
-  --col-dirty: #b87035;
+   * hue with --col-now but they never co-occur (Code pane vs Projects pane);
+   * it equals the accent — the one live signal is the accent. */
+  --col-running: #7d6134;
+  --col-dirty: #b0781f;
 
   /* Diff-stat accents — added / removed line counts in the branch-dirty
    * popover. Conventional diff green / red, darkened for contrast on the
    * light theme; dark-mode mirrors below lift them back up. */
-  --col-added: #1a7f37;
-  --col-removed: #cf222e;
+  --col-added: #237a3e;
+  --col-removed: #c2473a;
 
   /* Kind colours — completely outside the status palette so a kind
    * glyph never reads as a status indicator. Warm ink-stamp tones:
    * project = green (focused work, "go"), incident = orange (alert
    * without going to status-warn red), document = yellow (paper,
    * highlight, archival). */
-  --kind-project: #2d7755;
-  --kind-incident: #a8501f;
-  --kind-document: #87761d;
+  --kind-project: #3c7d5c;
+  --kind-incident: #b06a30;
+  --kind-document: #8f7a28;
 
   /* Semantic aliases onto the palette above, so call-sites can name intent
    * ("danger", "dim") and still get the one real colour. settings-modal.css
@@ -140,7 +139,7 @@
    * has no base in the palette to ride, so it carries its own value with a
    * --dark-success mirror remapped across both dark paths below — exactly the
    * pattern --border uses. Used by the Settings "test connection" OK state. */
-  --success: #2e7d32;
+  --success: #2f7d4a;
 
   /* Early-warning chip — the per-tab memory meter's `.warn` badge (amber fill,
    * black text). A FIXED amber pair, deliberately theme-independent like the
@@ -184,8 +183,15 @@
   --radius-pill: 999px;
   --radius: var(--radius-md);
 
-  --shadow-card: 0 1px 2px rgba(20, 18, 12, 0.04), 0 1px 0 rgba(20, 18, 12, 0.02);
-  --shadow-lift: 0 4px 14px rgba(20, 18, 12, 0.08), 0 2px 4px rgba(20, 18, 12, 0.04);
+  --shadow-card: 0 1px 2px rgba(32, 29, 25, 0.05), 0 1px 0 rgba(32, 29, 25, 0.03);
+  --shadow-lift: 0 4px 14px rgba(32, 29, 25, 0.08), 0 2px 4px rgba(32, 29, 25, 0.04);
+  /* Floating menus (dropdown + popover grade) — one elevation step above the
+   * lift, tinted with the light shadow base instead of pure black. The token
+   * exists because the Projects surfaces used to inline raw rgba() shadows;
+   * the value is the dark value scaled to the light ground. Provenance:
+   * derived from the palette's shadow base (the shadow-card/-lift rgba
+   * family), not a value of the palette itself. */
+  --shadow-menu: 0 8px 24px rgba(32, 29, 25, 0.12), 0 2px 6px rgba(32, 29, 25, 0.08);
 
   /* Two families: Figtree for body/UI, Cormorant (upright serif) for display.
    * --font-display is the editorial face — pane headers, card + modal titles,
@@ -245,8 +251,6 @@
   color-scheme: light;
 }
 
-/* Dark theme — applied either by OS preference (when no [data-theme] override)
-   or explicitly via [data-theme="dark"]. */
 /* Dark palette — defined ONCE here as a private `--dark-*` set on :root, so
  * a colour edit happens in exactly one place. The two activation paths below
  * (OS preference, explicit toggle) only *remap* the public tokens onto these
@@ -256,58 +260,58 @@
  *
  * Two-layer dark surface: page (--bg) sits below an inner panel (--bg-panel)
  * used by Projects and other content stacks, with cards (--bg-elevated) on
- * top. Warmth retune (D.9): the surface family is shifted from cool
- * blue-black toward warm brown-black so dark mode mirrors the warm-paper
- * light theme. The status gradient keeps the same red→amber→blue→gray arc as
- * light mode, lifted in value to hold contrast against --bg-elevated; --warn
- * pops a purple-pink hue so an unknown status doesn't merge with the
- * now/review reds. */
+ * top. Calm-neutral dark: the surface
+ * family flattens toward neutral warm brown-grey — less of the old saturated
+ * tan cast — and borders become solid warm greys instead of accent-alpha
+ * hairlines (solid values retune cleanly and keep the calm-neutral direction
+ * honest). The accent is the light sibling's bronze lifted toward sand-gold.
+ * The status arc keeps the same green→yellow→blue→gray temperature coding,
+ * lifted in value to hold contrast against --bg-elevated; unknown rides the
+ * warn red family; running = the accent. */
 :root {
-  /* Warm gallery dark — the alicepeintures gold-on-warm-black palette (bold
-   * redesign, 2026-07, LEAD theme). Replaces the old cold blue-black + blue
-   * accent: the surface family is a warm brown-black, the accent is warm gold,
-   * borders are gold-tinted alpha. The status arc keeps its green→yellow→blue→gray
-   * temperature coding, desaturated a touch so it sits beside the gold without
-   * clashing. The live/"running" signal adopts the gold accent (gold *is* the
-   * life of the page) — see --dark-col-running below. */
-  --dark-bg: #151412;
-  --dark-bg-panel: #1a1815;
-  --dark-bg-elevated: #1c1b18;
+  --dark-bg: #161514;
+  --dark-bg-panel: #1a1917;
+  --dark-bg-elevated: #1d1c19;
   --dark-bg-subtle: #211f1c;
-  --dark-bg-hover: #252320;
-  --dark-text: #f0ebe4;
-  --dark-text-body: #cabfae;
-  --dark-text-muted: #9a9488;
-  --dark-text-faint: #6b6558;
-  --dark-border: rgba(200, 168, 130, 0.1);
-  --dark-border-strong: rgba(200, 168, 130, 0.22);
-  --dark-accent: #c8a882;
-  /* Hover = the accent lifted toward cream (10.1:1 on --dark-bg vs the
-   * accent's 8.2:1), the same brighten-on-hover step the other themes take. */
-  --dark-accent-hover: #d6bc9c;
-  --dark-accent-soft: rgba(200, 168, 130, 0.14);
-  --dark-accent-ink: #151412;
-  --dark-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --dark-shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.32), 0 2px 4px rgba(0, 0, 0, 0.24);
-  --dark-col-now: #6cc47e;
-  --dark-col-review: #e0c766;
-  --dark-col-soon: #d8c47a;
-  --dark-col-later: #7aa0d8;
-  --dark-col-backlog: #8a96a4;
-  --dark-col-done: #7a7468;
-  --dark-warn: #d6748f;
-  --dark-success: #3fb950;
-  --dark-col-unknown: #d6748f;
-  /* Live = the gold accent, so the "alive" signal and the accent are one
-   * colour (the signature move of the gallery-dark direction). Light mode
-   * keeps a distinct green --col-running — see the light :root above. */
+  --dark-bg-hover: #262421;
+  --dark-text: #edeae3;
+  --dark-text-body: #c8c2b7;
+  --dark-text-muted: #a19a8e;
+  --dark-text-faint: #736c61;
+  /* Solid warm greys — no alpha hairlines (see the block comment). */
+  --dark-border: #2c2a26;
+  --dark-border-strong: #403c35;
+  --dark-accent: #c9a86f;
+  /* Hover = the accent lifted toward cream, the same brighten-on-hover step
+   * the light sibling takes (darkened, since dark starts high). */
+  --dark-accent-hover: #dbbf95;
+  /* Solid wash hex rather than an accent alpha — see the border note. */
+  --dark-accent-soft: #2c271e;
+  --dark-accent-ink: #161514;
+  --dark-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --dark-shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
+  /* Floating menus (dropdown + popover grade) — the light --shadow-menu's
+   * dark sibling, one elevation step above the lift. Provenance: derived
+   * from the palette's shadow base, not a value of the palette itself. */
+  --dark-shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --dark-col-now: #66b97f;
+  --dark-col-review: #d2b558;
+  --dark-col-soon: #cf9c4e;
+  --dark-col-later: #7aa2cf;
+  --dark-col-backlog: #8a94a0;
+  --dark-col-done: #7c766c;
+  --dark-warn: #d98070;
+  --dark-success: #58a06a;
+  --dark-col-unknown: #d6857c;
+  /* Live = the accent, so the "alive" signal and the accent are one colour —
+   * the move both palettes make. Light mode carries the same unification. */
   --dark-col-running: var(--dark-accent);
-  --dark-col-dirty: #d4a06a;
-  --dark-col-added: #4ade80;
-  --dark-col-removed: #f87171;
-  --dark-kind-project: #5fa982;
-  --dark-kind-incident: #d68a4a;
-  --dark-kind-document: #c9b35a;
+  --dark-col-dirty: #cf9c4e;
+  --dark-col-added: #7ecb8f;
+  --dark-col-removed: #dd7f70;
+  --dark-kind-project: #6faf84;
+  --dark-kind-incident: #d0885c;
+  --dark-kind-document: #b7a25c;
 }
 
 /* Pre-hydration fallback ONLY. `use-theme.ts` resolves `system` to a concrete
@@ -315,9 +319,8 @@
  * booted this arm never matches — its whole job is to paint the first frame
  * dark on a dark-preferring OS, before the bootstrap IPC resolves, so the app
  * doesn't flash white. Keyed on the *absence* of [data-theme] rather than
- * `:not([data-theme='light'])`: the old form outranked `[data-theme='console']`
- * on specificity (0,2,0 vs 0,1,0) and would have clobbered any non-`dark` dark
- * preset on an OS-dark machine. */
+ * `:not([data-theme='light'])` so it never fights an explicit preset above
+ * it in the cascade. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --bg: var(--dark-bg);
@@ -337,6 +340,7 @@
     --accent-ink: var(--dark-accent-ink);
     --shadow-card: var(--dark-shadow-card);
     --shadow-lift: var(--dark-shadow-lift);
+    --shadow-menu: var(--dark-shadow-menu);
     --col-now: var(--dark-col-now);
     --col-review: var(--dark-col-review);
     --col-soon: var(--dark-col-soon);
@@ -375,6 +379,7 @@
   --accent-ink: var(--dark-accent-ink);
   --shadow-card: var(--dark-shadow-card);
   --shadow-lift: var(--dark-shadow-lift);
+  --shadow-menu: var(--dark-shadow-menu);
   --col-now: var(--dark-col-now);
   --col-review: var(--dark-col-review);
   --col-soon: var(--dark-col-soon);
@@ -411,183 +416,6 @@
 
 [data-theme='light'] {
   color-scheme: light;
-}
-
-/* ── Mist ───────────────────────────────────────────────────────────────────
- * Cool morning light — the overcast counterpart to Paper's warm pink page.
- * Fog gray-blue surfaces, blue-black ink text, one steel-blue accent (harbour
- * water under a white sky). Where Paper is warm editorial print, Mist is cool
- * and unornamented: quiet blue-gray borders, cool-tinted shadows, and the
- * status arc re-tuned a step darker so it holds on the cooler, brighter cards.
- * Declares its final tokens directly — it shares no hues with Paper. */
-[data-theme='mist'] {
-  /* --bg-base / --bg-tertiary / --text-primary are `var()` aliases on `:root`
-   * and re-resolve against whatever this block sets, exactly as they do for
-   * the other presets. */
-  --bg: #edf1f5;
-  /* Panel = page, the same flat light-theme layering Paper uses; cards get
-   * their lift from --bg-elevated. */
-  --bg-panel: var(--bg);
-  --bg-elevated: #fcfdfe;
-  --bg-subtle: #e4e9ee;
-  --bg-hover: #dbe2e8;
-  --text: #16202b;
-  --text-body: #3d4854;
-  --text-muted: #5f6b78;
-  /* Holds the same ~3.9:1 bar Paper's faint clears over its warm bg. */
-  --text-faint: #6f7a87;
-  --border: #dce3e9;
-  --border-strong: #c3cdd6;
-  --accent: #275e80;
-  --accent-hover: #3181ad;
-  --accent-soft: #dbe7ee;
-  --shadow-card: 0 1px 2px rgba(18, 26, 36, 0.05), 0 1px 0 rgba(18, 26, 36, 0.03);
-  --shadow-lift: 0 4px 14px rgba(18, 26, 36, 0.09), 0 2px 4px rgba(18, 26, 36, 0.05);
-  --col-now: #27904a;
-  --col-review: #a68b1c;
-  --col-soon: #b07d12;
-  --col-later: #3a70c4;
-  --col-backlog: #5e7186;
-  --col-done: #626a74;
-  --warn: #b3323c;
-  --success: #22764c;
-  --col-unknown: #7a4fb0;
-  --col-running: #24875a;
-  /* Dirty stays warm orange — the one deliberately warm signal in the cool
-   * palette, so "uncommitted changes" cannot fade into the fog. */
-  --col-dirty: #b06d2c;
-  --col-added: #1e7d3d;
-  --col-removed: #c22b3d;
-  --kind-project: #276f56;
-  --kind-incident: #a4551e;
-  --kind-document: #7e6f1e;
-  color-scheme: light;
-}
-
-/* ── Console ────────────────────────────────────────────────────────────────
- * Terminal-native dark (the "modern TUI" register: Zed / lazygit / btop).
- * Unlike `dark`, this preset declares its own final tokens rather than
- * remapping the `--dark-*` set — the two dark themes share no hues, so there is
- * nothing to factor out. Deep cool ink surfaces, SOLID slate borders (the
- * signature move: structure is drawn, not whispered by a 10 %-alpha hairline),
- * one phosphor-green accent that is also the live/running signal, an ANSI-bright
- * status arc, and flat shadowless elevation.
- *
- * Beyond colour, Console also tightens the radius scale and goes mono-led. Both
- * are scoped to this block so they cannot leak into the other two themes. */
-[data-theme='console'] {
-  /* --bg-base / --bg-tertiary / --text-primary are not re-declared here: they
-   * are `var()` aliases on `:root` and re-resolve against whatever this block
-   * sets, exactly as they do for `[data-theme='dark']`. */
-  --bg: #090b0f;
-  --bg-panel: #0d1117;
-  --bg-elevated: #12161e;
-  --bg-subtle: #141a23;
-  --bg-hover: #181e29;
-  --text: #e6edf5;
-  --text-body: #a2aec0;
-  --text-muted: #74819a;
-  --text-faint: #4d586c;
-  --border: #222a36;
-  --border-strong: #344052;
-  --accent: #4ade80;
-  --accent-hover: #6ee79b;
-  --accent-soft: rgba(74, 222, 128, 0.14);
-  /* Ink to print ON the accent. Console's accent is the one light phosphor,
-   * so its ink is the green-tinted near-black #08110b rather than the other
-   * presets' near-blacks. */
-  --accent-ink: #08110b;
-  --shadow-card: none;
-  --shadow-lift: none;
-  --col-now: #4ade80;
-  --col-review: #e3b341;
-  --col-soon: #c9a13a;
-  --col-later: #6cb6ff;
-  --col-backlog: #8b949e;
-  --col-done: #6e7681;
-  --warn: #f47067;
-  --success: #4ade80;
-  --col-unknown: #f47067;
-  /* Live = the phosphor accent, so "alive" and "accent" are one colour — the
-   * same one-signal move gallery-dark makes with its gold. */
-  --col-running: var(--accent);
-  --col-dirty: #e3b341;
-  --col-added: #4ade80;
-  --col-removed: #f47067;
-  --kind-project: #4aa37a;
-  --kind-incident: #f0883e;
-  --kind-document: #e3b341;
-
-  /* Console crispness: a TUI draws boxes, not pills. */
-  --radius-md: 5px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-
-  /* Mono-led. Overriding the two *base* stacks (rather than the `--font-*`
-   * role tokens) is what reaches the card-title and terminal surfaces too —
-   * those read `var(--ui-font-<category>, var(--font-sans-base))` directly in a
-   * dozen pane stylesheets, so re-pointing the base is the one edit that covers
-   * every fallback site. Trade-off, accepted: under Console an explicit
-   * Settings → Appearance choice of "Sans" or "Serif" also resolves to mono.
-   * The other named families (System, Georgia, Courier, …) are literal stacks
-   * and still override normally. */
-  --font-sans-base: var(--font-mono-base);
-  --font-serif-base: var(--font-mono-base);
-  --font-mono-base:
-    'JetBrains Mono', ui-monospace, 'SF Mono', 'IBM Plex Mono', Menlo, Consolas, monospace;
-
-  color-scheme: dark;
-}
-
-/* ── Nocturne ───────────────────────────────────────────────────────────────
- * Cool indigo night — the cold mirror of Warm Gallery: where gallery-dark is
- * gold on warm brown-black, Nocturne is moonlit periwinkle on deep blue-black.
- * It makes the same structural moves as its warm sibling — accent-tinted
- * alpha borders, a soft-shadowed two-layer surface stack, live/"running" = the
- * accent (moonlight is the life of the page) — carried out in a cool register.
- * Declares its final tokens directly; the `--dark-*` set on `:root` belongs to
- * Warm Gallery alone. */
-[data-theme='nocturne'] {
-  --bg: #10131d;
-  --bg-panel: #151a28;
-  --bg-elevated: #181e2e;
-  --bg-subtle: #1d2436;
-  --bg-hover: #222a40;
-  --text: #e9ecf6;
-  --text-body: #b4bcd3;
-  --text-muted: #8791ad;
-  --text-faint: #5f6885;
-  --border: rgba(145, 167, 242, 0.12);
-  --border-strong: rgba(145, 167, 242, 0.26);
-  --accent: #91a7f2;
-  --accent-hover: #aebff7;
-  --accent-soft: rgba(145, 167, 242, 0.15);
-  --accent-ink: #10131d;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.42), 0 2px 4px rgba(0, 0, 0, 0.3);
-  --col-now: #5dcb8c;
-  --col-review: #d9bd55;
-  --col-soon: #c8ab5e;
-  /* Later is a clearly cyan-leaning sky blue so it never blurs into the
-   * violet-leaning periwinkle accent. */
-  --col-later: #6fb3e8;
-  --col-backlog: #8b96b0;
-  --col-done: #717689;
-  --warn: #ef7189;
-  --success: #5dcb8c;
-  /* Unknown pops violet-magenta — clear of both the pink-red --warn and the
-   * blue accent family. */
-  --col-unknown: #c887e8;
-  /* Live = the periwinkle accent — the same one-signal move both dark
-   * siblings make (gallery's gold, console's phosphor green). */
-  --col-running: var(--accent);
-  --col-dirty: #d39a5e;
-  --col-added: #57d288;
-  --col-removed: #f2747e;
-  --kind-project: #5cae90;
-  --kind-incident: #db8d55;
-  --kind-document: #bfa964;
-  color-scheme: dark;
 }
 
 /* Kind glyph — inline monochrome outline SVG (no tile, no chrome) at the
@@ -698,8 +526,8 @@ button:hover {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 16px;
-  gap: 16px;
+  padding: 8px;
+  gap: 8px;
 }
 
 /* Unified-layout top band — Projects + working surface (Code or

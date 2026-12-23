@@ -12,8 +12,9 @@ import type { JSX } from 'solid-js';
 import type { ActionTemplate, Deliverable, Project, Step, StepMarker } from '@shared/types';
 import { KNOWN_STATUSES } from '@shared/types';
 import { compareByStatusThenSlug, shortSlug } from '@shared/projects';
+import { appColorClass, appPillText } from '@shared/app-color';
 import { KindGlyph, StepIcon } from './panes/projects';
-import { ChevronDownIcon, IconClose, IconExternal } from './icons';
+import { ChevronDownIcon, IconClose } from './icons';
 import { ActionDropdownButton } from './action-dropdown-button';
 import { Button } from './actions';
 import { FilesWidget } from './project-preview-parts/file-tree';
@@ -316,6 +317,61 @@ export function ProjectPreview(props: {
 
   const statusKnown = (s: string): boolean => (KNOWN_STATUSES as readonly string[]).includes(s);
 
+  /* Left rail: a section inventory with live
+   * counts acting as anchor navigation over the still-scrolling content —
+   * one button per section that exists, click scrolls the content pane to
+   * it. Steps carry the resolved/total fraction; every counted section
+   * carries its item count; a section with nothing to show takes no rail
+   * row. Rebuilt whenever the underlying data changes. */
+  interface RailItem {
+    id: string;
+    label: string;
+    count?: string;
+  }
+  const railSections = (): RailItem[] => {
+    const current = props.project;
+    if (!current) return [];
+    const items: RailItem[] = [];
+    const counts = current.stepCounts;
+    const total = counts.todo + counts.doing + counts.done + counts.blocked + counts.dropped;
+    if (total > 0)
+      items.push({
+        id: 'steps',
+        label: 'Steps',
+        count: `${counts.done + counts.dropped}/${total}`,
+      });
+    if (current.summary) items.push({ id: 'goal', label: 'Goal' });
+    const fileCount = files()?.length;
+    items.push({
+      id: 'files',
+      label: 'Files',
+      count: fileCount !== undefined ? String(fileCount) : undefined,
+    });
+    const children = subprojects();
+    if (children.length > 0)
+      items.push({ id: 'subprojects', label: 'Subprojects', count: String(children.length) });
+    const timeline = (fullProject() ?? current).timeline;
+    items.push({ id: 'activity', label: 'Activity', count: String(timeline.length) });
+    if (current.deliverables.length > 0)
+      items.push({
+        id: 'deliverables',
+        label: 'Deliverables',
+        count: String(current.deliverables.length),
+      });
+    const extraSections = parseReadmeSections(readmeContent() ?? '');
+    if (extraSections.length > 0)
+      items.push({ id: 'readme', label: 'README', count: String(extraSections.length) });
+    return items;
+  };
+
+  let contentEl: HTMLDivElement | undefined;
+  const scrollToSection = (id: string): void => {
+    contentEl?.querySelector(`[data-section='${id}']`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  };
+
   // Parent slug this item spins off from, and the resolved parent project (null
   // when unset or dangling). The banner still renders on a dangling reference,
   // showing the raw slug rather than a title.
@@ -492,13 +548,58 @@ export function ProjectPreview(props: {
                 </Show>
               </button>
 
-              <span class="modal-title">{project().title}</span>
+              <span class="modal-title" title={project().title}>
+                {project().title}
+              </span>
               <span class="modal-head-spacer" />
+
+              {/* App identity + branch ride the head's right cluster, in the
+                  card's hash-dot mark language. */}
+              <Show when={apps().length > 0}>
+                <span class="head-apps" title={apps().join(', ')}>
+                  <For each={apps()}>
+                    {(app) => (
+                      <span class={`app-mark ${appColorClass(app)}`}>
+                        <span class="app-mark-dot" aria-hidden="true" />
+                        {appPillText(app)}
+                      </span>
+                    )}
+                  </For>
+                </span>
+              </Show>
+              <Show when={project().branch}>
+                <code class="head-branch" title={`branch: ${project().branch}`}>
+                  {project().branch}
+                </code>
+              </Show>
 
               <span class="head-date" title="Project date">
                 {project().slug.slice(0, 10)}
               </span>
 
+              {/* The one action cluster. "Open directory" renders exactly once
+                  (the audit's duplicated pattern is dead); Copy link rides the
+                  same cluster when a forge link resolves. */}
+              <Show when={forgeLink()}>
+                {(link) => (
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    title="Copy item directory link. Unpushed items may return 404 until pushed."
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(link())
+                        .then(() => props.flashToast('Link copied', 'success'))
+                        .catch((err) =>
+                          props.flashToast(`Copy failed: ${(err as Error).message}`, 'error'),
+                        );
+                    }}
+                  >
+                    Copy link
+                  </Button>
+                )}
+              </Show>
               <ActionDropdownButton
                 trigger={<IconTerminal />}
                 triggerTitle={`Paste 'work on ${project().slug}' into the terminal — opening a shell if none is live — and link that tab`}
@@ -515,14 +616,24 @@ export function ProjectPreview(props: {
                 class="work-on-button"
               />
               <Button
-                variant="default"
+                type="button"
+                variant="primary"
+                size="sm"
                 tone="open"
-                class="btn--modal-head"
                 onClick={() => props.onOpenInEditor(projectDir(project().path))}
-                title="Open folder in OS"
-                aria-label="Open folder in OS"
+                title="Open project folder in OS"
               >
-                <IconExternal />
+                Open directory
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                tone="open"
+                onClick={() => props.onOpenReadme(project())}
+                title="Open README"
+              >
+                README.md
               </Button>
               <Button
                 variant="default"
@@ -536,207 +647,191 @@ export function ProjectPreview(props: {
               </Button>
             </header>
 
-            <div class="preview-body revamped">
-              <div class="revamped-meta">
-                <div class="revamped-meta-pills">
-                  <Show when={apps().length > 0}>
-                    <span class="apps-pills">
-                      <For each={apps()}>{(app) => <span class="pill">{app}</span>}</For>
-                    </span>
-                  </Show>
-                  <Show when={project().branch}>
-                    <code class="meta-branch" title="Branch">
-                      {project().branch}
-                    </code>
-                  </Show>
-                </div>
-                <div class="revamped-meta-actions">
-                  <Show when={forgeLink()}>
-                    {(link) => (
-                      <Button
-                        type="button"
-                        variant="default"
-                        size="sm"
-                        title="Copy item directory link. Unpushed items may return 404 until pushed."
-                        onClick={() => {
-                          void navigator.clipboard
-                            .writeText(link())
-                            .then(() => props.flashToast('Link copied', 'success'))
-                            .catch((err) =>
-                              props.flashToast(`Copy failed: ${(err as Error).message}`, 'error'),
-                            );
-                        }}
-                      >
-                        Copy link
-                      </Button>
-                    )}
-                  </Show>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    tone="open"
-                    onClick={() => props.onOpenInEditor(projectDir(project().path))}
-                    title="Open project folder in OS"
-                  >
-                    Open directory
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    tone="open"
-                    onClick={() => props.onOpenReadme(project())}
-                    title="Open README"
-                  >
-                    README.md
-                  </Button>
-                </div>
-              </div>
+            <div class="preview-body">
+              {/* Left rail — the two-pane workspace's section inventory with
+                  live counts (it
+                  complements the scroll as anchor navigation rather than
+                  replacing it). */}
+              <aside class="preview-rail" aria-label="Project sections">
+                <For each={railSections()}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      class="preview-rail-item"
+                      title={`Jump to ${item.label}`}
+                      onClick={() => scrollToSection(item.id)}
+                    >
+                      <span class="preview-rail-label">{item.label}</span>
+                      <Show when={item.count !== undefined}>
+                        <span class="preview-rail-count">{item.count}</span>
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </aside>
 
-              <main class="revamped-main">
-                <div class="revamped-grid">
-                  <section class="widget">
-                    <h3 class="widget-title">Steps</h3>
-                    <Show
-                      when={project().steps.length > 0}
-                      fallback={<p class="preview-empty">No steps yet.</p>}
-                    >
-                      <ul class="steps-list preview-steps">
-                        <For each={project().steps}>
-                          {(step) => (
-                            <li class={`step step-marker-${markerClass(step.marker)}`}>
-                              <button
-                                class="step-toggle"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  props.onToggleStep(project(), step);
-                                }}
-                                title={MARKER_LABEL[step.marker]}
-                              >
-                                <StepIcon marker={step.marker} />
-                              </button>
-                              <Show
-                                when={editingLineIndex() === step.lineIndex}
-                                fallback={
-                                  <span
-                                    class="step-text step-text-editable"
-                                    title="Click to edit step text"
-                                    onClick={() => beginEdit(step)}
-                                  >
-                                    {step.text}
-                                  </span>
-                                }
-                              >
-                                <input
-                                  class="step-edit-input"
-                                  type="text"
-                                  value={editingText()}
-                                  ref={(el) => queueMicrotask(() => el?.focus())}
-                                  onInput={(e) => setEditingText(e.currentTarget.value)}
-                                  onBlur={() => void commitEdit(project(), step)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      void commitEdit(project(), step);
-                                    } else if (e.key === 'Escape') {
-                                      e.preventDefault();
-                                      cancelEdit();
-                                    }
-                                  }}
-                                  disabled={busy()}
-                                />
-                              </Show>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </Show>
-                    <Show
-                      when={showAddForm()}
-                      fallback={
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          tone="add"
-                          class="add-step-button"
-                          onClick={beginAdd}
-                          disabled={busy()}
-                          title="Append a new step to ## Steps"
-                        >
-                          + Add step
-                        </Button>
-                      }
-                    >
-                      <div class="add-step-form">
-                        <span class="step-toggle-placeholder" aria-hidden="true">
-                          <StepIcon marker={' '} />
-                        </span>
-                        <input
-                          class="step-edit-input"
-                          type="text"
-                          placeholder="New step…"
-                          value={addText()}
-                          ref={(el) => queueMicrotask(() => el?.focus())}
-                          onInput={(e) => setAddText(e.currentTarget.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              void commitAdd(project());
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              cancelAdd();
-                            }
-                          }}
-                          disabled={busy()}
-                        />
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => void commitAdd(project())}
-                          disabled={busy() || addText().trim().length === 0}
-                        >
-                          Add
-                        </Button>
-                        <Show when={project().steps.length > 0}>
-                          <Button variant="default" size="sm" onClick={cancelAdd} disabled={busy()}>
-                            Cancel
-                          </Button>
-                        </Show>
-                      </div>
-                    </Show>
+              {/* Scrolling content: one flat column of typographic sections —
+                  small-caps heading + hairline divider on a single surface,
+                  no boxes in boxes. */}
+              <main class="preview-content" ref={contentEl}>
+                <section class="preview-section" data-section="steps">
+                  <div class="preview-section-head">
+                    <h3 class="preview-section-title">Steps</h3>
                     {(() => {
                       const c = project().stepCounts;
                       const total = c.todo + c.doing + c.done + c.blocked + c.dropped;
                       const resolved = c.done + c.dropped;
-                      const ratio = total === 0 ? 0 : resolved / total;
                       return (
                         <Show when={total > 0}>
-                          <div class="widget-progress">
-                            <div style={{ width: `${ratio * 100}%` }} />
-                          </div>
+                          <span class="preview-section-count">
+                            {resolved}/{total}
+                          </span>
                         </Show>
                       );
                     })()}
-                  </section>
+                  </div>
+                  <Show
+                    when={project().steps.length > 0}
+                    fallback={<p class="preview-empty">No steps yet.</p>}
+                  >
+                    <ul class="steps-list preview-steps">
+                      <For each={project().steps}>
+                        {(step) => (
+                          <li class={`step step-marker-${markerClass(step.marker)}`}>
+                            <button
+                              class="step-toggle"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                props.onToggleStep(project(), step);
+                              }}
+                              title={MARKER_LABEL[step.marker]}
+                            >
+                              <StepIcon marker={step.marker} />
+                            </button>
+                            <Show
+                              when={editingLineIndex() === step.lineIndex}
+                              fallback={
+                                <span
+                                  class="step-text step-text-editable"
+                                  title="Click to edit step text"
+                                  onClick={() => beginEdit(step)}
+                                >
+                                  {step.text}
+                                </span>
+                              }
+                            >
+                              <input
+                                class="step-edit-input"
+                                type="text"
+                                value={editingText()}
+                                ref={(el) => queueMicrotask(() => el?.focus())}
+                                onInput={(e) => setEditingText(e.currentTarget.value)}
+                                onBlur={() => void commitEdit(project(), step)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void commitEdit(project(), step);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelEdit();
+                                  }
+                                }}
+                                disabled={busy()}
+                              />
+                            </Show>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </Show>
+                  <Show
+                    when={showAddForm()}
+                    fallback={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        tone="add"
+                        class="add-step-button"
+                        onClick={beginAdd}
+                        disabled={busy()}
+                        title="Append a new step to ## Steps"
+                      >
+                        + Add step
+                      </Button>
+                    }
+                  >
+                    <div class="add-step-form">
+                      <span class="step-toggle-placeholder" aria-hidden="true">
+                        <StepIcon marker={' '} />
+                      </span>
+                      <input
+                        class="step-edit-input"
+                        type="text"
+                        placeholder="New step…"
+                        value={addText()}
+                        ref={(el) => queueMicrotask(() => el?.focus())}
+                        onInput={(e) => setAddText(e.currentTarget.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitAdd(project());
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelAdd();
+                          }
+                        }}
+                        disabled={busy()}
+                      />
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void commitAdd(project())}
+                        disabled={busy() || addText().trim().length === 0}
+                      >
+                        Add
+                      </Button>
+                      <Show when={project().steps.length > 0}>
+                        <Button variant="default" size="sm" onClick={cancelAdd} disabled={busy()}>
+                          Cancel
+                        </Button>
+                      </Show>
+                    </div>
+                  </Show>
+                </section>
 
-                  <section class="widget">
-                    <h3 class="widget-title">Files</h3>
-                    <FilesWidget
-                      projectPath={project().path}
-                      files={() => files()}
-                      onOpenFile={props.onOpenFile}
-                      onRefresh={() => void refetchFiles()}
-                      onCreateNote={
-                        props.onCreateNote ? () => props.onCreateNote?.(project()) : undefined
-                      }
-                    />
+                <Show when={project().summary}>
+                  <section class="preview-section" data-section="goal">
+                    <div class="preview-section-head">
+                      <h3 class="preview-section-title">Goal</h3>
+                    </div>
+                    <p>{project().summary}</p>
                   </section>
-                </div>
+                </Show>
+
+                <section class="preview-section" data-section="files">
+                  <div class="preview-section-head">
+                    <h3 class="preview-section-title">Files</h3>
+                    <Show when={files()?.length !== undefined}>
+                      <span class="preview-section-count">{files()?.length}</span>
+                    </Show>
+                  </div>
+                  <FilesWidget
+                    projectPath={project().path}
+                    files={() => files()}
+                    onOpenFile={props.onOpenFile}
+                    onRefresh={() => void refetchFiles()}
+                    onCreateNote={
+                      props.onCreateNote ? () => props.onCreateNote?.(project()) : undefined
+                    }
+                  />
+                </section>
 
                 <Show when={subprojects().length > 0}>
-                  <section class="widget subprojects-widget">
-                    <h3 class="widget-title">Subprojects</h3>
+                  <section class="preview-section" data-section="subprojects">
+                    <div class="preview-section-head">
+                      <h3 class="preview-section-title">Subprojects</h3>
+                      <span class="preview-section-count">{subprojects().length}</span>
+                    </div>
                     <ul class="subprojects-list">
                       <For each={subprojects()}>
                         {(child) => (
@@ -762,15 +857,13 @@ export function ProjectPreview(props: {
                   </section>
                 </Show>
 
-                <Show when={project().summary}>
-                  <section class="widget widget-goal">
-                    <h3 class="widget-title">Goal</h3>
-                    <p>{project().summary}</p>
-                  </section>
-                </Show>
-
-                <section class="widget">
-                  <h3 class="widget-title">Activity</h3>
+                <section class="preview-section" data-section="activity">
+                  <div class="preview-section-head">
+                    <h3 class="preview-section-title">Activity</h3>
+                    <span class="preview-section-count">
+                      {(fullProject() ?? project()).timeline.length}
+                    </span>
+                  </div>
                   <div class="widget-activity">
                     {(() => {
                       const entries = () => (fullProject() ?? project()).timeline;
@@ -809,8 +902,11 @@ export function ProjectPreview(props: {
                 </section>
 
                 <Show when={project().deliverables.length > 0}>
-                  <section class="widget">
-                    <h3 class="widget-title">Deliverables</h3>
+                  <section class="preview-section" data-section="deliverables">
+                    <div class="preview-section-head">
+                      <h3 class="preview-section-title">Deliverables</h3>
+                      <span class="preview-section-count">{project().deliverables.length}</span>
+                    </div>
                     {(() => {
                       const entries = () => project().deliverables;
                       const visible = () =>
@@ -829,10 +925,12 @@ export function ProjectPreview(props: {
                                     onClick={() => props.onOpenDeliverable(d)}
                                     title={d.path}
                                   >
-                                    <span class="deliverable-label">{d.label}</span>
-                                    <Show when={d.description}>
-                                      <span class="deliverable-desc">— {d.description}</span>
-                                    </Show>
+                                    <span class="deliverable-line">
+                                      <span class="deliverable-label">{d.label}</span>
+                                      <Show when={d.description}>
+                                        <span class="deliverable-desc">— {d.description}</span>
+                                      </Show>
+                                    </span>
                                     <span class="deliverable-path">{d.path}</span>
                                   </Button>
                                 </li>
@@ -859,8 +957,11 @@ export function ProjectPreview(props: {
                   const sections = () => parseReadmeSections(readmeContent() ?? '');
                   return (
                     <Show when={sections().length > 0}>
-                      <section class="widget readme-widget">
-                        <h3 class="widget-title">README</h3>
+                      <section class="preview-section" data-section="readme">
+                        <div class="preview-section-head">
+                          <h3 class="preview-section-title">README</h3>
+                          <span class="preview-section-count">{sections().length}</span>
+                        </div>
                         <div class="readme-body">
                           <For each={sections()}>
                             {(section) => (

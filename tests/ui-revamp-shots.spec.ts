@@ -222,21 +222,21 @@ test('capture the Settings theme picker and its selection preview', async () => 
       .evaluate((el) => el.getBoundingClientRect().width);
     expect(swatchWidth).toBeGreaterThan(40);
 
-    // Select the Console card: the whole modal (and the app behind it) should
-    // repaint in Console without anything being saved.
-    const consoleCard = page.locator('.theme-card[data-theme-id="console"]');
-    await consoleCard.click();
+    // Select the light card: the whole modal (and the app behind it) should
+    // repaint in Paper without anything being saved.
+    const lightCard = page.locator('.theme-card[data-theme-id="light"]');
+    await lightCard.click();
     await settle(page, 300);
     const previewed = await page.evaluate(() => document.documentElement.dataset.theme);
-    expect(previewed).toBe('console');
-    await shoot(page, 'theme-picker-preview-console');
+    expect(previewed).toBe('light');
+    await shoot(page, 'theme-picker-preview-light');
 
     // The pointer is inert — only the selection previews. Moving away holds
-    // Console, and it is still unsaved until Save.
+    // Paper, and it is still unsaved until Save.
     await page.locator('.settings-field-label').first().hover();
     await settle(page, 300);
     const held = await page.evaluate(() => document.documentElement.dataset.theme);
-    expect(held).toBe('console');
+    expect(held).toBe('light');
   } finally {
     await shutdown(b);
   }

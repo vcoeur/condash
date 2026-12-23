@@ -1,4 +1,4 @@
-// Context-bias resolution for dictation (design note 04 §8).
+// Context-bias resolution for dictation.
 //
 // The effective vocabulary is the user's `voice.contextBias` phrases seeded —
 // additively, silently — with the open conception's `repositories[]` app

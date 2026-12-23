@@ -16,7 +16,7 @@ const ENVIRONMENTS: readonly Environment[] = ['PROD', 'STAGING', 'DEV'];
 const SEVERITIES: readonly Severity[] = ['low', 'medium', 'high'];
 
 /**
- * Minimal-info "+ New project" modal. Captures Title (required), Kind
+ * Minimal-info "New project" modal. Captures Title (required), Kind
  * (default project), Status (default now). Slug is derived from Title via
  * `slugify` and shown as a read-only preview with an "edit" toggle. Apps,
  * Branch, Base intentionally absent — users fill them in by editing the

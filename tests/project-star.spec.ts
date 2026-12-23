@@ -56,6 +56,15 @@ test('starring a card floats it to the top of its section and persists', async (
 
     // Star the trailing card.
     const alphaCard = win.locator('article.row', { hasText: 'Alpha project' });
+    // The reveal's fade must not replace the button's own hover transitions.
+    for (const button of ['.star-toggle', '.work-on']) {
+      const properties = await alphaCard
+        .locator(button)
+        .evaluate((el) => getComputedStyle(el).transitionProperty);
+      expect(properties).toContain('opacity');
+      expect(properties).toContain('background');
+      expect(properties).toContain('color');
+    }
     await alphaCard.locator('.star-toggle').click();
 
     // Re-order is immediate — the pane's sort depends on the store signal.
@@ -104,13 +113,14 @@ test('clicking the star does not open the card preview', async () => {
   }
 });
 
-test('the star opens the head row, with the dated slug beside it and the title below', async () => {
-  // The card head is two rows: star | dated slug | actions on the first, kind
-  // glyph + title on the second. Nothing else asserts that arrangement — a
-  // stray flex rule can drop the slug to its own line or float the title up
-  // beside the star, and no marker in the diff would show it — so measure the
-  // laid-out boxes: star and slug share one line, and the title's first line
-  // starts below it.
+test('the star rides the title line, with the dated slug on the meta line below', async () => {
+  // The card is two rows: kind glyph + serif title with
+  // the star and the action cluster on the same baseline, then one meta line
+  // under it carrying the dated slug. Nothing else asserts that arrangement —
+  // a stray flex rule can drop the star to its own line or float the slug up
+  // beside the title, and no marker in the diff would show it — so measure the
+  // laid-out boxes: glyph and text share the title line, the star shares it to
+  // the title's right, and the slug starts below that line.
   const booted = await bootApp({ prepare: prepareSibling });
   try {
     const card = booted.window.locator('article.row', { hasText: 'Alpha project' });
@@ -123,14 +133,19 @@ test('the star opens the head row, with the dated slug beside it and the title b
     expect(glyphBox, 'kind glyph should be laid out').not.toBeNull();
     expect(titleBox, 'title text should be laid out').not.toBeNull();
     const centreY = (box: { y: number; height: number }) => box.y + box.height / 2;
-    // One line: star and slug centred on the same y, left to right.
-    expect(Math.abs(centreY(slugBox!) - centreY(starBox!))).toBeLessThanOrEqual(2);
-    expect(slugBox!.x).toBeGreaterThan(starBox!.x + starBox!.width - 1);
-    // The title row sits below the head row, glyph first, text after it (the
-    // fixture title is one line, so the inline text span starts after the
-    // glyph rather than wrapping back to the card's left edge).
-    expect(glyphBox!.y).toBeGreaterThanOrEqual(slugBox!.y + slugBox!.height - 1);
+    // The title line: glyph first, text after it (the fixture title is one
+    // line, so the inline text span starts after the glyph rather than
+    // wrapping back to the card's left edge), and the star on the same
+    // baseline to the title's right. The star's 20px box and the serif text's
+    // line box differ in height, so their centres can sit a couple of pixels
+    // apart under baseline alignment — the tolerance is about sharing a line,
+    // not about optical centring.
     expect(titleBox!.x).toBeGreaterThan(glyphBox!.x + glyphBox!.width - 1);
+    expect(Math.abs(centreY(titleBox!) - centreY(glyphBox!))).toBeLessThanOrEqual(3);
+    expect(starBox!.x).toBeGreaterThan(titleBox!.x + titleBox!.width - 1);
+    expect(Math.abs(centreY(starBox!) - centreY(titleBox!))).toBeLessThanOrEqual(4);
+    // The meta line sits below the title line, carrying the slug.
+    expect(slugBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height - 1);
   } finally {
     await booted.cleanup();
   }
@@ -150,6 +165,23 @@ test('a pre-seeded starred slug is honoured on first paint', async () => {
     await expect(
       win.locator('article.row', { hasText: 'Alpha project' }).locator('.star-toggle'),
     ).toHaveClass(/starred/);
+
+    // At rest — pointer away, nothing focused — the starred star shows, at the
+    // card's edge; the other actions stay hidden, and so does an unset star.
+    await win.mouse.move(0, 0);
+    const starredCard = win.locator('article.row', { hasText: 'Alpha project' });
+    const plainCard = win.locator('article.row', { hasText: 'Sample project' });
+    await expect(starredCard.locator('.star-toggle')).toHaveCSS('opacity', '1');
+    await expect(starredCard.locator('.link-button')).toHaveCSS('opacity', '0');
+    await expect(starredCard.locator('.work-on')).toHaveCSS('opacity', '0');
+    await expect(plainCard.locator('.star-toggle')).toHaveCSS('opacity', '0');
+    const star = (await starredCard.locator('.star-toggle').boundingBox())!;
+    const card = (await starredCard.boundingBox())!;
+    expect(card.x + card.width - (star.x + star.width)).toBeLessThan(10);
+
+    // Hidden actions are still reachable by keyboard, and focus reveals them.
+    await plainCard.locator('.work-on').focus();
+    await expect(plainCard.locator('.star-toggle')).toHaveCSS('opacity', '1');
   } finally {
     await booted.cleanup();
   }

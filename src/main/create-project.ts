@@ -12,7 +12,7 @@ import { pathExists } from './fs-helpers';
  * marker, and reports what was created.
  *
  * Shared between `condash projects create` (the CLI verb) and the Electron
- * main process's `createProject` IPC so the GUI's "+ New project" button
+ * main process's `createProject` IPC so the GUI's "New project" form
  * writes byte-identical files to the CLI. The previous home was
  * `src/cli/commands/projects.ts`, but main was importing it — inverted
  * layering. Pass-10 moves it to `src/main/create-project.ts` so main owns

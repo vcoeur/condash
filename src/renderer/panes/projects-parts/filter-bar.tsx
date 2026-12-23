@@ -3,19 +3,24 @@ import { Portal } from 'solid-js/web';
 import { appColorClass, appPillText } from '@shared/app-color';
 import { Button, IconButton } from '../../actions';
 import { createDropdownMenu } from '../../dropdown-menu';
-import { ChevronDownIcon, IconClose } from '../../icons';
-import { SearchIcon, StarIcon } from './icons';
-import { EMPTY_PROJECT_FILTER, type ProjectFilter } from './data';
+import { ChevronDownIcon, IconClose, TerminalIcon } from '../../icons';
+import { AppsIcon, SearchIcon, StarIcon } from './icons';
+import { EMPTY_PROJECT_FILTER, PROJECT_SECTION_ORDER, UNKNOWN, type ProjectFilter } from './data';
 
 /**
  * Search + filter bar at the top of the Projects pane: a README-content search
- * field, a starred-only toggle, and an apps multiselect. Purely presentational
- * — the filter value is owned by ProjectsView, which also runs the search,
- * decides when the filter counts as active (`active`: a typed query only once
- * its answer is in), and applies the three predicates (`applyProjectFilter` in
+ * field, the segmented status switcher (with live per-status counts), a
+ * starred-only toggle, an active-tab toggle, and an apps multiselect. Purely presentational — the
+ * filter value is owned by ProjectsView, which also runs the search, decides
+ * when the filter counts as active (`active`: a typed query only once its
+ * answer is in), and applies the predicates (`applyProjectFilter` in
  * data.ts). Every control writes back through `onChange` with a fresh filter
- * object. Buttons are the shared action vocabulary (`actions.css`), so the bar
- * restyles with every other toolbar.
+ * object. Buttons are the shared action vocabulary (`actions.css`), so the
+ * bar restyles with every other toolbar.
+ *
+ * A narrow pane hides labels and counts with `display: none`, which also drops
+ * them from the accessible name — so every control that carries one names
+ * itself with an `aria-label`.
  */
 export function ProjectsFilterBar(props: {
   filter: ProjectFilter;
@@ -25,6 +30,10 @@ export function ProjectsFilterBar(props: {
   /** Every app handle the current project list mentions, sorted — the
    *  multiselect's option list. */
   appOptions: string[];
+  /** Items per status after every other predicate — the segmented
+   *  switcher's live counts. `?` is present only when unknown-status items
+   *  exist; the five canonical sections are always shown. */
+  statusCounts: Record<string, number>;
   /** Cards left after filtering, shown next to the clear button while a
    *  filter is active so an empty result reads as "0 of N", not as a bug. */
   matchCount: number;
@@ -44,6 +53,13 @@ export function ProjectsFilterBar(props: {
       apps: current.includes(handle) ? current.filter((a) => a !== handle) : [...current, handle],
     });
   };
+  const statuses = (): string[] => {
+    const known = [...PROJECT_SECTION_ORDER];
+    return props.statusCounts[UNKNOWN] !== undefined ? [...known, UNKNOWN] : known;
+  };
+  const countOf = (status: string): number => props.statusCounts[status] ?? 0;
+  const allCount = (): number => statuses().reduce((sum, status) => sum + countOf(status), 0);
+  const matchText = (): string => `${props.matchCount} of ${props.totalCount}`;
   return (
     <div class="projects-filter" role="search" aria-label="Filter projects">
       <label class="projects-filter-search">
@@ -81,16 +97,52 @@ export function ProjectsFilterBar(props: {
         </Show>
       </label>
 
+      {/* Segmented status switcher — All + one segment per status, each with
+          its dot and live count. */}
+      <div class="projects-filter-status" role="group" aria-label="Filter by status">
+        <button
+          type="button"
+          class="projects-filter-status-option"
+          classList={{ 'status-selected': props.filter.status === null }}
+          aria-pressed={props.filter.status === null}
+          aria-label={`All ${allCount()}`}
+          title={`Show every status (${allCount()})`}
+          onClick={() => patch({ status: null })}
+        >
+          <span>All</span>
+          <span class="projects-filter-status-count">{allCount()}</span>
+        </button>
+        <For each={statuses()}>
+          {(status) => (
+            <button
+              type="button"
+              class="projects-filter-status-option"
+              classList={{ 'status-selected': props.filter.status === status }}
+              aria-pressed={props.filter.status === status}
+              aria-label={`${status} ${countOf(status)}`}
+              title={`Show ${status} only (${countOf(status)})`}
+              data-status={status}
+              onClick={() => patch({ status })}
+            >
+              <span class="projects-filter-status-dot" aria-hidden="true" />
+              <span classList={{ 'projects-filter-label': status !== UNKNOWN }}>{status}</span>
+              <span class="projects-filter-status-count">{countOf(status)}</span>
+            </button>
+          )}
+        </For>
+      </div>
+
       <Button
         size="sm"
         class="projects-filter-starred"
         classList={{ 'btn--active': props.filter.starredOnly }}
         aria-pressed={props.filter.starredOnly}
+        aria-label="Starred"
         title={props.filter.starredOnly ? 'Showing starred items only' : 'Show starred items only'}
         onClick={() => patch({ starredOnly: !props.filter.starredOnly })}
       >
         <StarIcon filled={props.filter.starredOnly} />
-        <span>Starred</span>
+        <span class="projects-filter-label">Starred</span>
       </Button>
 
       <Button
@@ -98,6 +150,7 @@ export function ProjectsFilterBar(props: {
         class="projects-filter-active-tab"
         classList={{ 'btn--active': props.filter.linkedOnly }}
         aria-pressed={props.filter.linkedOnly}
+        aria-label="Active tab"
         disabled={!props.activeTabAvailable}
         title={
           props.activeTabAvailable
@@ -108,7 +161,8 @@ export function ProjectsFilterBar(props: {
         }
         onClick={() => patch({ linkedOnly: !props.filter.linkedOnly })}
       >
-        <span>Active tab</span>
+        <TerminalIcon />
+        <span class="projects-filter-label">Active tab</span>
       </Button>
 
       <Button
@@ -117,11 +171,15 @@ export function ProjectsFilterBar(props: {
         classList={{ 'btn--active': props.filter.apps.length > 0 }}
         aria-haspopup="true"
         aria-expanded={appsMenu.isOpen()}
+        aria-label={props.filter.apps.length > 0 ? `Apps ${props.filter.apps.length}` : 'Apps'}
         title="Filter by app"
         ref={appsMenu.setTrigger}
         onClick={(event) => appsMenu.toggle(event)}
       >
-        <span>Apps</span>
+        <span class="projects-filter-apps-icon" aria-hidden="true">
+          <AppsIcon />
+        </span>
+        <span class="projects-filter-apps-label">Apps</span>
         <Show when={props.filter.apps.length > 0}>
           <span class="projects-filter-chip-count">{props.filter.apps.length}</span>
         </Show>
@@ -175,17 +233,23 @@ export function ProjectsFilterBar(props: {
         </Portal>
       </Show>
 
+      <span class="projects-filter-announcement" aria-live="polite">
+        {props.active ? matchText() : ''}
+      </span>
       <Show when={props.active}>
-        <span class="projects-filter-count" aria-live="polite">
-          {props.matchCount} of {props.totalCount}
+        <span class="projects-filter-count" aria-hidden="true">
+          {matchText()}
         </span>
         <Button
           variant="ghost"
           size="sm"
           class="projects-filter-reset"
+          title={`Clear filters (showing ${matchText()})`}
+          aria-label="Clear filters"
           onClick={() => props.onChange(EMPTY_PROJECT_FILTER)}
         >
-          Clear filters
+          <IconClose />
+          <span class="projects-filter-label">Clear filters</span>
         </Button>
       </Show>
     </div>

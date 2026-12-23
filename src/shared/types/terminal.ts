@@ -110,7 +110,7 @@ export interface TerminalPrefs {
   /** Custom per-project actions exposed in the card / preview dropdown.
    *  Empty or missing → only the built-in "Work on <slug>" default. */
   projectActions?: ActionTemplate[];
-  /** Custom starter prompts exposed in the dropdown next to "+ New project".
+  /** Custom starter prompts exposed in the Projects pane's "+ New" menu.
    *  Empty or missing → the button stays a single button that opens
    *  NewProjectModal as today. */
   newProjectActions?: ActionTemplate[];

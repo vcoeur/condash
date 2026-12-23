@@ -171,7 +171,7 @@ export function TerminalFields(props: {
         title="New project actions"
         subgroupId={subgroupId('new-project-actions')}
         keywords="new project action agent template start"
-        hint="Each entry appears in the dropdown next to the + New project button. Templates accept {today}, {conception}, {conceptionPath}. Agent (when set) spawns a fresh tab — e.g. bind 'Start new project' to claude-deepseek-v4-pro to get a fresh agent shell on every click."
+        hint="Each entry appears in the Projects pane's + New menu. Templates accept {today}, {conception}, {conceptionPath}. Agent (when set) spawns a fresh tab — e.g. bind 'Start new project' to claude-deepseek-v4-pro to get a fresh agent shell on every click."
         idPrefix={`${idPrefix}.newProjectActions`}
         bindText={props.bindText}
         items={props.newProjectActions}

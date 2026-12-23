@@ -138,7 +138,7 @@ export interface TransitionResult {
 }
 
 /**
- * Input for the GUI's "+ New project" form, mirrored on the CLI as the
+ * Input for the GUI's "New project" form, mirrored on the CLI as the
  * `condash projects create` flag set. Apps / Branch / Base intentionally
  * omitted from the form: minimal-info create only. The renderer normalises
  * the slug (via `slugify`) before dispatching; the main process re-validates
