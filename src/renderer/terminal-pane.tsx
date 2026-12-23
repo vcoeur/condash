@@ -85,7 +85,9 @@ export interface TerminalPaneHandle {
 
 export interface TerminalPaneProps {
   open: boolean;
-  onClose: () => void;
+  /** The strip's Terminal button: shows or hides the pane, whichever body it holds. */
+  onToggle: () => void;
+  toggleDisabled: boolean;
   /** Which body the bottom band shows when open: terminals or Dashboard. Activating any
    *  real terminal tab returns to 'terminal'. */
   bottomView: 'terminal' | 'dashboard';
@@ -158,6 +160,8 @@ export function TerminalPane(props: TerminalPaneProps) {
       renamingId={renamingId()}
       agents={props.agents}
       paneOpen={props.open}
+      onTogglePane={props.onToggle}
+      toggleDisabled={props.toggleDisabled}
       dnd={dnd}
       registerHost={registerHost}
       onActivateColumn={setActiveColumn}
@@ -261,9 +265,9 @@ export function TerminalPane(props: TerminalPaneProps) {
         </Show>
       </div>
       {/* Dashboard body — shown in place of the terminal columns when the
-          Dashboard handle is active. The columns stay mounted (CSS hides the
-          xterm hosts) so terminals are never disposed; the strip with both
-          handles remains visible above. */}
+          Dashboard tab is active. The columns stay mounted (CSS hides the
+          xterm hosts) so terminals are never disposed; the strip remains
+          visible above. */}
       <Show when={props.open && props.bottomView === 'dashboard'}>
         <div class="terminal-dashboard-band">
           <DashboardView

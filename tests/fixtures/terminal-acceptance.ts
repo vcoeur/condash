@@ -1623,7 +1623,10 @@ export async function measureHiddenBandReturn(
     if (!state.__condashXterms?.get(id)) throw new Error('missing active term before mask');
     state.__acceptanceMask = new Map(state.__condashXterms);
   }, sid);
-  await page.locator('.rail').getByRole('button', { name: 'Terminal', exact: true }).click();
+  await page
+    .locator('.terminal-header')
+    .getByRole('button', { name: 'Terminal', exact: true })
+    .click();
   await page.waitForFunction((id) => {
     const state = window as unknown as ProbeWindow & { __acceptanceMask?: Map<string, unknown> };
     const term = state.__condashXterms?.get(id);
@@ -1643,10 +1646,10 @@ export async function measureHiddenBandReturn(
   return page.evaluate(
     ({ id, token }) => {
       const state = window as unknown as ProbeWindow & { __acceptanceMask?: Map<string, unknown> };
-      const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.rail button')).find(
-        (button) => button.textContent?.trim() === 'Terminal',
+      const button = document.querySelector<HTMLButtonElement>(
+        '.terminal-header button[aria-label="Terminal"]',
       );
-      if (!button) throw new Error('Terminal rail action missing');
+      if (!button) throw new Error('Terminal button missing');
       const started = performance.now();
       const baseline = state.__condashRepaints?.started ?? 0;
       button.click();

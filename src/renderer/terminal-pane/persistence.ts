@@ -43,8 +43,8 @@ export const TAB_COLOR_SLOT_COUNT = 20;
 const COLOR_SLOT_STRIDE = 7;
 export const DEFAULT_PANE_HEIGHT = 280;
 export const DEFAULT_SPLIT_RATIO = 0.5;
-export const MIN_PANE_HEIGHT = 120;
-export const MAX_PANE_HEIGHT_VH = 0.85;
+const MIN_PANE_HEIGHT = 120;
+const MAX_PANE_HEIGHT_VH = 0.85;
 export const MIN_SPLIT_RATIO = 0.15;
 export const MAX_SPLIT_RATIO = 0.85;
 
@@ -139,6 +139,12 @@ export function allocateColorSlot(): number {
     /* ignore quota / sandboxed env */
   }
   return slot;
+}
+
+/** Displayed pane height: the saved one, capped to a share of the window. */
+export function clampPaneHeight(height: number, windowHeight: number): number {
+  const maxHeight = Math.floor(windowHeight * MAX_PANE_HEIGHT_VH);
+  return Math.max(MIN_PANE_HEIGHT, Math.min(maxHeight, height));
 }
 
 export function readLayout(): PersistedLayout {

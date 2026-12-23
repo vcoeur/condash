@@ -15,7 +15,8 @@ The embedded terminal is a real PTY driven by `node-pty` in the main process and
 
 Two ways:
 
-- **View → Show Terminal** toggles the pane in the menu bar; the top-bar **Diagnostics** button opens Terminal diagnostics in a separate in-renderer full-window overlay without disposing these tabs.
+- The **Terminal** button at the start of the terminal strip toggles the pane, and stays in reach when the pane is closed.
+- **View → Show Terminal** toggles the pane in the menu bar; the **Diagnostics** button in the right bar opens Terminal diagnostics in a separate in-renderer full-window overlay without disposing these tabs.
 - Press the configured toggle shortcut. Default is `` Ctrl+` ``; change it under `terminal.shortcut` in `settings.json`.
 
 ![Terminal pane open beneath the dashboard](../assets/screenshots/terminal-light.png#only-light)
@@ -23,7 +24,7 @@ Two ways:
 
 The pane pushes the dashboard up — it does not overlay. Toggling the pane closed suspends rendering but keeps every tab's PTY alive and its scrollback intact. Code-pane Run buttons no longer auto-open the pane — output stays in the per-row CodeRunRow inside the Code pane.
 
-**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, project preview, PDF / HTML / image / plan viewer, or the search / settings / automations / logs / diagnostics / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip handle, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. Full-window utility overlays still cover the whole window. A project preview reopened over the terminal remains inside the upper workspace and scrolls its details when that workspace is short. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
+**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, project preview, PDF / HTML / image / plan viewer, or the search / settings / automations / logs / diagnostics / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. Full-window utility overlays still cover the whole window. A project preview reopened over the terminal remains inside the upper workspace and scrolls its details when that workspace is short. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
 
 ## Single-column by default; drag to split
 
@@ -33,7 +34,7 @@ Each side header carries:
 
 - **Spawn dropdown** — a single button that opens a menu listing your **agents**. The first option is always `New shell` (spawns the configured shell); below it is one entry per agent, shown by its `label`, from the [`agents` settings list](agent-clis-and-models.md). Selecting an agent spawns a tab running its `command`. The menu is rendered through a Solid `<Portal>` to `document.body` (with `position: fixed` coordinates from `createDropdownMenu({ align: 'left' })`) so it escapes `.terminal-pane`'s `contain: layout paint` and the strip's `overflow: auto` — both of which would otherwise clip the menu down to the strip's 32 px height. When favourites push the rest behind a `More ▸` fly-out (see [Config → Agents](../reference/config.md#agents)), a long fly-out is likewise capped to the viewport and wraps into multiple columns — flipping left or up as needed — so the whole list stays on-screen instead of running off the bottom edge.
 - **Tab strip** — click to focus the tab; middle-click to close. Clicking inside the xterm itself also promotes the tab to active (the click+focus listener was wired so a stray click never silently sends keys to a different tab than the one you're looking at). Tabs are coloured buttons that **wrap onto multiple compact rows** when the strip gets crowded rather than scrolling sideways, so every tab stays visible; the focused tab is set apart by an accent ring + bold label (not by dimming the rest), and hovering a truncated tab shows its full title. A linked tab is **visually unchanged** — its linked projects appear in the hover popover and its context menu, never on the tab itself (see [Tab links](#tab-links) below).
-- **Dashboard tab** — the left strip's first entry is a fixed **Dashboard** tab (it can't be renamed, closed, or dragged). Selecting it swaps the bottom band to the live tab-summaries Dashboard; selecting any real terminal tab switches straight back, and clicking it while it's already active closes the pane. It's always present, even with summarisation off — the body then explains how to enable it. The whole feature has its own page: **[The Dashboard](dashboard.md)**.
+- **Dashboard tab** — the left strip's first tab, after the **Terminal** button, is a fixed **Dashboard** tab (it can't be renamed, closed, or dragged). Selecting it swaps the bottom band to the live tab-summaries Dashboard; selecting any real terminal tab switches straight back, and clicking it while it's already active closes the pane. It's always present, even with summarisation off — the body then explains how to enable it. The whole feature has its own page: **[The Dashboard](dashboard.md)**.
 
 Tab titles depend on how the tab was spawned:
 
@@ -267,7 +268,7 @@ The whole `.condash/` directory is gitignored by default — the auto-migrator a
 
 ### Browsing logs
 
-The top-bar **Logs** button opens its full-window overlay — sessions grouped by day, a virtualised viewer with search, and a **Task runs** switch for the segregated [task-run](tasks-pane.md#keep-runs-out-of-the-logs) store. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
+The **Logs** button in the right bar opens its full-window overlay — sessions grouped by day, a virtualised viewer with search, and a **Task runs** switch for the segregated [task-run](tasks-pane.md#keep-runs-out-of-the-logs) store. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
 
 **→ Full walkthrough: [The Logs pane](logs-pane.md).**
 

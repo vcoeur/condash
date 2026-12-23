@@ -16,14 +16,15 @@ that one folder.
 
 ## What you'll see
 
-An **activity rail** runs down the left edge in three groups: Projects,
-four working panes, and Terminal. **Projects**, when visible, fills the left of the window with your items
+Each button sits next to what it opens: **Projects** at the start of the
+top bar, **Terminal** at the start of the terminal strip, and everything
+else in the **right bar**. **Projects**, when visible, fills the left of the window with your items
 as one scrolling stack of status sections (`now`, `review`, `later`,
 `backlog`, `done`, plus a trailing `?` for any other status; drag a
-card to another section to change its status). Clicking an active rail button
-hides its pane. Inactive working buttons select one right-hand working pane
-without changing independent Projects visibility; zero or one working pane
-can be visible, and visibility is remembered:
+card to another section to change its status). The first four buttons of the
+right bar each show one working pane beside it. Clicking the button of a
+visible pane hides that pane; Projects, the working pane, and the terminal
+are independent, and what is visible is remembered:
 
 - **Code** (`Ctrl+Shift+C`) — your repos, their branches, dirty
   counts, run / open-with buttons.
@@ -36,7 +37,8 @@ can be visible, and visibility is remembered:
   `/knowledge`, `/pr`, `/applications`, `/visual` — once
   `condash skills install` has run, with a Conception/User segmented
   control for user-scope sources.
-Top-bar utility overlays:
+
+Below the divider, the right bar opens full windows:
 
 - **Automations** — saved agent prompts you can run on demand or on a
   schedule.
@@ -47,15 +49,14 @@ Top-bar utility overlays:
 
 The **View** menu shows/selects Code, Knowledge, Resources, and Skills under **Working pane**
 idempotently rather than hiding an already active pane, and carries the **Show Terminal** toggle.
-**Automations**, **Logs**, and **Diagnostics** are labelled
-buttons beside Settings in the top bar; they open full-window overlays without changing
-the working pane. Diagnostics shows live per-terminal memory, growth rate, and throttle
+**Automations**, **Logs**, and **Diagnostics** open from the right bar, just above
+**Settings**, as full-window overlays, without changing the working pane. Diagnostics shows live per-terminal memory, growth rate, and throttle
 state. `Esc` closes a child dialog before its parent; unsaved automation fields require
 an explicit discard decision when dismissing incidentally or switching conceptions.
 
 Across the bottom:
 
-- **Terminal** — toggle with `` Ctrl+` ``. Real shells, one tab each.
+- **Terminal** — toggle with the button at the start of the strip or `` Ctrl+` ``. Real shells, one tab each.
 - **Dashboard** — shares the bottom band with the
   terminal and summarises what each terminal tab is doing. Off by
   default; needs an API key.

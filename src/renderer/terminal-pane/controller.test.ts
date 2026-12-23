@@ -260,7 +260,8 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
         layoutTick();
         return open();
       },
-      onClose: () => {},
+      onToggle: () => {},
+      toggleDisabled: false,
       get bottomView() {
         layoutTick();
         return bottomView();

@@ -2,6 +2,7 @@ import { createSignal, type Setter } from 'solid-js';
 import type { RepoEntry, LogsOpenRequest } from '@shared/types';
 import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
+import type { UtilityWindow } from '../activity-rail';
 import type { Section } from '../settings-modal-parts/data';
 
 /**
@@ -46,8 +47,9 @@ export interface UseModals {
   activeModal: () => ActiveModal;
   setActiveModal: (next: ActiveModal, opener?: HTMLElement | null) => void;
   focusReturnTarget: () => HTMLElement | null;
-  focusReturnPending: () => boolean;
-  requestFocusReturn: () => void;
+  /** The window that just closed and still owes its focus return. */
+  focusReturnPending: () => UtilityWindow | null;
+  requestFocusReturn: (closed: UtilityWindow) => void;
   clearFocusReturn: () => void;
   /** Register the mounted overlay's unsaved-edit guard; null releases ownership. */
   registerLeaveGuard: (guard: (() => Promise<boolean>) | null) => void;
@@ -109,7 +111,7 @@ export function useModals(): UseModals {
   const [mdxPath, setMdxPath] = createSignal<string | null>(null);
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
   const [focusReturnTarget, setFocusReturnTarget] = createSignal<HTMLElement | null>(null);
-  const [focusReturnPending, setFocusReturnPending] = createSignal(false);
+  const [focusReturnPending, setFocusReturnPending] = createSignal<UtilityWindow | null>(null);
   let leaveGuard: (() => Promise<boolean>) | null = null;
   const [transitionPending, setTransitionPending] = createSignal(false);
   const registerLeaveGuard = (guard: (() => Promise<boolean>) | null): void => {
@@ -218,8 +220,8 @@ export function useModals(): UseModals {
     setActiveModal,
     focusReturnTarget,
     focusReturnPending,
-    requestFocusReturn: () => setFocusReturnPending(true),
-    clearFocusReturn: () => setFocusReturnPending(false),
+    requestFocusReturn: (closed) => setFocusReturnPending(closed),
+    clearFocusReturn: () => setFocusReturnPending(null),
     registerLeaveGuard,
     withConceptionChange,
     transitionPending,

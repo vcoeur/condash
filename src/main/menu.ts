@@ -49,7 +49,7 @@ function prettyRecentLabel(path: string): string {
  * unlike active rail clicks, which hide their pane. At most one working item
  * is checked; none is checked when hidden. Show Terminal toggles the bottom
  * band. Projects visibility is independent and has no menu entry; utilities
- * launch only from the top bar. Pass the current layout so marks match what's
+ * launch only from the right bar. Pass the current layout so marks match what's
  * actually shown; rebuild the menu after any layout change so the marks
  * refresh. No Quit accelerator on purpose: Ctrl+Q is too easy to hit by
  * accident, and File → Quit routes through a renderer-side confirmation

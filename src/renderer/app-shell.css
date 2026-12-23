@@ -1,8 +1,8 @@
 /* App shell — status bar, activity rail, and pane headers for the
  * modernised condash UI. */
 
-/* Status bar — thin top band showing conception context, sync state,
- * counts, search, theme toggle, and settings. */
+/* Status bar — thin top band holding the Projects toggle, conception context,
+ * sync state, counts, search, and the theme toggle. */
 .status-bar {
   min-height: 30px;
   flex-wrap: wrap;
@@ -249,24 +249,61 @@
   font-weight: 600;
 }
 
-/* Activity rail — single 48 px left strip with icon buttons,
- * tooltips, and an active accent indicator. */
+/* Navigation toggle outside the activity rail: Projects in the status bar,
+ * Terminal in the terminal strip. */
+.nav-toggle {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius);
+  color: var(--text-body);
+}
+
+.nav-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.nav-toggle svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+}
+
+/* The Projects icon is drawn on a 24 px grid, the Terminal one on 16 px. */
+.status-bar .nav-toggle svg {
+  stroke-width: 2.25;
+}
+
+/* Activity rail — 48 px strip of icon buttons on the right edge. A tall
+ * terminal can leave less height than the buttons need: they shrink first,
+ * then the strip scrolls. */
 .rail {
   width: 48px;
   flex-shrink: 0;
   background: var(--bg-panel);
-  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 12px 0;
   gap: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .rail-item {
-  position: relative;
+  /* Narrower than 40 px only beside the strip's own scrollbar. */
   width: 40px;
-  height: 40px;
+  max-width: 100%;
+  flex: 0 1 40px;
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -286,26 +323,30 @@
   color: var(--text);
 }
 
-/* The active item inverts to a solid accent pill with the surface ink
- * printed on top — the same reverse-video treatment the Console theme
- * pioneered, now the rail's active signature in every theme. A soft wash
- * and an inset accent bar read as "barely different" on a dark rail, so
- * the active pane is now unmistakable at a glance. No hover rule: a
- * lifted hover would shift the pill's hue in the light theme (its
- * accent-hover is the pink CTA token), so the active item keeps its fill. */
-.rail-item.active {
+/* "Switched on" is one look in all three places: a solid accent fill with the
+ * accent ink on top. A soft wash read as "barely different" on dark themes.
+ * It keeps its fill on hover: accent-hover is another hue in the light theme. */
+.rail-item.active,
+.nav-toggle.active {
   background: var(--accent);
   color: var(--accent-ink);
-  /* The inset accent bar is invisible against an accent fill. */
-  box-shadow: none;
 }
 
-.rail-item:focus-visible {
+.rail-item:focus-visible,
+.nav-toggle:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  /* Inside the button: the bars around it clip anything drawn outside. */
+  outline-offset: -2px;
 }
 
-.rail-item:disabled {
+.rail-item.active:focus-visible,
+.nav-toggle.active:focus-visible {
+  outline-color: var(--accent-ink);
+  outline-offset: -4px;
+}
+
+.rail-item:disabled,
+.nav-toggle:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -316,10 +357,10 @@
   stroke-width: 2;
 }
 
-.rail-item .rail-tooltip {
-  position: absolute;
-  left: 50px;
-  top: 50%;
+/* Portalled to <body>; `top` / `right` are set inline from its button. Sits
+ * below the overlays (99 and up) that a launcher opens. */
+.rail-tooltip {
+  position: fixed;
   transform: translateY(-50%);
   padding: 4px 8px;
   background: var(--text);
@@ -328,17 +369,11 @@
   font-size: var(--text-2xs);
   white-space: nowrap;
   pointer-events: none;
-  z-index: 10;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.rail-item:hover .rail-tooltip,
-.rail-item:focus-visible .rail-tooltip {
-  opacity: 1;
+  z-index: 60;
 }
 
 .rail-divider {
+  flex-shrink: 0;
   width: 28px;
   height: 1px;
   background: var(--border);

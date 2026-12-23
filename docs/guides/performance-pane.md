@@ -9,7 +9,7 @@ description: Watch per-tab memory level, growth rate, and throttle state live â€
 
 **When to read this.** The UI stutters, a tab disappeared without you closing it, or you want to know *which* tab is eating the machine before it takes the app down with it.
 
-> **Current route.** Click **Diagnostics** beside Settings in the top bar. Terminal diagnostics opens as a full-window overlay, with no rail item or native View command. The interactive Terminal and Dashboard remain in the bottom band. Storage and the sampler are unchanged.
+> **Current route.** Click **Diagnostics** in the right bar, just above Settings. Terminal diagnostics opens as a full-window overlay, with no native View command. The interactive Terminal and Dashboard remain in the bottom band. Storage and the sampler are unchanged.
 
 **Back** or `Esc` closes the overlay and restores launcher focus. Vitals poll only while it is open; closing does not stop recording, dispose terminal tabs, or change persisted terminal visibility/height. **Record** changes the same immediate recorder preference exposed in Settings.
 
