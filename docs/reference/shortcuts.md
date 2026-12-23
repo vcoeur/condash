@@ -33,14 +33,14 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | File | Search… | `Ctrl+Shift+F` / `Cmd+Shift+F` | Open the global search modal. |
 | File | New project… | `Ctrl+N` / `Cmd+N` | Open the new-project modal. |
 | File | Quit | (no accelerator) | Trigger the quit-confirm flow. |
-| View ▸ Working pane | Show Code | `Ctrl+Shift+C` / `Cmd+Shift+C` | Show/select Code; selecting it again leaves it visible, unlike an active rail click. |
+| View ▸ Working pane | Show Code | `Ctrl+Shift+C` / `Cmd+Shift+C` | Show/select Code; selecting it again leaves it visible, unlike a click on its active right-bar button. |
 | View ▸ Working pane | Show Knowledge / Resources / Skills | — | Show/select that working pane without changing Projects visibility. At most one is checked; none is checked when the working pane is hidden. The choice is persisted. |
 | View | Show Terminal | `` Ctrl+` `` / `` Cmd+` `` | Toggle the Terminal pane at the bottom. |
 | View | Refresh | `F5` | Drop the git-status TTL cache and re-read every list. |
 | View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
 
-The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Automations, Logs, and Diagnostics have no native View launcher: use their labelled top-bar buttons beside Settings.
+The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Automations, Logs, and Diagnostics have no native View launcher: use their buttons in the right bar.
 
 ### OS-default menu items
 
@@ -53,9 +53,9 @@ Eleven further items are Electron `role:` entries. condash sets **no** accelerat
 
 The Edit-menu roles act on whatever the OS considers focused. They are **not** the terminal's copy/paste path — a focused xterm handles `Ctrl+C` / `Ctrl+V` itself (see [xterm-level](#embedded-terminal-xterm-level)), because Electron's paste role does not reliably deliver a paste event to xterm's hidden textarea.
 
-### The activity rail
+### The navigation buttons
 
-The rail separates **Projects**, four working panes (**Code**, **Knowledge**, **Resources**, **Skills**), and **Terminal** into three groups. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. **Automations**, **Logs**, and **Diagnostics** open full-window overlays from the top bar; **Back** or `Esc` returns to the unchanged layout, with child-first dismissal and a discard decision for dirty automation fields.
+**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The right bar holds the four working panes (**Code**, **Knowledge**, **Resources**, **Skills**), then, below a divider, **Automations**, **Logs**, **Diagnostics**, and **Settings**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. **Automations**, **Logs**, and **Diagnostics** open full-window overlays; **Back** or `Esc` returns to the unchanged layout, with child-first dismissal and a discard decision for dirty automation fields.
 
 ## Dashboard global
 

@@ -1,93 +1,155 @@
-import { For } from 'solid-js';
+import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import type { WorkingSurface } from '@shared/types';
 import {
+  AutomationsIcon,
   CodeIcon,
+  DiagnosticsIcon,
   KnowledgeIcon,
-  ProjectsIcon,
+  LogsIcon,
   ResourcesIcon,
+  SettingsIcon,
   SkillsIcon,
-  TerminalIcon,
 } from './icons';
-import type { JSX } from 'solid-js';
 
-interface RailItemDef {
-  key: 'projects' | 'terminal' | WorkingSurface;
+export type UtilityWindow = 'automations' | 'logs' | 'diagnostics' | 'settings';
+
+interface RailItemDef<Key> {
+  key: Key;
   label: string;
-  shortcut: string;
   icon: () => JSX.Element;
 }
 
-/** Three independent rail groups: Projects, working panes, and Terminal. */
-const RAIL_ITEMS: RailItemDef[] = [
-  { key: 'projects', label: 'Projects', shortcut: '', icon: ProjectsIcon },
-  { key: 'code', label: 'Code', shortcut: 'Ctrl+Shift+C', icon: CodeIcon },
-  { key: 'knowledge', label: 'Knowledge', shortcut: '', icon: KnowledgeIcon },
-  { key: 'resources', label: 'Resources', shortcut: '', icon: ResourcesIcon },
-  { key: 'skills', label: 'Skills', shortcut: '', icon: SkillsIcon },
-  { key: 'terminal', label: 'Terminal', shortcut: '', icon: TerminalIcon },
+/** Toggles: each shows or hides its pane in the working slot. */
+const PANE_ITEMS: RailItemDef<WorkingSurface>[] = [
+  { key: 'code', label: 'Code (Ctrl+Shift+C)', icon: CodeIcon },
+  { key: 'knowledge', label: 'Knowledge', icon: KnowledgeIcon },
+  { key: 'resources', label: 'Resources', icon: ResourcesIcon },
+  { key: 'skills', label: 'Skills', icon: SkillsIcon },
 ];
 
-/** Index of the first right-pane item — where the rail's group separator goes.
- *  Derived from RAIL_ITEMS so reordering or inserting items keeps it correct. */
-const FIRST_WORKING_INDEX = RAIL_ITEMS.findIndex((item) => item.key !== 'projects');
+/** Launchers: each opens a full window, so none carries a pressed state. */
+const WINDOW_ITEMS: RailItemDef<UtilityWindow>[] = [
+  { key: 'automations', label: 'Automations', icon: AutomationsIcon },
+  { key: 'logs', label: 'Logs', icon: LogsIcon },
+  { key: 'diagnostics', label: 'Diagnostics', icon: DiagnosticsIcon },
+  { key: 'settings', label: 'Settings', icon: SettingsIcon },
+];
 
-export interface ActivityRailProps {
-  /** The surface currently filling the right pane. */
-  workingSurface: WorkingSurface | 'none';
-  projectsOpen: boolean;
-  terminalOpen: boolean;
-  disabled: boolean;
-  onToggleProjects: () => void;
-  onToggleWorking: (next: WorkingSurface) => void;
-  onToggleTerminal: () => void;
+/** Pixels between a button and its tooltip. */
+const TOOLTIP_GAP = 8;
+
+interface RailTooltip {
+  label: string;
+  top: number;
+  right: number;
 }
 
+export interface ActivityRailProps {
+  /** The surface currently filling the working pane. */
+  workingSurface: WorkingSurface | 'none';
+  disabled: boolean;
+  windowsDisabled: boolean;
+  onToggleWorking: (next: WorkingSurface) => void;
+  /** `opener` is the clicked button, where focus returns on close. */
+  onOpenWindow: (next: UtilityWindow, opener: HTMLElement) => void;
+  registerWindowButton: (key: UtilityWindow, button: HTMLElement) => void;
+}
+
+/** The bar on the right edge: working-pane toggles, then window launchers. */
 export function ActivityRail(props: ActivityRailProps) {
-  const isActive = (item: RailItemDef): boolean => {
-    if (item.key === 'projects') return props.projectsOpen;
-    if (item.key === 'terminal') return props.terminalOpen;
-    return props.workingSurface === item.key;
-  };
+  let rail!: HTMLElement;
+  let tooltipOwner: HTMLElement | null = null;
+  const [tooltip, setTooltip] = createSignal<RailTooltip | null>(null);
 
-  const handleClick = (item: RailItemDef): void => {
-    if (item.key === 'projects') {
-      props.onToggleProjects();
-    } else if (item.key === 'terminal') {
-      props.onToggleTerminal();
-    } else {
-      props.onToggleWorking(item.key);
+  // The bar scrolls, which would clip a tooltip inside it: the one tooltip is
+  // portalled and follows its button instead.
+  const showTooltip = (button: HTMLElement | null): void => {
+    tooltipOwner = button;
+    if (!button) {
+      setTooltip(null);
+      return;
     }
+    const rect = button.getBoundingClientRect();
+    setTooltip({
+      label: button.title,
+      top: rect.top + rect.height / 2,
+      right: window.innerWidth - rect.left + TOOLTIP_GAP,
+    });
   };
+  const followOwner = (): void => showTooltip(tooltipOwner);
+  const itemOf = (event: Event): HTMLElement | null =>
+    (event.target as Element).closest<HTMLElement>('.rail-item');
 
-  const tooltipText = (item: RailItemDef): string => {
-    if (item.shortcut) return `${item.label} (${item.shortcut})`;
-    return item.label;
-  };
+  onMount(() => {
+    const resizeObserver = new ResizeObserver(followOwner);
+    resizeObserver.observe(rail);
+    window.addEventListener('resize', followOwner);
+    onCleanup(() => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', followOwner);
+    });
+  });
 
   return (
-    <aside class="rail" aria-label="Activity rail">
-      <For each={RAIL_ITEMS}>
-        {(item, index) => {
-          const divider = index() === FIRST_WORKING_INDEX || item.key === 'terminal';
-          return (
-            <>
-              {divider && <div class="rail-divider" />}
-              <button
-                type="button"
-                class="rail-item"
-                classList={{ active: isActive(item) }}
-                aria-pressed={isActive(item)}
-                disabled={props.disabled}
-                title={tooltipText(item)}
-                onClick={() => handleClick(item)}
-              >
-                <item.icon />
-                <span class="rail-tooltip">{tooltipText(item)}</span>
-              </button>
-            </>
-          );
-        }}
+    <aside
+      ref={rail}
+      class="rail"
+      aria-label="Activity rail"
+      onMouseOver={(event) => showTooltip(itemOf(event))}
+      onMouseLeave={() => showTooltip(null)}
+      onFocusIn={(event) => {
+        const item = itemOf(event);
+        if (item?.matches(':focus-visible')) showTooltip(item);
+      }}
+      onFocusOut={() => showTooltip(null)}
+      onScroll={followOwner}
+    >
+      <For each={PANE_ITEMS}>
+        {(item) => (
+          <button
+            type="button"
+            class="rail-item"
+            classList={{ active: props.workingSurface === item.key }}
+            aria-pressed={props.workingSurface === item.key}
+            aria-label={item.label}
+            title={item.label}
+            disabled={props.disabled}
+            onClick={() => props.onToggleWorking(item.key)}
+          >
+            <item.icon />
+          </button>
+        )}
       </For>
+      <div class="rail-divider" />
+      <For each={WINDOW_ITEMS}>
+        {(item) => (
+          <button
+            ref={(button) => props.registerWindowButton(item.key, button)}
+            type="button"
+            class="rail-item"
+            aria-label={item.label}
+            title={item.label}
+            disabled={props.windowsDisabled}
+            onClick={(event) => props.onOpenWindow(item.key, event.currentTarget)}
+          >
+            <item.icon />
+          </button>
+        )}
+      </For>
+      <Show when={tooltip()}>
+        {(current) => (
+          <Portal>
+            <div
+              class="rail-tooltip"
+              aria-hidden="true"
+              style={{ top: `${current().top}px`, right: `${current().right}px` }}
+            >
+              {current().label}
+            </div>
+          </Portal>
+        )}
+      </Show>
     </aside>
   );
 }

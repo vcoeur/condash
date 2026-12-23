@@ -135,7 +135,7 @@ The opt-in [auto-commit engine](config.md#auto-commit) runs [`condash sync run`]
 
 ## Terminal log surfaces
 
-Per-session terminal capture (when `terminal.logging.enabled` is true) lands at `<conception>/.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt`. The top-bar **Logs** overlay reads the directory tree through this set of verbs; deletions go through the same paths the in-app janitor uses, with `requirePathUnder` bounding every input against the conception's logs root.
+Per-session terminal capture (when `terminal.logging.enabled` is true) lands at `<conception>/.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt`. The **Logs** overlay reads the directory tree through this set of verbs; deletions go through the same paths the in-app janitor uses, with `requirePathUnder` bounding every input against the conception's logs root.
 
 | Verb | What it does |
 |---|---|
@@ -283,7 +283,7 @@ request-quit                                  help-cli
                        refresh
 ```
 
-Every entry maps one-to-one to a menu item — except `show-dashboard`: its View-menu accelerator was removed and the strip's Dashboard pseudo-tab calls `selectBottomBand` directly, so the command currently has no dispatcher (the handler in `menu-commands.ts` stays for menu parity). The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike active rail clicks, which hide their pane. Automations, Logs, and Diagnostics are top-bar overlays with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
+Every entry maps one-to-one to a menu item — except `show-dashboard`: its View-menu accelerator was removed and the strip's Dashboard pseudo-tab calls `selectBottomBand` directly, so the command currently has no dispatcher (the handler in `menu-commands.ts` stays for menu parity). The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Automations, Logs, and Diagnostics are right-bar overlays with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
 
 ## What is intentionally **not** here
 

@@ -69,7 +69,7 @@ export function createMenuRouter(deps: MenuRouterDeps): void {
     ) {
       // Strip the `show-` prefix: the rest is the WorkingSurface name. Every
       // command is a direct selection — the pane the menu names is the pane
-      // that shows, never a toggle (the rail is the complete navigation).
+      // that shows, never a toggle (only the window's own buttons toggle).
       deps.selectWorking(command.slice('show-'.length) as WorkingSurface);
       return;
     }

@@ -248,7 +248,7 @@ export function RefreshIcon() {
 
 // Rail icons — 24×24 viewBox, slightly heavier stroke so they read at 20 px.
 
-/** Projects rail icon — folder with a small dot, suggesting the project inbox. */
+/** Projects icon — tabbed folder. Top bar and search source. */
 export function ProjectsIcon() {
   return (
     <svg
@@ -259,8 +259,7 @@ export function ProjectsIcon() {
       stroke-linejoin="round"
       aria-hidden="true"
     >
-      <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2H5a2 2 0 0 1-2-2Z" />
-      <path d="M7 7h0" />
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
     </svg>
   );
 }
@@ -335,7 +334,7 @@ export function SkillsIcon() {
   );
 }
 
-/** Logs search-source icon — file with lines. */
+/** Logs icon — file with lines. Right bar and search source. */
 export function LogsIcon() {
   return (
     <svg
@@ -351,6 +350,57 @@ export function LogsIcon() {
       <line x1="16" y1="13" x2="8" y2="13" />
       <line x1="16" y1="17" x2="8" y2="17" />
       <polyline points="10 9 9 9 8 9" />
+    </svg>
+  );
+}
+
+/** Automations icon — lightning bolt: work that runs by itself. */
+export function AutomationsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+    </svg>
+  );
+}
+
+/** Diagnostics icon — pulse trace. */
+export function DiagnosticsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+    </svg>
+  );
+}
+
+/** Settings icon — three sliders. */
+export function SettingsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h9M19 18h1" />
+      <circle cx="15" cy="6" r="2.5" />
+      <circle cx="9" cy="12" r="2.5" />
+      <circle cx="16" cy="18" r="2.5" />
     </svg>
   );
 }

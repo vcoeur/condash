@@ -53,7 +53,8 @@ import { useWelcome } from './hooks/use-welcome';
 import { useSkillsScope } from './hooks/use-skills-scope';
 import { useTreeEvents } from './hooks/use-tree-events';
 import type { Deliverable, Project } from '@shared/types';
-import { ActivityRail } from './activity-rail';
+import { ActivityRail, type UtilityWindow } from './activity-rail';
+import { ProjectsIcon } from './icons';
 import { StatusBarIndicators } from './status-bar-indicators';
 import './styles.css';
 import './ui-fonts.css';
@@ -151,20 +152,23 @@ function App() {
     ),
   );
 
+  const windowButtons: Partial<Record<UtilityWindow, HTMLElement>> = {};
   createEffect(() => {
-    if (!focusReturnPending()) return;
+    const closed = focusReturnPending();
+    if (!closed) return;
     if (activeModal() !== null) {
       clearFocusReturn();
       return;
     }
     if (transitionPending()) return;
-    const target = focusReturnTarget();
-    if (!target?.isConnected) {
-      clearFocusReturn();
-      return;
-    }
-    if (target.matches(':disabled')) return;
-    target.focus();
+    // A menu or shortcut has no opener button, and an opener can be gone or
+    // hidden by now: the closed window's own button takes the focus instead.
+    const opener = focusReturnTarget();
+    const launcher = windowButtons[closed];
+    const target = opener?.isConnected && opener !== document.body ? opener : launcher;
+    if (target?.matches(':disabled')) return;
+    target?.focus();
+    if (document.activeElement !== target) launcher?.focus();
     clearFocusReturn();
   });
 
@@ -181,9 +185,10 @@ function App() {
     startSplitterDrag,
   } = useLayout({ flashToast });
 
-  // Bottom-band body selector. The strip's Terminal / Dashboard handles switch
-  // which body shows when the pane is open; re-selecting the active band's
-  // handle closes the pane. Ephemeral per-session UI state (not persisted).
+  // Bottom-band body selector. The strip's Dashboard tab and terminal tabs
+  // switch which body shows; re-selecting the active Dashboard tab closes the
+  // pane. Ephemeral per-session UI state (not persisted), so the strip's
+  // Terminal button brings back whichever body was last shown.
   const [bottomView, setBottomView] = createSignal<'terminal' | 'dashboard'>('terminal');
   const [codeTab, setCodeTab] = createSignal<'code' | 'runs'>('code');
   createEffect(() => {
@@ -675,6 +680,17 @@ function App() {
     <div class="app">
       <Show when={conceptionPath()}>
         <header class="status-bar">
+          <button
+            type="button"
+            class="nav-toggle"
+            classList={{ active: layout().projects }}
+            aria-pressed={layout().projects}
+            aria-label="Projects"
+            title="Projects"
+            onClick={() => updateLayout({ projects: !layout().projects })}
+          >
+            <ProjectsIcon />
+          </button>
           <span class="status-item">
             <span class="status-bar-path-label">conception</span>
             <span class="status-bar-path">{conceptionPath()}</span>
@@ -717,53 +733,10 @@ function App() {
           >
             {isDark() ? '☀' : '☾'}
           </button>
-          <button
-            type="button"
-            class="status-bar-action"
-            disabled={transitionPending()}
-            onClick={(event) => setActiveModal({ kind: 'automations' }, event.currentTarget)}
-          >
-            Automations
-          </button>
-          <button
-            type="button"
-            class="status-bar-action"
-            disabled={transitionPending()}
-            onClick={(event) => setActiveModal({ kind: 'logs' }, event.currentTarget)}
-          >
-            Logs
-          </button>
-          <button
-            type="button"
-            class="status-bar-action"
-            disabled={transitionPending()}
-            onClick={(event) => setActiveModal({ kind: 'diagnostics' }, event.currentTarget)}
-          >
-            Diagnostics
-          </button>
-          <button
-            type="button"
-            class="status-bar-action"
-            disabled={transitionPending()}
-            onClick={() => setSettingsOpen(true)}
-            title="Settings"
-          >
-            Settings
-          </button>
         </header>
       </Show>
 
       <div class="workspace">
-        <ActivityRail
-          workingSurface={layout().working}
-          disabled={!handlesEnabled()}
-          projectsOpen={layout().projects}
-          onToggleProjects={() => updateLayout({ projects: !layout().projects })}
-          onToggleWorking={toggleWorking}
-          terminalOpen={layout().terminal}
-          onToggleTerminal={toggleTerminal}
-        />
-
         <div class="workspace-center">
           <Show
             when={conceptionPath()}
@@ -971,19 +944,23 @@ function App() {
             </Show>
           </Show>
         </div>
+
+        <ActivityRail
+          workingSurface={layout().working}
+          disabled={!handlesEnabled()}
+          windowsDisabled={!handlesEnabled() || transitionPending()}
+          onToggleWorking={toggleWorking}
+          onOpenWindow={(kind, opener) => setActiveModal({ kind }, opener)}
+          registerWindowButton={(kind, button) => (windowButtons[kind] = button)}
+        />
       </div>
 
-      {/* TerminalPane is always mounted at full window width, below the
-          workspace row. Its own tab strip carries the persistent
-          Terminal handle on the left — clicking the handle toggles
-          the body open/closed. When closed, only the strip remains
-          visible (height collapses to the strip height); when open,
-          the body grows to its persisted height above the strip. The
-          rail and top band above end where this pane begins, so the
-          bottom band is genuinely full width. */}
+      {/* Always mounted at full window width, below the workspace row: closed,
+          only its strip remains, so the strip's Terminal button stays reachable. */}
       <TerminalPane
         open={layout().terminal}
-        onClose={() => updateLayout({ terminal: false })}
+        onToggle={toggleTerminal}
+        toggleDisabled={!handlesEnabled()}
         bottomView={bottomView()}
         onSelectBand={selectBottomBand}
         onShowTerminalBand={() => {
