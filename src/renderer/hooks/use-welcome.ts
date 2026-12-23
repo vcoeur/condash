@@ -19,6 +19,9 @@ export interface UseWelcome {
    *  the welcome to show once even though the seeded tree has
    *  knowledge entries. */
   shouldShowWelcome: () => boolean;
+  /** Put the welcome away until condash restarts, without saving anything: the
+   *  user asked for a pane it stands in front of, or will once projects load. */
+  hideWelcomeForSession: () => void;
   handleWelcomeOpenTree: () => void;
   handleWelcomeTakeTour: () => void;
   handleWelcomeOpenDocs: () => void;
@@ -31,6 +34,7 @@ export interface UseWelcome {
 
 export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
   const [welcomeDismissed, setWelcomeDismissed] = createSignal<boolean>(false);
+  const [hiddenForSession, setHiddenForSession] = createSignal(false);
   // Session-scoped one-shot marker: `true` once a template init has happened
   // and the welcome has not yet been displayed for it. Consumed only by
   // persisting `welcome.initShown = true` — the signal itself never flips, so
@@ -53,7 +57,7 @@ export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
   });
 
   const shouldShowWelcome = (): boolean => {
-    if (welcomeDismissed()) return false;
+    if (welcomeDismissed() || hiddenForSession()) return false;
     if (!deps.conceptionPath()) return false;
     // Wait for the first projects load — otherwise the welcome screen
     // flashes for one frame on cold start before the IPC resolves.
@@ -64,6 +68,11 @@ export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
     // the welcome on the primary new-user path. The one-shot marker shows it
     // once regardless.
     return welcomeInitPending();
+  };
+
+  const hideWelcomeForSession = (): void => {
+    const stillLoading = !!deps.conceptionPath() && !deps.projectsLoaded();
+    if (stillLoading || shouldShowWelcome()) setHiddenForSession(true);
   };
 
   const handleWelcomeOpenTree = (): void => {
@@ -97,6 +106,7 @@ export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
     // is a Solid no-op and the effect relies on its other tracked reads
     // (knowledgeIsEmpty after seeding) to re-fire the true-write.
     const flipPending = (): void => {
+      setHiddenForSession(false);
       setWelcomeInitPending(true);
     };
     void window.condash.setWelcomeInitShown(false).then(flipPending, flipPending);
@@ -105,6 +115,7 @@ export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
   return {
     welcomeDismissed,
     shouldShowWelcome,
+    hideWelcomeForSession,
     handleWelcomeOpenTree,
     handleWelcomeTakeTour,
     handleWelcomeOpenDocs,

@@ -15,6 +15,7 @@ import type { Deliverable, TreeEvent } from '@shared/types';
 import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { ConfirmModal } from './confirm-modal';
+import { isInTopmostDialog } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose, IconExternal } from './icons';
 import { IconEdit, IconPdf, IconSave, IconView } from './note-modal-parts/icons';
@@ -686,7 +687,7 @@ export function NoteModal(props: {
       return;
     }
 
-    if (mod && e.key.toLowerCase() === 's' && mode() === 'edit') {
+    if (mod && e.key.toLowerCase() === 's' && mode() === 'edit' && isInTopmostDialog(bodyRef)) {
       e.preventDefault();
       void save();
       return;

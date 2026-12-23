@@ -15,19 +15,123 @@ import { onCleanup, onMount } from 'solid-js';
  * inline handlers. Modals with the simple "Esc → close" contract use
  * this hook.
  */
-export function useModalEscHandler(
-  onClose: () => void,
-  ownsEscape: () => boolean = () => true,
-): void {
+export function useModalEscHandler(onClose: () => void, ownsEscape?: () => boolean): void {
+  // A dialog that knows it is on top hears Escape before every `document`
+  // listener, so the windows under it never see the key it consumed.
+  const target = ownsEscape ? window : document;
   const handleKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && ownsEscape()) {
+    if (e.key === 'Escape' && (!ownsEscape || ownsEscape())) {
       e.preventDefault();
       e.stopPropagation();
       onClose();
     }
   };
-  onMount(() => document.addEventListener('keydown', handleKey, true));
-  onCleanup(() => document.removeEventListener('keydown', handleKey, true));
+  onMount(() => target.addEventListener('keydown', handleKey as EventListener, true));
+  onCleanup(() => target.removeEventListener('keydown', handleKey as EventListener, true));
+}
+
+/** The dialog drawn on top: every dialog shares one z-index, so the last visible
+ *  one in document order wins. */
+function topmostDialog(): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')]
+    .filter((dialog) => dialog.getClientRects().length > 0)
+    .at(-1);
+}
+
+/**
+ * Whether a dialog may answer a key it hears on `document`: a dialog hidden
+ * under another one hears it too.
+ *
+ * @param element Any element inside the dialog.
+ */
+export function isInTopmostDialog(element: HTMLElement | undefined): boolean {
+  const dialog = element?.closest('[aria-modal="true"]');
+  return !!dialog && dialog === topmostDialog();
+}
+
+/** What Tab can reach inside `container`, in browser order. Natively focusable
+ *  elements such as `<summary>` count; those of a nested dialog do not. */
+function tabbableIn(container: HTMLElement): HTMLElement[] {
+  const owner = container.closest('[aria-modal="true"]');
+  return [...container.querySelectorAll<HTMLElement>('*')]
+    .filter(
+      (element) =>
+        element.tabIndex >= 0 &&
+        !element.matches(':disabled') &&
+        !element.closest('[inert]') &&
+        element.getClientRects().length > 0 &&
+        getComputedStyle(element).visibility === 'visible' &&
+        element.closest('[aria-modal="true"]') === owner,
+    )
+    .sort((left, right) => (left.tabIndex || Infinity) - (right.tabIndex || Infinity));
+}
+
+/**
+ * Give focus back once a window has closed: to its opener, unless a dialog is
+ * still open over it or it can no longer take focus.
+ *
+ * @param opener What had focus when the window opened.
+ * @param fallback Takes focus when the opener cannot and no dialog is open.
+ */
+export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | undefined): void {
+  const dialog = topmostDialog();
+  if (opener && opener !== document.body && (!dialog || dialog.contains(opener))) {
+    opener.focus();
+    if (document.activeElement === opener) return;
+  }
+  (dialog ? tabbableIn(dialog)[0] : fallback)?.focus();
+}
+
+/**
+ * Keyboard ownership for a confirmation or a pane's dialog: it takes focus on
+ * mount unless another dialog covers it, keeps Tab inside, and hands focus back
+ * when it closes. Focus the user moved elsewhere, such as into the terminal, is
+ * left where it is.
+ *
+ * @param panel The dialog element, read once mounted.
+ * @param firstFocus What takes focus on mount; it must be enabled by then.
+ * @returns Whether this dialog is on top and so owns Escape.
+ */
+export function useDialogFocus(
+  panel: () => HTMLElement,
+  firstFocus: () => HTMLElement,
+): () => boolean {
+  const opener = document.activeElement as HTMLElement | null;
+  const handleTab = (event: KeyboardEvent): void => {
+    const focused = document.activeElement as HTMLElement;
+    if (event.key !== 'Tab' || topmostDialog() !== panel()) return;
+    if (focused !== document.body && !panel().contains(focused)) return;
+    const controls = tabbableIn(panel());
+    const index = controls.indexOf(focused);
+    if (index === -1 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+    }
+  };
+  onMount(() => {
+    document.addEventListener('keydown', handleTab, true);
+    if (topmostDialog() === panel() && !panel().contains(document.activeElement)) {
+      firstFocus().focus();
+    }
+  });
+  onCleanup(() => {
+    document.removeEventListener('keydown', handleTab, true);
+    const focused = document.activeElement;
+    // In another dialog counts too: the discard prompt closes along with its editor.
+    if (focused !== document.body && !focused?.closest('[aria-modal="true"]')) return;
+    const focusIsLost = (): boolean => document.activeElement === document.body;
+    // After this update: the panel is gone and its opener enabled again.
+    queueMicrotask(() => {
+      if (!focusIsLost()) return;
+      if (opener?.isConnected) opener.focus();
+      // A dialog closing in the same update may still have a better opener.
+      queueMicrotask(() => {
+        const fallback = topmostDialog() ?? document.querySelector<HTMLElement>('.pane-working');
+        if (focusIsLost() && fallback) tabbableIn(fallback)[0]?.focus();
+      });
+    });
+  });
+  return () => topmostDialog() === panel();
 }
 
 /**

@@ -1,4 +1,4 @@
-import { type JSX, onCleanup, onMount, Show } from 'solid-js';
+import { type JSX, Show } from 'solid-js';
 import { Modal } from './modal';
 import { ActionBar, Button } from './actions';
 import './confirm-modal.css';
@@ -15,6 +15,9 @@ export interface ConfirmModalProps {
   cancelLabel?: string;
   /** Style the confirm button as a destructive action (red accent). */
   destructive?: boolean;
+  /** The button focused on open, and so the one Enter presses. Defaults to
+   *  `close`; `confirm` lets a held Enter go straight through the prompt. */
+  firstFocus?: 'close' | 'confirm';
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -24,23 +27,12 @@ export interface ConfirmModalProps {
  * replacing the native `window.confirm()` calls. The quit prompt, the Init
  * "lay down the template?" prompt, and the per-card force-stop / unsaved-edits
  * prompts all funnel through this one shape.
+ *
+ * It has no Enter handler on purpose: the focused button answers, so a key typed
+ * in a terminal or another dialog never can.
  */
 export function ConfirmModal(props: ConfirmModalProps) {
-  // Esc → cancel and backdrop dismissal are owned by the shared <Modal>
-  // shell. Confirm adds Enter-to-confirm on top, so it keeps a keydown
-  // listener for that one key.
-  const handleKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Enter') {
-      const target = event.target as HTMLElement | null;
-      if (target?.tagName === 'BUTTON') return;
-      event.preventDefault();
-      event.stopPropagation();
-      props.onConfirm();
-    }
-  };
-
-  onMount(() => document.addEventListener('keydown', handleKey, true));
-  onCleanup(() => document.removeEventListener('keydown', handleKey, true));
+  let confirmButton!: HTMLButtonElement;
 
   return (
     <Modal
@@ -48,6 +40,8 @@ export function ConfirmModal(props: ConfirmModalProps) {
       role="alertdialog"
       ariaLabel={props.title}
       title={props.title}
+      managesFocus
+      firstFocus={() => (props.firstFocus === 'confirm' ? confirmButton : undefined)}
       onClose={props.onCancel}
     >
       <div class="confirm-body">
@@ -63,10 +57,10 @@ export function ConfirmModal(props: ConfirmModalProps) {
             {props.cancelLabel ?? 'Cancel'}
           </Button>
           <Button
+            ref={confirmButton}
             variant="primary"
             tone={props.destructive === true ? 'danger' : undefined}
             onClick={props.onConfirm}
-            autofocus
           >
             {props.confirmLabel ?? 'Confirm'}
           </Button>

@@ -558,7 +558,7 @@ test('Search preserves semantic selection and real scroll after reordered rows a
   }
 });
 
-test('Automations reads only while open and retains editor and fill drafts through external changes', async () => {
+test('Automations reads only while its pane is shown and retains editor and fill drafts through external changes', async () => {
   let gate!: Awaited<ReturnType<typeof holdFirstCalls>>;
   const fixture = await bootApp({
     prepare: seed,
@@ -604,10 +604,7 @@ test('Automations reads only while open and retains editor and fill drafts throu
       .getByRole('alertdialog', { name: 'Discard automation edits?' })
       .getByRole('button', { name: 'Discard', exact: true })
       .click();
-    await window
-      .locator('.surface-overlay')
-      .getByRole('button', { name: '← Back', exact: true })
-      .click();
+    await window.getByRole('button', { name: 'Automations', exact: true }).click();
     const closed = await gate.count();
     await batch(app, window, [{ kind: 'tasks' }]);
     expect(await gate.count()).toBe(closed);
@@ -636,10 +633,7 @@ test('Automations coalesces held invalidations and disposal cannot issue a trail
     await batch(app, window, [{ kind: 'tasks' }]);
     await expect.poll(departure.count).toBe(1);
     await batch(app, window, [{ kind: 'tasks' }]);
-    await window
-      .locator('.surface-overlay')
-      .getByRole('button', { name: '← Back', exact: true })
-      .click();
+    await window.getByRole('button', { name: 'Automations', exact: true }).click();
     await departure.releaseWithOriginal(0);
     await batch(app, window, [{ kind: 'tasks' }]);
     expect(await departure.count()).toBe(1);
@@ -680,7 +674,7 @@ test('Automations external add/delete and read failure recover without reseeding
   }
 });
 
-test('Root departure drops held Search and task-list work and leaves closed new-root overlays unread', async () => {
+test('Root departure drops held Search and task-list work and reads the new root for the pane still shown', async () => {
   const root = await secondRoot();
   const fixture = await boot();
   try {
@@ -700,10 +694,13 @@ test('Root departure drops held Search and task-list work and leaves closed new-
     await expect.poll(tasks.count).toBe(1);
     await batch(app, window, [{ kind: 'tasks' }]);
     await switchRoot(app, window, fixture.conceptionDir);
-    await tasks.releaseWithOriginal(0);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    expect(await tasks.count()).toBe(1);
-    await expect(window.locator('.tasks-pane')).toHaveCount(0);
+    // The old answer changes nothing: the remounted pane reads its own tree next.
+    await expect(window.locator('.tasks-pane')).toBeVisible();
+    await tasks.releaseWithValue(0, [
+      { slug: 'stale', name: 'Stale list', agent: 'local', agentPresent: true, markers: [] },
+    ]);
+    await expect.poll(tasks.count).toBe(2);
+    await expect(window.locator('.tasks-row-name')).toHaveText('Initial automation');
   } finally {
     await fixture.cleanup();
     await rm(root, { recursive: true });

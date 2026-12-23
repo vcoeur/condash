@@ -65,7 +65,7 @@ The line is still on `4`, and by the scheme above that means nothing since 4.0.0
 
 | Landed in 4.x | What it added |
 |---|---|
-| The right bar | The icon bar on the right edge — Code, Knowledge, Resources, and Skills, then Automations, Logs, Diagnostics, and Settings. Projects is the first button of the top bar, Terminal the first of the terminal strip. |
+| The right bar | The icon bar on the right edge — one button per working pane: Code, Knowledge, Resources, and Skills, then Automations, Logs, and Diagnostics. Projects is the first button of the top bar, which also holds Settings, Terminal the first of the terminal strip. |
 | The [Dashboard band](../guides/dashboard.md) | LLM summaries of what each terminal tab is doing. Off by default; needs an API key. |
 | [Auto-commit](../guides/auto-commit.md) + `condash sync run` | condash as the single git writer for a shared conception checkout. |
 | The RAM search index | Search stopped re-walking the tree per query. Logs stay on-disk-scanned. |

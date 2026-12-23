@@ -12,6 +12,7 @@ import {
 } from 'solid-js';
 import type { TermLogSessionMeta, TermLogSessionRead } from '@shared/types';
 import { Modal } from './modal';
+import { isInTopmostDialog } from './modal-helpers';
 import { Button } from './actions';
 import './logs-modal.css';
 
@@ -209,6 +210,7 @@ export function LogsViewerModal(props: {
   // Cmd/Ctrl+F focuses the search box — kept here as a logs-specific binding.
   let searchInput: HTMLInputElement | undefined;
   const handleKey = (event: KeyboardEvent): void => {
+    if (!isInTopmostDialog(searchInput)) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       event.stopPropagation();
@@ -224,6 +226,7 @@ export function LogsViewerModal(props: {
       class="logs-modal"
       ariaLabel="Session log"
       headClass="logs-modal-head"
+      managesFocus
       onClose={props.onClose}
       headLeading={
         <>
