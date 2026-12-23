@@ -1,4 +1,4 @@
-// Per-column push-to-talk registry (design note 04 §7): each mounted
+// Per-column push-to-talk registry: each mounted
 // VoiceControls registers one entry on mount and unregisters on cleanup,
 // exactly mirroring the per-column mount of the controls. The global
 // keyboard handler asks the registry which entry to drive — no session is

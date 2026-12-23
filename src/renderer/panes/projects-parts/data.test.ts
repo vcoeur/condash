@@ -3,9 +3,9 @@ import type { Project, Step, StepMarker, TimelineEntry } from '../../../shared/t
 import {
   applyProjectFilter,
   collectAppHandles,
+  doneMonth,
   EMPTY_PROJECT_FILTER,
   groupByStatus,
-  groupDone,
   lastDate,
   nextOpenStep,
   projectFilterActive,
@@ -156,11 +156,6 @@ describe('projectsTabGroups — stable section order + identity (R2)', () => {
 });
 
 describe('star flag ordering', () => {
-  /** Done item with an explicit close date, so `groupDone` can bucket it. */
-  function doneAt(slug: string, closedAt: string): Project {
-    return { ...projectAt(slug, 'done'), closedAt } as Project;
-  }
-
   it('floats starred items to the top of their status section', () => {
     const items = [
       projectAt('2026-05-01-old', 'now'),
@@ -209,28 +204,20 @@ describe('star flag ordering', () => {
     expect(buckets.get('now')!.map((p) => p.slug)).toEqual(['2026-05-01-a']);
     expect(buckets.get('later')!.map((p) => p.slug)).toEqual(['2026-05-02-b']);
   });
+});
 
-  it('has no star key in the Done band — a done item cannot be starred', () => {
-    // A done item cannot be starred — the pane reconciles the set against the
-    // project list — so the Done band's Recent window and its month subgroups
-    // sort by close date alone.
-    // Ordering here must not depend on the star store at all.
-    const done = [
-      doneAt('2026-05-01-recent-new', '2026-05-20'),
-      doneAt('2026-05-02-recent-old', '2026-05-18'),
-      doneAt('2026-04-01-month-new', '2026-04-20'),
-      doneAt('2026-04-02-month-old', '2026-04-10'),
-    ];
-    const grouping = groupDone(done, '2026-05-21');
-    expect(grouping.recent.map((p) => p.slug)).toEqual([
-      '2026-05-01-recent-new',
-      '2026-05-02-recent-old',
-    ]);
-    expect(grouping.byMonth[0].month).toBe('2026-04');
-    expect(grouping.byMonth[0].projects.map((p) => p.slug)).toEqual([
-      '2026-04-01-month-new',
-      '2026-04-02-month-old',
-    ]);
+describe("doneMonth — the Done row's right-aligned close-month label", () => {
+  it('prefers the recorded close date', () => {
+    const closed: Project = {
+      ...projectAt('2026-05-01-a', 'done'),
+      closedAt: '2026-04-20',
+    } as Project;
+    expect(doneMonth(closed)).toBe('2026-04');
+  });
+
+  it("falls back to the slug's month for a project closed before the Timeline convention", () => {
+    const legacy: Project = { ...projectAt('2026-03-15-old', 'done'), closedAt: null } as Project;
+    expect(doneMonth(legacy)).toBe('2026-03');
   });
 });
 
@@ -262,6 +249,34 @@ describe('filter bar — collectAppHandles + applyProjectFilter', () => {
     expect(applyProjectFilter(buckets, EMPTY_PROJECT_FILTER, new Set(), null, new Set())).toBe(
       buckets,
     );
+  });
+
+  it('keeps only the selected status when the segmented switcher picks one', () => {
+    const filter = { ...EMPTY_PROJECT_FILTER, status: 'done' };
+    expect(projectFilterActive(filter)).toBe(true);
+    expect(slugsOf(applyProjectFilter(buckets, filter, new Set(), null, new Set()))).toEqual({
+      now: [],
+      done: ['2026-04-01-d'],
+    });
+  });
+
+  it('picks the unknown bucket for items whose raw status is not a known one', () => {
+    const grouped = groupByStatus([
+      withApps('2026-05-04-e', 'wip', []),
+      withApps('2026-05-01-c', 'now', []),
+    ]);
+    const filter = { ...EMPTY_PROJECT_FILTER, status: '?' };
+    const result = slugsOf(applyProjectFilter(grouped, filter, new Set(), null, new Set()));
+    expect(result['?']).toEqual(['2026-05-04-e']);
+    expect(result.now).toEqual([]);
+  });
+
+  it('combines the status pick with the other predicates', () => {
+    const filter = { ...EMPTY_PROJECT_FILTER, status: 'now', apps: ['painting-manager'] };
+    expect(slugsOf(applyProjectFilter(buckets, filter, new Set(), null, new Set()))).toEqual({
+      now: ['2026-05-02-b'],
+      done: [],
+    });
   });
 
   it('keeps only starred items when starredOnly is set, in every bucket', () => {

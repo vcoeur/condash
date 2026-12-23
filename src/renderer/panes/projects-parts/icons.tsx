@@ -297,6 +297,26 @@ export function SearchIcon() {
   );
 }
 
+/* Grid of four tiles for the filter bar's Apps trigger, shown in place of its
+ * label on a narrow pane. */
+export function AppsIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.4"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+    </svg>
+  );
+}
+
 // Unknown-status warning — circle with a duotone wash, a bold short
 // vertical bar, and a slightly larger dot below. Reads cleanly at 12 px.
 export function WarnIcon() {

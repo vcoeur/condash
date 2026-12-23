@@ -52,7 +52,8 @@ export interface CreateDropdownMenuOptions {
  * is needed.
  *
  * If the rendered menu would overflow the viewport bottom, the helper
- * flips the anchor above the trigger automatically.
+ * flips the anchor above the trigger automatically. If it would run off the
+ * side, the helper moves it back inside.
  */
 export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): DropdownMenu {
   const align = options.align ?? 'right';
@@ -73,7 +74,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     if (!rect) return;
     const margin = 8;
     // 8 px gap (was 4 px) so the menu doesn't visually merge with the
-    // trigger button; matches the "+ New project" button's visual rhythm.
+    // trigger button; matches the "+ New" button's visual rhythm.
     // Cursor menus open flush at the pointer (no gap).
     const gap = cursorPoint ? 0 : 8;
     let top = rect.bottom + gap;
@@ -81,7 +82,14 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     if (menuH > 0 && top + menuH > window.innerHeight - margin) {
       top = Math.max(margin, rect.top - gap - menuH);
     }
-    const left = align === 'left' ? rect.left : rect.right;
+    // `left` is the menu's left edge, or its right edge when right-aligned.
+    let left = align === 'left' ? rect.left : rect.right;
+    const menuW = menuEl?.getBoundingClientRect().width ?? 0;
+    if (align === 'left' && left + menuW > window.innerWidth) {
+      left = Math.max(margin, window.innerWidth - margin - menuW);
+    } else if (align === 'right' && left - menuW < 0) {
+      left = margin + menuW;
+    }
     // De-dupe so an unchanged position does not emit. The menu body in
     // action-dropdown-button.tsx reads `anchor()` inside a JSX expression
     // slot (an IIFE that returns the menu div); Solid wraps the slot in

@@ -1,4 +1,4 @@
-// Push-to-talk chord matching (design note 04 §7) — pure, mic- and
+// Push-to-talk chord matching — pure, mic- and
 // network-free, so the chord state machine is unit-testable.
 //
 // Two events drive one recording:

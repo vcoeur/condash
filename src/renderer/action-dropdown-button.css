@@ -1,5 +1,5 @@
 /* Single-button dropdown trigger. Used on project cards, the project preview
- * modal header, and the "+ New project" header action. The whole button opens
+ * modal header, and the Projects toolbar's "+ New". The whole button opens
  * the menu — there is no separate primary-click hit zone. Row 1 of the menu
  * is the built-in default action. */
 
@@ -26,6 +26,11 @@
   background: color-mix(in srgb, var(--accent) 14%, var(--bg-hover));
   color: var(--accent);
   border-color: var(--accent);
+}
+
+.action-dropdown-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .action-dropdown-trigger-content {

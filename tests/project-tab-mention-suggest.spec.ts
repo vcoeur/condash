@@ -63,6 +63,10 @@ test('a tab that names a project turns that card’s Link button into a suggesti
       return { background: computed.backgroundColor, weight: computed.fontWeight };
     });
     expect(style.weight).toBe('600');
+    // The suggestion shows without hovering the card; the plain actions do not.
+    await window.mouse.move(0, 0);
+    await expect(linkButton(window)).toHaveCSS('opacity', '1');
+    await expect(window.locator('article.row .work-on').first()).toHaveCSS('opacity', '0');
     // Fully opaque — parse the components so no transparent or translucent
     // value (the old state's wash) can pass. `rgb(...)` has three components
     // and is opaque by definition; `rgba(..., a)` has four, the last the alpha.

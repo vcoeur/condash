@@ -28,7 +28,7 @@ export interface ThemePreset {
   description: string;
   /** `[background, panel, accent]` — the three hues the picker's swatch
    *  paints. "Panel" loosely: a preset whose panel equals its background
-   *  (Paper, Mist) shows `--bg-elevated` there instead, so the swatch's
+   *  (Paper) shows `--bg-elevated` there instead, so the swatch's
    *  middle stripe stays visible.
    *  Hex literals rather than `var(--…)` reads on purpose: a swatch has to show
    *  its own theme's colours while a *different* theme is the active one, so it
@@ -38,42 +38,24 @@ export interface ThemePreset {
   swatch: readonly [string, string, string];
 }
 
-/** Every selectable theme, in picker order. */
+/** Every selectable theme, in picker order. Exactly two presets — one light,
+ *  one dark — with a shared accent family calibrated per mode (the 2026-12
+ *  two-theme cut; the earlier mist/nocturne/console presets live in git
+ *  history and degrade to the OS pair through the unknown-id fallback). */
 export const THEME_PRESETS = [
   {
     id: 'light',
     label: 'Paper',
     kind: 'light',
-    description: 'Warm paper light — the vcoeur editorial palette.',
-    swatch: ['#faf6f8', '#ffffff', '#672167'],
-  },
-  {
-    id: 'mist',
-    label: 'Mist',
-    kind: 'light',
-    description: 'Cool morning light — fog gray-blue, ink text, steel-blue accent.',
-    swatch: ['#edf1f5', '#fcfdfe', '#275e80'],
+    description: 'Warm ivory light with a bronze accent — the calm-neutral palette.',
+    swatch: ['#faf9f6', '#ffffff', '#7d6134'],
   },
   {
     id: 'dark',
     label: 'Warm Gallery',
     kind: 'dark',
-    description: 'Gold on warm black — the gallery-dark lead theme.',
-    swatch: ['#151412', '#1a1815', '#c8a882'],
-  },
-  {
-    id: 'nocturne',
-    label: 'Nocturne',
-    kind: 'dark',
-    description: 'Moonlit indigo night — periwinkle on deep blue-black.',
-    swatch: ['#10131d', '#151a28', '#91a7f2'],
-  },
-  {
-    id: 'console',
-    label: 'Console',
-    kind: 'dark',
-    description: 'Terminal-native: deep ink, phosphor green, monospace throughout.',
-    swatch: ['#090b0f', '#0d1117', '#4ade80'],
+    description: 'Sand-gold on warm near-black — the calm-neutral dark.',
+    swatch: ['#161514', '#1a1917', '#c9a86f'],
   },
 ] as const satisfies readonly ThemePreset[];
 
@@ -85,9 +67,8 @@ export type ThemePresetId = (typeof THEME_PRESETS)[number]['id'];
 export type Theme = ThemePresetId | 'system';
 
 /** Which presets `system` resolves to. The OS preference is a binary, so it can
- *  only ever choose between one light and one dark theme — these two. A user
- *  who wants Console picks it explicitly; there is no "follow the OS but use
- *  Console for dark" mode, and adding one would mean a second settings key. */
+ *  only ever choose between one light and one dark theme — these two, which
+ *  are the only presets that exist. */
 export const SYSTEM_PAIR: { readonly light: ThemePresetId; readonly dark: ThemePresetId } = {
   light: 'light',
   dark: 'dark',

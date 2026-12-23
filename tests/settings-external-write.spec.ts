@@ -42,7 +42,7 @@ test('a staged edit survives an external write to settings.json', async () => {
 
     // Stage a theme change — the modal now holds a draft against a baseline it
     // captured at open.
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
     await expect(modal.locator('button.settings-save')).toBeEnabled();
 
     // Someone else writes the same file. `pdf_viewer` is a key this modal never
@@ -59,7 +59,7 @@ test('a staged edit survives an external write to settings.json', async () => {
 
     // No conflict surfaced, and both writes are on disk.
     await expect(modal.locator('.modal-error')).toHaveCount(0);
-    await expect.poll(async () => (await readGlobal()).theme).toBe('console');
+    await expect.poll(async () => (await readGlobal()).theme).toBe('dark');
     expect((await readGlobal()).pdf_viewer).toEqual(['zathura']);
 
     // The batch really cleared, rather than the modal reporting success while
@@ -81,7 +81,7 @@ test('a corrupted settings.json fails the save loudly instead of rebasing onto n
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
   try {
     const modal = await openSettings(booted);
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
 
     await writeFile(globalPath, '{ "theme": "light", oops', 'utf8');
     await modal.locator('button.settings-save').click();
@@ -104,12 +104,12 @@ test('an external write to the very key being staged does not win over the user'
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
   try {
     const modal = await openSettings(booted);
-    await modal.locator('.theme-card[data-theme-id="console"]').click();
+    await modal.locator('.theme-card[data-theme-id="dark"]').click();
 
     const onDisk = JSON.parse(await readFile(globalPath, 'utf8')) as Record<string, unknown>;
     await writeFile(
       globalPath,
-      JSON.stringify({ ...onDisk, theme: 'mist' }, null, 2) + '\n',
+      JSON.stringify({ ...onDisk, theme: 'light' }, null, 2) + '\n',
       'utf8',
     );
 
@@ -121,7 +121,7 @@ test('an external write to the very key being staged does not win over the user'
     // conflict this replaced.
     await expect
       .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).theme)
-      .toBe('console');
+      .toBe('dark');
   } finally {
     await booted.cleanup();
   }

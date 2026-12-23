@@ -89,7 +89,7 @@ test('creating an existing name shows an inline error, keeps the input, and retr
 
     // Blur must NOT cancel while the error is shown (Esc stays the explicit
     // way out) — click a neutral spot and check the draft survived.
-    await win.click('.modal.project-preview .widget-title:has-text("Files")');
+    await win.click('.modal.project-preview .preview-section-title:has-text("Files")');
     await expect(win.locator('.file-tree-input')).toHaveValue('existing.txt');
 
     // Fix the name and press Enter again: the retry must go through.

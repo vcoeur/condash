@@ -107,8 +107,8 @@ details[open] > summary .caret-icon svg {
  * (Code repos, Knowledge, Resources, Skills, Tasks, Logs, Deliverables):
  * elevated fill, strong hairline, large radius, resting card shadow, and the
  * bg + lift hover. Panes keep their identity (stripes, tints, density) on
- * their own class; the Projects `.row` deliberately keeps its heavier
- * family-framed chrome and does not compose this. */
+ * their own class; the Projects `.row` deliberately keeps its own
+ * flatter, family-edged chrome and does not compose this. */
 .card {
   position: relative;
   background: var(--bg-elevated);

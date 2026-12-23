@@ -7,17 +7,15 @@ import {
   EMPTY_PROJECT_FILTER,
   type Group,
   type ProjectFilter,
+  PROJECT_SECTION_ORDER,
   applyProjectFilter,
   collectAppHandles,
-  groupDone,
   projectsTabGroups,
-  todayIso,
 } from './projects-parts/data';
 import { ProjectsFilterBar } from './projects-parts/filter-bar';
 import {
   GroupBlock,
   ParentInfoContext,
-  SubGroup,
   type ChildRow,
   type ParentInfo,
 } from './projects-parts/cards';
@@ -27,6 +25,8 @@ import { starredSlugs } from '../star-store';
 import { activeSession, linkedProjectsOf } from '../link-store';
 import { usePaneScrollMemory } from './pane-scroll-memory';
 import { ActionDropdownButton } from '../action-dropdown-button';
+import { IconButton } from '../actions';
+import { RefreshIcon } from '../icons';
 
 /** Minimum trimmed query length before the README search runs — mirrors the
  * search modal's floor. */
@@ -41,7 +41,6 @@ export {
   applyStepMarker,
   firstDate,
   groupByStatus,
-  groupDone,
   lastDate,
   nextMarker,
 } from './projects-parts/data';
@@ -63,13 +62,12 @@ export function ProjectsView(props: {
   onFocusTab: (sid: string) => void;
   projectActions?: ActionTemplate[];
   onProjectAction?: (project: Project, action: ActionTemplate) => void;
-  /** Open the "+ New project" modal. Rendered as a top-of-pane button when
-   * the user isn't searching. Optional so consumers that don't expose the
-   * create flow keep working unchanged. */
+  /** Open the "New project" modal — the default row of the toolbar's `+ New`
+   * dropdown. The dropdown is absent when this is not provided. */
   onNewProject?: () => void;
   newProjectActions?: ActionTemplate[];
   onNewProjectAction?: (action: ActionTemplate) => void;
-  /** Refresh the project list. Rendered as a pane-header icon button. */
+  /** Refresh the project list. Rendered as a toolbar icon button. */
   onRefresh?: () => void;
 }) {
   const scrollRef = usePaneScrollMemory('projects');
@@ -148,6 +146,7 @@ export function ProjectsView(props: {
   const filterActive = createMemo(() => {
     const current = filter();
     return (
+      current.status !== null ||
       current.starredOnly ||
       current.linkedOnly ||
       current.apps.length > 0 ||
@@ -165,6 +164,27 @@ export function ProjectsView(props: {
   const filteredBuckets = createMemo(() =>
     applyProjectFilter(props.buckets, filter(), starredSlugs(), matchedPaths(), linkedToActive()),
   );
+  // Live counts for the segmented status switcher: how many items each
+  // section holds once every OTHER predicate has been applied (star, apps,
+  // linked-tab, README search) but the status pick itself is ignored — the
+  // count answers "what would I see if I switched here", so it must not
+  // collapse to 1 the moment a status is selected.
+  const statusCounts = createMemo<Record<string, number>>(() => {
+    const withoutStatus = applyProjectFilter(
+      props.buckets,
+      { ...filter(), status: null },
+      starredSlugs(),
+      matchedPaths(),
+      linkedToActive(),
+    );
+    const counts: Record<string, number> = {};
+    for (const status of PROJECT_SECTION_ORDER) {
+      counts[status] = withoutStatus.get(status)?.length ?? 0;
+    }
+    const unknown = withoutStatus.get('?');
+    if (unknown && unknown.length > 0) counts['?'] = unknown.length;
+    return counts;
+  });
   const countItems = (buckets: Map<string, Project[]>): number => {
     let n = 0;
     for (const items of buckets.values()) n += items.length;
@@ -214,43 +234,54 @@ export function ProjectsView(props: {
   });
   return (
     <ParentInfoContext.Provider value={parentInfo}>
-      <div class="projects-pane">
-        <header class="pane-header">
-          <span class="pane-header-title">Projects</span>
-          <span class="spacer" />
-          <div class="pane-header-actions">
-            <Show when={props.onNewProject}>
-              <button
-                type="button"
-                class="pane-header-action"
-                onClick={() => props.onNewProject?.()}
-                title="Create a new project"
-              >
-                + New
-              </button>
-            </Show>
-            <Show when={props.onRefresh}>
-              <button
-                type="button"
-                class="pane-header-action icon-only"
-                onClick={() => props.onRefresh?.()}
-                title="Refresh projects"
-                aria-label="Refresh projects"
-              >
-                ↻
-              </button>
-            </Show>
-          </div>
-        </header>
-        <ProjectsFilterBar
-          filter={filter()}
-          active={filterActive()}
-          appOptions={appOptions()}
-          matchCount={matchCount()}
-          totalCount={totalCount()}
-          activeTabAvailable={activeSession() !== null}
-          onChange={setFilter}
-        />
+      <div class="projects-pane" role="region" aria-label="Projects">
+        <div class="projects-toolbar">
+          <ProjectsFilterBar
+            filter={filter()}
+            active={filterActive()}
+            appOptions={appOptions()}
+            statusCounts={statusCounts()}
+            matchCount={matchCount()}
+            totalCount={totalCount()}
+            activeTabAvailable={activeSession() !== null}
+            onChange={setFilter}
+          />
+          <Show when={props.onNewProject}>
+            <ActionDropdownButton
+              trigger={
+                <>
+                  <span class="new-project-button-plus" aria-hidden="true">
+                    +
+                  </span>
+                  <span class="new-project-button-label">New</span>
+                </>
+              }
+              triggerTitle="New project / incident / document"
+              defaultLabel="New project (modal)"
+              items={props.newProjectActions ?? []}
+              onItem={(idx) => {
+                if (idx === -1) {
+                  props.onNewProject?.();
+                } else {
+                  const action = props.newProjectActions?.[idx];
+                  if (action) props.onNewProjectAction?.(action);
+                }
+              }}
+              class="new-project-button"
+            />
+          </Show>
+          <Show when={props.onRefresh}>
+            <IconButton
+              variant="ghost"
+              class="projects-toolbar-refresh"
+              onClick={() => props.onRefresh?.()}
+              title="Refresh projects"
+              aria-label="Refresh projects"
+            >
+              <RefreshIcon />
+            </IconButton>
+          </Show>
+        </div>
         <div class="projects-stack" ref={scrollRef}>
           <Show when={filterActive() && matchCount() === 0}>
             <div class="projects-empty projects-filter-empty">
@@ -264,95 +295,6 @@ export function ProjectsView(props: {
               // lane a card drag needs to move a match to that status — and a
               // section with matches is forced open so they are visible even
               // in the collapsed-by-default `backlog` / `done`.
-              // The "+ New project" button rides the NOW section header so it
-              // sits on the same row as the section title. Other sections
-              // don't get the action — creating an item from "later" or
-              // "backlog" would still land in NOW and the affordance reads
-              // most clearly when it's anchored to the active-work section.
-              const headerAction =
-                group.status === 'now' && props.onNewProject
-                  ? () => (
-                      <ActionDropdownButton
-                        trigger={
-                          <>
-                            <span class="new-project-button-plus" aria-hidden="true">
-                              +
-                            </span>
-                            <span>New project</span>
-                          </>
-                        }
-                        triggerTitle="Create a new project / incident / document"
-                        defaultLabel="New project (modal)"
-                        items={props.newProjectActions ?? []}
-                        onItem={(idx) => {
-                          if (idx === -1) {
-                            props.onNewProject?.();
-                          } else {
-                            const action = props.newProjectActions?.[idx];
-                            if (action) props.onNewProjectAction?.(action);
-                          }
-                        }}
-                        class="new-project-button"
-                      />
-                    )
-                  : undefined;
-              if (group.status === 'done' && group.items.length > 0) {
-                const grouping = groupDone(group.items, todayIso());
-                return (
-                  <GroupBlock
-                    group={group}
-                    collapsedByDefault={COLLAPSED_BY_DEFAULT.has(group.status)}
-                    forceOpen={filterActive()}
-                    onOpen={props.onOpen}
-                    onDropProject={props.onDropProject}
-                    onWorkOn={props.onWorkOn}
-                    onToggleStar={props.onToggleStar}
-                    onFocusTab={props.onFocusTab}
-                    projectActions={props.projectActions}
-                    onProjectAction={props.onProjectAction}
-                    headerAction={headerAction}
-                    bodySlot={() => (
-                      <div class="group-body subgroups">
-                        <Show when={grouping.recent.length > 0}>
-                          <SubGroup
-                            label="recent (7 days)"
-                            items={grouping.recent}
-                            storageKey="done.recent"
-                            defaultExpanded={true}
-                            forceOpen={filterActive()}
-                            hint="Sliding window — projects move into their close month after 7 days."
-                            onOpen={props.onOpen}
-                            onWorkOn={props.onWorkOn}
-                            onToggleStar={props.onToggleStar}
-                            onFocusTab={props.onFocusTab}
-                            onChangeStatus={props.onDropProject}
-                            projectActions={props.projectActions}
-                            onProjectAction={props.onProjectAction}
-                          />
-                        </Show>
-                        <For each={grouping.byMonth}>
-                          {(sub) => (
-                            <SubGroup
-                              label={sub.month}
-                              items={sub.projects}
-                              storageKey={`done.${sub.month}`}
-                              defaultExpanded={sub.month === grouping.defaultExpandMonth}
-                              forceOpen={filterActive()}
-                              onOpen={props.onOpen}
-                              onWorkOn={props.onWorkOn}
-                              onToggleStar={props.onToggleStar}
-                              onFocusTab={props.onFocusTab}
-                              onChangeStatus={props.onDropProject}
-                              projectActions={props.projectActions}
-                              onProjectAction={props.onProjectAction}
-                            />
-                          )}
-                        </For>
-                      </div>
-                    )}
-                  />
-                );
-              }
               return (
                 <GroupBlock
                   group={group}
@@ -365,7 +307,6 @@ export function ProjectsView(props: {
                   onFocusTab={props.onFocusTab}
                   projectActions={props.projectActions}
                   onProjectAction={props.onProjectAction}
-                  headerAction={headerAction}
                 />
               );
             }}
