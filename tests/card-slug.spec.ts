@@ -178,9 +178,8 @@ test('the card step bar renders with a definite track and fill in both themes', 
  * The meta line's overflow policy, as rendered.
  *
  * The line collapses in one stated order (see `.meta` in projects-pane.css):
- * slug and branch ellipsis away first, then the app dot-marks clip (their
- * container shrinks; the marks never squeeze), then the step bar gives way
- * to its floors, and the flex-none date / month / count hold the tail. Two
+ * app marks, slug and branch ellipsis away together, then the step bar gives
+ * way to its floors, and the flex-none date / month / count hold the tail. Two
  * review rounds watched the earlier "every participant flex-none except the
  * slug" line paint its date past the card's edge under exactly this shape —
  * 2 app marks + a long slug + a branch — so this pins the measured result:

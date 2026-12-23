@@ -286,9 +286,7 @@ export function applyProjectFilter(
 ): Map<string, Project[]> {
   if (!projectFilterActive(filter)) return buckets;
   const wantedApps = new Set(filter.apps);
-  const wantedStatus = filter.status;
   const passes = (item: Project): boolean => {
-    if (wantedStatus !== null && item.status !== wantedStatus) return false;
     if (filter.starredOnly && !starred.has(item.slug)) return false;
     if (filter.linkedOnly && !linkedToActive.has(item.slug)) return false;
     if (wantedApps.size > 0 && !item.apps.some((app) => wantedApps.has(appHandle(app)))) {
@@ -298,6 +296,10 @@ export function applyProjectFilter(
     return true;
   };
   const out = new Map<string, Project[]>();
-  for (const [status, items] of buckets) out.set(status, items.filter(passes));
+  // The pick names a bucket, not a raw status: `?` holds every unrecognised one.
+  for (const [status, items] of buckets) {
+    const picked = filter.status === null || filter.status === status;
+    out.set(status, picked ? items.filter(passes) : []);
+  }
   return out;
 }

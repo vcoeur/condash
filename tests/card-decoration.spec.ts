@@ -1,25 +1,20 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
 
 /**
- * Card family + active-tab decoration, as the redesign renders it (note 05
- * Direction 2).
+ * Card family + active-tab decoration.
  *
- * The redesign dropped the family's directional frame edges (solid left /
- * dashed right) and the title tint: a family's presence now survives as ONE
- * quiet channel — the relations zone's hairline divider, which tints with the
- * family's stable hue on any card that is in a family (`in-family` +
- * `.proj-family-<n>`) and stays an ordinary neutral hairline on a standalone
- * card. Cards keep the semantics-only relation classes (`is-parent` /
- * `is-subproject`) with no border geometry of their own; the card's 3px left
- * edge belongs to the STATUS, never to the family.
+ * The card's frame carries the hierarchy and nothing else: a solid 3px LEFT
+ * edge means "has subprojects", a dashed 3px RIGHT edge means "has a parent", a
+ * mid-tree card wears both, all in the family's shared hue. A standalone card
+ * keeps its even neutral hairline, whatever its status — the status is the
+ * section header's to show.
  *
  * Projects linked to the FOCUSED terminal tab keep the Linked-tabs fold and
  * additionally wear a plain accent state on the whole card — a 1px accent
- * inset ring with the background left neutral (note 05 retired the earlier
- * tinted-background + ring double treatment) — distinct from the family
+ * inset ring with the background left neutral — distinct from the family
  * hue, hover, focus and star states.
  *
  * These specs assert the classes AND the computed geometry, so a regression
@@ -94,78 +89,89 @@ async function spawnTab(window: Page, command: string): Promise<string> {
 const cardTitled = (window: Page, title: string) =>
   window.locator('article.row', { has: window.locator('.title-text', { hasText: title }) });
 
-test('a family card keeps the semantics classes but no frame geometry of its own', async () => {
+/** The card's rendered frame: per-side width and style, plus the edge colours. */
+const frameOf = (card: Locator) =>
+  card.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      left: `${style.borderLeftWidth} ${style.borderLeftStyle}`,
+      right: `${style.borderRightWidth} ${style.borderRightStyle}`,
+      top: `${style.borderTopWidth} ${style.borderTopStyle}`,
+      leftColor: style.borderLeftColor,
+      rightColor: style.borderRightColor,
+      topColor: style.borderTopColor,
+    };
+  });
+
+test('the frame edges encode the hierarchy: solid left = parent, dashed right = child, both = mid-tree', async () => {
   const booted = await bootApp({ prepare: prepareHierarchy });
   try {
     const win = booted.window;
-    const parent = cardTitled(win, 'Root plan');
-    const child = cardTitled(win, 'Leaf impl');
-    const mid = cardTitled(win, 'Mid plan');
-    await expect(parent).toHaveClass(/is-parent/);
-    await expect(child).toHaveClass(/is-subproject/);
-    await expect(mid).toHaveClass(/is-parent/);
-    await expect(mid).toHaveClass(/is-subproject/);
-    // The old directional frame is gone: top/bottom hairlines are shared row
-    // chrome (1px, identical on every card), and neither side carries a 3px
-    // family edge. The 3px edge belongs to the status, not the family.
-    for (const card of [parent, child, mid]) {
-      await expect(card).toHaveCSS('border-top-width', '1px');
-      await expect(card).toHaveCSS('border-bottom-width', '0px');
-      await expect(card).toHaveCSS('border-right-width', '0px');
-    }
+    await expect(cardTitled(win, 'Mid plan')).toHaveClass(/is-parent/);
+    const parent = await frameOf(cardTitled(win, 'Root plan'));
+    const child = await frameOf(cardTitled(win, 'Leaf impl'));
+    const mid = await frameOf(cardTitled(win, 'Mid plan'));
+    const standalone = await frameOf(cardTitled(win, 'Sample project'));
+
+    expect(parent).toMatchObject({ left: '3px solid', right: '1px solid', top: '1px solid' });
+    expect(child).toMatchObject({ left: '1px solid', right: '3px dashed', top: '1px solid' });
+    expect(mid).toMatchObject({ left: '3px solid', right: '3px dashed', top: '1px solid' });
+    expect(standalone).toMatchObject({ left: '1px solid', right: '1px solid', top: '1px solid' });
+
+    // One hue for the whole family, on the directional edges only.
+    expect(parent.leftColor).not.toBe(standalone.leftColor);
+    expect(child.rightColor).toBe(parent.leftColor);
+    expect(mid.leftColor).toBe(parent.leftColor);
+    expect(mid.rightColor).toBe(parent.leftColor);
+    for (const frame of [parent, child, mid]) expect(frame.topColor).toBe(standalone.topColor);
+
+    // The relations divider stays neutral: the hue has a single channel.
+    expect(
+      await cardTitled(win, 'Leaf impl')
+        .locator('.row-relations')
+        .evaluate((el) => getComputedStyle(el).borderTopColor),
+    ).toBe(standalone.topColor);
   } finally {
     await booted.cleanup();
   }
 });
 
-test('the 3px left edge carries the status colour on every card, family or not', async () => {
-  const booted = await bootApp({ prepare: prepareHierarchy });
+test('the frame never carries the status, and a dangling parent keeps a neutral dashed edge', async () => {
+  const booted = await bootApp({
+    prepare: async (conceptionDir) => {
+      await prepareHierarchy(conceptionDir);
+      const month = join(conceptionDir, 'projects', '2026-04');
+      await mkdir(join(month, '2026-04-24-later-item'), { recursive: true });
+      await writeFile(
+        join(month, '2026-04-24-later-item', 'README.md'),
+        `---\ndate: 2026-04-24\nkind: project\nstatus: later\n---\n\n# Later item\n`,
+        'utf8',
+      );
+      await mkdir(join(month, '2026-04-25-orphan'), { recursive: true });
+      await writeFile(
+        join(month, '2026-04-25-orphan', 'README.md'),
+        `---\ndate: 2026-04-25\nkind: project\nstatus: now\nparent: 2026-01-01-never-existed\n---\n\n# Orphan\n`,
+        'utf8',
+      );
+    },
+  });
   try {
     const win = booted.window;
-    const sample = cardTitled(win, 'Sample project');
-    const child = cardTitled(win, 'Leaf impl');
-    for (const card of [sample, child]) {
-      await expect(card).toHaveCSS('border-left-width', '3px');
-      await expect(card).toHaveCSS('border-left-style', 'solid');
-    }
-    // Same hue on a standalone card and on a subproject: the edge reads the
-    // status (both fixtures are `now`), never the family.
-    const sampleEdge = await sample.evaluate((el) => getComputedStyle(el).borderLeftColor);
-    expect(await child.evaluate((el) => getComputedStyle(el).borderLeftColor)).toBe(sampleEdge);
-    expect(sampleEdge).not.toBe('rgba(0, 0, 0, 0)');
-  } finally {
-    await booted.cleanup();
-  }
-});
+    await expect(cardTitled(win, 'Orphan')).toHaveClass(/is-subproject/);
+    const nowCard = await frameOf(cardTitled(win, 'Sample project'));
+    expect(await frameOf(cardTitled(win, 'Later item'))).toEqual(nowCard);
 
-test('a family card tints its relations divider with the family hue; a standalone card stays neutral', async () => {
-  const booted = await bootApp({ prepare: prepareHierarchy });
-  try {
-    const win = booted.window;
-    // The relations zone renders on a card with a resolved parent…
-    const child = cardTitled(win, 'Leaf impl');
-    await expect(child).toHaveClass(/in-family/);
-    await expect(child).toHaveClass(/proj-family-\d+/);
-    const relations = child.locator('.row-relations');
-    await expect(relations).toBeVisible();
-    // …and the divider carries the family's stable hue — a real colour, and
-    // not the neutral border token a standalone card's divider keeps.
-    const familyDivider = await relations.evaluate((el) => getComputedStyle(el).borderTopColor);
-    expect(familyDivider).not.toBe('rgba(0, 0, 0, 0)');
-    // Match on the card's own title, not any text on the card — a child's
-    // "Part of" banner carries its parent's title too.
-    const sample = cardTitled(win, 'Sample project');
-    await expect(sample).not.toHaveClass(/in-family/);
-    const neutralDivider = await sample.evaluate((el) => {
-      // A standalone card renders no relations zone; the hue to compare is
-      // the resolved --row-stripe the zone WOULD have tinted with, read off
-      // the card's own custom property.
-      return getComputedStyle(el).getPropertyValue('--row-stripe').trim();
+    const orphan = await frameOf(cardTitled(win, 'Orphan'));
+    expect(orphan.right).toBe('3px dashed');
+    const neutral = await win.evaluate(() => {
+      const probe = document.createElement('div');
+      probe.style.color = 'var(--border-strong)';
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
     });
-    const familyStripe = await child.evaluate((el) =>
-      getComputedStyle(el).getPropertyValue('--row-stripe').trim(),
-    );
-    expect(familyStripe).not.toBe(neutralDivider);
+    expect(orphan.rightColor).toBe(neutral);
   } finally {
     await booted.cleanup();
   }
@@ -188,9 +194,7 @@ test('a card linked to the focused tab wears the whole-card highlight, and it cl
 
     // Link the focused tab → the strong state AND the plain accent state on
     // the whole card: a 1px accent inset ring around the card while the
-    // background stays exactly neutral (note 05's decision against the
-    // tinted-background + ring double treatment). The unlinked sibling
-    // stays bare.
+    // background stays exactly neutral. The unlinked sibling stays bare.
     await sample.locator('.link-button').click();
     await expect(sample).toHaveClass(/linked-any/);
     await expect(sample).toHaveClass(/linked-active/);
@@ -212,7 +216,7 @@ test('a card linked to the focused tab wears the whole-card highlight, and it cl
   }
 });
 
-test('the whole-card highlight coexists with the family divider on a linked mid-tree card', async () => {
+test('the whole-card highlight coexists with the family edges on a linked mid-tree card', async () => {
   const booted = await bootApp({ prepare: prepareHierarchy });
   try {
     const win = booted.window;
@@ -221,12 +225,12 @@ test('the whole-card highlight coexists with the family divider on a linked mid-
     await mid.locator('.link-button').click();
 
     // The ring must not displace the family channel: the linked mid-tree
-    // card keeps its in-family classes and its relations divider while the
-    // plain accent hairline rings the whole card on top of them.
+    // card keeps both directional edges while the plain accent hairline rings
+    // the whole card inside them.
     await expect(mid).toHaveClass(/linked-active/);
     await expect(mid).toHaveClass(/in-family/);
     await expect(mid).toHaveClass(/proj-family-\d+/);
-    await expect(mid).toHaveCSS('border-left-width', '3px');
+    expect(await frameOf(mid)).toMatchObject({ left: '3px solid', right: '3px dashed' });
     expect(await mid.evaluate((el) => getComputedStyle(el).boxShadow)).toContain('inset');
   } finally {
     await booted.cleanup();

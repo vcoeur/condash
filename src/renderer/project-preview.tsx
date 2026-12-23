@@ -317,7 +317,7 @@ export function ProjectPreview(props: {
 
   const statusKnown = (s: string): boolean => (KNOWN_STATUSES as readonly string[]).includes(s);
 
-  /* Left rail (note 06 Direction 2, amended): a section inventory with live
+  /* Left rail: a section inventory with live
    * counts acting as anchor navigation over the still-scrolling content —
    * one button per section that exists, click scrolls the content pane to
    * it. Steps carry the resolved/total fraction; every counted section
@@ -548,12 +548,13 @@ export function ProjectPreview(props: {
                 </Show>
               </button>
 
-              <span class="modal-title">{project().title}</span>
+              <span class="modal-title" title={project().title}>
+                {project().title}
+              </span>
               <span class="modal-head-spacer" />
 
               {/* App identity + branch ride the head's right cluster, in the
-                  card's hash-dot mark language — the meta strip the old layout
-                  carried below the head is gone. */}
+                  card's hash-dot mark language. */}
               <Show when={apps().length > 0}>
                 <span class="head-apps" title={apps().join(', ')}>
                   <For each={apps()}>
@@ -648,13 +649,10 @@ export function ProjectPreview(props: {
 
             <div class="preview-body">
               {/* Left rail — the two-pane workspace's section inventory with
-                  live counts (note 06 Direction 2, amended: the rail
+                  live counts (it
                   complements the scroll as anchor navigation rather than
                   replacing it). */}
               <aside class="preview-rail" aria-label="Project sections">
-                <div class="preview-rail-title" aria-hidden="true">
-                  Sections
-                </div>
                 <For each={railSections()}>
                   {(item) => (
                     <button
@@ -673,9 +671,8 @@ export function ProjectPreview(props: {
               </aside>
 
               {/* Scrolling content: one flat column of typographic sections —
-                  small-caps heading + hairline divider on a single surface
-                  (Direction 1's flat-section treatment adopted inside D2). No
-                  boxes-in-boxes anywhere. */}
+                  small-caps heading + hairline divider on a single surface,
+                  no boxes in boxes. */}
               <main class="preview-content" ref={contentEl}>
                 <section class="preview-section" data-section="steps">
                   <div class="preview-section-head">
@@ -800,19 +797,6 @@ export function ProjectPreview(props: {
                       </Show>
                     </div>
                   </Show>
-                  {(() => {
-                    const c = project().stepCounts;
-                    const total = c.todo + c.doing + c.done + c.blocked + c.dropped;
-                    const resolved = c.done + c.dropped;
-                    const ratio = total === 0 ? 0 : resolved / total;
-                    return (
-                      <Show when={total > 0}>
-                        <div class="steps-progress">
-                          <div style={{ width: `${ratio * 100}%` }} />
-                        </div>
-                      </Show>
-                    );
-                  })()}
                 </section>
 
                 <Show when={project().summary}>

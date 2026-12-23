@@ -46,7 +46,7 @@ export interface TerminalBridge {
    *  action sets `link`, also links the tab it typed into to the project —
    *  the freshly spawned one for an `agent`-bound action. */
   handleProjectAction: (project: Project, action: ActionTemplate) => Promise<void>;
-  /** Execute a configured "+ New project" starter action — substitute
+  /** Execute a configured "+ New" menu starter action — substitute
    *  global template, type into the focused terminal, and press Enter
    *  when `submit` is true. */
   handleNewProjectAction: (action: ActionTemplate) => Promise<void>;

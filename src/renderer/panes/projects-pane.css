@@ -1,4 +1,5 @@
 .projects-pane {
+  container: projects-pane / inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -10,40 +11,47 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 0 28px 28px;
+  padding: 0 12px 12px;
   min-height: 0;
   overflow-y: auto;
   background: var(--bg-panel);
 }
 
-/* Search + toolbar between the pane header and the section stack: the README
- * search field, the segmented status switcher with live counts, the starred /
- * active-tab toggles and the apps multiselect. Wraps on a narrow pane — the
- * segmented control is the one item allowed to take a second line rather than
- * squeeze the search field away. Same horizontal inset as the stack so the
- * bar reads as the stack's first row, not as part of the header. */
-.projects-filter {
+/* The pane's one fixed row: filter bar, `+ New`, refresh. The base rules are
+ * the narrowest form, sized for a 480px pane; the container queries below give
+ * labels and counts back as the pane widens. */
+.projects-toolbar {
+  --toolbar-control: 26px;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 28px 10px;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
   flex-shrink: 0;
   background: var(--bg-panel);
 }
 
+/* Wraps only when even the narrowest form no longer fits; the search field
+ * takes whatever width the other controls leave. */
+.projects-filter {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+
+/* The floor leaves 80px for text between the icon and the clear button. */
 .projects-filter-search {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 auto;
-  min-width: 120px;
+  flex: 1 0 126px;
 }
 
 .projects-filter-search-icon {
   position: absolute;
-  left: 9px;
+  left: 6px;
   display: inline-flex;
   color: var(--text-faint);
   pointer-events: none;
@@ -55,8 +63,10 @@
 }
 
 .projects-filter-input {
+  box-sizing: border-box;
   width: 100%;
-  padding: 5px 26px 5px 27px;
+  height: var(--toolbar-control);
+  padding: 0 22px;
   font: inherit;
   font-size: var(--text-sm);
   color: var(--text);
@@ -84,23 +94,52 @@
   --btn-size: 20px;
   --btn-icon: 13px;
   position: absolute;
-  right: 4px;
+  right: 2px;
 }
 
-/* The starred / active-tab toggles and the apps trigger are shared
- * `.btn.btn--sm` buttons (`.btn--active` while they hold a value); the bar
- * only pins them so the search field is the one flexible item. */
-.projects-filter-starred,
-.projects-filter-active-tab,
-.projects-filter-apps {
+/* The toggles, the apps trigger and the reset are shared `.btn.btn--sm`
+ * buttons (`.btn--active` while they hold a value); only their footprint is
+ * set here. Two-class selectors for the same bundle-order reason as above. */
+.projects-filter .projects-filter-starred,
+.projects-filter .projects-filter-active-tab,
+.projects-filter .projects-filter-apps,
+.projects-filter .projects-filter-reset {
   flex-shrink: 0;
+  height: var(--toolbar-control);
+  gap: 4px;
+  padding: 0 3px;
 }
 
-.projects-filter-starred svg,
-.projects-filter-apps svg {
+.projects-filter .btn--sm svg {
   width: 13px;
   height: 13px;
   flex-shrink: 0;
+}
+
+.projects-filter-active-tab svg {
+  stroke-width: 1.4;
+}
+
+.projects-toolbar .new-project-button {
+  flex-shrink: 0;
+  gap: 4px;
+  height: var(--toolbar-control);
+  padding: 0 4px;
+  font-size: var(--text-xs);
+}
+
+.projects-toolbar .projects-toolbar-refresh {
+  --btn-size: var(--toolbar-control);
+  --btn-icon: 14px;
+}
+
+.projects-filter-label,
+.new-project-button-label,
+.projects-filter-count,
+.projects-filter .projects-filter-apps-icon,
+.projects-filter .projects-filter-chip-caret,
+.projects-toolbar .new-project-button .action-dropdown-caret {
+  display: none;
 }
 
 .projects-filter-chip-count {
@@ -119,24 +158,24 @@
 }
 
 .projects-filter-chip-caret {
-  display: inline-flex;
   margin-left: -1px;
 }
 
-.projects-filter-chip-caret svg {
+.projects-filter .projects-filter-chip-caret svg {
   width: 11px;
   height: 11px;
 }
 
-/* Segmented status switcher — the command-surface toolbar's status lens
- * (note 07's picked direction): All + one segment per status, each with its
- * status dot and a live count of what the section would show. The bar and
- * the stack cannot disagree: the counts come from the same filtered buckets
- * the sections render, only without the status pick itself applied. */
+/* Segmented status switcher: All + one segment per status, each with its
+ * status dot and a live count of what the section would show. The bar and the
+ * stack cannot disagree: the counts come from the same filtered buckets the
+ * sections render, only without the status pick itself applied. */
 .projects-filter-status {
   display: inline-flex;
   align-items: stretch;
   flex-shrink: 0;
+  box-sizing: border-box;
+  height: var(--toolbar-control);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   overflow: hidden;
@@ -145,8 +184,8 @@
 .projects-filter-status-option {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  gap: 3px;
+  padding: 0 3px;
   border: none;
   border-right: 1px solid var(--border);
   background: transparent;
@@ -186,7 +225,10 @@
   flex-shrink: 0;
 }
 
+/* On the narrowest pane only the selected segment shows its count; the section
+ * headers just below carry the others. */
 .projects-filter-status-count {
+  display: none;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--text-faint);
@@ -194,6 +236,7 @@
 }
 
 .projects-filter-status-option.status-selected .projects-filter-status-count {
+  display: inline;
   color: var(--accent);
 }
 
@@ -263,6 +306,16 @@
   align-self: flex-start;
 }
 
+/* Mounted for the pane's whole life: a live region inserted together with its
+ * text is not reliably announced. */
+.projects-filter-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .projects-filter-count {
   flex-shrink: 0;
   color: var(--text-faint);
@@ -271,52 +324,141 @@
   white-space: nowrap;
 }
 
-.projects-filter-reset {
-  flex-shrink: 0;
+/* Below the base form's own minimum, down to the 380px pane of a first window.
+ * Wraps only when more than a status is picked at large counts. */
+@container projects-pane (width < 480px) {
+  .projects-toolbar {
+    padding-inline: 6px;
+  }
+  .projects-toolbar,
+  .projects-filter {
+    gap: 2px;
+  }
+  /* 60px for text, plus the clear button's room once there is a query. */
+  .projects-filter-search {
+    flex-basis: 90px;
+  }
+  .projects-filter-search:has(.projects-filter-clear-query) {
+    flex-basis: 106px;
+  }
+  .projects-filter-input:placeholder-shown {
+    padding-right: 6px;
+  }
+  .projects-filter .projects-filter-apps-icon {
+    display: inline-flex;
+  }
+  .projects-filter-apps-label,
+  .projects-filter-status-option[data-status='?'] .projects-filter-status-dot {
+    display: none;
+  }
 }
 
-/* Status section — a typographic header over its rows, no box anywhere
- * (note 07's grouped list): the status lives in the header's dot, the
- * small-caps label, and each row's 3px left edge. */
+/* Each step up starts where the worst case fits it on one line: six statuses,
+ * four-digit counts, three apps, a query and a match count. The widths are
+ * measured by the toolbar test in projects-filter.spec.ts. */
+@container projects-pane (min-width: 640px) {
+  .projects-toolbar,
+  .projects-filter {
+    gap: 4px;
+  }
+  .projects-filter .projects-filter-starred,
+  .projects-filter .projects-filter-active-tab,
+  .projects-filter .projects-filter-apps,
+  .projects-filter .projects-filter-reset,
+  .projects-toolbar .new-project-button,
+  .projects-filter-status-option {
+    padding: 0 4px;
+  }
+  .projects-filter-status-count {
+    display: inline;
+  }
+}
+
+@container projects-pane (min-width: 760px) {
+  .projects-toolbar {
+    padding-inline: 12px;
+  }
+  .new-project-button-label,
+  .projects-filter-status-option.status-selected .projects-filter-label {
+    display: inline;
+  }
+  .projects-filter .projects-filter-chip-caret,
+  .projects-toolbar .new-project-button .action-dropdown-caret {
+    display: inline-flex;
+  }
+}
+
+@container projects-pane (min-width: 900px) {
+  .projects-toolbar,
+  .projects-filter {
+    gap: 6px;
+  }
+  .projects-filter .projects-filter-starred,
+  .projects-filter .projects-filter-active-tab,
+  .projects-filter .projects-filter-apps,
+  .projects-filter .projects-filter-reset {
+    padding: 0 6px;
+  }
+  .projects-toolbar .new-project-button {
+    padding: 0 8px;
+  }
+  .projects-filter-status-option {
+    gap: 4px;
+    padding: 0 5px;
+  }
+  .projects-filter-count {
+    display: inline;
+  }
+}
+
+@container projects-pane (min-width: 1300px) {
+  .projects-filter-label {
+    display: inline;
+  }
+  .projects-filter-status-option {
+    gap: 6px;
+    padding: 0 9px;
+  }
+}
+
+/* Status section — a typographic header over its card grid, no box of its
+ * own. The header is the only place the status shows: the card's edges belong
+ * to the parent / child hierarchy. */
 .group-block {
   display: flex;
   flex-direction: column;
   contain: layout paint;
+  /* One pixel wider than its content, into the stack's inset: a fractional card
+   * width can round the last column's border past the paint containment. */
+  margin-right: -1px;
+  padding-right: 1px;
   transition: background 120ms ease;
 }
 
-/* Section spacing: the gap between two sections has to be an order above
- * the gap between two rows inside one. This margin adds to the stack's own
- * 8px flex gap. Scoped to a direct child of the stack so nothing else
- * inherits it. */
-.projects-stack > .group-block:not(:first-child) {
-  margin-top: 28px;
+/* Section spacing: 16px separates two sections that both show cards; a folded
+ * or empty one is a single line and sits 4px from its neighbours. The stack
+ * has no flex gap, so these margins are the whole distance. */
+.projects-stack > .group-block + .group-block {
+  margin-top: 4px;
 }
 
-.group-block.collapsed {
-  padding-bottom: 0;
+.projects-stack
+  > .group-block[data-empty='false']:not(.collapsed)
+  + .group-block[data-empty='false']:not(.collapsed) {
+  margin-top: 16px;
 }
 
 /* Empty sections collapse to a single dim line — no body, no expand
- * affordance, no rule. Keeps the status enum visible without giving
- * zero-count buckets the same vertical weight as populated ones. NOW is
- * excluded: the "+ New project" button lives in its header and must stay
- * fully opaque so the create-first-project affordance is legible. */
-.group-block[data-empty='true']:not([data-status='now']) {
-  padding: 2px 0;
-}
-
-.group-block[data-empty='true']:not([data-status='now']) .group-header {
+ * affordance. Keeps the status enum visible without giving zero-count buckets
+ * the same vertical weight as populated ones. */
+.group-block[data-empty='true'] .group-header {
+  cursor: default;
+  padding-block: 2px;
   opacity: 0.65;
 }
 
-.group-block[data-empty='true']:not([data-status='now']) .group-header .dot {
+.group-block[data-empty='true'] .group-header .dot {
   background: var(--text-muted);
-}
-
-.group-block[data-empty='true'] .group-header {
-  cursor: default;
-  padding: 2px 6px;
 }
 
 .group-block[data-empty='true'] .group-header .caret {
@@ -325,8 +467,7 @@
 
 /* Sticky typographic group header: dot + small-caps label + mono count, a
  * hairline under it, anchored to the pane's top edge while its section
- * scrolls (the picked command-surface body). `contain: paint` on the section
- * keeps it honest — the header sticks only within its own section's bounds
+ * scrolls. `contain: paint` on the section keeps it honest — the header sticks only within its own section's bounds
  * and scrolls away with it. */
 .group-header {
   position: sticky;
@@ -335,7 +476,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 2px 8px;
+  padding: 5px 2px 4px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
@@ -346,20 +487,6 @@
 /* A section the filter bar holds open: the header is not a toggle for the
  * duration, so it does not invite a click. */
 .group-header.held-open {
-  cursor: default;
-}
-
-/* The trailing slot pushes any header action (NOW gets the "+ New project"
- * button) to the right edge. The wrapper stops click events from bubbling
- * to the section toggle so clicking the button inside doesn't collapse
- * the section. */
-.group-header-spacer {
-  flex: 1;
-}
-
-.group-header-action {
-  display: inline-flex;
-  align-items: center;
   cursor: default;
 }
 
@@ -415,40 +542,50 @@
   letter-spacing: 0.04em;
 }
 
-/* The grouped-list body: one single-column stack of structured-card rows
- * divided by hairlines (note 07's picked layout). No nested containers —
- * the rows are the only surfaces on the section. */
-.card-rows {
-  display: flex;
-  flex-direction: column;
+/* Columns come from the shared `.card-grid` (primitives.css); this feeds it
+ * the `cardMinWidth.projects` setting (the fallback mirrors
+ * DEFAULT_CARD_MIN_WIDTH) and the gap. Top-aligned so opening a fold on one
+ * card does not stretch its row neighbours. */
+.group-body {
+  --card-min: var(--card-min-projects, 650px);
+  --card-gap: 8px;
+  align-items: start;
+  /* The bottom pixel keeps the section's paint containment from clipping the
+   * last card's border when a card's height is fractional. */
+  padding: 6px 0 1px;
 }
 
-/* Drag-in-progress affordance. The floating drag image is rendered in JS as
- * our own translucent <article> clone that follows the cursor; the source
- * card stays opaque. Empty sections have no rows to hover, so they inflate
- * into a faint drop rectangle; the insertion indicator (below) draws the
- * precise drop line wherever the pointer is. */
+/* Drag-in-progress affordance. The floating drag image is our own translucent
+ * clone; the source card stays opaque. Empty sections have no cards to aim at,
+ * so they inflate into a faint drop rectangle for the duration. */
 body[data-dragging='project'] .group-block[data-empty='true'] {
   min-height: 96px;
-  padding: 18px 0 28px;
   background: color-mix(in srgb, var(--col-status, var(--accent)) 6%, transparent);
 }
 
 body[data-dragging='project'] .group-block[data-empty='true'] .group-header {
-  /* Empty headers normally shrink to a thin line — restore comfortable
-   * padding only during drag so the label sits naturally inside the
-   * inflated rectangle, then drop back when the drag ends. */
-  padding: 6px 6px 12px;
+  padding-block: 6px;
+  opacity: 1;
 }
 
-/* Insertion indicator — the drop affordance the flat layout needs (the old
- * lane tint died with the boxes). An accent hairline across the hovered
- * section, drawn where the dragged card would land. */
+/* The section under the pointer: a wash behind its grid, and an accent rule
+ * under its header. The rule overlays the header's own hairline, so nothing
+ * moves while the pointer crosses sections. */
+body[data-dragging='project'] .group-block.drag-over {
+  background: color-mix(in srgb, var(--col-status, var(--accent)) 12%, transparent);
+}
+
+/* The header is opaque so cards scroll under it, so it needs the wash too: on a
+ * folded section it is all there is to tint. */
+body[data-dragging='project'] .group-block.drag-over > .group-header {
+  background: color-mix(in srgb, var(--col-status, var(--accent)) 12%, var(--bg-panel));
+}
+
 .drop-indicator {
+  position: absolute;
+  inset: auto 0 -1px;
   height: 2px;
-  border-radius: 1px;
   background: var(--accent);
-  margin: 4px 0 2px;
 }
 
 .row.draggable {
@@ -468,32 +605,39 @@ body[data-dragging='project'] .row {
   cursor: grabbing;
 }
 
-/* Structured-card row (note 05 Direction 2, adapted to the pane's flat
- * grouped list): the 3px status left edge stands in for the lane wash the
- * section lost, the title line pairs the kind glyph with the serif title,
- * and one never-wrapping meta line carries app marks · slug · branch ·
- * step bar + n/m · date. Hairline top borders divide the rows. */
+/* Card: a light neutral box so items separate in both grid directions. Two
+ * lines — kind glyph + serif title, then one never-wrapping meta line — plus
+ * the relations zone when there is one. */
 .row {
-  /* Family colour slot: default neutral (the relations divider reads as an
-   * ordinary hairline); a card in a family carries `.proj-family-<n>`,
-   * which re-hues it so the relations zone's divider tints with the
-   * family's stable hue (shared/project-color.ts). */
-  --row-stripe: var(--border);
+  /* Hue of the hierarchy edges (.is-parent / .is-subproject below). Neutral
+   * by default, which is what a card whose `parent:` resolves to nothing
+   * wears; `.proj-family-<n>` re-hues it (shared/project-color.ts). */
+  --row-stripe: var(--border-strong);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 10px 4px 10px 12px;
-  border-left: 3px solid var(--col-status, var(--border-strong));
-  border-top: 1px solid var(--border);
+  gap: 3px;
+  padding: 7px 8px 7px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   min-width: 0;
   cursor: pointer;
   contain: layout paint;
   transition: background-color 140ms ease;
 }
 
-.group-body .row:first-child {
-  border-top: none;
+/* Hierarchy edges, the only colour a card's frame carries: solid left = has
+ * subprojects, dashed right = has a parent, both = mid-tree. The padding gives
+ * back what the thicker edge takes, so text lines up from card to card. */
+.row.is-parent {
+  border-left: 3px solid var(--row-stripe);
+  padding-left: 8px;
+}
+
+.row.is-subproject {
+  border-right: 3px dashed var(--row-stripe);
+  padding-right: 6px;
 }
 
 .row:hover {
@@ -511,35 +655,12 @@ body[data-dragging='project'] .row {
   outline-offset: -2px;
 }
 
-/* The card's status rides the 3px left edge, so --col-status stays the one
- * source of the hue (the drag chrome and the relationship pills read it
- * too). The frame itself never takes the status colour beyond that edge. */
-[data-status-card='now'] {
-  --col-status: var(--col-now);
-}
-[data-status-card='later'] {
-  --col-status: var(--col-later);
-}
-[data-status-card='backlog'] {
-  --col-status: var(--col-backlog);
-}
-[data-status-card='review'] {
-  --col-status: var(--col-review);
-}
-[data-status-card='done'] {
-  --col-status: var(--col-done);
-}
-[data-status-card='?'] {
-  --col-status: var(--col-unknown);
-}
-
-/* Family colour palette for the relations divider (--row-stripe), applied
- * only to cards that are in a family (cards.tsx adds the class when the
- * card has children or a parent that resolves). The slot is a stable hash
- * of the family's root slug — every card in the chain shares it — resolved
- * in shared/project-color.ts. 16 mid-tone hues stepped around the wheel so
- * a 1px divider reads on both grounds. Keep the slot count in sync with
- * PROJECT_COLOR_SLOT_COUNT. */
+/* Family colour palette for the hierarchy edges (--row-stripe), applied only
+ * to cards that are in a family (cards.tsx adds the class when the card has
+ * children or a parent that resolves). The slot is a stable hash of the
+ * family's root slug, resolved in shared/project-color.ts. 16 mid-tone hues
+ * stepped around the wheel so a 3px edge reads on both grounds. Keep the slot
+ * count in sync with PROJECT_COLOR_SLOT_COUNT. */
 .row.proj-family-0 {
   --row-stripe: hsl(4 72% 57%);
 }
@@ -596,11 +717,12 @@ body[data-dragging='project'] .row {
   background: var(--bg-elevated);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
+  margin-bottom: 8px;
 }
 
 /* Title line — kind glyph + serif title on the left, the action cluster on
  * the same line at the right edge. The title is the one flexible item: it
- * ellipsises (single-hierarchy row, note 05) before anything else moves.
+ * ellipsises (single-hierarchy row) before anything else moves.
  * Centre alignment, not baseline: the cluster's icon-only buttons carry no
  * text, so flex baseline would key on their bottom edges and inflate the
  * line box. */
@@ -661,32 +783,41 @@ body[data-dragging='project'] .row {
   min-width: 0;
 }
 
-/* The action cluster (star · Link · work-on) reveals on hover or keyboard
- * focus — the user's amendment to note 05's Direction 2: the cluster costs
- * no permanent chrome, but it is never hover-only. `opacity` (not
- * `visibility`) keeps the buttons focusable, so Tab from a focused card
- * lands on the star and the reveal answers the focus; the card's own
- * :focus-visible and :focus-within both count. */
+/* The action cluster (work-on · Link · star) reveals on hover or keyboard
+ * focus. `opacity` (not `visibility`) keeps the buttons focusable, and it sits
+ * on each button rather than the cluster so the two that carry state — a
+ * starred star, a suggested Link — can stay visible at rest. */
 .row .title-actions {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
   margin-left: auto;
-  opacity: 0;
-  transition: opacity 120ms ease;
 }
 
-.row:hover .title-actions,
-.row:focus-within .title-actions,
-.row:focus-visible .title-actions {
+/* One transition list for every button in the cluster: this selector outranks
+ * the per-button rules, so a list of their own would be dropped. */
+.row .title-actions > button {
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    background 100ms ease,
+    color 100ms ease,
+    border-color 100ms ease,
+    transform 100ms ease;
+}
+
+.row:hover .title-actions > button,
+.row:focus-within .title-actions > button,
+.row .title-actions > .star-toggle.starred,
+.row .title-actions > .link-button.suggested {
   opacity: 1;
 }
 
-/* Star flag. Quieter than `.row-action`'s boxed chrome on purpose: it opens
- * the title line and must not compete with the title beside it, so there is
- * no resting fill or border — only the glyph. Gold (`--col-soon`, this app's
- * general gold token) when starred, faint outline when not. */
+/* Star flag. Quieter than `.row-action`'s boxed chrome on purpose: only the
+ * glyph at rest, so it does not compete with the title. Gold (`--col-soon`,
+ * this app's general gold token) when starred, faint outline when not. The
+ * negative margin lines the glyph up with the date below it. */
 .row .star-toggle {
   display: inline-flex;
   align-items: center;
@@ -694,17 +825,13 @@ body[data-dragging='project'] .row {
   width: 20px;
   height: 20px;
   flex-shrink: 0;
-  margin-left: -3px;
+  margin-right: -3px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
   background: none;
   color: var(--text-faint);
   cursor: pointer;
-  transition:
-    background 100ms ease,
-    color 100ms ease,
-    transform 100ms ease;
 }
 
 .row .star-toggle svg {
@@ -726,9 +853,8 @@ body[data-dragging='project'] .row {
 }
 
 /* The dated slug on the meta line, in faint mono — the item's directory name
- * verbatim, which is also what you type into a command. It is first in the
- * line's collapse order (see .meta): a long slug ellipsises instead of
- * wrapping, and the tooltip carries the full text. */
+ * verbatim, which is also what you type into a command. A long slug ellipsises
+ * instead of wrapping (see .meta), and the tooltip carries the full text. */
 .row .slug {
   flex: 0 1 auto;
   min-width: 0;
@@ -745,17 +871,16 @@ body[data-dragging='project'] .row {
  * spacer · step bar + n/m · date (· close month on Done rows). Never wraps,
  * and under width pressure it collapses in one stated order:
  *
- *   1. the slug and the branch ellipsis away first (min-width: 0, below);
- *   2. the app dot-marks yield next — .meta-apps clips its trailing marks
- *      (overflow: hidden + shrinkable there);
- *   3. the step bar yields third, down to its floors (.progress-track /
+ *   1. the app marks, the slug and the branch give way together, each in
+ *      proportion to its width and each ending in an ellipsis;
+ *   2. the step bar yields next, down to its floors (.progress-track /
  *      .step-progress-inner); below ≈190px of card width (measured: the
  *      line is exactly full at 195px, its floors bind at 190px) even those
  *      floors no longer fit beside the flex-none tail, and the line's own
  *      clip trims from the right — count, then date. The bar sits left of
  *      the clip, so it never drops entirely: the trimmed thing is the date,
  *      and only in that extreme;
- *   4. the date, the month and the count are flex-none: they never shrink
+ *   3. the date, the month and the count are flex-none: they never shrink
  *      and never wrap.
  *
  * overflow: hidden is the last resort that keeps every stage inside the card
@@ -780,44 +905,41 @@ body[data-dragging='project'] .row {
   min-width: 0;
 }
 
-/* Hash-dot app mark — the pill's colour kept, its chip mass removed (note 05
- * Direction 2's adaptation of the audit's load-bearing identity channel).
+/* Hash-dot app mark — the pill's colour kept, its chip mass removed.
  * The dot wears the app's hash hue (the pill palette's own foreground pair,
  * via the shared `app-pill-<n>` class); the handle stays plain faint mono. */
 .row .meta-apps {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px 8px;
-  /* Second in the meta line's collapse order (see .meta): after the slug
-     and the branch ellipsis away, the container shrinks and clips its
-     trailing marks instead of pushing the bar or date off the line. The
-     marks themselves stay flex-shrink: 0, so a mark is never squeezed —
-     the clip eats whole marks, never squashes one. */
+  /* Plain inline text, not a flex row: `text-overflow` draws no ellipsis in a
+   * flex container. The trailing marks are the ones cut. */
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
 }
 
 .row .app-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
   color: var(--text-faint);
-  white-space: nowrap;
-  flex-shrink: 0;
+}
+
+.row .app-mark + .app-mark {
+  margin-left: 8px;
 }
 
 .row .app-mark-dot {
+  display: inline-block;
   width: 7px;
   height: 7px;
+  margin-right: 5px;
+  vertical-align: middle;
   border-radius: 50%;
   background: var(--app-pill-fg, var(--text-faint));
-  flex-shrink: 0;
 }
 
 .row .meta-icon.branch {
+  /* Block, not the shared inline-flex, so the ellipsis is drawn. */
+  display: block;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--text-faint);
@@ -867,11 +989,6 @@ body[data-dragging='project'] .row {
   background: var(--bg-subtle);
   color: var(--text-faint);
   cursor: pointer;
-  transition:
-    background 100ms ease,
-    color 100ms ease,
-    border-color 100ms ease,
-    transform 100ms ease;
 }
 
 .row .row-action svg {
@@ -962,7 +1079,7 @@ body[data-dragging='project'] .row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  /* Third in the meta line's collapse order (see .meta): the shrink share is
+  /* Second in the meta line's collapse order (see .meta): the shrink share is
    * deliberately tiny (a flex item's deficit share is weighted by
    * flex-shrink × basis, and the slug/branch/apps bases all dwarf this one)
    * so the bar barely moves while the slug, branch and marks are still
@@ -1112,29 +1229,22 @@ body[data-dragging='project'] .row {
   color: var(--warn);
 }
 
-/* `.new-project-button` adds the `+ New project` flavour on top of the
- * shared `.action-dropdown-button` chrome (border, background, font). The
- * dropdown component is itself a single <button>, so no wrapper padding
- * or per-child overrides are needed here — just the plus glyph sizing. */
 .new-project-button-plus {
   font-weight: 700;
   /* Icon glyph (the +), not text — exempt from the --text-* scale. */
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
 }
 
-/* Relations zone at the bottom of a card — one hairline-topped text row
- * (note 05 Direction 2's quiet fold), not the old banner stack. The
- * divider tints with the family hue (--row-stripe) when the card is in a
- * family, so the parent/subproject pair still reads as one group; a
- * standalone card's divider is an ordinary hairline. */
+/* Relations zone at the bottom of a card, set off by a neutral hairline — the
+ * family hue is carried by the card's edges alone. */
 .row .row-relations {
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin-top: 2px;
   padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--row-stripe) 40%, transparent);
+  border-top: 1px solid var(--border);
 }
 
 /* "Part of <plan>" banner in a spin-off card's relations zone. A quiet text
@@ -1271,16 +1381,10 @@ body[data-dragging='project'] .row {
   font-weight: 700;
 }
 
-/* Whole-card signal for the active-tab relation. Note 05's shared decision
- * ("the linked-active whole-card ring reduces to a plain accent state in
- * every direction") collapses the earlier double treatment — accent-tinted
- * background + 2px inset ring — to ONE plain accent state: a 1px accent
- * hairline inset around the card, background left neutral (hover keeps the
- * shared .row:hover wash). The fold's underline + count pill above carry the
- * strong accent; this keeps the linked card readable as linked without
- * stacking two treatments. A box-shadow, not an outline, so the keyboard
- * focus ring — itself an accent outline — can land on the same card without
- * either clobbering the other. */
+/* Whole-card signal for the active-tab relation: one plain accent hairline,
+ * background left neutral, because the fold's underline and count pill above
+ * already carry the strong accent. A box-shadow, not an outline, so the
+ * keyboard focus ring can land on the same card. */
 .row.linked-active {
   box-shadow: inset 0 0 0 1px var(--accent);
 }

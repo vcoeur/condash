@@ -76,12 +76,6 @@ export function GroupBlock(props: {
   /** Override collapsed state — e.g. when a search filter is active and the
    * group has matches, force it open so results aren't hidden. */
   forceOpen?: boolean;
-  /** Optional trailing element rendered inside the header row, right of the
-   * count. Used by the NOW section to surface the "+ New project" button on
-   * the same row as the section title (saves a row of vertical space and
-   * anchors the affordance to the section it acts on). The slot's click is
-   * stopped from propagating so it doesn't toggle the section. */
-  headerAction?: () => any;
   onOpen: (project: Project) => void;
   onDropProject: (path: string, newStatus: string) => void;
   onWorkOn: (project: Project) => void;
@@ -143,20 +137,18 @@ export function GroupBlock(props: {
         <span class="dot" aria-hidden="true" />
         <span class="name">{props.group.status}</span>
         <span class="count">{props.group.items.length}</span>
-        <Show when={props.headerAction}>
-          <span class="group-header-spacer" />
-          <span class="group-header-action" onClick={(e) => e.stopPropagation()}>
-            {props.headerAction!()}
-          </span>
+        {/* In the header so it sticks with it: the drop target stays visible in
+            a section longer than the pane, and drawing it moves no card. The
+            card lands where the section's sort puts it, so a line between two
+            grid cells would promise a position the drop does not honour. */}
+        <Show when={overStatus() === props.group.status}>
+          <span class="drop-indicator" aria-hidden="true" />
         </Show>
       </header>
       <Show when={isOpen() && !isEmpty()}>
-        {/* Flat list of structured-card rows divided by hairlines — the
-            grouped-list body the pane redesign picked (note 07). One `<For>`
-            over the section's `Group` identity, unchanged from the card grid:
-            the reference-keyed loop is the R2 render-identity constraint, and
-            the flat layout does not flatten the data behind it. */}
-        <div class="group-body card-rows">
+        {/* One `<For>` over the section's `Group` identity: the
+            reference-keyed loop is what keeps untouched cards mounted. */}
+        <div class="group-body card-grid">
           <For each={props.group.items}>
             {(item) => (
               <Card
@@ -172,14 +164,6 @@ export function GroupBlock(props: {
             )}
           </For>
         </div>
-      </Show>
-      {/* Insertion indicator — the drop affordance the flat layout needs
-          (note 07's parked issue): the lane tint the card grid relied on is
-          gone, so a drag over a section draws an accent hairline where the
-          card would land. The section element keeps `data-status`, so the
-          pointer hit-test in Card (`statusUnderPointer`) is unchanged. */}
-      <Show when={overStatus() === props.group.status}>
-        <div class="drop-indicator" aria-hidden="true" />
       </Show>
     </section>
   );
@@ -516,19 +500,13 @@ export function Card(props: {
       classList={{
         draggable: isDraggable(),
         // Family colour class (proj-family-<n>) — only on a card that is in a
-        // family: it sets --row-stripe to a stable hue shared by a parent and
-        // its subprojects, which the relations zone's hairline divider picks
-        // up so the pair still reads as one group. The redesign's flat row
-        // dropped the old frame/edge/title-tint channels; this quiet divider
-        // is the one place the family hue survives (note 05 Direction 2). See
-        // project-color.ts.
+        // family: it sets --row-stripe, the hue of the directional edges
+        // below, shared by the whole family (shared/project-color.ts).
         'in-family': inFamily(),
         [familyColorClass()]: inFamily(),
-        // Relationship classes — semantics only now: `is-parent` /
-        // `is-subproject` carry no frame of their own (the directional edges
-        // died with the old card), they exist so the relations zone and the
-        // specs can address a card's position in a family. Cards are never
-        // reordered, indented or nested to express hierarchy.
+        // The card's edges are reserved for the hierarchy: solid left = has
+        // children, dashed right = has a parent, both = mid-tree. Cards are
+        // never reordered, indented or nested to express it.
         'is-parent': children().length > 0,
         'is-subproject': !!props.item.parent,
         // Link decoration: `linked-any` while any linked tab is live,
@@ -551,14 +529,12 @@ export function Card(props: {
       onPointerCancel={handlePointerCancel}
       onKeyDown={handleKeyDown}
     >
-      {/* Row 1 — the title line: kind glyph + serif title, with the star and
-          the card's two actions on the same baseline at the right edge. One
-          hierarchy: the title is the card's first read; the actions reveal on
-          hover / keyboard focus (never hover-only — the CSS keeps a
-          :focus-visible path) instead of spending a permanent chrome row. */}
+      {/* Row 1 — the title line: kind glyph + serif title, with the card's two
+          actions and the star at the right edge. The actions reveal on hover /
+          keyboard focus; a starred star and a suggested Link always show. */}
       <div class="title-line">
         {/* The title is never clamped to less than one line — a long title
-            ellipsises (note 05's single-hierarchy row) instead of wrapping
+            ellipsises (single-hierarchy row) instead of wrapping
             into a block; the full text stays in the tooltip via the
             aria-label above. An `unknown` kind is a README the parser
             couldn't type; that gets no glyph rather than a made-up one. */}
@@ -569,28 +545,24 @@ export function Card(props: {
           <span class="title-text">{props.item.title}</span>
         </h3>
         <div class="title-actions">
-          {/* Star: the card's pin state, riding the action cluster. Filled
-              when starred, dim outline when not — a starred card also sorts
-              to the top of its section. Gone once the item is done, which
-              nothing can be starred at. */}
-          <Show when={starrable()}>
-            <button
-              type="button"
-              class="star-toggle"
-              classList={{ starred: starred() }}
-              title={
-                starred() ? 'Unstar — stop pinning to the top' : 'Star — pin to top of section'
+          {/* Order matters: a starred star and a suggested Link stay visible
+              at rest, so they sit last, at the card's edge, where the hidden
+              actions before them leave no visible hole. */}
+          <ActionDropdownButton
+            trigger={<TerminalIcon />}
+            triggerTitle={`Paste 'work on ${props.item.slug}' into the terminal — opening a shell if none is live — and link that tab`}
+            defaultLabel={`Work on ${shortSlug(props.item.slug)}`}
+            items={props.projectActions ?? []}
+            onItem={(idx) => {
+              if (idx === -1) {
+                props.onWorkOn(props.item);
+              } else {
+                const action = props.projectActions?.[idx];
+                if (action) props.onProjectAction?.(props.item, action);
               }
-              aria-label={starred() ? `Unstar ${props.item.title}` : `Star ${props.item.title}`}
-              aria-pressed={starred()}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onToggleStar(props.item);
-              }}
-            >
-              <StarIcon filled={starred()} />
-            </button>
-          </Show>
+            }}
+            class="row-action work-on"
+          />
           {/* Link — bind this card to the currently focused terminal tab.
               Each click adds one relation (many-to-many, never a replace);
               unlink lives on the Linked-tabs fold's per-tab rows below and
@@ -634,31 +606,37 @@ export function Card(props: {
               {isSuggested() ? 'Link (suggested)' : 'Link'}
             </button>
           </Show>
-          <ActionDropdownButton
-            trigger={<TerminalIcon />}
-            triggerTitle={`Paste 'work on ${props.item.slug}' into the terminal — opening a shell if none is live — and link that tab`}
-            defaultLabel={`Work on ${shortSlug(props.item.slug)}`}
-            items={props.projectActions ?? []}
-            onItem={(idx) => {
-              if (idx === -1) {
-                props.onWorkOn(props.item);
-              } else {
-                const action = props.projectActions?.[idx];
-                if (action) props.onProjectAction?.(props.item, action);
+          {/* Star: the card's pin state, riding the action cluster. Filled
+              when starred, dim outline when not — a starred card also sorts
+              to the top of its section. Gone once the item is done, which
+              nothing can be starred at. */}
+          <Show when={starrable()}>
+            <button
+              type="button"
+              class="star-toggle"
+              classList={{ starred: starred() }}
+              title={
+                starred() ? 'Unstar — stop pinning to the top' : 'Star — pin to top of section'
               }
-            }}
-            class="row-action work-on"
-          />
+              aria-label={starred() ? `Unstar ${props.item.title}` : `Star ${props.item.title}`}
+              aria-pressed={starred()}
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onToggleStar(props.item);
+              }}
+            >
+              <StarIcon filled={starred()} />
+            </button>
+          </Show>
         </div>
       </div>
 
       {/* Row 2 — the one meta line, never wrapping: hash-dot app marks, the
           dated slug, the work branch, then — right-aligned — the step bar +
-          n/m and the last-activity date. It collapses in the order the CSS
-          contract states (slug/branch ellipsis, then clipped app marks, then
-          the bar's floors); nothing spills to a second line or past the
-          card. The status is the card's 3px left edge (note 05 Direction 2),
-          so it is not repeated here. */}
+          n/m and the last-activity date. Under pressure the marks, the slug
+          and the branch ellipsis together, then the bar shrinks to its floor;
+          nothing spills to a second line or past the card. The status is the
+          section header's, so the card does not repeat it. */}
       <div class="meta">
         <Show when={props.item.apps.length > 0}>
           <span class="meta-apps" title={props.item.apps.join(', ')}>
@@ -716,7 +694,7 @@ export function Card(props: {
         </span>
         {/* Done rows carry their close month as a right-aligned mono label —
             the month-subgroup chrome the pane dropped demoted to the one row
-            that actually knows its month (note 07's recorded answer). */}
+            that actually knows its month. */}
         <Show when={props.item.status === 'done'}>
           <span class="meta-icon month" title={`Closed in ${doneMonth(props.item)}`}>
             {doneMonth(props.item)}

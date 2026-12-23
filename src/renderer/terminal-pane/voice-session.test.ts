@@ -589,7 +589,7 @@ describe('voice session lifecycle', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Streaming extensions (design note 04 §5, §10) — the same controller over
+// Streaming extensions — the same controller over
 // the realtime edge. The eight tests above are the batch contract; these pin
 // the streaming upgrade: partials update the caption signal, a stream commit
 // answers through the same notice branches, and every stream failure falls
@@ -866,7 +866,7 @@ describe('voice session streaming', () => {
   });
 
   it('reports an accurate notice when the stream start rejects — not a mic error', async () => {
-    // NIT-4 (note 06): a voiceStreamStart IPC rejection (e.g. a corrupt
+    // A voiceStreamStart IPC rejection (e.g. a corrupt
     // conception config thrown while resolving the bias list) used to map
     // through micErrorMessage and surface as "Could not open the
     // microphone." while the mic was in fact open and recording on batch.
