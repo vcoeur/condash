@@ -13,7 +13,7 @@ The few you'll actually use.
 | `?` | Show the full shortcut overlay |
 | `Ctrl+Shift+C` | Show **Code** pane |
 | — | **View → Working pane** — select Knowledge / Resources / Skills |
-| — | Right bar **Automations / Logs / Diagnostics** — full-window utility overlays |
+| — | Right bar **Automations / Logs / Diagnostics** — the panes with no menu entry |
 | — | **Dashboard** — bottom-band pseudo-tab in the terminal strip, right after the **Terminal** button |
 | `F5` | **Refresh** — re-read repos, drop git-status cache |
 | `Ctrl+Shift+R` | **Reload window** — full hard reload |

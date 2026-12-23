@@ -578,8 +578,7 @@ export function TerminalFields(props: {
           while off the instrumentation is inert and an ordinary run pays nothing. Records older
           than 14 days are pruned automatically, as are the oldest files whenever the directory
           exceeds 200 MB — copy anything you need to keep. The same toggle sits in the{' '}
-          <strong>Diagnostics</strong> window, opened from the right bar, next to the figures it
-          feeds.
+          <strong>Diagnostics</strong> pane, shown from the right bar, next to the figures it feeds.
         </p>
         <div class="settings-grid">
           <label class="settings-checkbox">

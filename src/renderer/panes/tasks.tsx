@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import type { Agent, Project, RunningTaskRun } from '@shared/types';
 import {
   extractMarkers,
@@ -50,9 +51,9 @@ export function TasksView(props: {
    *  `.condash/manual/<slug>/`), and the effective runMode (`--prompt`
    *  interactive vs `--run` one-shot). */
   onRun: (agentId: string, text: string, taskName: string, opts: RunOptions) => void;
-  /** Report nested-dialog ownership to the full-window shell. */
+  /** Report whether the editor or the fill form is open. */
   onChildOpen?: (open: boolean) => void;
-  /** Guard overlay replacement and conception switching before disposal. */
+  /** Guard a pane or conception change, or quitting, before edits are lost. */
   registerLeaveGuard?: (guard: (() => Promise<boolean>) | null) => void;
 }): JSX.Element {
   const [draft, setDraft] = createSignal<Draft | null>(null);
@@ -89,6 +90,10 @@ export function TasksView(props: {
     const resolve = settleDiscard;
     settleDiscard = null;
     setDiscardPending(false);
+    if (allowed) {
+      setDraft(null);
+      setFill(null);
+    }
     resolve?.(allowed);
   };
   const dismissChild = async (): Promise<void> => {
@@ -104,6 +109,7 @@ export function TasksView(props: {
     readEpoch += 1;
     settleDiscard?.(false);
     props.registerLeaveGuard?.(null);
+    props.onChildOpen?.(false);
   });
 
   // Live headless scheduled runs. The scheduler pushes the roster on every run
@@ -450,15 +456,19 @@ export function TasksView(props: {
         )}
       </Show>
       <Show when={discardPending()}>
-        <ConfirmModal
-          title="Discard automation edits?"
-          body="Unsaved editor or run fields will be lost."
-          confirmLabel="Discard"
-          cancelLabel="Keep editing"
-          destructive
-          onCancel={() => finishDiscard(false)}
-          onConfirm={() => finishDiscard(true)}
-        />
+        {/* Portalled so it shows above Settings or another window: the View
+            menu can ask to change the pane while one is open. */}
+        <Portal>
+          <ConfirmModal
+            title="Discard automation edits?"
+            body="Unsaved editor or run fields will be lost."
+            confirmLabel="Discard"
+            cancelLabel="Keep editing"
+            destructive
+            onCancel={() => finishDiscard(false)}
+            onConfirm={() => finishDiscard(true)}
+          />
+        </Portal>
       </Show>
     </div>
   );

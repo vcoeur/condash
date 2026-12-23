@@ -37,8 +37,8 @@ function readConception(): Record<string, unknown> {
 }
 
 describe('partitionSettingsScopes', () => {
-  it.each(['automations', 'logs'])(
-    'shape-migrates misplaced %s layout before moving or owner-wins merging',
+  it.each(['retired', 'from-a-newer-version'])(
+    'shape-migrates a misplaced layout with the unknown surface %s before moving or owner-wins merging',
     async (working) => {
       const misplaced = { projects: true, working, terminal: false, projectsSplit: 0.47 };
       const taskConfig = { review: { schedule: '5m' } };

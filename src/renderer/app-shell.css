@@ -2,7 +2,7 @@
  * modernised condash UI. */
 
 /* Status bar — thin top band holding the Projects toggle, conception context,
- * sync state, counts, search, and the theme toggle. */
+ * sync state, counts, search, settings, and the theme toggle. */
 .status-bar {
   min-height: 30px;
   flex-wrap: wrap;
@@ -346,6 +346,7 @@
 }
 
 .rail-item:disabled,
+.rail-item[aria-disabled='true'],
 .nav-toggle:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -358,7 +359,7 @@
 }
 
 /* Portalled to <body>; `top` / `right` are set inline from its button. Sits
- * below the overlays (99 and up) that a launcher opens. */
+ * below the dialogs (100 and up). */
 .rail-tooltip {
   position: fixed;
   transform: translateY(-50%);

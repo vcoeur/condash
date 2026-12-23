@@ -16,7 +16,7 @@ The embedded terminal is a real PTY driven by `node-pty` in the main process and
 Two ways:
 
 - The **Terminal** button at the start of the terminal strip toggles the pane, and stays in reach when the pane is closed.
-- **View → Show Terminal** toggles the pane in the menu bar; the **Diagnostics** button in the right bar opens Terminal diagnostics in a separate in-renderer full-window overlay without disposing these tabs.
+- **View → Show Terminal** toggles the pane in the menu bar; the **Diagnostics** button in the right bar shows Terminal diagnostics in the working pane, above these tabs.
 - Press the configured toggle shortcut. Default is `` Ctrl+` ``; change it under `terminal.shortcut` in `settings.json`.
 
 ![Terminal pane open beneath the dashboard](../assets/screenshots/terminal-light.png#only-light)
@@ -24,7 +24,7 @@ Two ways:
 
 The pane pushes the dashboard up — it does not overlay. Toggling the pane closed suspends rendering but keeps every tab's PTY alive and its scrollback intact. Code-pane Run buttons no longer auto-open the pane — output stays in the per-row CodeRunRow inside the Code pane.
 
-**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, project preview, PDF / HTML / image / plan viewer, or the search / settings / automations / logs / diagnostics / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. Full-window utility overlays still cover the whole window. A project preview reopened over the terminal remains inside the upper workspace and scrolls its details when that workspace is short. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
+**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, project preview, PDF / HTML / image / plan viewer, an automation's editor or run form, a session log, or the search / settings / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. A project preview reopened over the terminal remains inside the upper workspace and scrolls its details when that workspace is short. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
 
 ## Single-column by default; drag to split
 
@@ -86,7 +86,7 @@ URLs in the buffer are clickable thanks to the web-links addon — clicking open
 
 For labelled HTTP(S) and mailto links, **Ctrl-click or Cmd/Meta-click** opens through the browser callback exactly once, even in a mouse-reporting TUI. Condash consumes both button edges before they reach that TUI. A captured drag or cancelled click never opens a link, even if modifiers or mouse-reporting mode change before release; the next genuine click keeps its ordinary behavior. A plain click in a mouse-reporting TUI stays owned by the program; in a non-reporting shell, plain and modified clicks use xterm's browser callback. Shift-selection and Alt/Option-only gestures remain on xterm's ordinary mouse path.
 
-Condash enables hyperlink output in child terminals without changing the program's installed configuration. A link remains clickable after an unchanged TUI repaint or returning focus to the same hovered label; leaving the window during a click cancels that click. Local file URLs use the operating system's native path format, including Windows drive letters. Dragging still selects normally, and Shift-selection stays with the terminal. Close an existing viewer or utility overlay before opening another document from the terminal; an in-flight conception switch also blocks document navigation, so pending links cannot replace a draft or open in the wrong tree.
+Condash enables hyperlink output in child terminals without changing the program's installed configuration. A link remains clickable after an unchanged TUI repaint or returning focus to the same hovered label; leaving the window during a click cancels that click. Local file URLs use the operating system's native path format, including Windows drive letters. Dragging still selects normally, and Shift-selection stays with the terminal. Close an existing viewer or dialog before opening another document from the terminal; an in-flight conception switch also blocks document navigation, so pending links cannot replace a draft or open in the wrong tree.
 
 ## Shell integration { #shell-integration }
 
@@ -268,7 +268,7 @@ The whole `.condash/` directory is gitignored by default — the auto-migrator a
 
 ### Browsing logs
 
-The **Logs** button in the right bar opens its full-window overlay — sessions grouped by day, a virtualised viewer with search, and a **Task runs** switch for the segregated [task-run](tasks-pane.md#keep-runs-out-of-the-logs) store. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
+The **Logs** button in the right bar shows the Logs pane — sessions grouped by day, a virtualised viewer with search, and a **Task runs** switch for the segregated [task-run](tasks-pane.md#keep-runs-out-of-the-logs) store. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
 
 **→ Full walkthrough: [The Logs pane](logs-pane.md).**
 

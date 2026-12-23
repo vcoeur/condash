@@ -1,6 +1,9 @@
 import type { Setter } from 'solid-js';
 import { clampPaneHeight, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, writeLayout } from './persistence';
 
+/** A press on the height handle that moves less than this is a slip, not a drag. */
+const DRAG_THRESHOLD_PX = 3;
+
 export interface ResizeDeps {
   /** The user's chosen height, the one that is persisted. */
   savedPaneHeight: () => number;
@@ -81,8 +84,11 @@ export function createResizeHandlers(deps: ResizeDeps): {
     startEvent.preventDefault();
     const startY = startEvent.clientY;
     const startHeight = deps.paneHeight();
+    let dragging = false;
     const onMove = (e: MouseEvent) => {
       const delta = startY - e.clientY;
+      if (Math.abs(delta) >= DRAG_THRESHOLD_PX) dragging = true;
+      if (!dragging) return;
       const next = clampPaneHeight(startHeight + delta, window.innerHeight);
       // No visible change: keep a saved height the window is currently capping.
       if (next === deps.paneHeight()) return;

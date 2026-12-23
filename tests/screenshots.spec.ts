@@ -182,12 +182,13 @@ const EXPECTED_SHOTS: { slug: string; minBytes: number }[] = [
   { slug: 'spawn-dropdown', minBytes: 150_000 },
   { slug: 'item-fuzzy-search', minBytes: 150_000 },
   { slug: 'item-document-with-pdf', minBytes: 150_000 },
+  { slug: 'plan-document', minBytes: 150_000 },
   { slug: 'status-unknown-badge', minBytes: 150_000 },
   { slug: 'resources-pane', minBytes: 150_000 },
   { slug: 'skills-pane', minBytes: 150_000 },
   { slug: 'tasks-pane', minBytes: 100_000 },
-  { slug: 'logs-overlay', minBytes: 30_000 },
-  { slug: 'diagnostics-overlay', minBytes: 30_000 },
+  { slug: 'logs-pane', minBytes: 30_000 },
+  { slug: 'diagnostics-pane', minBytes: 30_000 },
   { slug: 'settings-modal', minBytes: 150_000 },
 ];
 
@@ -800,7 +801,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
       await requireContent(page, 'activity-rail', {
         root: '.rail',
         items: '.rail-item',
-        minItems: 8,
+        minItems: 7,
       });
       const rail = await page.locator('.rail').first().boundingBox();
       const lastItem = await page.locator('.rail-item').last().boundingBox();
@@ -1036,6 +1037,27 @@ async function captureForTheme(theme: Theme): Promise<void> {
     await page.keyboard.press('Escape');
     await settle(page);
 
+    // 12b. plan-document — the MDX viewer, opened from the plan deliverable of
+    //      `2026-04-02-fuzzy-search-v2`.
+    await page
+      .locator('.row', { hasText: /fuzzy.search/i })
+      .first()
+      .click();
+    await page.locator('.deliverable-button', { hasText: 'Trigram index plan' }).first().click();
+    await settle(page, 800);
+    await parkPointer(page);
+    await requireContent(page, 'plan-document', {
+      root: '.mdx-modal',
+      items: '.plan-block',
+      minItems: 4,
+    });
+    await shoot(page, theme, 'plan-document');
+    await page.keyboard.press('Escape');
+    await page.locator('.mdx-modal').waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.locator('.project-preview').waitFor({ state: 'detached' });
+    await settle(page);
+
     // 13. status-unknown-badge — the demo fixture's `2026-04-18-typo-status-demo`
     //     intentionally carries a non-canonical status so the warn badge renders.
     //     Match on the card's rendered title: the slug is not in the DOM, so the
@@ -1055,7 +1077,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
     await shoot(page, theme, 'status-unknown-badge');
     await page.evaluate(() => window.scrollTo(0, 0));
 
-    // 14. tasks-pane — the full-window Automations overlay.
+    // 14. tasks-pane, logs-pane, diagnostics-pane — each in the working slot.
     //     The fixture ships six `tasks/<slug>/{task.json,prompt.md}`
     //     directories whose `agent` ids resolve against the seeded agents
     //     list, so Run… is enabled.
@@ -1068,27 +1090,25 @@ async function captureForTheme(theme: Theme): Promise<void> {
       minItems: 6,
     });
     await shoot(page, theme, 'tasks-pane');
-    await page.locator('.surface-back').click();
 
     await page.getByRole('button', { name: 'Logs', exact: true }).click();
-    await requireContent(page, 'logs-overlay', {
+    await requireContent(page, 'logs-pane', {
       root: '.logs-pane',
       items: '.logs-session-card',
       minItems: 1,
     });
     await parkPointer(page);
-    await shoot(page, theme, 'logs-overlay');
-    await page.locator('.surface-back').click();
+    await shoot(page, theme, 'logs-pane');
 
     await page.getByRole('button', { name: 'Diagnostics', exact: true }).click();
-    await requireContent(page, 'diagnostics-overlay', {
+    await requireContent(page, 'diagnostics-pane', {
       root: '.perf-view',
       items: '.perf-vital',
       minItems: 4,
     });
     await parkPointer(page);
-    await shoot(page, theme, 'diagnostics-overlay');
-    await page.locator('.surface-back').click();
+    await shoot(page, theme, 'diagnostics-pane');
+    await showWorking(b, 'Code');
 
     // 15. settings-modal — opened, never saved.
     await sendMenu(b.app, 'open-settings');

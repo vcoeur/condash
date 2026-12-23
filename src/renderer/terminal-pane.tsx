@@ -85,6 +85,8 @@ export interface TerminalPaneHandle {
 
 export interface TerminalPaneProps {
   open: boolean;
+  /** Closed only while a dialog covers the window; it opens again with it. */
+  masked: boolean;
   /** The strip's Terminal button: shows or hides the pane, whichever body it holds. */
   onToggle: () => void;
   toggleDisabled: boolean;

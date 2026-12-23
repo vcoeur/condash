@@ -8,6 +8,7 @@ import {
   validateAndCanonicaliseGlobalSettings,
 } from './config-schema';
 import { CARD_MIN_WIDTH_KEYS, DEFAULT_CARD_MIN_WIDTH } from '../shared/types';
+import { WORKING_SURFACES } from '../shared/types/layout';
 
 describe('configSchema repoEntry', () => {
   it('accepts the new env / install / pinned_branch fields', () => {
@@ -475,7 +476,6 @@ describe('migrateRawSettings — layout.projectsWidth → layout.projectsSplit',
 });
 
 describe('migrateRawSettings — layout re-map to the rail navigation', () => {
-  // Fixed Projects and four persisted right panes; utilities are transient overlays.
   it('drops the retired leftView key whatever legacy value it carries', () => {
     for (const legacy of ['projects', 'tasks', 'deliverables', 'perf', 'outputs']) {
       const migrated = migrateRawSettings({
@@ -501,7 +501,7 @@ describe('migrateRawSettings — layout re-map to the rail navigation', () => {
   });
 
   it('keeps every valid working surface', () => {
-    for (const working of ['code', 'knowledge', 'resources', 'skills', 'none']) {
+    for (const working of [...WORKING_SURFACES, 'none']) {
       const migrated = migrateRawSettings({
         layout: { projects: true, working, terminal: true },
       }) as Record<string, unknown>;
@@ -509,8 +509,8 @@ describe('migrateRawSettings — layout re-map to the rail navigation', () => {
     }
   });
 
-  it.each(['automations', 'logs'])(
-    'migrates %s without changing feature preferences and is idempotent',
+  it.each(['retired', 'from-a-newer-version', 7])(
+    'maps the unknown surface %s to Code without changing feature preferences and is idempotent',
     (working) => {
       const original = {
         layout: { projects: true, working, terminal: false, projectsSplit: 0.45 },

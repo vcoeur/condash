@@ -17,11 +17,11 @@ that one folder.
 ## What you'll see
 
 Each button sits next to what it opens: **Projects** at the start of the
-top bar, **Terminal** at the start of the terminal strip, and everything
-else in the **right bar**. **Projects**, when visible, fills the left of the window with your items
+top bar, **Terminal** at the start of the terminal strip, and the working
+panes in the **right bar**. **Projects**, when visible, fills the left of the window with your items
 as one scrolling stack of status sections (`now`, `review`, `later`,
 `backlog`, `done`, plus a trailing `?` for any other status; drag a
-card to another section to change its status). The first four buttons of the
+card to another section to change its status). The buttons of the
 right bar each show one working pane beside it. Clicking the button of a
 visible pane hides that pane; Projects, the working pane, and the terminal
 are independent, and what is visible is remembered:
@@ -38,21 +38,23 @@ are independent, and what is visible is remembered:
   `condash skills install` has run, with a Conception/User segmented
   control for user-scope sources.
 
-Below the divider, the right bar opens full windows:
+Then, below the divider:
 
 - **Automations** — saved agent prompts you can run on demand or on a
   schedule.
 - **Logs** — the per-session terminal capture viewer. Sessions are a
-  collapsible card grid grouped by date; the viewer opens full-overlay
+  collapsible card grid grouped by date; a click opens the viewer,
   with virtualised text + case-insensitive search. Turn capture on
   under Settings → Terminal → Logging.
+- **Diagnostics** — live per-terminal memory, growth rate, and throttle
+  state.
 
 The **View** menu shows/selects Code, Knowledge, Resources, and Skills under **Working pane**
 idempotently rather than hiding an already active pane, and carries the **Show Terminal** toggle.
-**Automations**, **Logs**, and **Diagnostics** open from the right bar, just above
-**Settings**, as full-window overlays, without changing the working pane. Diagnostics shows live per-terminal memory, growth rate, and throttle
-state. `Esc` closes a child dialog before its parent; unsaved automation fields require
-an explicit discard decision when dismissing incidentally or switching conceptions.
+**Automations**, **Logs**, and **Diagnostics** open from the right bar only.
+`Esc` closes a dialog, never a pane; unsaved automation fields require an explicit
+discard decision before another pane, another conception, or **File → Quit** drops
+them. Closing the window itself does not ask.
 
 Across the bottom:
 
@@ -73,7 +75,7 @@ And one modal:
 **File → Open Recent** lists the last five trees you opened; picking one
 switches immediately, with no dialog.
 
-**File → Settings** (`Ctrl+,`) opens a single full-viewport modal — one
+**File → Settings** (`Ctrl+,`), or the icon in the top bar, opens a single full-viewport modal — one
 scrolling surface, no tabs — covering appearance, the embedded terminal,
 launchers, auto-commit, and this conception's workspace paths and repos.
 

@@ -9,12 +9,12 @@ description: Browse saved terminal-session transcripts by day, read them in the 
 
 **When to read this.** A terminal tab did something interesting yesterday and it is long gone from the scrollback — or a scheduled task ran overnight and you want to see what it said.
 
-> **Current route.** Click **Logs** in the right bar. It opens a full-window overlay, not a working pane, and has no native View command. Logs remain outside the default search index.
+> **Current route.** Click **Logs** in the right bar. It fills the working pane, beside Projects and above the terminal; a second click hides it. It has no native View command. Logs remain outside the default search index.
 
-The overlay leaves your persisted working-pane selection intact. **Back** or `Esc` returns to that pane; a viewer or delete confirmation closes first on `Esc`. Lists and viewers close on a conception switch. Search activation is one-shot: closing and reopening Logs does not reopen the previous hit.
+The selection is persisted, so Logs is still there on the next launch. `Esc` closes the viewer or its delete confirmation, never the pane. Lists and viewers start afresh on a conception switch. A log picked in Search shows Logs and opens that session once: hiding and showing Logs does not reopen it.
 
-![Logs overlay with a populated session card](../assets/screenshots/logs-overlay-light.png#only-light)
-![Logs overlay with a populated session card](../assets/screenshots/logs-overlay-dark.png#only-dark)
+![Logs pane with a populated session card, beside the Projects pane](../assets/screenshots/logs-pane-light.png#only-light)
+![Logs pane with a populated session card, beside the Projects pane](../assets/screenshots/logs-pane-dark.png#only-dark)
 
 It browses `<conception>/.condash/logs/`, where one plain-text `.txt` is written per terminal session — see [Embedded terminal → Session logging](terminal.md#session-logging) for the file format and how capture is turned on. **Capture is opt-in and off by default**, so a fresh install shows an empty pane until you enable *Record terminal sessions to disk* under Settings → Terminal.
 
@@ -47,7 +47,7 @@ Beside each card sits a **⤷ reveal** button that opens the `.txt` in your OS f
 
 ## The session viewer
 
-Clicking a card opens a full-overlay viewer. Its header shows `<day> <time> · <repo> · <cmd> · exit <N>`, the file's path, and a **⌫** button that deletes this session (with a confirmation naming the day, time, and command — the delete cannot be undone). `Esc` closes the viewer.
+Clicking a card opens a viewer over the window. Its header shows `<day> <time> · <repo> · <cmd> · exit <N>`, the file's path, and a **⌫** button that deletes this session (with a confirmation naming the day, time, and command — the delete cannot be undone). `Esc` closes the viewer.
 
 The transcript is **virtualised**: only the visible window of lines is mounted, so a multi-megabyte log scrolls as smoothly as a short one. Long lines scroll horizontally rather than wrapping — every row has to stay exactly one line tall for the virtualiser to work.
 

@@ -18,6 +18,7 @@ import {
   DEFAULT_PROJECTS_SPLIT,
   MAX_PROJECTS_SPLIT,
   MIN_PROJECTS_SPLIT,
+  WORKING_SURFACES,
 } from '../shared/types/layout';
 
 /**
@@ -56,9 +57,8 @@ import {
  *   carried no data beyond the pointer itself, so dropping the key is the
  *   whole migration; `projects` visibility never depended on it.
  * - `layout.projects: false` and `layout.working: none` remain valid hidden states.
- * - `layout.working`: retired `automations` / `logs` selections and the old
- *   `null` hide state fall back to Code. These destinations are session-only
- *   overlays now; no task, log, or recording preference is migrated.
+ * - `layout.working`: an unknown surface and the old `null` hide state fall
+ *   back to Code, so a value written by a newer condash stays readable.
  * - `terminal.logging.maxFileMb` and `terminal.logging.ansiPolicy` —
  *   dropped in v2.23.0 when the rotation machinery and ANSI stripping
  *   were retired. Strip silently so existing `.condash/settings.json`
@@ -97,9 +97,7 @@ export function migrateRawSettings(parsed: unknown): unknown {
     // the field itself has no reader left. Drop it rather than keep a key the
     // strict schema no longer lists.
     delete layout.leftView;
-    // Retired destinations and malformed values fall back to Code; `none` is valid.
-    const WORKING_SURFACES = new Set(['code', 'knowledge', 'resources', 'skills', 'none']);
-    if (typeof layout.working !== 'string' || !WORKING_SURFACES.has(layout.working)) {
+    if (![...WORKING_SURFACES, 'none'].some((surface) => surface === layout.working)) {
       layout.working = 'code';
     }
     // The splitter position went from CSS pixels to a fraction of the band, so

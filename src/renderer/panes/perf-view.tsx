@@ -172,65 +172,67 @@ export function PerfView(props: PerfViewProps) {
         when={liveSessions().length > 0}
         fallback={<div class="empty">No terminal sessions running.</div>}
       >
-        <table class="perf-table">
-          <thead>
-            <tr>
-              <th>Tab</th>
-              <th class="num">Memory</th>
-              <th class="num">Growth</th>
-              <th>State</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={liveSessions()}>
-              {(session) => {
-                const eta = (): string | undefined => formatEta(secondsToCap(session));
-                return (
-                  <tr classList={{ throttled: session.memThrottled === true }}>
-                    {/* The id rides along because the primary label is a repo or
+        <div class="perf-table-scroll">
+          <table class="perf-table">
+            <thead>
+              <tr>
+                <th>Tab</th>
+                <th class="num">Memory</th>
+                <th class="num">Growth</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={liveSessions()}>
+                {(session) => {
+                  const eta = (): string | undefined => formatEta(secondsToCap(session));
+                  return (
+                    <tr classList={{ throttled: session.memThrottled === true }}>
+                      {/* The id rides along because the primary label is a repo or
                         cwd, and two tabs opened in one directory render
                         identically under it — which reads as a duplicated row
                         rather than as two tabs. */}
-                    <td>
-                      <div class="perf-tab-name">
-                        <span>{session.repo ?? session.cwd ?? session.id}</span>
-                        <Show when={session.repo !== undefined || session.cwd !== undefined}>
-                          <span class="perf-tab-id">{session.id}</span>
-                        </Show>
-                      </div>
-                    </td>
-                    <td class="num">
-                      <Show when={session.memBytes !== undefined} fallback="—">
-                        {formatBytes(session.memBytes!)}
-                        <Show when={session.memMaxBytes !== undefined}>
-                          <span class="perf-cap"> / {formatBytes(session.memMaxBytes!)}</span>
-                        </Show>
-                      </Show>
-                    </td>
-                    <td class="num">{formatRate(session.memGrowthBytesPerSec)}</td>
-                    <td>
-                      <Show
-                        when={session.memThrottled === true}
-                        fallback={
-                          <Show when={eta()} fallback={<span class="perf-pill">ok</span>}>
-                            {(label) => <span class="perf-pill warn">{label()}</span>}
+                      <td>
+                        <div class="perf-tab-name">
+                          <span>{session.repo ?? session.cwd ?? session.id}</span>
+                          <Show when={session.repo !== undefined || session.cwd !== undefined}>
+                            <span class="perf-tab-id">{session.id}</span>
                           </Show>
-                        }
-                      >
-                        <span
-                          class="perf-pill warn"
-                          title="The kernel is reclaiming memory against this tab (MemoryHigh). Sustained throttling is what gets a tab killed under system memory pressure."
+                        </div>
+                      </td>
+                      <td class="num">
+                        <Show when={session.memBytes !== undefined} fallback="—">
+                          {formatBytes(session.memBytes!)}
+                          <Show when={session.memMaxBytes !== undefined}>
+                            <span class="perf-cap"> / {formatBytes(session.memMaxBytes!)}</span>
+                          </Show>
+                        </Show>
+                      </td>
+                      <td class="num">{formatRate(session.memGrowthBytesPerSec)}</td>
+                      <td>
+                        <Show
+                          when={session.memThrottled === true}
+                          fallback={
+                            <Show when={eta()} fallback={<span class="perf-pill">ok</span>}>
+                              {(label) => <span class="perf-pill warn">{label()}</span>}
+                            </Show>
+                          }
                         >
-                          throttled
-                        </span>
-                      </Show>
-                    </td>
-                  </tr>
-                );
-              }}
-            </For>
-          </tbody>
-        </table>
+                          <span
+                            class="perf-pill warn"
+                            title="The kernel is reclaiming memory against this tab (MemoryHigh). Sustained throttling is what gets a tab killed under system memory pressure."
+                          >
+                            throttled
+                          </span>
+                        </Show>
+                      </td>
+                    </tr>
+                  );
+                }}
+              </For>
+            </tbody>
+          </table>
+        </div>
       </Show>
     </div>
   );
