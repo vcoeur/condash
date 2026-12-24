@@ -82,6 +82,33 @@ export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | 
   (dialog ? tabbableIn(dialog)[0] : fallback)?.focus();
 }
 
+/** How many closing dialogs still have to give the focus back: several can close
+ *  in one update. */
+let pendingFocusRestores = 0;
+
+/** Whether focus on `body` is about to be moved by a dialog that just closed. */
+export function isFocusRestorePending(): boolean {
+  return pendingFocusRestores > 0;
+}
+
+/** Hand the focus back to a closed dialog's opener, or else to the working pane. */
+async function restoreFocus(opener: HTMLElement | null): Promise<void> {
+  const focusIsLost = (): boolean => document.activeElement === document.body;
+  pendingFocusRestores += 1;
+  try {
+    // After this update: the panel is gone and its opener enabled again.
+    await Promise.resolve();
+    if (!focusIsLost()) return;
+    if (opener?.isConnected) opener.focus();
+    // A dialog closing in the same update may still have a better opener.
+    await Promise.resolve();
+    const fallback = topmostDialog() ?? document.querySelector<HTMLElement>('.pane-working');
+    if (focusIsLost() && fallback) tabbableIn(fallback)[0]?.focus();
+  } finally {
+    pendingFocusRestores -= 1;
+  }
+}
+
 /**
  * Keyboard ownership for a confirmation or a pane's dialog: it takes focus on
  * mount unless another dialog covers it, keeps Tab inside, and hands focus back
@@ -119,17 +146,7 @@ export function useDialogFocus(
     const focused = document.activeElement;
     // In another dialog counts too: the discard prompt closes along with its editor.
     if (focused !== document.body && !focused?.closest('[aria-modal="true"]')) return;
-    const focusIsLost = (): boolean => document.activeElement === document.body;
-    // After this update: the panel is gone and its opener enabled again.
-    queueMicrotask(() => {
-      if (!focusIsLost()) return;
-      if (opener?.isConnected) opener.focus();
-      // A dialog closing in the same update may still have a better opener.
-      queueMicrotask(() => {
-        const fallback = topmostDialog() ?? document.querySelector<HTMLElement>('.pane-working');
-        if (focusIsLost() && fallback) tabbableIn(fallback)[0]?.focus();
-      });
-    });
+    void restoreFocus(opener);
   });
   return () => topmostDialog() === panel();
 }
