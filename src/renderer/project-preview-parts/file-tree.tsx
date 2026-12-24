@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { ProjectFileEntry } from '@shared/types';
 import { Button, IconButton } from '../actions';
@@ -35,7 +35,7 @@ function indentStyle(depth: number): JSX.CSSProperties {
 }
 
 /**
- * The preview modal's Files widget: a collapsible tree of the project
+ * The open project's Files widget: a collapsible tree of the project
  * directory (dirs + files), with per-entry open-externally affordances and
  * inline "new file" / "new folder" creation. Top-level dirs start expanded;
  * the gitignored `local/` scratch dir renders dimmed + badged, sorted last,
@@ -67,19 +67,6 @@ export function FilesWidget(props: {
     setDraftName('');
     setDraftError(null);
   };
-
-  // The modal stays mounted across projects, so reset per-project UI state
-  // when the previewed project changes.
-  createEffect(
-    on(
-      () => props.projectPath,
-      () => {
-        setOverrides(new Map());
-        cancelDraft();
-      },
-      { defer: true },
-    ),
-  );
 
   // Memo (one build per files-refetch, not per access), reconciled against
   // the previous tree so unchanged rows keep object identity — otherwise the

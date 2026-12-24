@@ -37,9 +37,6 @@ are independent, and what is visible is remembered:
   `/knowledge`, `/pr`, `/applications`, `/visual` — once
   `condash skills install` has run, with a Conception/User segmented
   control for user-scope sources.
-
-Then, below the divider:
-
 - **Automations** — saved agent prompts you can run on demand or on a
   schedule.
 - **Logs** — the per-session terminal capture viewer. Sessions are a
@@ -48,6 +45,10 @@ Then, below the divider:
   under Settings → Terminal → Logging.
 - **Diagnostics** — live per-terminal memory, growth rate, and throttle
   state.
+
+Click a card to open the project on the right side, in front of the pane.
+Up to four projects stay open as tabs; the button before the tabs goes back
+to the pane.
 
 The **View** menu shows/selects Code, Knowledge, Resources, and Skills under **Working pane**
 idempotently rather than hiding an already active pane, and carries the **Show Terminal** toggle.

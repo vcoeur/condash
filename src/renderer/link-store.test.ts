@@ -89,6 +89,25 @@ describe('linkProject / linkedTabsOf — atomic add, never replace', () => {
   });
 });
 
+describe('latestLinkedTab', () => {
+  it('returns the tab linked last, whatever order the tabs are stored in', async () => {
+    lsMock.setItem(
+      'condash:term:links:v1',
+      JSON.stringify({
+        'slug-a': {
+          't-2': { label: 'two', linkedAt: '2026-08-23T00:00:00.000Z' },
+          't-1': { label: 'one', linkedAt: '2026-08-22T00:00:00.000Z' },
+        },
+      }),
+    );
+    const store = await freshStore();
+    expect(store.latestLinkedTab('slug-a')).toBe('t-2');
+    store.unlinkProjectFromTab('slug-a', 't-2');
+    expect(store.latestLinkedTab('slug-a')).toBe('t-1');
+    expect(store.latestLinkedTab('slug-b')).toBeNull();
+  });
+});
+
 describe('unlinkProjectFromTab / unlinkAllForTab — atomic remove', () => {
   it('unlinks exactly one relation; siblings survive', async () => {
     const store = await freshStore();

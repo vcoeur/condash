@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from 'solid-js';
+import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 
 interface MenuAnchor {
   top: number;
@@ -37,6 +37,9 @@ export interface CreateDropdownMenuOptions {
    *  which fits triggers in the left part of the viewport — e.g. the
    *  terminal strip's spawn dropdown. */
   align?: 'left' | 'right';
+  /** Whether the view that holds the trigger is on screen. The menu is portalled,
+   *  so a view that stays mounted while hidden must say when to close it. */
+  onScreen?: () => boolean;
 }
 
 /**
@@ -64,6 +67,15 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   // Set by openAt() for cursor-anchored (right-click) menus; cleared by the
   // trigger-anchored open paths so the two modes can't bleed into each other.
   let cursorPoint: { x: number; y: number } | null = null;
+
+  /** Closing removes the menu: a focus inside it goes back to the trigger. */
+  const closeMenu = (): void => {
+    if (menuEl?.contains(document.activeElement)) triggerEl?.focus();
+    setOpen(false);
+  };
+  createEffect(() => {
+    if (options.onScreen?.() === false) setOpen(false);
+  });
 
   const positionMenu = (): void => {
     // A cursor menu anchors to a zero-size rect at the click point; otherwise
@@ -125,7 +137,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     if (e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
-    setOpen(false);
+    closeMenu();
   };
 
   onMount(() => {
@@ -175,6 +187,6 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       positionMenu();
       setOpen(true);
     },
-    close: () => setOpen(false),
+    close: closeMenu,
   };
 }
