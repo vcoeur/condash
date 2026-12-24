@@ -1163,7 +1163,7 @@ body[data-dragging='project'] .row {
   flex-shrink: 0;
 }
 
-/* Verbatim step list (also the preview modal's steps — the modal imports this
+/* Verbatim step list (also the open project's steps — its view imports this
  * sheet through panes/projects). Kept as the shared vocabulary. */
 .steps-list {
   list-style: none;
@@ -1506,7 +1506,7 @@ body[data-dragging='project'] .row {
 
 /* Status pill shared by both relationship banners — text + border tinted by the
  * linked item's status via --col-status, set by the status-<x> / warn class on
- * the banner element (mirrors the preview modal's subproject pill). */
+ * the banner element (mirrors the open project's subproject pill). */
 .row .rel-status-pill {
   flex-shrink: 0;
   padding: 0 6px;

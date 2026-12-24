@@ -76,10 +76,37 @@ function tabbableIn(container: HTMLElement): HTMLElement[] {
 export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | undefined): void {
   const dialog = topmostDialog();
   if (opener && opener !== document.body && (!dialog || dialog.contains(opener))) {
-    opener.focus();
+    opener.focus({ preventScroll: true });
     if (document.activeElement === opener) return;
   }
   (dialog ? tabbableIn(dialog)[0] : fallback)?.focus();
+}
+
+/** Give a lost focus to the right side: the tab of the project on screen, else
+ *  the first control of the pane, else the lit button of the right bar, since a
+ *  pane may still be loading. */
+export function focusRightSide(): void {
+  const pane = document.querySelector<HTMLElement>('.pane-working');
+  const target =
+    document.querySelector<HTMLElement>('.project-tab.current .project-tab-open') ??
+    (pane && tabbableIn(pane)[0]) ??
+    document.querySelector<HTMLElement>('.rail [aria-pressed="true"]');
+  target?.focus();
+}
+
+/**
+ * Place the focus that a closed document or a project leaving the screen held.
+ * A focus that is still on something visible stays there.
+ *
+ * @param opener Takes it when it can; else the dialog still open, else the right side.
+ */
+export function placeLostFocus(opener: HTMLElement | null): void {
+  // A control hidden along with its view keeps the focus until the next frame.
+  const isLost = (): boolean =>
+    document.activeElement === document.body || !document.activeElement?.getClientRects().length;
+  if (!isLost()) return;
+  returnFocus(opener, undefined);
+  if (isLost()) focusRightSide();
 }
 
 /**
@@ -126,7 +153,10 @@ export function useDialogFocus(
       if (opener?.isConnected) opener.focus();
       // A dialog closing in the same update may still have a better opener.
       queueMicrotask(() => {
-        const fallback = topmostDialog() ?? document.querySelector<HTMLElement>('.pane-working');
+        const fallback =
+          topmostDialog() ??
+          document.querySelector<HTMLElement>('.pane-working') ??
+          document.querySelector<HTMLElement>('.right-side');
         if (focusIsLost() && fallback) tabbableIn(fallback)[0]?.focus();
       });
     });

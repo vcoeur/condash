@@ -18,8 +18,7 @@ export type ModalState = {
   /** Deliverables to surface as a section above the rendered body, when known. */
   deliverables?: Deliverable[];
   /** When set, render a leading "← Back to <label>" button in the modal head.
-   * Clicking it calls onClose, which the parent routes back to the originating
-   * preview via the previewBackPath plumbing. */
+   * Clicking it returns to the document or project underneath. */
   backLabel?: string;
   /** Open the modal in read-only mode — no save / edit toggle. Used by the
    * Resources pane for `.txt` viewing. */

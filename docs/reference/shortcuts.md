@@ -55,7 +55,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 
 ### The navigation buttons
 
-**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The **Settings** icon sits in the top bar between Search and the theme button. The right bar holds the working panes: **Code**, **Knowledge**, **Resources**, **Skills**, then, below a divider, **Automations**, **Logs**, and **Diagnostics**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. `Esc` closes a dialog opened from a pane, never the pane; leaving Automations with unsaved fields asks for a discard decision first.
+**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The **Settings** icon sits in the top bar between Search and the theme button. The right bar holds the working panes: **Code**, **Knowledge**, **Resources**, **Skills**, **Automations**, **Logs**, and **Diagnostics**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. `Esc` closes a dialog opened from a pane, never the pane or an open project; leaving Automations with unsaved fields asks for a discard decision first.
 
 ## Dashboard global
 

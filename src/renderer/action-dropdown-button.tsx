@@ -31,13 +31,15 @@ interface ActionDropdownButtonProps {
   class?: string;
   /** Icon rendered left of the default-label in the menu. */
   defaultIcon?: JSX.Element;
+  /** False while the view that holds the button is hidden. Defaults to true. */
+  onScreen?: boolean;
 }
 
 /** Single-button dropdown trigger. The whole trigger opens the menu — there
  *  is no separate "primary" hit zone. Row 1 of the menu is the built-in
  *  default action; rows 2+ are user-configured items. */
 export function ActionDropdownButton(props: ActionDropdownButtonProps): JSX.Element {
-  const menu = createDropdownMenu({ align: 'right' });
+  const menu = createDropdownMenu({ align: 'right', onScreen: () => props.onScreen ?? true });
 
   return (
     <>

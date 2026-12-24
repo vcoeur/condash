@@ -69,18 +69,13 @@ test('the three button groups toggle independently and preserve hidden layouts o
   const booted = await bootApp({ prepare: seedNavigationFixture });
   try {
     let { window, app } = booted;
-    await expect(window.locator('.rail-divider')).toHaveCount(1);
     expect(
       await window
         .locator('.rail')
         .evaluate((rail) =>
-          Array.from(rail.children).map((child) =>
-            child.classList.contains('rail-divider')
-              ? 'separator'
-              : child.getAttribute('title')?.split(' (')[0],
-          ),
+          Array.from(rail.children).map((child) => child.getAttribute('title')?.split(' (')[0]),
         ),
-    ).toEqual([...CONTENT_LABELS, 'separator', ...ACTIVITY_LABELS]);
+    ).toEqual(BAR_LABELS);
     await navButton(window, 'Projects').click();
     await expect(navButton(window, 'Projects')).toHaveAttribute('aria-pressed', 'false');
     for (const label of ['Code', 'Knowledge', 'Resources', 'Skills']) {
@@ -90,7 +85,7 @@ test('the three button groups toggle independently and preserve hidden layouts o
       await expect(navButton(window, label)).toHaveAttribute('aria-pressed', 'true');
       await expect(navButton(window, 'Projects')).toHaveAttribute('aria-pressed', 'false');
       const band = await window.locator('.top-band').boundingBox();
-      const workingPane = await window.locator('.pane-working').boundingBox();
+      const workingPane = await window.locator('.right-side').boundingBox();
       expect(workingPane?.width).toBe(band?.width);
       await navButton(window, label).click();
       await expect(navButton(window, label)).toHaveAttribute('aria-pressed', 'false');
@@ -284,12 +279,12 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     const sampleCard = afterDiagnostics.window.locator('.row .title-text').first();
     await expect(sampleCard).toBeVisible({ timeout: 15_000 });
     await sampleCard.click();
-    await expect(afterDiagnostics.window.locator('.modal.project-preview')).toBeVisible();
-    await expect(
-      afterDiagnostics.window.locator('.modal.project-preview .deliverable-row'),
-    ).toHaveCount(1);
+    await expect(afterDiagnostics.window.locator('.project-preview')).toBeVisible();
+    await expect(afterDiagnostics.window.locator('.project-preview .deliverable-row')).toHaveCount(
+      1,
+    );
     await afterDiagnostics.window
-      .locator('.modal.project-preview .deliverable-row .deliverable-button')
+      .locator('.project-preview .deliverable-row .deliverable-button')
       .first()
       .click();
     await expect(afterDiagnostics.window.getByText('Fixture knowledge')).toBeVisible();
@@ -399,9 +394,9 @@ test('each button sits next to what it opens and stays put when clicked', async 
         tops.push((await boxOf(navButton(window, label))).y);
       }
       expect(tops).toEqual([...tops].sort((left, right) => left - right));
-      const divider = await boxOf(window.locator('.rail-divider'));
-      expect(divider.y).toBeGreaterThan(tops[3]);
-      expect(divider.y).toBeLessThan(tops[4]);
+      // One group: the same step between every two buttons.
+      const steps = tops.slice(1).map((top, index) => top - tops[index]);
+      expect(new Set(steps).size).toBe(1);
     }
 
     for (const label of TOGGLE_LABELS) {
@@ -718,30 +713,6 @@ test('the Terminal button stays reachable with many tabs, a split, a closed pane
     await button.click();
     await expect(pane).toHaveClass(/closed/);
     await expectHittable(button);
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('an open project masks the terminal, and the Terminal button ends the mask', async () => {
-  const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
-  const { window } = booted;
-  try {
-    const button = navButton(window, 'Terminal');
-    const pane = window.locator('.terminal-pane');
-    const savedTerminal = (): Promise<boolean> =>
-      window.evaluate(async () => (await window.condash.getLayout()).terminal);
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
-    await window.locator('.row .title-text').first().click();
-    await expect(window.locator('.modal.project-preview')).toBeVisible();
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
-    await expect(pane).toHaveClass(/closed/);
-    expect(await savedTerminal()).toBe(true);
-    await button.click();
-    await expect(pane).not.toHaveClass(/closed/);
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
-    await expect(window.locator('.modal.project-preview')).toBeVisible();
-    expect(await savedTerminal()).toBe(true);
   } finally {
     await booted.cleanup();
   }

@@ -1,7 +1,31 @@
-// Pure tree-building logic for the project preview's Files widget.
+// Pure logic of the project view: its header facts and the Files widget's tree.
 // Dependency-free (types only) so it unit-tests without a DOM or Electron.
 
-import type { ProjectFileEntry, ProjectFileKind } from '@shared/types';
+import type { ProjectFileEntry, ProjectFileKind, StepCounts } from '@shared/types';
+
+/** From this many steps the progress bar is one plain bar, not segments. */
+const PLAIN_BAR_FROM = 20;
+
+/** What the progress bar and the Steps count show. Dropped steps count as done. */
+export function stepProgress(counts: StepCounts): {
+  resolved: number;
+  total: number;
+  segmented: boolean;
+} {
+  const resolved = counts.done + counts.dropped;
+  const total = resolved + counts.todo + counts.doing + counts.blocked;
+  return { resolved, total, segmented: total < PLAIN_BAR_FROM };
+}
+
+/** The day a dated slug starts with, short: the year only when it is not this one. */
+export function projectDay(slug: string, today: Date = new Date()): string {
+  const [year, month, day] = slug.slice(0, 10).split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: year === today.getFullYear() ? undefined : 'numeric',
+  });
+}
 
 /** Conception convention: `local/` is gitignored scratch. Rendered dimmed,
  * badged, sorted last among top-level dirs, and collapsed by default. */
@@ -62,6 +86,11 @@ function sortTree(nodes: FileTreeNode[], depth: number): void {
 function parentPath(childAbsPath: string): string {
   const idx = childAbsPath.lastIndexOf('/');
   return idx > 0 ? childAbsPath.slice(0, idx) : childAbsPath;
+}
+
+/** The files the Files list shows: all but the project's own README.md. */
+export function listedFiles(entries: readonly ProjectFileEntry[]): ProjectFileEntry[] {
+  return entries.filter((entry) => entry.kind === 'file' && entry.relPath !== 'README.md');
 }
 
 /**

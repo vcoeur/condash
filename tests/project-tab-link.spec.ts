@@ -140,14 +140,14 @@ test('the Linked tabs fold is collapsed by default, expands on click, and persis
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(sampleCard(win).locator('.link-row')).toHaveCount(1);
     await win.waitForTimeout(300);
-    await expect(win.locator('.modal.project-preview')).toHaveCount(0);
+    await expect(win.locator('.project-preview')).toHaveCount(0);
 
     // The row's dead area (the label/glyph, not the focus/unlink buttons) is
     // excluded too: clicking it must not open the card's preview, nor would
     // a press there start a card drag.
     await sampleCard(win).locator('.link-row-label').click();
     await win.waitForTimeout(300);
-    await expect(win.locator('.modal.project-preview')).toHaveCount(0);
+    await expect(win.locator('.project-preview')).toHaveCount(0);
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     // The expanded state is persisted in the same localStorage collapse map
@@ -217,6 +217,28 @@ test('many-to-many — one project links two tabs; both rows survive, decoration
     // Focus the first linked tab again → strong state returns.
     await win.locator(`[data-sid="${a}"]`).click();
     await expect(card).toHaveClass(/linked-active/);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the open project’s Terminal button goes to the tab linked last', async () => {
+  const booted = await bootApp();
+  try {
+    const win = booted.window;
+    await sampleCard(win).click();
+    const view = win.locator('.project-preview');
+    await expect(view.getByRole('button', { name: 'Work on', exact: true })).toBeVisible();
+
+    await spawnTab(win, 'printf "A\n"; sleep 30');
+    await sampleCard(win).locator('.link-button').click();
+    const last = await spawnTab(win, 'printf "B\n"; sleep 30');
+    await sampleCard(win).locator('.link-button').click();
+    const other = await spawnTab(win, 'printf "C\n"; sleep 30');
+    await expect(win.locator(`[data-sid="${other}"]`)).toHaveClass(/active/);
+
+    await view.getByRole('button', { name: 'Terminal', exact: true }).click();
+    await expect(win.locator(`[data-sid="${last}"]`)).toHaveClass(/active/);
   } finally {
     await booted.cleanup();
   }

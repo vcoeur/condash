@@ -301,7 +301,7 @@ test('settings modal: the UI-font sizes scale each surface from its own default 
     const drifted = await win.evaluate(() => {
       const surfaces: Array<[category: string, html: string]> = [
         ['card-title', '<div class="row"><h3 class="title" data-probe></h3></div>'],
-        ['card-title', '<div class="project-preview"><b class="modal-title" data-probe></b></div>'],
+        ['card-title', '<h2 class="project-title" data-probe></h2>'],
         ['card-title', '<h3 class="knowledge-card-title" data-probe></h3>'],
         ['card-title', '<span class="tasks-row-name" data-probe></span>'],
         ['heading', '<h2 class="about-app-name" data-probe></h2>'],
