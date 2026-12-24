@@ -124,7 +124,7 @@ Once the PR is open and `gh` can see it, an **Open PR #N** badge appears on the 
 
 The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the item modal's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
 
-The item moves from the `NOW` section to `REVIEW`. The Projects pane is one scrolling stack of sections in the fixed order `now`, `review`, `later`, `backlog`, `done`, plus a trailing `?` for any item whose status isn't one of those five. The screenshot below shows the five canonical sections; the `?` section only appears once some item carries an unrecognised status, and is pictured in [Status values](../reference/readme-format.md#status).
+The item moves from the `NOW` section to `REVIEW`. The Projects pane is one scrolling stack of sections in the fixed order `now`, `review`, `later`, `backlog`, `done`, plus a trailing `?` for any item whose status isn't one of those five. The `?` section only appears once some item carries an unrecognised status. The demo tree in the screenshot below has one such item; see [Status values](../reference/readme-format.md#status).
 
 ![Projects pane with the NOW, REVIEW, LATER, BACKLOG and DONE sections stacked in that order, Code alongside](../assets/screenshots/dashboard-overview-light.png#only-light)
 ![Projects pane with the NOW, REVIEW, LATER, BACKLOG and DONE sections stacked in that order, Code alongside](../assets/screenshots/dashboard-overview-dark.png#only-dark)
@@ -143,10 +143,10 @@ Both need a harness with the skills installed: the five skills ship inside conda
 
 The PR lands the next day. Open the item, finish the last step, change status from `review` to `done`.
 
-`DONE` is collapsed by default — expand it and the item is there. Anything closed in the last seven days sits in a "recent" band at the top; everything older is filed under a collapsible subgroup per close-month.
+`DONE` is collapsed by default — expand it and the item is there. Cards run newest first by the date in their directory name, and each carries its close month as a small label at the right end.
 
-![The DONE section expanded, showing a 2026-03 subgroup with two closed items](../assets/screenshots/projects-done-light.png#only-light)
-![The DONE section expanded, showing a 2026-03 subgroup with two closed items](../assets/screenshots/projects-done-dark.png#only-dark)
+![The DONE section expanded, showing two closed items, each labelled with its close month, 2026-03](../assets/screenshots/projects-done-light.png#only-light)
+![The DONE section expanded, showing two closed items, each labelled with its close month, 2026-03](../assets/screenshots/projects-done-dark.png#only-dark)
 
 ## 8. Find it again later
 

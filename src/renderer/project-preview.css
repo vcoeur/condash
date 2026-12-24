@@ -5,27 +5,15 @@
   min-height: 0;
 }
 
-/* Project preview modal title matches the project card title: the same face
- * and bold weight so the two titles read as one family. It therefore follows
- * the Card & list titles category (`--ui-font-card-title`), not the heading
- * category — unset, the editorial serif base applies. */
+/* Matches the project card title, so it follows the Card & list titles font
+ * category, not the headings one. */
 .project-preview .modal-title {
-  font-family: var(--ui-font-card-title, var(--font-serif-base));
-  font-weight: 700;
+  font-family: var(--ui-font-card-title, var(--font-sans-base));
+  font-weight: 600;
   font-size: var(--text-xl);
   max-width: none;
   line-height: 1.25;
   color: var(--text);
-  -webkit-text-stroke: 0.45px currentColor;
-  text-shadow: 0 0 0.6px currentColor;
-  -webkit-font-smoothing: auto;
-}
-
-/* Drop the thin-serif faux-weight when a non-default card-title face is active,
- * matching `.row .title` on the Projects pane. */
-:root[data-ui-font-card-title] .project-preview .modal-title {
-  -webkit-text-stroke: 0;
-  text-shadow: none;
 }
 
 .project-preview .modal-head {
@@ -163,11 +151,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.preview-section > p {
+.preview-section[data-section='goal'] > p {
   margin: 0;
   max-width: var(--reading-width);
-  color: var(--text-body);
-  font-size: var(--text-sm);
+  color: var(--text);
+  font-size: var(--text-md);
   line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;

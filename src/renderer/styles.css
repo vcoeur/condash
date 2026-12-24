@@ -28,7 +28,7 @@
 }
 
 /* Vendored variable serif — Cormorant (upright, weight 300–700). This is the
-   editorial display face (--font-display): pane headers, card + modal titles,
+   editorial display face (--font-display): pane headers, modal titles,
    the command-palette headline. Body / UI stays Figtree; the serif is what
    gives condash its crafted-workspace identity (bold redesign, 2026-07). Same
    woff2 the docs site ships (docs/assets/fonts/cormorant-latin.woff2), copied
@@ -67,12 +67,18 @@
   --bg-subtle: #f2f0ea;
   --bg-tertiary: var(--bg-subtle);
   --bg-hover: #ebe8e0;
+  /* Project cards: their own surface, on a ground set apart from it. */
+  --bg-card-ground: #f2f0ea;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f8f4ea;
   --text: #201d19;
   --text-primary: var(--text);
   --text-body: #45413a;
   --text-muted: #6d685e;
   /* De-emphasised 11px meta only — it gates at 3:1, not AA text. */
   --text-faint: #8b8578;
+  /* The same step, holding 3:1 on the project-card surface. */
+  --text-faint-on-card: #8b8578;
   --border: #e6e3da;
   --border-strong: #d2cec2;
   --accent: #7d6134;
@@ -101,6 +107,8 @@
   --col-later: #4a7cb8;
   --col-backlog: #6e7a86;
   --col-done: #7a756b;
+  /* The same status as pill text on a project card, holding 3:1 there. */
+  --col-done-on-card: var(--col-done);
   --col-unknown: #b06a5e;
 
   /* Code-pane semantic accents — separate from the status gradient so a
@@ -194,7 +202,7 @@
   --shadow-menu: 0 8px 24px rgba(32, 29, 25, 0.12), 0 2px 6px rgba(32, 29, 25, 0.08);
 
   /* Two families: Figtree for body/UI, Cormorant (upright serif) for display.
-   * --font-display is the editorial face — pane headers, card + modal titles,
+   * --font-display is the editorial face — pane headers, modal titles,
    * the command-palette headline. The bold redesign (2026-07) reintroduces a
    * serif display split: the sans stays for dense UI, the serif does the
    * crafted-identity work. Georgia/Times are the local-fallback serifs. */
@@ -274,10 +282,14 @@
   --dark-bg-elevated: #1d1c19;
   --dark-bg-subtle: #211f1c;
   --dark-bg-hover: #262421;
+  --dark-bg-card-ground: #161514;
+  --dark-bg-card: #282521;
+  --dark-bg-card-hover: #322f2a;
   --dark-text: #edeae3;
   --dark-text-body: #c8c2b7;
   --dark-text-muted: #a19a8e;
   --dark-text-faint: #736c61;
+  --dark-text-faint-on-card: #857d71;
   /* Solid warm greys — no alpha hairlines (see the block comment). */
   --dark-border: #2c2a26;
   --dark-border-strong: #403c35;
@@ -300,6 +312,7 @@
   --dark-col-later: #7aa2cf;
   --dark-col-backlog: #8a94a0;
   --dark-col-done: #7c766c;
+  --dark-col-done-on-card: #8b8579;
   --dark-warn: #d98070;
   --dark-success: #58a06a;
   --dark-col-unknown: #d6857c;
@@ -328,10 +341,14 @@
     --bg-elevated: var(--dark-bg-elevated);
     --bg-subtle: var(--dark-bg-subtle);
     --bg-hover: var(--dark-bg-hover);
+    --bg-card-ground: var(--dark-bg-card-ground);
+    --bg-card: var(--dark-bg-card);
+    --bg-card-hover: var(--dark-bg-card-hover);
     --text: var(--dark-text);
     --text-body: var(--dark-text-body);
     --text-muted: var(--dark-text-muted);
     --text-faint: var(--dark-text-faint);
+    --text-faint-on-card: var(--dark-text-faint-on-card);
     --border: var(--dark-border);
     --border-strong: var(--dark-border-strong);
     --accent: var(--dark-accent);
@@ -347,6 +364,7 @@
     --col-later: var(--dark-col-later);
     --col-backlog: var(--dark-col-backlog);
     --col-done: var(--dark-col-done);
+    --col-done-on-card: var(--dark-col-done-on-card);
     --warn: var(--dark-warn);
     --success: var(--dark-success);
     --col-unknown: var(--dark-col-unknown);
@@ -367,10 +385,14 @@
   --bg-elevated: var(--dark-bg-elevated);
   --bg-subtle: var(--dark-bg-subtle);
   --bg-hover: var(--dark-bg-hover);
+  --bg-card-ground: var(--dark-bg-card-ground);
+  --bg-card: var(--dark-bg-card);
+  --bg-card-hover: var(--dark-bg-card-hover);
   --text: var(--dark-text);
   --text-body: var(--dark-text-body);
   --text-muted: var(--dark-text-muted);
   --text-faint: var(--dark-text-faint);
+  --text-faint-on-card: var(--dark-text-faint-on-card);
   --border: var(--dark-border);
   --border-strong: var(--dark-border-strong);
   --accent: var(--dark-accent);
@@ -386,6 +408,7 @@
   --col-later: var(--dark-col-later);
   --col-backlog: var(--dark-col-backlog);
   --col-done: var(--dark-col-done);
+  --col-done-on-card: var(--dark-col-done-on-card);
   --warn: var(--dark-warn);
   --success: var(--dark-success);
   --col-unknown: var(--dark-col-unknown);
