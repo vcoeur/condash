@@ -25,11 +25,13 @@ test('Copy link uses local conception branch, real clipboard, failure toast and 
     const gate = await holdFirstCalls(booted.app, 'getProjectForgeLink', 1);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator('.row .title-text').first().click();
-    const preview = page.locator('.modal.project-preview');
-    const copy = preview.getByRole('button', { name: 'Copy link', exact: true });
+    const preview = page.locator('.project-preview:visible');
+    const copy = page.getByRole('menuitem', { name: 'Copy link', exact: true });
+    const more = preview.getByRole('button', { name: 'More', exact: true });
     await expect(preview).toBeVisible();
     await expect.poll(() => gate.count()).toBe(1);
-    await expect(copy).toHaveCount(0);
+    await more.click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Open directory', 'README.md']);
     await page.screenshot({ path: testInfo.outputPath('copy-link-before.png') });
     await gate.releaseWithOriginal(0);
     await expect(copy).toBeVisible();
@@ -48,9 +50,10 @@ test('Copy link uses local conception branch, real clipboard, failure toast and 
         value: () => Promise.reject(new Error('fixture denied')),
       });
     });
+    await more.click();
     await copy.click();
     await expect(page.getByText('Copy failed: fixture denied', { exact: true })).toBeVisible();
-    await preview.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.project-tab-close').click();
     execFileSync('git', [
       '-C',
       booted.conceptionDir,
@@ -70,14 +73,15 @@ test('Copy link uses local conception branch, real clipboard, failure toast and 
         }),
       )
       .toBeNull();
-    await expect(copy).toHaveCount(0);
+    await more.click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Open directory', 'README.md']);
     await gate.uninstall();
   } finally {
     await booted.cleanup();
   }
 });
 
-test('late link replies cannot reclaim a different preview or conception', async () => {
+test('late link replies cannot reclaim a different project or conception', async () => {
   const second = await mkdtemp(join(tmpdir(), 'condash-forge-second-'));
   const secondItem = join(second, 'projects', '2026-10', '2026-10-26-second');
   await mkdir(secondItem, { recursive: true });
@@ -108,14 +112,16 @@ test('late link replies cannot reclaim a different preview or conception', async
   });
   try {
     const page = booted.window;
-    const preview = page.locator('.modal.project-preview');
-    const copy = preview.getByRole('button', { name: 'Copy link', exact: true });
+    const preview = page.locator('.project-preview:visible');
+    const copy = page.getByRole('menuitem', { name: 'Copy link', exact: true });
+    const more = preview.getByRole('button', { name: 'More', exact: true });
     const gate = await holdFirstCalls(booted.app, 'getProjectForgeLink', 2);
     await page.locator('.row .title-text', { hasText: 'Sample project' }).click();
     await expect.poll(() => gate.count()).toBe(1);
-    await preview.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.project-tab-close').click();
     await page.locator('.row .title-text', { hasText: 'Other item' }).click();
     await expect.poll(() => gate.count()).toBe(2);
+    await more.click();
     await gate.releaseWithOriginal(0);
     await expect(copy).toHaveCount(0);
     await gate.releaseWithOriginal(0);
@@ -125,7 +131,7 @@ test('late link replies cannot reclaim a different preview or conception', async
       'https://github.com/owner/conception/tree/conception%2Ftopic/projects/2026-10/2026-10-26-other',
     );
     await gate.uninstall();
-    await preview.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.project-tab-close').click();
     const transitionGate = await holdFirstCalls(booted.app, 'getProjectForgeLink', 1);
     await page.locator('.row .title-text', { hasText: 'Sample project' }).click();
     await expect.poll(() => transitionGate.count()).toBe(1);
@@ -137,6 +143,7 @@ test('late link replies cannot reclaim a different preview or conception', async
     ).toBeVisible();
     await page.locator('.row .title-text', { hasText: 'Second conception item' }).click();
     await expect(preview).toBeVisible();
+    await more.click();
     await transitionGate.releaseWithOriginal(0);
     await expect(copy).toHaveCount(0);
     await transitionGate.uninstall();

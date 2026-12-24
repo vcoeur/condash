@@ -316,6 +316,10 @@ for (const rejectBeforeRead of [false, true]) {
         }, path);
         await expect(booted.window.locator('.status-bar-path')).toHaveText(path);
       }
+      // The switch closed the project: open it again, and count its own read.
+      const readsBeforeOpening = await reads.count();
+      await openPreview(booted);
+      await expect.poll(reads.count).toBe(readsBeforeOpening + 1);
       await expect(step).toHaveClass(/step-marker-todo/);
       const before = await reads.count();
       if (rejectBeforeRead) await releaseFailure(booted, 0);

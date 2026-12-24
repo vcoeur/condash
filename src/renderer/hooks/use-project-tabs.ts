@@ -1,0 +1,121 @@
+import { createEffect, createMemo, createSignal, on } from 'solid-js';
+import type { Project } from '@shared/types';
+
+/** Open projects at once; one more replaces the one seen longest ago. */
+export const MAX_PROJECT_TABS = 4;
+
+/** The open project tabs. A project is identified by its README path. */
+export interface ProjectTabsState {
+  /** In the order their tabs show, which never changes while they are open. */
+  open: readonly string[];
+  /** The project on screen, or null while the pane is. */
+  shown: string | null;
+  /** The open projects again, the most recently seen last. */
+  seen: readonly string[];
+}
+
+export const NO_PROJECT_TABS: ProjectTabsState = { open: [], shown: null, seen: [] };
+
+/**
+ * Show a project, in a new tab at the end when it has none.
+ *
+ * @param state Current tabs.
+ * @param path README path of the project.
+ * @returns The tabs with the project on screen, at most {@link MAX_PROJECT_TABS}.
+ */
+export function openTab(state: ProjectTabsState, path: string): ProjectTabsState {
+  const seen = [...state.seen.filter((other) => other !== path), path];
+  if (state.open.includes(path)) return { ...state, shown: path, seen };
+  const open = [...state.open, path];
+  if (open.length <= MAX_PROJECT_TABS) return { open, shown: path, seen };
+  const [oldest, ...recent] = seen;
+  return { open: open.filter((other) => other !== oldest), shown: path, seen: recent };
+}
+
+/**
+ * Close a tab. When its project is on screen, the one seen before it takes its
+ * place, or the pane when it was the last.
+ */
+export function closeTab(state: ProjectTabsState, path: string): ProjectTabsState {
+  if (!state.open.includes(path)) return state;
+  const seen = state.seen.filter((other) => other !== path);
+  return {
+    open: state.open.filter((other) => other !== path),
+    shown: state.shown === path ? (seen.at(-1) ?? null) : state.shown,
+    seen,
+  };
+}
+
+/** Show the pane; the tabs stay open. */
+export function showPane(state: ProjectTabsState): ProjectTabsState {
+  return state.shown === null ? state : { ...state, shown: null };
+}
+
+/**
+ * Close the tabs of projects that left the list.
+ *
+ * @param state Current tabs.
+ * @param listed Every path the list has held: a project just created is not in
+ *   it yet, and keeps its tab.
+ * @param present The paths the list holds now.
+ */
+export function pruneTabs(
+  state: ProjectTabsState,
+  listed: ReadonlySet<string>,
+  present: ReadonlySet<string>,
+): ProjectTabsState {
+  return state.open
+    .filter((path) => listed.has(path) && !present.has(path))
+    .reduce(closeTab, state);
+}
+
+export interface UseProjectTabsDeps {
+  projects: () => readonly Project[];
+  conceptionPath: () => string | null;
+}
+
+export interface UseProjectTabs {
+  open: () => readonly string[];
+  shown: () => string | null;
+  /** The project a click on the back button left, or the one on screen. */
+  lastSeen: () => string | null;
+  /** The open projects, the most recently seen last. A new list each time one
+   *  is opened, even the one already on screen. */
+  seen: () => readonly string[];
+  /** New steps being typed, by README path. Kept here so that the text is back
+   *  with its project after a fifth one took its tab; closing the tab drops it. */
+  stepDrafts: Map<string, string>;
+  openTab: (path: string) => void;
+  closeTab: (path: string) => void;
+  showPane: () => void;
+}
+
+/** The project tabs of the right side. In memory only: a restart opens on the
+ *  pane, and a conception change closes them all. */
+export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
+  const [tabs, setTabs] = createSignal(NO_PROJECT_TABS);
+  const listed = new Set<string>();
+  const stepDrafts = new Map<string, string>();
+
+  createEffect(on(deps.conceptionPath, () => setTabs(NO_PROJECT_TABS), { defer: true }));
+  createEffect(() => {
+    const present = new Set(deps.projects().map((project) => project.path));
+    for (const path of present) listed.add(path);
+    setTabs((state) => pruneTabs(state, listed, present));
+  });
+
+  return {
+    // Memos: a tab switch must not re-run what depends on the open list only.
+    open: createMemo(() => tabs().open),
+    shown: createMemo(() => tabs().shown),
+    lastSeen: createMemo(() => tabs().seen.at(-1) ?? null),
+    seen: createMemo(() => tabs().seen),
+    stepDrafts,
+    openTab: (path) => setTabs((state) => openTab(state, path)),
+    closeTab: (path) => {
+      stepDrafts.delete(path);
+      setTabs((state) => closeTab(state, path));
+    },
+    showPane: () => setTabs(showPane),
+  };
+}

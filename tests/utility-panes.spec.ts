@@ -163,7 +163,7 @@ test('every right-bar button shows its pane next to Projects and hides it again'
       await expect(window.locator('.pane-projects')).toBeVisible();
       await expect(window.locator('.top-band-splitter')).toBeVisible();
       await expect(window.locator('.terminal-pane')).not.toHaveClass(/closed/);
-      const pane = (await window.locator('.pane-working').boundingBox())!;
+      const pane = (await window.locator('.right-side').boundingBox())!;
       expect(pane.height).toBe(band.height);
       expect(pane.x + pane.width).toBe(band.x + band.width);
       // Escape belongs to dialogs: a pane stays, as Code does.
@@ -208,6 +208,8 @@ test('unsaved automation edits survive every way out of the pane until discarded
       'another button': () => activate(window, 'Logs'),
       'the View menu': () => sendMenu(app, 'show-knowledge'),
       'a log found by search': openLogFromSearch,
+      'a project card': () =>
+        window.locator('article.row').evaluate((card: HTMLElement) => card.click()),
       quitting: () => sendMenu(app, 'request-quit'),
     };
     for (const [departure, leave] of Object.entries(departures)) {
@@ -481,7 +483,7 @@ test('the panes stay whole at the smallest working-pane width', async () => {
       await expect(window.locator(content).first()).toBeVisible();
       if (label === 'Logs') await window.locator('.logs-month-header').click();
       const pane = window.locator('.pane-working');
-      expect((await pane.boundingBox())!.width).toBe(200);
+      expect((await window.locator('.right-side').boundingBox())!.width).toBe(200);
       await window.screenshot({
         path: `tests/screenshots-out/utility-panes/narrow-${label.toLowerCase()}.png`,
       });

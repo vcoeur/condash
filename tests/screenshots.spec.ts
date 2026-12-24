@@ -1030,11 +1030,10 @@ async function captureForTheme(theme: Theme): Promise<void> {
     }
     await parkPointer(page);
     await requireContent(page, 'item-document-with-pdf', {
-      root: '.project-preview',
+      root: '.project-preview:visible',
       text: 'Deliverables',
     });
     await shoot(page, theme, 'item-document-with-pdf');
-    await page.keyboard.press('Escape');
     await settle(page);
 
     // 12b. plan-document — the MDX viewer, opened from the plan deliverable of
@@ -1043,7 +1042,10 @@ async function captureForTheme(theme: Theme): Promise<void> {
       .locator('.row', { hasText: /fuzzy.search/i })
       .first()
       .click();
-    await page.locator('.deliverable-button', { hasText: 'Trigram index plan' }).first().click();
+    await page
+      .locator('.deliverable-button:visible', { hasText: 'Trigram index plan' })
+      .first()
+      .click();
     await settle(page, 800);
     await parkPointer(page);
     await requireContent(page, 'plan-document', {
@@ -1054,8 +1056,8 @@ async function captureForTheme(theme: Theme): Promise<void> {
     await shoot(page, theme, 'plan-document');
     await page.keyboard.press('Escape');
     await page.locator('.mdx-modal').waitFor({ state: 'detached' });
-    await page.keyboard.press('Escape');
-    await page.locator('.project-preview').waitFor({ state: 'detached' });
+    await page.locator('.right-side-home').click();
+    await page.locator('.pane-project:visible').waitFor({ state: 'detached' });
     await settle(page);
 
     // 13. status-unknown-badge — the demo fixture's `2026-04-18-typo-status-demo`
