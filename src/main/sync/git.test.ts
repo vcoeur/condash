@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exec } from '../exec';
 import {
   assertRecoveryAttributeProof,
@@ -231,6 +231,89 @@ describe('fetch-first git helpers (real git)', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toMatch(/merge|overwrit/i);
+  });
+});
+
+describe('commitPaths with a held index.lock (real git)', () => {
+  let repo: string;
+  let lockPath: string;
+  let delays: number[];
+  let onDelay: () => Promise<void>;
+
+  beforeEach(async () => {
+    repo = await fs.mkdtemp(join(tmpdir(), 'condash-index-lock-'));
+    lockPath = join(repo, '.git/index.lock');
+    await git(repo, 'init', '-q', '-b', 'main');
+    await setIdentity(repo);
+    await commitFile(repo, 'note.md', 'one\n', 'first');
+    await fs.writeFile(join(repo, 'note.md'), 'two\n');
+
+    delays = [];
+    onDelay = async () => {};
+    // Record each retry delay and skip the wait.
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((resume: () => void, ms: number) => {
+      delays.push(ms);
+      void onDelay().then(resume);
+    }) as unknown as typeof setTimeout);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await fs.rm(repo, { recursive: true, force: true });
+  });
+
+  it('commits once the lock is released', async () => {
+    await fs.writeFile(lockPath, '');
+    onDelay = async () => {
+      if (delays.length === 2) await fs.rm(lockPath);
+    };
+    const sha = await commitPaths(repo, ['note.md'], 'second');
+    expect(sha).toBe((await git(repo, 'rev-parse', 'HEAD')).trim());
+    expect(await git(repo, 'show', 'HEAD:note.md')).toBe('two\n');
+    expect(delays).toHaveLength(2);
+  });
+
+  it('retries the commit step as well as the add', async () => {
+    // Git's lock message from a first-run-only hook: the add has already passed.
+    const hook = join(repo, '.git/hooks/pre-commit');
+    await fs.mkdir(dirname(hook), { recursive: true });
+    await fs.writeFile(
+      hook,
+      `#!/bin/sh\n[ -e .git/hook-ran ] && exit 0\ntouch .git/hook-ran\necho "fatal: Unable to create '.git/index.lock': File exists." >&2\nexit 1\n`,
+    );
+    await fs.chmod(hook, 0o755);
+    expect(await commitPaths(repo, ['note.md'], 'second')).not.toBeNull();
+    expect(delays).toHaveLength(1);
+  });
+
+  it('throws the git error after about two seconds and leaves the lock in place', async () => {
+    await fs.writeFile(lockPath, 'owner');
+    await expect(commitPaths(repo, ['note.md'], 'second')).rejects.toMatchObject({
+      stderr: expect.stringMatching(/index\.lock': File exists/),
+    });
+    expect(delays.reduce((total, ms) => total + ms, 0)).toBe(2_000);
+    expect(await fs.readFile(lockPath, 'utf8')).toBe('owner');
+  });
+
+  it('does not retry any other git error', async () => {
+    await expect(commitPaths(repo, ['missing.md'], 'second')).rejects.toThrow(/did not match/);
+    expect(delays).toEqual([]);
+  });
+
+  it('does not retry when recovery checkpoints are passed', async () => {
+    await fs.writeFile(lockPath, '');
+    const beforeAdd = vi.fn(async () => {});
+    const checkpoint = async () => {};
+    await expect(
+      commitPaths(repo, ['note.md'], 'second', {
+        beforeAdd,
+        afterAdd: checkpoint,
+        beforeCommit: checkpoint,
+        afterCommit: checkpoint,
+      }),
+    ).rejects.toThrow(/index\.lock/);
+    expect(beforeAdd).toHaveBeenCalledTimes(1);
+    expect(delays).toEqual([]);
   });
 });
 
