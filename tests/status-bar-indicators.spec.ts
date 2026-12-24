@@ -71,6 +71,29 @@ test('blocked episode remains visible during idle and disabled scheduling', asyn
   }
 });
 
+test('a failed sweep shows its error in the sync pill tooltip', async () => {
+  const booted = await bootApp();
+  try {
+    await booted.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('auto-sync-status', {
+        phase: 'error',
+        enabled: true,
+        intervalMinutes: 10,
+        lastRunAt: 1_700_000_000_000,
+        nextRunAt: null,
+        lastResult: null,
+        lastError: 'index.lock: File exists',
+        blockedEpisode: null,
+      });
+    });
+    const pill = booted.window.locator('.status-bar .status-pill').first();
+    await expect(pill).toHaveText('Sync failed');
+    await expect(pill).toHaveAttribute('title', /^Last sync failed: index\.lock: File exists — /);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a prior conception\u2019s held snapshot replies never paint after a conception switch', async ({}, testInfo) => {
   const booted = await bootApp();
   try {
