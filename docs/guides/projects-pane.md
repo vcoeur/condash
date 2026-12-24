@@ -9,7 +9,7 @@ description: Your items grouped by status — the section stack, the three ways 
 
 **When to read this.** You want the day-to-day operations of the primary pane — how items are grouped, how to change a status, how the create modal works — gathered in one place.
 
-The Projects pane is the left-hand band that renders every item in your conception (`projects/**/*/README.md`), one card per item, grouped by status. The **Projects** button at the start of the top bar toggles only this band. The right working slot independently switches among Code, Knowledge, Resources, Skills, Automations, Logs, and Diagnostics, from the right bar, with an active click hiding it; the **Terminal** button at the start of the terminal strip independently toggles the bottom band. Visibility persists across restarts. The former aggregate Deliverables pane is retired; item-level deliverables remain in project previews.
+The Projects pane is the left-hand band that renders every item in your conception (`projects/**/*/README.md`), one card per item, grouped by status. The **Projects** button at the start of the top bar toggles only this band. The right working slot independently switches among Code, Knowledge, Resources, Skills, Automations, Logs, and Diagnostics, from the right bar, with an active click hiding it; the **Terminal** button at the start of the terminal strip independently toggles the bottom band. Visibility persists across restarts. The former aggregate Deliverables pane is retired; item-level deliverables remain on each project.
 
 ![The condash window: the Projects pane grouping items under NOW / REVIEW / LATER / BACKLOG / DONE, with the Code pane alongside](../assets/screenshots/dashboard-overview-light.png#only-light)
 ![The condash window: the Projects pane grouping items under NOW / REVIEW / LATER / BACKLOG / DONE, with the Code pane alongside](../assets/screenshots/dashboard-overview-dark.png#only-dark)
@@ -39,7 +39,16 @@ The status is shown by the section header (dot and label), not on the card. A ca
 
 A standalone card has only its neutral border. Hierarchy never reorders, indents or nests cards. A card whose `parent:` no longer resolves keeps the dashed right edge in a neutral colour — there is no second card for a hue to tie it to — and shows the raw slug in its **Part of ↑** row. A card in a family also grows a **Part of ↑** row (child) or a **Subprojects** fold (parent) — collapsed by default, one row per child once opened; the open/closed state is remembered per parent. See [Parent / subprojects](../reference/readme-format.md#parent-subprojects).
 
-Clicking a card opens the **item modal**: the **Goal** first, then the steps, files, subprojects, activity, deliverables and the rest of the README. The list on its left names those sections in the same order and jumps to them; **Files** and **Activity** are always listed, the others only when they have content.
+Clicking a card opens the item on the **right side**, in front of the pane that was there, and leaves the terminal as it is. If the right side was hidden, it comes back.
+
+- **The card.** The card of the item on screen is raised and joined to the right side. When you go back to a pane, the card of the last item keeps an accent outline. The list never scrolls or unfolds by itself to show it.
+- **Tabs.** A terminal icon marks the tab of an item linked to a terminal tab. Each open item has a tab in the line at the top, four at most: a fifth takes the place of the one you looked at longest ago. Closing a tab goes back to the item you saw before it. Each tab keeps its scroll position. A step you were typing, or an edit that could not be saved, is still there when you open its item again, unless you closed the tab, changed conception, or the item was deleted or renamed. When the tabs do not all fit, the mouse wheel scrolls them. Tabs last until condash closes or you change conception.
+- **Going back.** The button at the start of that line is named after the pane you came from and returns to it, as does any button of the right bar. `Esc` does not close an item. If an automation has unsaved edits, condash asks before the item takes its place.
+- **Header.** The title, the status menu, and a **Terminal** button that goes to the terminal tab linked to this item most recently. With no linked tab the button reads **Work on** and starts work on the item. The arrow beside it lists the project actions; **More** holds *Open directory*, *README.md* and *Copy link*.
+- **Steps.** Click a step to edit it; `Enter` or a click elsewhere saves, `Esc` cancels. If the README changes meanwhile, the field stays on its step. When that step was rewritten or removed, a message says so and your text is not saved until you choose **Replace with mine** or **Add as a new step**; **Cancel** drops it.
+- **Sections.** The **Goal** comes first, then the steps, files, subprojects, activity, deliverables and the rest of the README. The links under the header name them in the same order with their counts and jump to their section; the one you are reading is in bold. The header and the links stay in place while the sections scroll; **Files** and **Activity** are always listed, the others only when they have content.
+
+A document opens in a window over the item; closing it returns you to the same place, with the focus on what opened it.
 
 ### Linking a card to terminal tabs { #card-tab-links }
 
@@ -49,7 +58,7 @@ A link can also be written **for you, by a project action**. The built-in **Work
 
 The button can also **suggest** the link. condash scans each tab's recent output for project slugs, short slugs and branch names, and when the focused tab keeps naming one project the card's button reads **Link (suggested)**, filled with the accent colour — the strongest treatment on the card frame short of a real relation — so a tab that is plainly working on a project offers the link instead of waiting to be told. Only non-`done` projects are recognised, a window that names several projects at once (a listing, a tree-wide grep) is treated as evidence for nothing, and an ambiguous window suggests nothing rather than guessing. A suggestion is **not** a link: it decorates only the button, it drives neither the card highlight nor the Active-tab filter, and clicking writes exactly the ordinary relation the plain button writes. The scan keeps up with brand-new projects too — a tab that printed a project's slug before that project existed (the `condash projects create` case, where the tab goes quiet the moment the command returns) is re-scored the moment the needle set learns the slug. Nothing is scanned or stored beyond the app, and the matched text is never shown.
 
-A linked card shows a **"Linked tabs" fold** in its relations zone — a caret + "Linked tabs" + the tab count, **collapsed by default**, its open/closed state remembered per card like the Subprojects fold. Expanding it lists the linked tabs (one row per tab, the label captured at link time), each with a **focus** arrow — activates that tab in the terminal — and an **×** that unlinks exactly that one. The header is tinted with the link accent and carries a **full-width accent underline** — **subtle** (a washed-out underline) while any linked tab is live, **stronger** (a solid underline, accent-filled count) while the currently focused tab is among them. While the focused tab is linked, the whole card also wears a **plain accent state** — a 1px accent inset ring around the card, the background left neutral — which stays distinct from the family's edge hue, hover, the keyboard focus ring, and the star, and disappears the moment the focused tab is not among the linked ones (or the last tab unlinks, from the fold or the tab's context menu, or because the tab closed).
+A linked card shows a **"Linked tabs" fold** in its relations zone — a caret + a terminal icon + "Linked tabs" + the tab count, **collapsed by default**, its open/closed state remembered per card like the Subprojects fold. Expanding it lists the linked tabs (one row per tab, the label captured at link time), each with a **focus** arrow — activates that tab in the terminal — and an **×** that unlinks exactly that one. The header is tinted with the link accent and carries a **full-width accent underline** — **subtle** (a washed-out underline) while any linked tab is live, **stronger** (a solid underline, accent-filled count) while the currently focused tab is among them. While the focused tab is linked, the whole card also wears a **plain accent state** — a 1px accent inset ring around the card, the background left neutral — which stays distinct from the family's edge hue, hover, the keyboard focus ring, and the star, and disappears the moment the focused tab is not among the linked ones (or the last tab unlinks, from the fold or the tab's context menu, or because the tab closed).
 
 Links are **session-lifetime**: they are stored locally (a versioned `localStorage` key, never the tree or `settings.json`), they survive an app reload while their tabs are alive, and they **die with their tab** — closing a tab removes every relation of it, so the fold rows and the decoration clear reactively (re-linking is one click). Restarting a tab re-points its links onto the new session. A card row's label is captured when the link is made and stays until the pair is unlinked and re-linked; the tab itself always shows its true name. On the tab side, the linked projects appear in the tab's hover popover and can be unlinked from its context menu — the tab itself is never decorated. See [Use the embedded terminal → Tab links](terminal.md#tab-links).
 
@@ -59,7 +68,7 @@ Three ways, all equivalent:
 
 1. **Drag the card** to another section — while you drag, the section under the pointer is tinted and draws an accent rule under its header. The card lands where the section's sort order puts it, not at the pointer.
 2. **`Ctrl`/`Cmd`+`1`…`5`** with the card focused — the shortcut row for `now`, `review`, `later`, `backlog`, `done`.
-3. Click the **status pill** in the item modal's header and pick a value.
+3. Click the **status** in the open item's header and pick a value.
 
 All three rewrite the README's `status:` line in place — `status:` for YAML-frontmatter READMEs, `**Status**:` for the legacy bold-prose form. That one-line edit is the whole mutation: the card lands in its new section because the parser re-reads the file, not because condash keeps a record elsewhere. Every write condash is capable of is enumerated in [Mutation model](../reference/mutations.md).
 
@@ -114,7 +123,7 @@ The modal asks for four things, in this order:
 | **Kind** | `project`, `incident`, or `document`. |
 | **Status** | `now`, `review`, `later`, or `backlog`. (`done` is deliberately not offered here — you close an item, you don't create it closed.) |
 
-Picking **Kind = incident** reveals three more fields: **Environment**, **Severity**, and **Severity impact**. There is **no Apps field** — apps, branch, and base are things you add later, by editing the README or from the item's popup.
+Picking **Kind = incident** reveals three more fields: **Environment**, **Severity**, and **Severity impact**. There is **no Apps field** — apps, branch, and base are things you add later, by editing the README.
 
 condash writes `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/README.md` from the canonical template and creates an empty `notes/` beside it. The CLI can do the same from a shell — `condash projects create --kind project --slug <slug> --title "<title>" --apps <app>` (the CLI is stricter: `--kind`, `--slug`, and `--title` are required (`--apps` optional, defaulting to empty), and `--status` rejects `done`). See [CLI → projects](../reference/cli.md#projects).
 
@@ -122,7 +131,7 @@ condash writes `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/README.md` from the canon
 
 Closing is a **status flip, not a move** — a `done` item stays in its `YYYY-MM/` folder forever; nothing is archived or renamed. Two ways to close:
 
-- the status pill in the modal, picking `done`, or
+- the status menu of the open item, picking `done`, or
 - from a shell: `condash projects close <slug>` — which appends a dated `Closed.` timeline entry (annotated with `--summary "<text>"` if you give one).
 
 A closed item that needs work again moves back with `condash projects reopen <slug>` (or the status pill), which appends a `Reopened.` entry. `status set`, `close`, and `reopen` share the timeline-append behaviour — see [CLI → projects](../reference/cli.md#projects).

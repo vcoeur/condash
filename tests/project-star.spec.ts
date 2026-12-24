@@ -101,13 +101,15 @@ test('clicking the star does not open the card preview', async () => {
     await expect(alphaCard.locator('.star-toggle')).toHaveClass(/starred/);
 
     // The whole card body opens the preview; the star must be excluded from it.
-    await expect(win.locator('.modal.project-preview')).toHaveCount(0);
+    await expect(win.locator('.project-preview')).toHaveCount(0);
 
     // The card itself still opens — proving the exclusion is scoped to the star
     // and hasn't disabled the card-open path around it.
     await alphaCard.locator('.title-text').click();
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Alpha project');
+    await win.waitForSelector('.project-preview', { state: 'visible' });
+    await expect(win.locator('.project-preview:visible .project-title')).toHaveText(
+      'Alpha project',
+    );
   } finally {
     await booted.cleanup();
   }

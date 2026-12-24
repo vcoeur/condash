@@ -1,0 +1,151 @@
+/* One panel holds the line and whatever is under it, a pane or a project. */
+.right-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.right-side > .pane {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+}
+
+.right-side-line {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 40px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* A title or a button, with the same box: the tabs beside it must not move
+ * when one replaces the other. */
+.right-side-home {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  flex: none;
+  gap: 4px;
+  padding: 4px 10px 4px 4px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.right-side-home svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  transform: scaleX(-1);
+}
+
+span.right-side-home svg {
+  visibility: hidden;
+}
+
+button.right-side-home {
+  background: var(--bg-hover);
+  cursor: pointer;
+}
+
+button.right-side-home:hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.right-side-home:focus-visible,
+.project-tab-open:focus-visible,
+.project-tab-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Tabs shrink together down to a readable stub, then the strip scrolls. */
+.project-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  padding-left: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.project-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 190px;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+}
+
+.project-tab:hover,
+.project-tab.last {
+  color: var(--text);
+}
+
+.project-tab.current {
+  border-bottom-color: var(--accent);
+}
+
+.project-tab-open {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 2px 4px 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.project-tab-terminal svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  stroke-width: 1.5;
+  vertical-align: -2px;
+  color: var(--col-running);
+}
+
+.project-tab-close {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.project-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.project-tab-close svg {
+  width: 11px;
+  height: 11px;
+}

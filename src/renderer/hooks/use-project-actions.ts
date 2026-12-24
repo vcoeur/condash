@@ -3,7 +3,6 @@ import type { Deliverable, KnowledgeNode, Project, Step } from '@shared/types';
 import { applyStatus, applyStepMarker, groupByStatus, nextMarker } from '../panes/projects';
 import { buildSlugIndex } from '../wikilinks';
 import { restoreStar, starredSlugs, toggleStar } from '../star-store';
-import { categorise } from '@shared/file-category';
 import { openDeliverableTarget } from '../deliverable-open';
 import type { ModalState } from '../modal-types';
 import type { ModalRouter } from '../modal-router';
@@ -19,7 +18,6 @@ export interface UseProjectActionsDeps {
   beginStepIntent: ProjectsStore['beginStepIntent'];
   settleFailedStep: ProjectsStore['settleFailedStep'];
   setModal: Setter<ModalState>;
-  setPreviewPath: Setter<string | null>;
   setPdfPath: Setter<string | null>;
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
@@ -28,7 +26,7 @@ export interface UseProjectActionsDeps {
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
 }
 
-/** Project-card + preview interactions: open, drop-to-status, step edits,
+/** Project-card + project-view interactions: documents, drop-to-status, step edits,
  *  wikilink resolution. Also owns the derived memos that the projects pane
  *  consumes (status buckets, slug index, active branches). */
 export interface UseProjectActions {
@@ -39,16 +37,15 @@ export interface UseProjectActions {
   projectsTabGroups: () => ReturnType<typeof groupByStatus>;
   /** Wikilink slug → project/knowledge lookup index. */
   slugIndex: () => ReturnType<typeof buildSlugIndex>;
-  /** Resolve the project currently showing in the side preview. */
-  previewProject: (previewPath: () => string | null) => Project | null;
-  handleOpenProject: (project: Project) => void;
-  handleOpenReadmeFromPreview: (project: Project) => void;
-  handleOpenDeliverableFromPreview: (deliverable: Deliverable) => void;
-  handleOpenFileFromPreview: (path: string, previewPath: () => string | null) => void;
+  handleOpenReadme: (project: Project) => void;
+  handleOpenProjectDeliverable: (deliverable: Deliverable) => void;
+  handleOpenProjectFile: (project: Project, path: string) => void;
   handleDropOnColumn: (path: string, newStatus: string) => Promise<void>;
   handleToggleStep: (project: Project, step: Step) => Promise<void>;
-  handleEditStepText: (project: Project, step: Step, newText: string) => Promise<void>;
-  handleAddStep: (project: Project, text: string) => Promise<void>;
+  /** Resolves to whether the step was saved; a failure has shown its error. */
+  handleEditStepText: (project: Project, step: Step, newText: string) => Promise<boolean>;
+  /** The same for a new step. */
+  handleAddStep: (project: Project, text: string) => Promise<boolean>;
   handleWikilink: (slug: string) => Promise<void>;
   /** Per-card "+ note" — interleaves a prompt with the IPC create + an
    *  immediate open of the new note in the modal editor. */
@@ -82,25 +79,7 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
     return out;
   });
 
-  const previewProject = (previewPath: () => string | null): Project | null => {
-    const path = previewPath();
-    if (!path) return null;
-    return (deps.projects() ?? []).find((p) => p.path === path) ?? null;
-  };
-
-  const handleOpenProject = (project: Project): void => {
-    // Opening a fresh preview from a card resets any pending back-link from
-    // a previously-opened file modal — the user has explicitly chosen a new
-    // starting point.
-    deps.router.setPreviewBackPath(null);
-    deps.setPreviewPath(project.path);
-  };
-
-  const handleOpenReadmeFromPreview = (project: Project): void => {
-    // Set the back-path so the modal's onClose / "← Back" button returns to
-    // the card popup view instead of just dismissing.
-    deps.router.setPreviewBackPath(project.path);
-    deps.setPreviewPath(null);
+  const handleOpenReadme = (project: Project): void => {
     deps.setModal({
       path: project.path,
       title: project.title,
@@ -118,7 +97,7 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
       setModal: deps.setModal,
     });
 
-  const handleOpenDeliverableFromPreview = (deliverable: Deliverable): void => {
+  const handleOpenProjectDeliverable = (deliverable: Deliverable): void => {
     if (deliverable.kind === 'wikilink') {
       handleWikilink(deliverable.path);
       return;
@@ -126,23 +105,11 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
     openTarget(deliverable.path);
   };
 
-  const handleOpenFileFromPreview = (path: string, previewPath: () => string | null): void => {
-    const back = previewProject(previewPath)?.title;
-    // Markdown opens editable in the note modal (it's usually a project note),
-    // closing the preview and remembering it for the back button.
+  const handleOpenProjectFile = (project: Project, path: string): void => {
+    // Markdown opens editable in the note modal: it's usually a project note.
     if (path.toLowerCase().endsWith('.md') || path.toLowerCase().endsWith('.markdown')) {
-      deps.router.setPreviewBackPath(previewPath());
-      deps.setPreviewPath(null);
-      deps.setModal({ path, backLabel: back });
+      deps.setModal({ path, backLabel: project.title });
       return;
-    }
-    // Other in-app viewers (pdf / html / image / text-code) overlay the preview
-    // and restore it on close via the back-path; non-viewable kinds open in the
-    // OS app and leave the preview in place.
-    const base = path.split(/[/\\]/).pop() ?? path;
-    const cat = categorise(base);
-    if (cat === 'pdf' || cat === 'html' || cat === 'image' || cat === 'text' || cat === 'mdx') {
-      deps.router.setPreviewBackPath(previewPath());
     }
     openTarget(path);
   };
@@ -213,20 +180,23 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
     project: Project,
     step: Step,
     newText: string,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     try {
       await window.condash.editStepText(project.path, step.lineIndex, step.text, newText);
       // Watcher fires a 'change' event for the README; the renderer patches
       // in place. No optimistic update — the line index could shift if
       // anything else changed in the file between read and write.
+      return true;
     } catch (err) {
       deps.flashToast(`Edit step failed: ${(err as Error).message}`, 'error');
+      return false;
     }
   };
 
-  const handleAddStep = async (project: Project, text: string): Promise<void> => {
+  const handleAddStep = async (project: Project, text: string): Promise<boolean> => {
     try {
       await window.condash.addStep(project.path, text);
+      return true;
     } catch (err) {
       // Surface to the console as well as the toast. Without this, a
       // thrown IPC rejection (missing `## Steps` section, file lock
@@ -234,6 +204,7 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
       // transient.
       console.error('[addStep]', project.path, err);
       deps.flashToast(`Add step failed: ${(err as Error).message}`, 'error');
+      return false;
     }
   };
 
@@ -290,11 +261,9 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
     activeProjectBranches,
     projectsTabGroups,
     slugIndex,
-    previewProject,
-    handleOpenProject,
-    handleOpenReadmeFromPreview,
-    handleOpenDeliverableFromPreview,
-    handleOpenFileFromPreview,
+    handleOpenReadme,
+    handleOpenProjectDeliverable,
+    handleOpenProjectFile,
     handleDropOnColumn,
     handleToggleStep,
     handleEditStepText,

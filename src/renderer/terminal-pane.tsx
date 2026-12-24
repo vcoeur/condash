@@ -83,6 +83,12 @@ export interface TerminalPaneHandle {
   sessionLabel(sid: string): string | null;
 }
 
+export interface LinkedProject {
+  title: string;
+  /** Already on screen in the right side. */
+  onScreen: boolean;
+}
+
 export interface TerminalPaneProps {
   open: boolean;
   /** Closed only while a dialog covers the window; it opens again with it. */
@@ -102,6 +108,9 @@ export interface TerminalPaneProps {
    *  a real terminal tab is activated, so picking a tab always lands on its
    *  terminal (opening the pane if needed) and never closes it. */
   onShowTerminalBand: () => void;
+  /** The project the active tab was linked to last. */
+  linkedProject: LinkedProject | null;
+  onOpenLinkedProject: () => void;
   registerHandle: (handle: TerminalPaneHandle | null) => void;
   /** Configured agents (the `agents` settings list). Each renders as an option
    *  in the tab-strip spawn dropdown (alongside "New shell"). */
@@ -195,6 +204,12 @@ export function TerminalPane(props: TerminalPaneProps) {
       onRefreshTab={(id) => refreshSession(id)}
       onRestartTab={(id) => restartTab(id)}
       onNotice={(message) => props.onError?.(message)}
+      linkedProject={
+        props.open && props.bottomView === 'terminal' && activeColumn() === col
+          ? props.linkedProject
+          : null
+      }
+      onOpenLinkedProject={props.onOpenLinkedProject}
       voiceEnabled={props.voiceEnabled === true}
       dashboardActive={props.bottomView === 'dashboard'}
       onToggleDashboard={() => props.onSelectBand('dashboard')}

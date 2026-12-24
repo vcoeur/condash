@@ -13,7 +13,7 @@ The Code pane is the right-hand working surface that shows the git repos this co
 
 ## Code and Active runs tabs
 
-The **Code** tab shows repository cards; **Active runs N** shows their running and exited sessions, in the same repository order. Each tab uses the full pane height. **Branches** and **Pull all** appear only on Code. With no sessions, Active runs shows 0 and an empty-state message.
+The **Code** tab shows repository cards; **Active runs N** shows their running and exited sessions, in the same order as the cards. Each tab uses the full pane height. **Branches** and **Pull all** appear only on Code. With no sessions, Active runs shows 0 and an empty-state message.
 
 Starting a run stays on Code and updates the tab count. The selected tab survives hiding the pane or visiting another working pane during this session, but resets to Code on reload or conception change. Switching tabs preserves expanded run terminals and their output.
 
@@ -22,6 +22,7 @@ Starting a run stays on Code and updates the tab count. The selected tab survive
 ![Code pane — five cards in declaration order: helio, its two crates/ submodules, then helio-web and helio-docs](../assets/screenshots/code-pane-light.png#only-light)
 ![Code pane — five cards in declaration order: helio, its two crates/ submodules, then helio-web and helio-docs](../assets/screenshots/code-pane-dark.png#only-dark)
 
+- **The last project first.** Once you have opened a project, its repositories (its `apps:`) come first under **For this project**, and the rest follow under **Other repositories**. Its branch is in bold, right after the primary row, and shows even when the branch filter leaves it out. The order changes only with the last project.
 - **One card per configured repository**, rendered in declaration order and flowing left to right, then down, once the pane is wide enough for more than one column. The card header carries the `#handle` pill (its colour is hashed from the handle alone, so it is stable for a given repo but carries no grouping meaning), the repo's path chip, and a **Repo actions** menu.
 - **Rows inside a card are checkouts**: the **primary worktree row** — the repo as checked out under `workspace_path` — is always visible and gets a subtly tinted background so it reads as the always-on reference row. Every other row is a branch, with its own worktree checkout under `worktrees_path` (see [Branches and worktrees](#branches-and-worktrees) below). Each row keeps its own dirty count and its own actions.
 - The **`N dirty` pill** on a row counts modified files in that checkout; clicking it pops a list of the files.
@@ -43,7 +44,7 @@ Click the **Branches** button at the top of the pane to open the pin selector. T
 
 - **All (sticky)** — show every branch on every card *and* auto-pin any branch that appears later (e.g. one you've just created). The default on a fresh install.
 - **None** — show only the primary row on every card.
-- **Custom** — ticking an individual branch implicitly drops out of sticky-all into a hand-picked set. Each card then renders just its primary row plus any rows whose branch is in your pinned set, and is a silent no-op on cards that don't carry those branches.
+- **Custom** — ticking an individual branch implicitly drops out of sticky-all into a hand-picked set. Each card then renders just its primary row plus any rows whose branch is in your pinned set, and is a silent no-op on cards that don't carry those branches. The branch of the last project shows on its repositories in every mode.
 
 The mode and the selection persist per-machine in `settings.json` under `selectedBranches` + `branchFilterStickyAll`, so a coffee break or a reboot doesn't clear them. Branches that match a conception project with status `now` or `review` carry a small **"project" badge** in the dropdown, so the branches that are actually tracked by an item stand out from ad-hoc local ones.
 

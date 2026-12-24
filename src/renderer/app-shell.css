@@ -373,14 +373,6 @@
   z-index: 60;
 }
 
-.rail-divider {
-  flex-shrink: 0;
-  width: 28px;
-  height: 1px;
-  background: var(--border);
-  margin: 6px 0;
-}
-
 /* Pane header — title on the left, action cluster on the right. Actions are
  * pinned to the title's first line so the slide-rule under a serif title
  * doesn't drag the buttons downward. */

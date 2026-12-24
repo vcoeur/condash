@@ -22,6 +22,9 @@ export function RepoRow(props: {
   /** When true, `selectedBranches` is shadowed and every worktree shows
    *  (the "All (sticky)" mode from issue #169). */
   stickyAllBranches: boolean;
+  /** Branch of the last project, on the cards of its repositories: always shown,
+   *  right after the primary row. */
+  projectBranch: string | null;
   onOpen: (path: string) => void;
   onPull: (path: string) => void;
   onLaunch: (slot: OpenWithSlotKey, path: string) => void;
@@ -48,7 +51,12 @@ export function RepoRow(props: {
   };
 
   const visibleWorktrees = createMemo(() =>
-    filterWorktrees(orderedWorktrees(props.repo), props.selectedBranches, props.stickyAllBranches),
+    filterWorktrees(
+      orderedWorktrees(props.repo, props.projectBranch),
+      props.selectedBranches,
+      props.stickyAllBranches,
+      props.projectBranch,
+    ),
   );
 
   const hasRun = (): boolean => !props.repo.missing && !!props.repo.hasRun;
@@ -113,6 +121,9 @@ export function RepoRow(props: {
           {(wt) => (
             <li
               class="branch-row"
+              classList={{
+                'project-branch': wt.branch !== null && wt.branch === props.projectBranch,
+              }}
               data-status={branchStatus(wt)}
               data-primary={wt.primary ? 'true' : undefined}
             >

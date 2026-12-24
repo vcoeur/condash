@@ -71,6 +71,8 @@
   --bg-card-ground: #f2f0ea;
   --bg-card: #ffffff;
   --bg-card-hover: #f8f4ea;
+  /* The card of the project on screen in the right side. */
+  --bg-card-open: #e8e4da;
   --text: #201d19;
   --text-primary: var(--text);
   --text-body: #45413a;
@@ -285,6 +287,7 @@
   --dark-bg-card-ground: #161514;
   --dark-bg-card: #282521;
   --dark-bg-card-hover: #322f2a;
+  --dark-bg-card-open: #322f2a;
   --dark-text: #edeae3;
   --dark-text-body: #c8c2b7;
   --dark-text-muted: #a19a8e;
@@ -336,6 +339,7 @@
  * it in the cascade. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
+    --bg-card-open: var(--dark-bg-card-open);
     --bg: var(--dark-bg);
     --bg-panel: var(--dark-bg-panel);
     --bg-elevated: var(--dark-bg-elevated);
@@ -380,6 +384,7 @@
 }
 
 [data-theme='dark'] {
+  --bg-card-open: var(--dark-bg-card-open);
   --bg: var(--dark-bg);
   --bg-panel: var(--dark-bg-panel);
   --bg-elevated: var(--dark-bg-elevated);
@@ -522,7 +527,9 @@ button {
   padding: 4px 10px;
   cursor: pointer;
 }
-button:hover {
+/* Filled buttons keep their fill: its text is unreadable on the hover ground.
+ * `:where` leaves the specificity as it is for every other button. */
+button:hover:where(:not(.btn--primary, .empty-cta)) {
   background: var(--bg-hover);
 }
 

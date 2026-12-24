@@ -239,22 +239,21 @@ const KIND: Record<Exclude<ItemKind, 'unknown'>, KindEntry> = {
   },
 };
 
-/* Kind glyph — small monochrome outline icon that marks a card or modal
- * with its kind (project / incident / document). No text label: the icon
+/* Kind glyph — small monochrome outline icon that marks a card or an
+ * open project with its kind (project / incident / document). No text label: the icon
  * carries the meaning, named by `aria-label` for a screen reader and `title`
  * for a tooltip. `role="img"` is what makes that `aria-label` count: a bare
  * span computes as `role=generic`, where ARIA prohibits the attribute and
  * assistive tech may drop it — leaving a card whose own label (`<title>,
  * <status>`) never says whether it is a project or an incident. Sits at the
- * start of the title on every card whose kind is known, and at the head of the
- * project preview's modal head. A kind the record doesn't know renders
+ * start of the title on every card whose kind is known, and of the line under an
+ * open project's title. A kind the record doesn't know renders
  * nothing — never an unnamed image.
  *
  * Read through an accessor + `Show`, never `const entry = KIND[props.kind]` in
- * the body. The preview modal stays mounted while `props.project` is swapped in
- * place (parent banner, Subprojects rows), so a body read freezes the label at
- * whatever the first previewed item was and a project then announces itself as
- * "Document". Solid puts `data-kind`/`title`/`aria-label` in one effect that
+ * the body. An open project stays mounted while its README is edited, so a body
+ * read freezes the label at the first kind and a project then announces itself
+ * as "Document". Solid puts `data-kind`/`title`/`aria-label` in one effect that
  * re-runs on `props.kind` either way — it is the *value* that has to be re-read
  * inside it. `Dynamic` gives the icon the same treatment; it was frozen the
  * same way, silently, well before this component was touched. */

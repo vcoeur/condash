@@ -40,6 +40,7 @@ import {
 } from './visibility-plan';
 import { mountForSession, type XtermHandle } from './mount-session';
 import { TerminalWorkerManager } from '../terminal-worker-manager';
+import { isFocusRestorePending } from '../modal-helpers';
 import { rendererPerf } from '../perf-renderer';
 import { pruneLinks, repointSid, setActiveSession } from '../link-store';
 import type {
@@ -291,15 +292,17 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  band's return refocuses and repaints the terminal over several frames:
    *  none of that may take the focus from there. */
   let returnedFocus: Element | null = null;
-  /** A dialog that hid the band just closed: its cleanup is handing the focus
-   *  back on its own microtask, while this side's automatic focus calls (the
+  /** A dialog that hid the band just closed: its cleanup may be handing the focus
+   *  back on its own microtasks, while this side's automatic focus calls (the
    *  visibility chain's `focusActiveDom`, a repaint nudge's delayed
    *  `focusTerm`) run on independent async paths that may land before,
    *  between or after that restore. Until the restore has demonstrably landed,
    *  none of them may take the focus back: if focus sits somewhere outside the
    *  terminal that the dialog did not own, adopt it as `returnedFocus` instead
    *  of stealing it. The window ends the moment the restore lands — captured
-   *  by the band microtask or adopted by the deferral branch below — because
+   *  by the band microtask or adopted by the deferral branch below — or once
+   *  focus is on `body` with no restore pending, since not every dialog gives
+   *  the focus back. After a restore it can end because
    *  from then on the `returnedFocus` guard alone keeps the automatic calls
    *  off the restored element, and later explicit re-assertions (a tab
    *  switch) must focus the terminal again. */
@@ -308,18 +311,19 @@ export function createTerminalController(props: TerminalPaneProps) {
     const active = document.activeElement;
     if (returnedFocus && active === returnedFocus) return;
     if (dialogReturnedFocus && !active?.closest('.terminal-pane, [aria-modal="true"]')) {
-      // A closing dialog owns this focus: it is either still on `body`
-      // (the restore microtask has not run yet) or already on the element
-      // the dialog gave it back to. Record the latter so later automatic
-      // calls keep skipping, and never take the focus back here. Adopting
-      // is also the proof the restore landed, so the deferral window ends
-      // with it: the `returnedFocus` guard takes over, and the next
-      // explicit re-assertion (a tab switch) focuses the terminal again.
+      // Off `body`, this is the element the dialog gave the focus back to.
+      // Record it so later automatic calls keep skipping. Adopting is also
+      // the proof the restore landed, so the deferral window ends with it:
+      // the `returnedFocus` guard takes over, and the next explicit
+      // re-assertion (a tab switch) focuses the terminal again.
       if (active !== document.body) {
         returnedFocus = active;
         dialogReturnedFocus = false;
+        return;
       }
-      return;
+      if (isFocusRestorePending()) return;
+      // This dialog gives nothing back: waiting would leave the focus on `body`.
+      dialogReturnedFocus = false;
     }
     returnedFocus = null;
     term.focus();
@@ -1117,12 +1121,10 @@ export function createTerminalController(props: TerminalPaneProps) {
   let bandWasMasked = false;
   createEffect(() => {
     const visible = props.open && props.bottomView === 'terminal';
-    // The repaint below is gated on an actual hidden→visible transition, NOT on
-    // this effect running: `props.open` is `layout().terminal`, and `layout` is a
-    // memo over a persisted object that `updateLayout` reallocates on every
-    // patch, so the effect re-runs on every layout mutation — a sidebar toggle, a
-    // splitter commit, a modal open. Repainting there would put a full SIGWINCH
-    // round-trip through a live agent TUI on unrelated UI events.
+    // The repaint below is gated on an actual hidden→visible transition, not on
+    // this effect running: a repaint is a full SIGWINCH round-trip through a live
+    // agent TUI. `props.open` must come by value (`terminalOpen` in main.tsx), or
+    // every layout change would re-run this effect and focus the terminal.
     const cameIntoView = visible && !bandWasVisible;
     bandWasVisible = visible;
     const dialogClosed = cameIntoView && bandWasMasked;
