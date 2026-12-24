@@ -225,9 +225,9 @@ export interface UiFontCategoryPrefs {
  *  all-`default`) category keeps the theme's rendering for that surface
  *  (`DEFAULT_UI_FONTS`). */
 export interface UiFontPrefs {
-  /** Project, knowledge, and task card/list titles. */
+  /** Project, knowledge, and task card/list titles, project-preview title. */
   cardTitle?: UiFontCategoryPrefs;
-  /** Pane headers, section titles, modal titles, project-preview title. */
+  /** Pane headers, section titles, modal titles. */
   heading?: UiFontCategoryPrefs;
   /** Sidebar, controls, and general body/UI text. */
   body?: UiFontCategoryPrefs;

@@ -23,7 +23,7 @@ import {
 /** The base face each category falls back to when its family is `default` — the
  *  same per-surface base the stylesheets use, so the preview matches the app. */
 const CATEGORY_BASE: Record<UiFontCategory, string> = {
-  cardTitle: 'var(--font-serif-base)',
+  cardTitle: 'var(--font-sans-base)',
   heading: 'var(--font-serif-base)',
   body: 'var(--font-sans-base)',
   code: 'var(--font-mono-base)',
@@ -50,7 +50,9 @@ function previewStyle(
   category: UiFontCategory,
   prefs: Required<UiFontCategoryPrefs>,
 ): JSX.CSSProperties {
-  const weight = UI_FONT_WEIGHT_VALUES[prefs.weight];
+  // ui-fonts.css gives the serif a bold default on card titles.
+  const serifTitle = category === 'cardTitle' && prefs.family === 'serif';
+  const weight = UI_FONT_WEIGHT_VALUES[prefs.weight] ?? (serifTitle ? '700' : null);
   const scale = UI_FONT_SIZE_SCALES[prefs.size];
   const base = PREVIEW_BASE_PX[category];
   return {

@@ -747,8 +747,8 @@ Adding a preset is one registry entry plus one `[data-theme='<id>']` block.
 
 | Category    | Elements                                                              | `default` family |
 | ----------- | -------------------------------------------------------------------- | ---------------- |
-| `cardTitle` | Project, knowledge, and task card/list titles.                       | editorial serif  |
-| `heading`   | Pane headers, section titles, modal titles, project-preview title.   | editorial serif  |
+| `cardTitle` | Project, knowledge, and task card/list titles, project-preview title. | UI sans          |
+| `heading`   | Pane headers, section titles, modal titles.                          | editorial serif  |
 | `body`      | Sidebar, controls, and general UI/body text.                         | UI sans          |
 | `code`      | Task ids, code-pane names, deliverables, and code blocks.            | monospace        |
 | `terminal`  | Terminal chrome and log viewers.                                     | monospace        |

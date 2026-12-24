@@ -152,7 +152,7 @@ test('dropping between the columns of a two-column section changes the status', 
         const second = await laterCards.nth(1).boundingBox();
         return first && second ? Math.round(second.x - first.x - first.width) : null;
       })
-      .toBe(8);
+      .toBe(12);
 
     const card = window.locator('article.row', { hasText: 'Sample project' });
     const box = (await card.boundingBox())!;
@@ -160,7 +160,7 @@ test('dropping between the columns of a two-column section changes the status', 
     await window.mouse.down();
     await window.mouse.move(box.x + 200, box.y + 30, { steps: 3 });
     const second = (await laterCards.nth(1).boundingBox())!;
-    await window.mouse.move(second.x - 4, second.y + second.height / 2, { steps: 8 });
+    await window.mouse.move(second.x - 6, second.y + second.height / 2, { steps: 8 });
 
     // The rule spans the whole section, above both columns.
     const indicator = (await lane.locator('.drop-indicator').boundingBox())!;

@@ -114,7 +114,7 @@ test('clicking the star does not open the card preview', async () => {
 });
 
 test('the star rides the title line, with the dated slug on the meta line below', async () => {
-  // The card is two rows: kind glyph + serif title with
+  // The card is two rows: kind glyph + title with
   // the star and the action cluster on the same baseline, then one meta line
   // under it carrying the dated slug. Nothing else asserts that arrangement —
   // a stray flex rule can drop the star to its own line or float the slug up
@@ -136,7 +136,7 @@ test('the star rides the title line, with the dated slug on the meta line below'
     // The title line: glyph first, text after it (the fixture title is one
     // line, so the inline text span starts after the glyph rather than
     // wrapping back to the card's left edge), and the star on the same
-    // baseline to the title's right. The star's 20px box and the serif text's
+    // baseline to the title's right. The star's 20px box and the title text's
     // line box differ in height, so their centres can sit a couple of pixels
     // apart under baseline alignment — the tolerance is about sharing a line,
     // not about optical centring.
