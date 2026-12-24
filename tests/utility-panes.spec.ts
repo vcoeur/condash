@@ -268,8 +268,29 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
       booted.conceptionDir,
     );
     await expect(window.locator('.terminal-pane .xterm')).toBeVisible();
+    // Arms the controller's repaint counters, so `settleFocus` can wait for
+    // the dialog-close repaint — and the delayed focusTerm it schedules — to
+    // finish instead of guessing a duration.
+    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
     const terminal = window.locator('.terminal-pane');
-    const settleFocus = (): Promise<void> => window.waitForTimeout(700);
+    /** Every automatic terminal focus decision for a dialog close — the
+     *  visibility chain's and the repaint nudge's delayed `focusTerm` — has
+     *  run once the close's repaint reports settled. Waiting on that signal
+     *  (AGENTS.md: settle repaints, never a duration) is what lets the focus
+     *  assertions below verify the final state: a steal that landed after
+     *  the assertion would otherwise pass unnoticed. */
+    const settleFocus = async (): Promise<void> => {
+      await expect
+        .poll(() =>
+          window.evaluate(() => {
+            const counts = (
+              window as unknown as { __condashRepaints?: { started: number; settled: number } }
+            ).__condashRepaints;
+            return counts ? counts.settled >= counts.started : true;
+          }),
+        )
+        .toBe(true);
+    };
     const tabStaysInside = async (dialog: Locator): Promise<void> => {
       for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab']) {
         await window.keyboard.press(key);

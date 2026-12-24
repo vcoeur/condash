@@ -291,8 +291,26 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  band's return refocuses and repaints the terminal over several frames:
    *  none of that may take the focus from there. */
   let returnedFocus: Element | null = null;
+  /** A dialog that hid the band just closed: its cleanup is handing the focus
+   *  back on its own microtask, while this side's automatic focus calls (the
+   *  visibility chain's `focusActiveDom`, a repaint nudge's delayed
+   *  `focusTerm`) run on independent async paths that may land before,
+   *  between or after that restore. Until the next band transition re-asserts
+   *  the terminal, none of them may take the focus back: if focus sits
+   *  somewhere outside the terminal that the dialog did not own, adopt it as
+   *  `returnedFocus` instead of stealing it. */
+  let dialogReturnedFocus = false;
   const focusTerm = (term: XtermHandle['term']): void => {
-    if (returnedFocus && document.activeElement === returnedFocus) return;
+    const active = document.activeElement;
+    if (returnedFocus && active === returnedFocus) return;
+    if (dialogReturnedFocus && !active?.closest('.terminal-pane, [aria-modal="true"]')) {
+      // A closing dialog owns this focus: it is either still on `body`
+      // (the restore microtask has not run yet) or already on the element
+      // the dialog gave it back to. Record the latter so later automatic
+      // calls keep skipping, and never take the focus back here.
+      if (active !== document.body) returnedFocus = active;
+      return;
+    }
     returnedFocus = null;
     term.focus();
   };
@@ -1099,6 +1117,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     bandWasVisible = visible;
     const dialogClosed = cameIntoView && bandWasMasked;
     bandWasMasked = props.masked;
+    dialogReturnedFocus = dialogClosed;
     if (!visible) {
       returnedFocus = null;
       return;
