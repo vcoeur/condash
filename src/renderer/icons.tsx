@@ -185,6 +185,17 @@ export function IconClose() {
   );
 }
 
+// More — three dots. Opens the menu of a header's less used actions.
+export function MoreIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <circle cx="3.5" cy="8" r="1.25" />
+      <circle cx="8" cy="8" r="1.25" />
+      <circle cx="12.5" cy="8" r="1.25" />
+    </svg>
+  );
+}
+
 // External — corner-arrow inside a frame. "Open in main IDE / file
 // manager" actions use this. Same vocabulary as ChevronDownIcon — stroked,
 // rounded, currentColor.

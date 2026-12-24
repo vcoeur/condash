@@ -55,8 +55,8 @@ test('clicking the parent banner on a child card opens the parent preview', asyn
     await childCard.locator('button.parent-banner').click();
 
     // The banner must open the PARENT's preview, not the child card it sits on.
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Parent plan');
+    await win.waitForSelector('.project-preview', { state: 'visible' });
+    await expect(win.locator('.project-preview:visible .project-title')).toHaveText('Parent plan');
   } finally {
     await booted.cleanup();
   }
@@ -85,7 +85,7 @@ test('the subprojects list is collapsed by default and its toggle does not open 
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(parentCard.locator('button.child-row')).toHaveCount(1);
     await win.waitForTimeout(300);
-    await expect(win.locator('.modal.project-preview')).toHaveCount(0);
+    await expect(win.locator('.project-preview')).toHaveCount(0);
 
     // And it folds back.
     await toggle.click();
@@ -106,8 +106,8 @@ test('clicking a subproject row on the parent card opens the child preview', asy
     await parentCard.locator('button.children-toggle').click();
     await parentCard.locator('button.child-row').click();
 
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Child impl');
+    await win.waitForSelector('.project-preview', { state: 'visible' });
+    await expect(win.locator('.project-preview:visible .project-title')).toHaveText('Child impl');
   } finally {
     await booted.cleanup();
   }
@@ -297,8 +297,10 @@ test('clicking the card body (not the title) opens that project preview', async 
     // whole-card open.
     await win.click('article.row .date');
 
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Sample project');
+    await win.waitForSelector('.project-preview', { state: 'visible' });
+    await expect(win.locator('.project-preview:visible .project-title')).toHaveText(
+      'Sample project',
+    );
   } finally {
     await booted.cleanup();
   }
@@ -327,7 +329,7 @@ test('project preview puts the Goal first, with every paragraph, then Steps', as
       const win = booted.window;
       await win.locator('article.row', { hasText: 'Long goal' }).click();
 
-      const sections = win.locator('.modal.project-preview .preview-content > .preview-section');
+      const sections = win.locator('.project-preview .preview-content > .preview-section');
       const goalSection = sections.filter({
         has: win.locator('.preview-section-title', { hasText: /^Goal$/ }),
       });
@@ -354,11 +356,11 @@ test('project preview puts the Goal first, with every paragraph, then Steps', as
         'Files',
         'Activity',
       ]);
-      await expect(win.locator('.preview-rail-label')).toHaveText([
+      await expect(win.locator('.project-section-link')).toHaveText([
         'Goal',
-        'Steps',
-        'Files',
-        'Activity',
+        'Steps0/1',
+        'Files0',
+        'Activity1',
       ]);
       await win.screenshot({ path: join(goalScreenshotDir, `goal-section-${theme}.png`) });
     } finally {
@@ -387,7 +389,7 @@ test('project preview starts at Steps for an item without a Goal', async () => {
       'Files',
       'Activity',
     ]);
-    await expect(win.locator('.preview-rail-label')).toHaveText(['Files', 'Activity']);
+    await expect(win.locator('.project-section-link')).toHaveText(['Files0', 'Activity0']);
     // The Goal's stronger type must not leak onto the empty-steps message.
     const typeOf = (message: string) =>
       win.locator('.preview-empty', { hasText: message }).evaluate((element) => {
@@ -400,10 +402,10 @@ test('project preview starts at Steps for an item without a Goal', async () => {
   }
 });
 
-test('switching projects via the preview banner drops a half-typed step draft', async () => {
-  // Both projects are stepless so the add-step input is exposed on each —
-  // the exact shape of the pre-#453 leak: text typed on the child survived
-  // the banner switch and Enter would append it to the PARENT's README.
+test('a half-typed step stays with its own project when another opens', async () => {
+  // Both projects are stepless, so the add-step input shows in each. Text typed
+  // on the child must neither reach the parent, whose README an Enter would
+  // then change, nor be lost while the parent is on screen.
   const booted = await bootApp({
     prepare: async (conceptionDir) => {
       const month = join(conceptionDir, 'projects', '2026-04');
@@ -425,20 +427,20 @@ test('switching projects via the preview banner drops a half-typed step draft', 
     const win = booted.window;
 
     await win.click('article.row.is-subproject .title');
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Child impl');
+    await win.waitForSelector('.project-preview', { state: 'visible' });
+    await expect(win.locator('.project-preview:visible .project-title')).toHaveText('Child impl');
 
-    // Zero steps → the add-step input is already exposed; type without committing.
-    const addInput = win.locator('.modal.project-preview .add-step-form input');
+    // Opening a project never takes the focus, even with that input showing.
+    const addInput = win.locator('.project-preview:visible .add-step-form input');
+    await expect(addInput).not.toBeFocused();
     await addInput.fill('half-typed step');
 
-    // Swap the previewed project in place via the modal's own banner button.
-    await win.click('.modal.project-preview button.parent-banner-name');
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Parent plan');
-
-    // The reset effect must have dropped the draft — before #453 the child's
-    // text was still sitting here, one Enter away from the wrong README.
+    await win.click('.project-preview button.parent-banner-name');
+    await expect(win.locator('.project-preview:visible .project-title')).toHaveText('Parent plan');
     await expect(addInput).toHaveValue('');
+
+    await win.locator('.project-tab-open', { hasText: 'Child impl' }).click();
+    await expect(addInput).toHaveValue('half-typed step');
   } finally {
     await booted.cleanup();
   }
@@ -467,69 +469,8 @@ test('a pointer gesture past the drag threshold does not open the preview', asyn
     // to prove no preview appeared; the release over the card's own lane must
     // also leave the status untouched.
     await win.waitForTimeout(300);
-    await expect(win.locator('.modal.project-preview')).toHaveCount(0);
+    await expect(win.locator('.project-preview')).toHaveCount(0);
     await expect(card).toHaveAttribute('data-status-card', 'now');
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-/**
- * The preview modal's kind glyph re-reads its kind when the previewed project
- * is swapped in place.
- *
- * The modal stays mounted across projects — the parent banner and the
- * Subprojects rows swap `props.project` rather than remounting — and the
- * `kind !== 'unknown'` gate around the glyph stays truthy across a
- * document → project switch, so `KindGlyph` is never re-created. That makes it
- * the one place where reading `KIND[props.kind]` in the component body instead
- * of through an accessor is observable: Solid re-runs the attribute effect on
- * a `props.kind` change either way, but a body-read `const` writes the same
- * frozen value back, and the card announces a project as "Document".
- *
- * Both halves are asserted because they froze independently: the label read
- * from a mount-time const, and the icon component resolved once at mount.
- */
-test('the preview kind glyph follows an in-place project swap', async () => {
-  const booted = await bootApp({
-    prepare: async (conceptionDir) => {
-      const parentDir = join(conceptionDir, 'projects', '2026-04', '2026-04-20-kind-parent');
-      await mkdir(parentDir, { recursive: true });
-      await writeFile(
-        join(parentDir, 'README.md'),
-        `---\ndate: 2026-04-20\nkind: project\nstatus: now\n---\n\n# Kind parent\n\n## Goal\n\nProject-kind fixture.\n`,
-        'utf8',
-      );
-      const childDir = join(conceptionDir, 'projects', '2026-04', '2026-04-21-kind-child');
-      await mkdir(childDir, { recursive: true });
-      await writeFile(
-        join(childDir, 'README.md'),
-        `---\ndate: 2026-04-21\nkind: document\nstatus: now\nparent: 2026-04-20-kind-parent\n---\n\n# Kind child\n\n## Goal\n\nDocument-kind fixture.\n`,
-        'utf8',
-      );
-    },
-  });
-  try {
-    const win = booted.window;
-    // Leftmost path of each hand-tuned outline: page body vs gem-cut diamond.
-    const DOCUMENT_PATH = 'M2.5 2h6L12 5.5v9H2.5z';
-    const PROJECT_PATH = 'M8 2.5L13.5 8 8 13.5 2.5 8z';
-
-    await win
-      .locator('article.row', { has: win.locator('.title-text', { hasText: 'Kind child' }) })
-      .locator('.title-text')
-      .click();
-    const glyph = win.locator('.modal.project-preview .kind-glyph');
-    await expect(glyph).toHaveAttribute('aria-label', 'Document');
-    await expect(glyph.locator('svg path').first()).toHaveAttribute('d', DOCUMENT_PATH);
-
-    // Swap the previewed project without remounting the modal.
-    await win.click('.modal.project-preview button.parent-banner-name');
-    await expect(win.locator('.modal.project-preview .modal-title')).toHaveText('Kind parent');
-
-    await expect(glyph).toHaveAttribute('aria-label', 'Project');
-    await expect(glyph).toHaveAttribute('data-kind', 'project');
-    await expect(glyph.locator('svg path').first()).toHaveAttribute('d', PROJECT_PATH);
   } finally {
     await booted.cleanup();
   }

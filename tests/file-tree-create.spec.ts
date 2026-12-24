@@ -40,7 +40,7 @@ test('New file at the project root writes the file and shows its row', async () 
     const win = booted.window;
     await win.waitForSelector('.row', { state: 'visible', timeout: 5000 });
     await win.click('.row .title');
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
+    await win.waitForSelector('.project-preview', { state: 'visible' });
 
     await win.click(NEW_FILE_BUTTON);
     await win.waitForSelector('.file-tree-input', { state: 'visible' });
@@ -72,7 +72,7 @@ test('creating an existing name shows an inline error, keeps the input, and retr
     const win = booted.window;
     await win.waitForSelector('.row', { state: 'visible', timeout: 5000 });
     await win.click('.row .title');
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
+    await win.waitForSelector('.project-preview', { state: 'visible' });
 
     await win.click(NEW_FILE_BUTTON);
     await win.waitForSelector('.file-tree-input', { state: 'visible' });
@@ -89,7 +89,7 @@ test('creating an existing name shows an inline error, keeps the input, and retr
 
     // Blur must NOT cancel while the error is shown (Esc stays the explicit
     // way out) — click a neutral spot and check the draft survived.
-    await win.click('.modal.project-preview .preview-section-title:has-text("Files")');
+    await win.click('.project-preview .preview-section-title:has-text("Files")');
     await expect(win.locator('.file-tree-input')).toHaveValue('existing.txt');
 
     // Fix the name and press Enter again: the retry must go through.
@@ -111,7 +111,7 @@ test('New folder at the project root creates the directory', async () => {
     const win = booted.window;
     await win.waitForSelector('.row', { state: 'visible', timeout: 5000 });
     await win.click('.row .title');
-    await win.waitForSelector('.modal.project-preview', { state: 'visible' });
+    await win.waitForSelector('.project-preview', { state: 'visible' });
 
     await win.click(NEW_FOLDER_BUTTON);
     await win.waitForSelector('.file-tree-input', { state: 'visible' });

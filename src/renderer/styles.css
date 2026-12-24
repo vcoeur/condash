@@ -522,7 +522,9 @@ button {
   padding: 4px 10px;
   cursor: pointer;
 }
-button:hover {
+/* Filled buttons keep their fill: its text is unreadable on the hover ground.
+ * `:where` leaves the specificity as it is for every other button. */
+button:hover:where(:not(.btn--primary, .empty-cta)) {
   background: var(--bg-hover);
 }
 

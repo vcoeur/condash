@@ -12,11 +12,11 @@ import type { Section } from '../settings-modal-parts/data';
  * "only one of these is open at a time" invariant lives in one place instead
  * of being implicit across a bag of booleans. `null` = none open.
  *
- * The payload-carrying, router-coupled surfaces (the note `modal`, the project
- * `previewPath`, the pdf/html/image file viewers, the prompt, and the
- * init/force-stop confirms) keep their own signals: they hold state and the
- * modal-router's back-stack / preview-restore wiring reads and writes them
- * independently, so collapsing them into this union would entangle the router.
+ * The payload-carrying, router-coupled surfaces (the note `modal`, the
+ * pdf/html/image file viewers, the prompt, and the init/force-stop confirms)
+ * keep their own signals: they hold state and the modal-router's back-stack
+ * reads and writes them independently, so collapsing them into this union
+ * would entangle the router.
  */
 export type ActiveModal =
   | { kind: 'search' }
@@ -31,8 +31,6 @@ export type ActiveModal =
 export interface UseModals {
   modal: () => ModalState;
   setModal: Setter<ModalState>;
-  previewPath: () => string | null;
-  setPreviewPath: Setter<string | null>;
   pdfPath: () => string | null;
   setPdfPath: Setter<string | null>;
   htmlPath: () => string | null;
@@ -62,10 +60,10 @@ export interface UseModals {
   /** A working pane reports its own dialogs here (editor, log viewer). */
   setPaneDialogOpen: Setter<boolean>;
   /** True while a modal that should take over the terminal's vertical space is
-   *  open — the note/doc viewers (note, project preview, pdf, html, image, mdx)
-   *  and the full-screen singleton overlays (search, settings, new-project,
-   *  about, shortcuts, help), or a dialog a working pane opened. A pane alone
-   *  never counts. Excludes the transient confirm dialogs: the
+   *  open — the note/doc viewers (note, pdf, html, image, mdx) and the
+   *  full-screen singleton overlays (search, settings, new-project, about,
+   *  shortcuts, help), or a dialog a working pane opened. A pane or a project
+   *  alone never counts. Excludes the transient confirm dialogs: the
    *  quit-confirm here, plus force-stop / init-confirm / prompt, which live in
    *  their own signals and are intentionally not counted. Drives the
    *  terminal-pane auto-collapse (App effect → `setTerminalAutoCollapsed`). */
@@ -110,7 +108,6 @@ export interface UseModals {
  *  are thin derived views over it so existing call sites stay unchanged. */
 export function useModals(): UseModals {
   const [modal, setModal] = createSignal<ModalState>(null);
-  const [previewPath, setPreviewPath] = createSignal<string | null>(null);
   const [pdfPath, setPdfPath] = createSignal<string | null>(null);
   const [htmlPath, setHtmlPath] = createSignal<string | null>(null);
   const [imagePath, setImagePath] = createSignal<string | null>(null);
@@ -198,7 +195,6 @@ export function useModals(): UseModals {
   const heightModalOpen = (): boolean => {
     if (
       modal() !== null ||
-      previewPath() !== null ||
       pdfPath() !== null ||
       htmlPath() !== null ||
       imagePath() !== null ||
@@ -223,8 +219,6 @@ export function useModals(): UseModals {
   return {
     modal,
     setModal,
-    previewPath,
-    setPreviewPath,
     pdfPath,
     setPdfPath,
     htmlPath,

@@ -7,9 +7,8 @@
 // through from App, so the modals render exactly when and how they did inline.
 
 import { createEffect, Show } from 'solid-js';
-import type { ActionTemplate, Deliverable, Project, TreeEvent } from '@shared/types';
+import type { Deliverable, TreeEvent } from '@shared/types';
 import { NoteModal } from './note-modal';
-import { ProjectPreview } from './project-preview';
 import { PdfModal } from './pdf-modal';
 import { HtmlModal } from './html-modal';
 import { MdxModal } from './mdx-modal';
@@ -23,7 +22,6 @@ import { AboutModal } from './about-modal';
 import { ConfirmModal } from './confirm-modal';
 import { ShortcutsOverlay } from './shortcuts-overlay';
 import type { ModalRouter } from './modal-router';
-import type { TerminalBridge } from './terminal-bridge';
 import type { ProjectsStore } from './projects-store';
 import type { UseModals } from './hooks/use-modals';
 import type { UseProjectActions } from './hooks/use-project-actions';
@@ -42,27 +40,15 @@ import type { UsePromptModal } from './hooks/use-prompt-modal';
 export interface ModalHostProps {
   liveViewEvents: () => TreeEvent[];
   requestFocusReturn: UseModals['requestFocusReturn'];
-  // --- Project preview (always mounted) + its row callbacks ---
-  previewProject: () => Project | null;
-  /** Full project list — the preview resolves parent + subprojects from it. */
-  projects: () => readonly Project[];
-  handleOpenProject: UseProjectActions['handleOpenProject'];
-  previewPath: UseModals['previewPath'];
-  setPreviewPath: UseModals['setPreviewPath'];
-  handleToggleStep: UseProjectActions['handleToggleStep'];
-  handleEditStepText: UseProjectActions['handleEditStepText'];
-  handleAddStep: UseProjectActions['handleAddStep'];
-  handleDropOnColumn: UseProjectActions['handleDropOnColumn'];
-  handleOpenReadmeFromPreview: UseProjectActions['handleOpenReadmeFromPreview'];
-  handleOpenFileFromPreview: UseProjectActions['handleOpenFileFromPreview'];
-  handleOpenDeliverableFromPreview: UseProjectActions['handleOpenDeliverableFromPreview'];
+  /** Close the window on screen and open a project, by its README path, in a tab
+   *  of the right side, which takes the focus. */
+  openProject: (path: string) => void;
+  /** The same, with one of its notes open over it. */
+  openProjectNote: (projectPath: string, notePath: string, projectTitle: string) => void;
   handleWikilink: UseProjectActions['handleWikilink'];
-  handleCreateProjectNote: UseProjectActions['handleCreateProjectNote'];
   handleOpenInEditor: UseTreeActions['handleOpenInEditor'];
   handleOpenKnowledgeFile: UseTreeActions['handleOpenKnowledgeFile'];
   openDeliverable: (deliverable: Deliverable) => void;
-  projectActionItems: () => ActionTemplate[];
-  bridge: TerminalBridge;
   router: ModalRouter;
   // --- Note modal ---
   modal: UseModals['modal'];
@@ -135,29 +121,16 @@ export interface ModalHostProps {
 }
 
 /** Render every modal / overlay / toast App composes. Each block is mounted
- *  on its own `Show` (or always-on for the preview / prompt) exactly as it was
- *  inline in App. */
+ *  on its own `Show` (or always-on for the prompt) exactly as it was inline in
+ *  App. */
 export function ModalHost(props: ModalHostProps) {
   const {
-    previewProject,
-    projects,
-    handleOpenProject,
-    previewPath,
-    setPreviewPath,
-    handleToggleStep,
-    handleEditStepText,
-    handleAddStep,
-    handleDropOnColumn,
-    handleOpenReadmeFromPreview,
-    handleOpenFileFromPreview,
-    handleOpenDeliverableFromPreview,
+    openProject,
+    openProjectNote,
     handleWikilink,
-    handleCreateProjectNote,
     handleOpenInEditor,
     handleOpenKnowledgeFile,
     openDeliverable,
-    projectActionItems,
-    bridge,
     router,
     modal,
     setModal,
@@ -222,27 +195,6 @@ export function ModalHost(props: ModalHostProps) {
 
   return (
     <>
-      <ProjectPreview
-        conceptionPath={conceptionPath()}
-        flashToast={flashToast}
-        project={previewProject()}
-        allProjects={projects}
-        onOpenProject={handleOpenProject}
-        onClose={() => setPreviewPath(null)}
-        onToggleStep={handleToggleStep}
-        onEditStepText={handleEditStepText}
-        onAddStep={handleAddStep}
-        onChangeStatus={(p, s) => void handleDropOnColumn(p.path, s)}
-        onOpenReadme={handleOpenReadmeFromPreview}
-        onOpenFile={(path) => handleOpenFileFromPreview(path, previewPath)}
-        onOpenInEditor={handleOpenInEditor}
-        onOpenDeliverable={handleOpenDeliverableFromPreview}
-        onWorkOn={(p) => void bridge.handleWorkOn(p)}
-        projectActions={projectActionItems()}
-        onProjectAction={(p, a) => void bridge.handleProjectAction(p, a)}
-        onCreateNote={(p) => void handleCreateProjectNote(p)}
-      />
-
       <Show when={modal()}>
         <NoteModal
           conceptionPath={conceptionPath()}
@@ -321,21 +273,11 @@ export function ModalHost(props: ModalHostProps) {
           conceptionPath={conceptionPath()}
           treeEvents={props.liveViewEvents()}
           onClose={() => setSearchModalOpen(false)}
-          onOpenProject={(projectDir) => {
-            // ProjectPreview is keyed on the README path (matching
-            // Project.path), but search returns the project directory —
-            // map back to the README so the preview lookup hits.
-            router.setPreviewBackPath(null);
-            setPreviewPath(`${projectDir}/README.md`);
-          }}
+          // A project is known by its README path; search returns its folder.
+          onOpenProject={(projectDir) => openProject(`${projectDir}/README.md`)}
           onOpenFile={(path, projectPath, projectTitle) => {
             if (projectPath && projectTitle) {
-              // Project note opened from search: close any open preview and
-              // remember the project README so the note modal's back button
-              // returns to the project preview instead of dismissing.
-              router.setPreviewBackPath(`${projectPath}/README.md`);
-              setPreviewPath(null);
-              setModal({ path, backLabel: projectTitle });
+              openProjectNote(`${projectPath}/README.md`, path, projectTitle);
               return;
             }
             handleOpenKnowledgeFile(path);
@@ -369,13 +311,9 @@ export function ModalHost(props: ModalHostProps) {
         <NewProjectModal
           onClose={() => setNewProjectOpen(false)}
           onCreated={(result) => {
-            setNewProjectOpen(false);
-            // Refresh the project list and prime the popup. The popup
-            // resolves the Project object via `previewProject()`, which
-            // re-reads `projects()`, so the popup mounts as soon as
-            // reload settles.
+            // Its tab opens now and fills in once the list has it.
             void reloadProjects();
-            setPreviewPath(result.readme);
+            openProject(result.readme);
             flashToast(`Created ${result.relPath}`, 'success');
           }}
         />
