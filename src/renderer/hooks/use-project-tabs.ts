@@ -84,8 +84,8 @@ export interface UseProjectTabs {
    *  is opened, even the one already on screen. */
   seen: () => readonly string[];
   /** The step fields of the projects, by README path. Kept here so that a text
-   *  being typed is back with its project after a fifth one took its tab; closing
-   *  the tab drops it. */
+   *  being typed is back with its project after a fifth one took its tab. They go
+   *  when the tab is closed, the project leaves the list or the conception changes. */
   stepEdits: Map<string, StepEditing>;
   openTab: (path: string) => void;
   closeTab: (path: string) => void;
@@ -99,10 +99,22 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
   const listed = new Set<string>();
   const stepEdits = new Map<string, StepEditing>();
 
-  createEffect(on(deps.conceptionPath, () => setTabs(NO_PROJECT_TABS), { defer: true }));
+  createEffect(
+    on(
+      deps.conceptionPath,
+      () => {
+        stepEdits.clear();
+        setTabs(NO_PROJECT_TABS);
+      },
+      { defer: true },
+    ),
+  );
   createEffect(() => {
     const present = new Set(deps.projects().map((project) => project.path));
     for (const path of present) listed.add(path);
+    for (const path of stepEdits.keys()) {
+      if (listed.has(path) && !present.has(path)) stepEdits.delete(path);
+    }
     setTabs((state) => pruneTabs(state, listed, present));
   });
 

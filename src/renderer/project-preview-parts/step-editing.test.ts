@@ -39,6 +39,8 @@ describe('matchSteps', () => {
     ['the same text twice, one removed elsewhere', 'AXBX', 'AXB', [0, 1, 2, null]],
     ['the same text twice in a row, one removed', 'XXB', 'XB', [null, null, 1]],
     ['the same text added next to it', 'XB', 'XXB', [null, 2]],
+    ['the same text twice, one removed and another step added', 'XX', 'XY', [null, null]],
+    ['a step rewritten as the one next to it', 'XB', 'XX', [null, 1]],
   ];
   it.each(cases)('%s', (_name, before, after, places) => {
     expect(matchSteps([...before], [...after])).toEqual(places);
@@ -62,6 +64,26 @@ describe('fields when the steps change on disk', () => {
     const state = follow(typeOver(start('X', 'X', 'B'), 1, 'typed'), 'X', 'B');
     expect(problemOf(state, 1)).toBe('gone');
     expect(state.rows.find((row) => row.line === 10)?.id).not.toBe(1);
+  });
+
+  it('does not write over the twin that is left when another step takes the free place', () => {
+    const state = follow(typeOver(start('X', 'X'), 1, 'typed'), 'X', 'Y');
+    expect(problemOf(state, 1)).toBe('gone');
+    expect(startSave(state, 1)).toEqual({ state });
+  });
+
+  it('does not take the twin that is left for the step coming back', () => {
+    const gone = follow(typeOver(start('X', 'B', 'X', 'X'), 1, 'typed'), 'Y', 'B', 'X', 'X');
+    expect(problemOf(gone, 1)).toBe('gone');
+    expect(problemOf(follow(gone, 'Y', 'B', 'X'), 1)).toBe('gone');
+  });
+
+  it('can add a removed step again when its text was not changed', () => {
+    const state = follow(openField(start('A', 'B', 'C'), 2), 'A', 'C');
+    expect(problemOf(state, 2)).toBe('gone');
+    // The click on the button first leaves the field.
+    expect(startSave(state, 2)).toEqual({ state });
+    expect(startSave(state, 2, true).toWrite).toEqual({ line: null, text: 'B', original: 'B' });
   });
 
   it('keeps the text of a removed step in its place, and can add it as a new step', () => {
@@ -186,6 +208,26 @@ describe('createStepEditing', () => {
     // The same list again does not know of the save yet.
     editing.follow(listed('Old'));
     expect(editing.rows()[0].text).toBe('New');
+  });
+
+  it('shows what the disk holds after a refused save, and can then replace it', async () => {
+    const editing = createStepEditing();
+    editing.follow(listed('Old', 'Two'));
+    editing.open(1);
+    editing.type(1, 'New');
+    await editing.save(1, async () => true);
+    // Another program puts the old text back before the list saw the new one.
+    editing.follow(listed('Old', 'Two'));
+    const write = vi.fn(async ({ original }: StepWrite) => original === 'Old');
+    editing.open(1);
+    editing.type(1, 'New again');
+    await editing.save(1, write);
+    expect(editing.rows()[0].text).toBe('Old');
+    expect(editing.field(1)?.text).toBe('New again');
+    expect(editing.problem(1)).toBe('changed');
+    await editing.save(1, write, true);
+    expect(write).toHaveBeenLastCalledWith({ line: 10, text: 'New again', original: 'Old' });
+    expect(editing.field(1)).toBeUndefined();
   });
 
   it('keeps the new step until it is saved', async () => {

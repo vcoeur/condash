@@ -33,6 +33,8 @@ export type StepProblem = 'gone' | 'changed';
  *  so one that failed to save keeps its text while another is edited. */
 export interface StepsState {
   rows: readonly StepRow[];
+  /** The README's list as last seen: it learns of a save made here later. */
+  steps: readonly ListedStep[];
   fields: ReadonlyMap<StepKey, StepField>;
   nextId: number;
 }
@@ -44,7 +46,7 @@ export interface StepWrite {
   original: string;
 }
 
-export const NO_STEPS: StepsState = { rows: [], fields: new Map(), nextId: 1 };
+export const NO_STEPS: StepsState = { rows: [], steps: [], fields: new Map(), nextId: 1 };
 
 const rowOf = (state: StepsState, key: StepKey): StepRow | undefined =>
   state.rows.find((row) => row.id === key);
@@ -96,8 +98,10 @@ export function matchSteps(before: readonly string[], after: readonly string[]):
   });
 
   // Between two steps found again, as many steps as before: they were rewritten.
+  // Not for a text with a twin in either list: its place would be a guess.
+  const both = [...before, ...after];
   return same.map((found, index) => {
-    if (found !== null) return found;
+    if (found !== null || placesOf(both, before[index]).length > 1) return found;
     let previous = index - 1;
     while (previous >= 0 && same[previous] === null) previous -= 1;
     let next = index + 1;
@@ -120,10 +124,12 @@ export function followSteps(state: StepsState, steps: readonly ListedStep[]): St
   ).forEach((place, index) => {
     if (place !== null && !rowAt.has(place)) rowAt.set(place, listed[index]);
   });
-  // A step that is back takes its field again.
+  // A step that is back takes its field again, unless a twin could be the one there.
+  const known = state.rows.map((row) => row.text);
   for (const row of state.rows.filter((other) => other.line === null)) {
     const places = placesOf(texts, row.text);
-    if (places.length === 1 && !rowAt.has(places[0])) rowAt.set(places[0], row);
+    const isAlone = places.length === 1 && placesOf(known, row.text).length === 1;
+    if (isAlone && !rowAt.has(places[0])) rowAt.set(places[0], row);
   }
 
   let { nextId } = state;
@@ -147,7 +153,7 @@ export function followSteps(state: StepsState, steps: readonly ListedStep[]): St
     }
     above = old.id;
   }
-  return { rows, fields, nextId };
+  return { rows, steps, fields, nextId };
 }
 
 /** What stands between a field and its step, if anything. */
@@ -203,7 +209,8 @@ export function startSave(
   const row = rowOf(state, key);
   const text = field.text.trim();
   const original = row?.text ?? '';
-  if (!text || text === original) return { state: closeField(state, key) };
+  // An unchanged text of a step that is gone is not in the README any more.
+  if (!text || (text === original && row?.line !== null)) return { state: closeField(state, key) };
   if (problemOf(state, key) && !deliberate) return { state };
   return {
     state: withField(state, key, { ...field, original, saving: true }),
@@ -211,11 +218,18 @@ export function startSave(
   };
 }
 
-/** Close a saved field; give a failed one back with its text. */
+/** Close a saved field; give a failed one back with its text, over what the
+ *  README holds: another program may have undone an earlier save. */
 export function endSave(state: StepsState, key: StepKey, saved: boolean): StepsState {
   const field = state.fields.get(key);
   if (!field) return state;
-  if (!saved) return withField(state, key, { ...field, saving: false });
+  if (!saved) {
+    const rows = state.rows.map((row) => {
+      const step = row.id === key && state.steps.find((other) => other.lineIndex === row.line);
+      return step ? { ...row, text: step.text } : row;
+    });
+    return withField({ ...state, rows }, key, { ...field, saving: false });
+  }
   // The list learns of the save later; until then the row already shows it.
   const rows = state.rows.map((row) =>
     row.id === key && row.text === field.original ? { ...row, text: field.text.trim() } : row,
@@ -229,7 +243,6 @@ export type StepEditing = ReturnType<typeof createStepEditing>;
 
 export function createStepEditing() {
   const [state, setState] = createSignal(NO_STEPS);
-  let listed: readonly ListedStep[] = [];
 
   return {
     rows: () => state().rows,
@@ -239,9 +252,11 @@ export function createStepEditing() {
      *  not know of a save yet. */
     follow: (steps: readonly ListedStep[]): void => {
       const next = steps.map(({ lineIndex, text }) => ({ lineIndex, text }));
-      if (JSON.stringify(next) === JSON.stringify(listed)) return;
-      listed = next;
-      setState((current) => followSteps(current, next));
+      setState((current) =>
+        JSON.stringify(next) === JSON.stringify(current.steps)
+          ? current
+          : followSteps(current, next),
+      );
     },
     open: (key: StepKey): void => void setState((current) => openField(current, key)),
     type: (key: StepKey, text: string): void =>
