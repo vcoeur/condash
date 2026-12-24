@@ -44,7 +44,7 @@ Download for your OS from **[github.com/vcoeur/condash/releases/latest](https://
 | OS | Asset |
 |---|---|
 | Linux | `condash-<version>.AppImage` or `condash_<version>_amd64.deb` |
-| macOS | `condash-<version>-arm64.dmg` |
+| macOS | `condash-<version>-arm64.dmg` (added after the other files) |
 | Windows | `condash.Setup.<version>.exe` |
 
 > `git` must be on `PATH` — condash shells out to it for repo status. Linux distros ship it; on macOS install Xcode CLT (`xcode-select --install`); on Windows use [Git for Windows](https://git-scm.com/download/win).
