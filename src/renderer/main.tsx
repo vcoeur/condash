@@ -1051,6 +1051,7 @@ function App() {
                     <section class="pane pane-working">
                       <ResourcesView
                         root={resources() ?? null}
+                        loaded={resourcesStore.loaded()}
                         actions={resourcesActions}
                         onOpenConceptionDir={() => {
                           void window.condash.openConceptionDirectory().catch((err) => {

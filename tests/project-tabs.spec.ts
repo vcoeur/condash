@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { holdFirstCalls } from './fixtures/ipc-hold';
 
 /**
  * A project opens in the right side, in a tab, in front of the pane: the line at
@@ -729,6 +730,32 @@ for (const [name, act] of [
     }
   });
 }
+
+test('the first opening of Resources keeps the focus once its files arrive', async () => {
+  const booted = await bootWithTerminal(async (root) => {
+    await seedProjects(root);
+    await mkdir(join(root, 'resources'), { recursive: true });
+    await writeFile(join(root, 'resources', 'probe.md'), '# Resource probe\n');
+  });
+  try {
+    const page = booted.window;
+    await page.waitForTimeout(TERMINAL_SETTLE_MS);
+    const read = await holdFirstCalls(booted.app, 'readResourcesTree', 1);
+    await page.locator('.pane-working .empty-cta').focus();
+    await sendMenu(booted.app, 'show-resources');
+    await expect(page.locator('.resources-pane')).toBeVisible();
+    await expect.poll(() => read.count()).toBe(1);
+    const focused = page.locator('.pane-working :focus, .rail :focus');
+    await expect(focused).toHaveCount(1);
+
+    await read.releaseWithOriginal(0);
+    await expect(page.locator('.resources-card', { hasText: 'Resource probe' })).toBeVisible();
+    await page.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect(focused).toHaveCount(1);
+  } finally {
+    await booted.cleanup();
+  }
+});
 
 test('a pane change by accelerator leaves the focus in the terminal that had it', async () => {
   const booted = await bootWithTerminal();
