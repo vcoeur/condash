@@ -287,7 +287,12 @@ test('one click swaps any working pane, and the shown pane comes back after a re
       .locator('.project-preview .deliverable-row .deliverable-button')
       .first()
       .click();
-    await expect(afterDiagnostics.window.getByText('Fixture knowledge')).toBeVisible();
+    // The title bar of the document window holds the same text as its heading.
+    await expect(
+      afterDiagnostics.window
+        .locator('.note-modal')
+        .getByRole('heading', { name: 'Fixture knowledge', exact: true }),
+    ).toBeVisible();
 
     await mkdir('tests/screenshots-out/navigation', { recursive: true });
     await afterDiagnostics.window.screenshot({

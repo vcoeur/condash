@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
@@ -690,6 +690,14 @@ for (const [name, act] of [
     },
   ],
   [
+    'from inside the pane that goes away, by accelerator',
+    async (page, app) => {
+      await page.locator('.pane-working .empty-cta').focus();
+      await sendMenu(app, 'show-knowledge');
+      return page.locator('.pane-working :focus, .rail :focus');
+    },
+  ],
+  [
     'by a button of the right bar',
     async (page) => {
       await railButton(page, 'Knowledge').click();
@@ -706,7 +714,7 @@ for (const [name, act] of [
     },
   ],
 ] as [string, (page: Page, app: BootedApp['app']) => Promise<Locator>][]) {
-  test(`a pane change leaves the focus out of the terminal: ${name}`, async () => {
+  test(`a pane change does not give the focus to the terminal: ${name}`, async () => {
     const booted = await bootWithTerminal();
     try {
       const page = booted.window;
@@ -721,6 +729,20 @@ for (const [name, act] of [
     }
   });
 }
+
+test('a pane change by accelerator leaves the focus in the terminal that had it', async () => {
+  const booted = await bootWithTerminal();
+  try {
+    const page = booted.window;
+    await page.waitForTimeout(TERMINAL_SETTLE_MS);
+    await sendMenu(booted.app, 'show-knowledge');
+    await expect(page.locator('.knowledge-pane')).toBeVisible();
+    await page.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect(page.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
 
 test('the terminal takes the focus when it is shown, on a tab switch and on "Work on"', async () => {
   const booted = await bootWithTerminal();
@@ -841,6 +863,148 @@ test('a failed step edit keeps its text while another step is edited', async () 
     await expect(row(0).locator('input')).toHaveValue('Kept edit');
     await expect(row(1).locator('input')).toHaveValue('Alpha step 2');
     await expect(row(1).locator('input')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a failed step edit outlives the loss of its tab, not its closing', async () => {
+  const booted = await bootApp({ prepare: seedProjects });
+  try {
+    const page = booted.window;
+    await openProjects(page, 'Alpha');
+    await booted.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('editStepText');
+      ipcMain.handle('editStepText', () => {
+        throw new Error('Disk full');
+      });
+    });
+    const field = page.locator('.step input:visible');
+    await page.locator('.step-text:visible').nth(1).click();
+    await field.fill('Kept edit');
+    await field.press('Enter');
+    await expect(page.locator('.toast')).toContainText('Edit step failed');
+    await openProjects(page, 'Bravo', 'Charlie', 'Delta', 'Echo');
+    await expect(tabs(page)).toHaveText(['Bravo', 'Charlie', 'Delta', 'Echo']);
+    await openProjects(page, 'Alpha');
+    await expect(page.locator('.step:visible').nth(1).locator('input')).toHaveValue('Kept edit');
+
+    await closeButton(page, 'Alpha').click();
+    await openProjects(page, 'Alpha');
+    await expect(field).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** The steps of a project on disk, and what each row of the project on screen shows. */
+const stepsFile = (booted: BootedApp, title: string): string =>
+  join(projectDir(booted.conceptionDir, title), 'README.md');
+const writeSteps = (booted: BootedApp, title: string, steps: string[]): Promise<void> =>
+  writeFile(
+    stepsFile(booted, title),
+    `---\ndate: 2026-05-01\nkind: project\nstatus: now\n---\n\n# ${title}\n\n## Steps\n\n${steps.map((step) => `- [ ] ${step}\n`).join('')}`,
+  );
+const stepsOnDisk = async (booted: BootedApp, title: string): Promise<string[]> =>
+  (await readFile(stepsFile(booted, title), 'utf8'))
+    .split('\n')
+    .filter((line) => line.startsWith('- ['))
+    .map((line) => line.slice(6));
+const stepRows = (page: Page): Promise<string[]> =>
+  page.locator('.preview-steps:visible .step').evaluateAll((rows) =>
+    rows.map((row) => {
+      const input = row.querySelector('input');
+      return input ? `[${input.value}]` : row.querySelector('.step-text')!.textContent!;
+    }),
+  );
+
+test('an open step field stays on its step when the README changes', async () => {
+  test.setTimeout(60_000);
+  const booted = await bootApp({ prepare: seedProjects });
+  try {
+    const page = booted.window;
+    await writeSteps(booted, 'Alpha', ['One', 'Same', 'Same', 'Last']);
+    await openProjects(page, 'Alpha');
+    const rows = () => expect.poll(() => stepRows(page));
+    const note = page.locator('.step-edit-note:visible');
+    const edit = async (index: number, typed: string): Promise<Locator> => {
+      await page.locator('.step:visible').nth(index).locator('.step-text').click();
+      const field = page.locator('.step input:visible');
+      await field.fill(typed);
+      return field;
+    };
+    await rows().toEqual(['One', 'Same', 'Same', 'Last']);
+
+    // A line added above, with the same text twice: the field and the focus follow.
+    const field = await edit(2, 'Second');
+    await writeSteps(booted, 'Alpha', ['New', 'One', 'Same', 'Same', 'Last']);
+    await rows().toEqual(['New', 'One', 'Same', '[Second]', 'Last']);
+    await expect(field).toBeFocused();
+    await page.keyboard.type('!');
+    await page.keyboard.press('Enter');
+    await rows().toEqual(['New', 'One', 'Same', 'Second!', 'Last']);
+    expect(await stepsOnDisk(booted, 'Alpha')).toEqual(['New', 'One', 'Same', 'Second!', 'Last']);
+
+    // Its text changed on disk: nothing is written until the user says so.
+    await edit(1, 'Mine');
+    await writeSteps(booted, 'Alpha', ['New', 'Theirs', 'Same', 'Last']);
+    await expect(note).toContainText('now reads “Theirs”');
+    await rows().toEqual(['New', '[Mine]', 'Same', 'Last']);
+    await field.press('Enter');
+    await page.locator('.project-title:visible').click();
+    await expect(field).toHaveValue('Mine');
+    expect(await stepsOnDisk(booted, 'Alpha')).toEqual(['New', 'Theirs', 'Same', 'Last']);
+    await note.getByRole('button', { name: 'Replace with mine' }).click();
+    await rows().toEqual(['New', 'Mine', 'Same', 'Last']);
+    await expect(page.locator('.step:visible').nth(1).locator('.step-toggle')).toBeFocused();
+    expect(await stepsOnDisk(booted, 'Alpha')).toEqual(['New', 'Mine', 'Same', 'Last']);
+
+    // The last step removed, then another one on its line.
+    await edit(3, 'Orphan');
+    await writeSteps(booted, 'Alpha', ['New', 'Mine', 'Same']);
+    await expect(note).toContainText('no longer in the README');
+    await rows().toEqual(['New', 'Mine', 'Same', '[Orphan]']);
+    await expect(field).toBeFocused();
+    await writeSteps(booted, 'Alpha', ['New', 'Mine', 'Same', 'Other']);
+    await rows().toEqual(['New', 'Mine', 'Same', '[Orphan]', 'Other']);
+    await note.getByRole('button', { name: 'Add as a new step' }).click();
+    await rows().toEqual(['New', 'Mine', 'Same', 'Other', 'Orphan']);
+    await expect(page.locator('.add-step-button:visible')).toBeFocused();
+    expect(await stepsOnDisk(booted, 'Alpha')).toEqual(['New', 'Mine', 'Same', 'Other', 'Orphan']);
+
+    // A removed one, dropped on purpose.
+    await edit(1, 'Dropped');
+    await writeSteps(booted, 'Alpha', ['New', 'Same', 'Other', 'Orphan']);
+    await rows().toEqual(['New', '[Dropped]', 'Same', 'Other', 'Orphan']);
+    await note.getByRole('button', { name: 'Cancel' }).click();
+    await rows().toEqual(['New', 'Same', 'Other', 'Orphan']);
+    await expect(page.locator('.toast', { hasText: 'failed' })).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a step reopened just after a save starts from the saved text', async () => {
+  const booted = await bootApp({ prepare: seedProjects });
+  try {
+    const page = booted.window;
+    await writeSteps(booted, 'Alpha', ['One', 'Two']);
+    await openProjects(page, 'Alpha');
+    await expect(page.locator('.step:visible')).toHaveCount(2);
+    const step = page.locator('.step:visible').first();
+    const field = step.locator('input');
+    await step.locator('.step-text').click();
+    await field.fill('One saved');
+    await field.press('Enter');
+    // Long before the list learns of the save.
+    await step.locator('.step-text').click();
+    expect(await field.inputValue()).toBe('One saved');
+    await field.press('End');
+    await page.keyboard.type(' twice');
+    await field.press('Enter');
+    await expect.poll(() => stepsOnDisk(booted, 'Alpha')).toEqual(['One saved twice', 'Two']);
+    await expect(step.locator('.step-text')).toHaveText('One saved twice');
+    await expect(page.locator('.toast', { hasText: 'failed' })).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

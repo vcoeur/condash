@@ -296,20 +296,24 @@ function App() {
 
   // --- Right side: a pane, or a project in front of it --------------------
   const projectTabs = useProjectTabs({ projects, conceptionPath });
-  // A project can leave the screen with the focus inside it: by a menu accelerator,
-  // or because its folder is gone. A computed reads the focus before the view changes.
-  const projectOnScreen = createMemo(
-    () => projects().find((project) => project.path === projectTabs.shown())?.path,
+  const paneOnScreen = (): WorkingSurface | 'none' =>
+    projectTabs.shown() ? 'none' : layout().working;
+  // A project or a pane can leave the screen with the focus inside it: by a menu
+  // accelerator, or because the folder of the project is gone. A computed reads the
+  // focus before the view changes.
+  const rightSideContent = createMemo(
+    () =>
+      projects().find((project) => project.path === projectTabs.shown())?.path ?? paneOnScreen(),
   );
   let focusBeforeSwitch: Element | null = null;
   createComputed(
-    on(projectOnScreen, () => {
+    on(rightSideContent, () => {
       focusBeforeSwitch = document.activeElement;
     }),
   );
   createEffect(
     on(
-      projectOnScreen,
+      rightSideContent,
       () => {
         // Once its menus, drawn outside it, have closed too.
         if (focusBeforeSwitch !== document.body) queueMicrotask(() => placeLostFocus(null));
@@ -338,11 +342,10 @@ function App() {
   );
   const terminalProject = createMemo(() => {
     const sid = activeSession()?.sid;
-    const slug = sid ? latestLinkedProject(sid) : null;
-    return projects().find((project) => project.slug === slug);
+    const bySlug = new Map(projects().map((project) => [project.slug, project]));
+    const slug = sid ? latestLinkedProject(sid, (other) => bySlug.has(other)) : null;
+    return slug ? bySlug.get(slug) : undefined;
   });
-  const paneOnScreen = (): WorkingSurface | 'none' =>
-    projectTabs.shown() ? 'none' : layout().working;
   const showProject = (path: string): void => {
     projectTabs.openTab(path);
     if (layout().working === 'none') selectWorking(lastPane());
@@ -993,7 +996,7 @@ function App() {
                             flashToast={flashToast}
                             project={project()}
                             shown={projectTabs.shown() === path}
-                            stepDrafts={projectTabs.stepDrafts}
+                            stepEdits={projectTabs.stepEdits}
                             covered={anyHeightModalOpen()}
                             allProjects={projects}
                             onOpenProject={(p) => openProject(p.path)}

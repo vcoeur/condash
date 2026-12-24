@@ -98,7 +98,9 @@ export function CodeView(props: {
       return ai - bi;
     });
   });
-  const renderCard = (repo: RepoEntry, projectBranch: string | null): JSX.Element => {
+  // A card outlives a change of project, so it reads the branch each time.
+  const projectBranch = (): string | null => props.lastProject?.branch ?? null;
+  const renderCard = (repo: RepoEntry, ofProject: boolean): JSX.Element => {
     const liveBranch = (): string | null => {
       const cwd = props.liveSessionCwds.get(repo.name);
       if (!cwd) return null;
@@ -118,7 +120,7 @@ export function CodeView(props: {
         liveBranch={liveBranch()}
         selectedBranches={props.selectedBranches}
         stickyAllBranches={props.stickyAllBranches}
-        projectBranch={projectBranch}
+        projectBranch={ofProject ? projectBranch() : null}
         onOpen={props.onOpen}
         onPull={props.onPull}
         onLaunch={props.onLaunch}
@@ -211,9 +213,7 @@ export function CodeView(props: {
           <Show when={split().mine.length > 0}>
             <h3 class="repos-group-title">For this project</h3>
             <div class="repos-grid card-grid for-project">
-              <For each={split().mine}>
-                {(repo) => renderCard(repo, props.lastProject?.branch ?? null)}
-              </For>
+              <For each={split().mine}>{(repo) => renderCard(repo, true)}</For>
             </div>
             <Show when={split().others.length > 0}>
               <h3 class="repos-group-title">Other repositories</h3>
@@ -227,7 +227,7 @@ export function CodeView(props: {
                   when={group.section !== null}
                   fallback={
                     <div class="repos-grid card-grid">
-                      <For each={group.repos}>{(repo) => renderCard(repo, null)}</For>
+                      <For each={group.repos}>{(repo) => renderCard(repo, false)}</For>
                     </div>
                   }
                 >
@@ -244,7 +244,7 @@ export function CodeView(props: {
                     </button>
                     <Show when={!isCollapsed()}>
                       <div class="repos-grid card-grid">
-                        <For each={group.repos}>{(repo) => renderCard(repo, null)}</For>
+                        <For each={group.repos}>{(repo) => renderCard(repo, false)}</For>
                       </div>
                     </Show>
                   </div>

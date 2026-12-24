@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, on } from 'solid-js';
 import type { Project } from '@shared/types';
+import type { StepEditing } from '../project-preview-parts/step-editing';
 
 /** Open projects at once; one more replaces the one seen longest ago. */
 export const MAX_PROJECT_TABS = 4;
@@ -82,9 +83,10 @@ export interface UseProjectTabs {
   /** The open projects, the most recently seen last. A new list each time one
    *  is opened, even the one already on screen. */
   seen: () => readonly string[];
-  /** New steps being typed, by README path. Kept here so that the text is back
-   *  with its project after a fifth one took its tab; closing the tab drops it. */
-  stepDrafts: Map<string, string>;
+  /** The step fields of the projects, by README path. Kept here so that a text
+   *  being typed is back with its project after a fifth one took its tab; closing
+   *  the tab drops it. */
+  stepEdits: Map<string, StepEditing>;
   openTab: (path: string) => void;
   closeTab: (path: string) => void;
   showPane: () => void;
@@ -95,7 +97,7 @@ export interface UseProjectTabs {
 export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
   const [tabs, setTabs] = createSignal(NO_PROJECT_TABS);
   const listed = new Set<string>();
-  const stepDrafts = new Map<string, string>();
+  const stepEdits = new Map<string, StepEditing>();
 
   createEffect(on(deps.conceptionPath, () => setTabs(NO_PROJECT_TABS), { defer: true }));
   createEffect(() => {
@@ -110,10 +112,10 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
     shown: createMemo(() => tabs().shown),
     lastSeen: createMemo(() => tabs().seen.at(-1) ?? null),
     seen: createMemo(() => tabs().seen),
-    stepDrafts,
+    stepEdits,
     openTab: (path) => setTabs((state) => openTab(state, path)),
     closeTab: (path) => {
-      stepDrafts.delete(path);
+      stepEdits.delete(path);
       setTabs((state) => closeTab(state, path));
     },
     showPane: () => setTabs(showPane),

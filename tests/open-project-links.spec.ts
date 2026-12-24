@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { bootApp } from './fixtures/electron-app';
@@ -12,6 +12,7 @@ import { bootApp } from './fixtures/electron-app';
 
 const execFileAsync = promisify(execFile);
 const BRANCH = 'alpha-work';
+const OTHER_BRANCH = 'charlie-work';
 const LONG_TITLE = 'Bravo with a title much longer than the terminal bar has room for';
 
 const git = (path: string, ...args: string[]) =>
@@ -29,6 +30,8 @@ async function seed(root: string): Promise<void> {
   const projects: Record<string, { title: string; extra: string }> = {
     alpha: { title: 'Alpha', extra: `apps: ['#cedar/api']\nbranch: ${BRANCH}\n` },
     bravo: { title: LONG_TITLE, extra: `apps: ['#elm']\n` },
+    // The same repository as Alpha, on another branch.
+    charlie: { title: 'Charlie', extra: `apps: ['#cedar']\nbranch: ${OTHER_BRANCH}\n` },
   };
   for (const [name, { title, extra }] of Object.entries(projects)) {
     const dir = join(root, 'projects', '2026-05', `2026-05-01-${name}`);
@@ -46,14 +49,10 @@ async function seed(root: string): Promise<void> {
     await git(path, 'add', '.');
     await git(path, 'commit', '-m', 'Fixture');
   }
-  await git(
-    join(root, 'workspace', 'cedar'),
-    'worktree',
-    'add',
-    '-b',
-    BRANCH,
-    join(root, 'worktrees', BRANCH, 'cedar'),
-  );
+  for (const branch of [BRANCH, OTHER_BRANCH]) {
+    const path = join(root, 'worktrees', branch, 'cedar');
+    await git(join(root, 'workspace', 'cedar'), 'worktree', 'add', '-b', branch, path);
+  }
   await writeFile(
     join(root, '.condash', 'settings.json'),
     JSON.stringify({
@@ -249,6 +248,113 @@ test('the Code pane leads with the last project, and a running app survives the 
       'aria-selected',
       'true',
     );
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a card of the last project follows its branch, and keeps its running app', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    const cedar = page.locator('.for-project .repo-row', { hasText: 'cedar' });
+    const branches = cedar.locator('.branch-name');
+    await card(page, 'Charlie').click();
+    await card(page, 'Alpha').click();
+    await back(page);
+    await expect(branches).toHaveText(['main', BRANCH]);
+    await expect(cedar.locator('.project-branch')).toContainText(BRANCH);
+    await cedar.evaluate((element) => element.setAttribute('data-kept', ''));
+
+    await cedar.getByRole('button', { name: 'Run', exact: true }).first().click();
+    await page.getByRole('tab', { name: /^Active runs 1/ }).click();
+    const run = page.locator('.code-run-row', { hasText: 'cedar' });
+    await run.locator('.code-run-head').click();
+    await expect(run.locator('.xterm')).toBeVisible();
+    await run.locator('.xterm').evaluate((element) => element.setAttribute('data-kept', ''));
+
+    // Charlie becomes the last project, on the same repository.
+    await page.getByRole('button', { name: 'Close Alpha', exact: true }).click();
+    await expect(run.locator('.xterm[data-kept]')).toBeVisible();
+    await page.getByRole('tab', { name: 'Code', exact: true }).click();
+    await expect(branches).toHaveText(['main', OTHER_BRANCH]);
+    await expect(cedar.locator('.project-branch')).toContainText(OTHER_BRANCH);
+    await expect(page.locator('.for-project .repo-row[data-kept]')).toHaveCount(1);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the name in the terminal bar never changes the size of the terminal', async () => {
+  test.setTimeout(120_000);
+  const booted = await boot({ terminal: true });
+  try {
+    const page = booted.window;
+    const ids: string[] = [];
+    for (let index = 0; index < 10; index += 1) ids.push(await spawnTab(page));
+    const select = (id: string) => page.locator(`.terminal-tabs [data-sid="${id}"]`).click();
+    const sizes = () =>
+      page
+        .locator('.terminal-header, .terminal-host')
+        .evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().height),
+        );
+    // At one of these widths at least, the name decides whether the tabs wrap.
+    const sweep = async () => {
+      const measured: number[][] = [];
+      for (let width = 700; width <= 1500; width += 50) {
+        await page.setViewportSize({ width, height: 900 });
+        measured.push(await sizes());
+      }
+      return measured;
+    };
+    const unlinked = await sweep();
+    expect(new Set(unlinked.map(String)).size).toBeGreaterThan(1);
+
+    await link(page, 'Alpha');
+    await expect(linkedName(page)).toHaveText('Alpha');
+    expect(await sweep()).toEqual(unlinked);
+    await link(page, 'Bravo');
+    await expect(linkedName(page)).toHaveText(LONG_TITLE);
+    await expect(linkedName(page)).toHaveAttribute('title', new RegExp(LONG_TITLE));
+    expect(await sweep()).toEqual(unlinked);
+    await select(ids[0]);
+    await expect(linkedName(page)).toHaveCount(0);
+    expect(await sweep()).toEqual(unlinked);
+
+    // Two columns: the name shows in the active one only.
+    await page.evaluate((right) => {
+      const key = 'condash:term:meta:v1';
+      const meta = JSON.parse(localStorage.getItem(key) ?? '{}');
+      for (const id of right) meta[id] = { ...meta[id], column: 'right' };
+      localStorage.setItem(key, JSON.stringify(meta));
+    }, ids.slice(5));
+    await page.reload();
+    await expect(page.locator('.terminal-column')).toHaveCount(2);
+    await select(ids[9]);
+    await expect(linkedName(page)).toHaveText(LONG_TITLE);
+    const linkedActive = await sweep();
+    await select(ids[0]);
+    await expect(linkedName(page)).toHaveCount(0);
+    expect(await sweep()).toEqual(linkedActive);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the terminal bar names the latest linked project that still exists', async () => {
+  const booted = await boot({ terminal: true });
+  try {
+    const page = booted.window;
+    await spawnTab(page);
+    await link(page, 'Alpha');
+    await link(page, 'Charlie');
+    await expect(linkedName(page)).toHaveText('Charlie');
+    await rm(join(booted.conceptionDir, 'projects', '2026-05', '2026-05-01-charlie'), {
+      recursive: true,
+    });
+    await expect(linkedName(page)).toHaveText('Alpha');
   } finally {
     await booted.cleanup();
   }

@@ -117,13 +117,20 @@
   min-height: 28px;
 }
 
+/* The same width with or without a name, whatever its length. */
+.terminal-linked-room {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  width: min(220px, 25%);
+}
+
 /* The project of the active tab, while it is not on screen. */
 .terminal-linked-project {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  flex: none;
-  max-width: min(220px, 25%);
+  min-width: 0;
   padding: 3px 8px;
   border-color: var(--border-strong);
   font-size: var(--text-2xs);
