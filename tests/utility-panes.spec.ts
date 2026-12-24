@@ -184,21 +184,23 @@ async function startTerminal({ window, conceptionDir }: BootedApp): Promise<void
 }
 
 /** Move the focus to `target` during the next repaint nudge, and record it in
- *  `focusMove`. The controller logs a nudge just before it schedules the release
- *  timer: moving from inside that call always precedes the timer. */
+ *  `focusMove`. The zero timeout lets focus calls already queued as microtasks
+ *  run first, and still fires before the nudge's longer release timer. */
 async function moveFocusDuringNextNudge(target: Locator): Promise<void> {
   await target.evaluate((element: HTMLElement) => {
     const seams = window as unknown as RepaintSeams;
     const log = (seams.__condashRefreshLog ??= []);
     log.push = (...ids) => {
-      const { started, settled } = seams.__condashRepaints!;
-      const from = document.activeElement?.getAttribute('class') ?? null;
-      element.focus();
-      seams.focusMove = {
-        from,
-        landed: document.activeElement === element,
-        repaintPending: started > settled,
-      };
+      setTimeout(() => {
+        const { started, settled } = seams.__condashRepaints!;
+        const from = document.activeElement?.getAttribute('class') ?? null;
+        element.focus();
+        seams.focusMove = {
+          from,
+          landed: document.activeElement === element,
+          repaintPending: started > settled,
+        };
+      }, 0);
       log.push = Array.prototype.push;
       return log.push(...ids);
     };
@@ -468,27 +470,57 @@ test('a terminal tab clicked after a dialog close focuses the terminal', async (
   }
 });
 
-test('a terminal tab clicked after focus moved during a dialog close repaint focuses the terminal', async () => {
-  const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
+test('a session opened after focus moved during a dialog close repaint focuses its terminal', async () => {
+  const booted = await bootApp({
+    prepare: async (root) => {
+      await mkdir(join(root, 'workspace', 'fixture-repo'), { recursive: true });
+      await writeFile(
+        join(root, '.condash', 'settings.json'),
+        JSON.stringify({
+          workspace_path: join(root, 'workspace'),
+          repositories: [{ name: 'fixture-repo' }],
+        }),
+      );
+    },
+    globalConfig: { layout: { terminal: true }, terminal: { shell: '/bin/bash' } },
+  });
   const { app, window } = booted;
   try {
     await startTerminal(booted);
     const terminalInput = window.locator('.terminal-pane .xterm-helper-textarea');
     await terminalInput.focus();
     await expect(terminalInput).toBeFocused();
-    await sendMenu(app, 'about');
-    await expect(window.locator('[aria-modal="true"]')).toBeVisible();
+    await sendMenu(app, 'open-settings');
+    await expect(window.locator('.settings-modal')).toBeVisible();
     await expect(window.locator('.terminal-pane')).toHaveClass(/closed/);
     const barButton = railButton(window, 'Automations');
     await moveFocusDuringNextNudge(barButton);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
-    await expect(window.locator('[aria-modal="true"]')).toHaveCount(0);
+    await expect(window.locator('.settings-modal')).toHaveCount(0);
     await settleFocus(window, closeSettle);
-    expect(await recordedFocusMove(window)).toMatchObject({ landed: true, repaintPending: true });
+    // Settings gave the focus back to the terminal: that alone does not end the
+    // controller's wait for a dialog's restore, the move has to.
+    expect(await recordedFocusMove(window)).toEqual({
+      from: expect.stringContaining('xterm-helper-textarea'),
+      landed: true,
+      repaintPending: true,
+    });
     await expect(barButton).toBeFocused();
-    await window.locator('.terminal-tab[data-sid]').click();
-    await expect(terminalInput).toBeFocused();
+
+    // By id: the shell's own window title can replace the tab's label.
+    const oldSession = await window.locator('.terminal-tab[data-sid]').getAttribute('data-sid');
+    const openSettle = await repaintsStarted(window);
+    await window.getByRole('button', { name: 'Open in terminal tab', exact: true }).click();
+    const newTab = window.locator(`.terminal-tab[data-sid]:not([data-sid="${oldSession}"])`);
+    await expect(newTab).toHaveClass(/active/);
+    await settleFocus(window, openSettle);
+    const newSession = (await newTab.getAttribute('data-sid'))!;
+    const newTerminalHasFocus = await window.evaluate((sid) => {
+      const input = window.__condashXterms?.get(sid)?.textarea;
+      return !!input && input === document.activeElement;
+    }, newSession);
+    expect(newTerminalHasFocus, 'the new session has the focus').toBe(true);
   } finally {
     await booted.cleanup();
   }
