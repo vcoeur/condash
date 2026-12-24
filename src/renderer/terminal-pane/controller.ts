@@ -1443,7 +1443,7 @@ export function createTerminalController(props: TerminalPaneProps) {
           }, 150);
           // The user may have moved on during the hold: a control outside the
           // pane keeps the focus it was given. Adopting it ends an open deferral
-          // window, as `focusTerm` would, so a later tab click still focuses.
+          // window, as `focusTerm` would, so a session opened later gets the focus.
           const focused = document.activeElement;
           if (focused && focused !== document.body && !focused.closest('.terminal-pane')) {
             if (dialogReturnedFocus) {
