@@ -273,21 +273,33 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     // finish instead of guessing a duration.
     await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
     const terminal = window.locator('.terminal-pane');
+    /** Baseline the repaint counter before triggering the close (AGENTS.md:
+     *  baseline `started` first when the repaint you care about is one you
+     *  are about to trigger) — without it `settled >= started` below can
+     *  pass trivially on the first sample if the close's repaint has not
+     *  been counted yet. */
+    const repaintsStarted = (): Promise<number> =>
+      window.evaluate(
+        () =>
+          (window as unknown as { __condashRepaints?: { started: number } }).__condashRepaints
+            ?.started ?? 0,
+      );
     /** Every automatic terminal focus decision for a dialog close — the
      *  visibility chain's and the repaint nudge's delayed `focusTerm` — has
-     *  run once the close's repaint reports settled. Waiting on that signal
-     *  (AGENTS.md: settle repaints, never a duration) is what lets the focus
-     *  assertions below verify the final state: a steal that landed after
-     *  the assertion would otherwise pass unnoticed. */
-    const settleFocus = async (): Promise<void> => {
+     *  run once the close's repaint reports settled. Waiting for a repaint
+     *  started after `since` to settle (AGENTS.md: settle repaints, never a
+     *  duration) is what lets the focus assertions below verify the final
+     *  state: a steal that landed after the assertion would otherwise pass
+     *  unnoticed. */
+    const settleFocus = async (since: number): Promise<void> => {
       await expect
         .poll(() =>
-          window.evaluate(() => {
+          window.evaluate((since) => {
             const counts = (
               window as unknown as { __condashRepaints?: { started: number; settled: number } }
             ).__condashRepaints;
-            return counts ? counts.settled >= counts.started : true;
-          }),
+            return counts ? counts.settled >= counts.started && counts.started > since : true;
+          }, since),
         )
         .toBe(true);
     };
@@ -327,11 +339,12 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     await window.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await expect(name).toBeFocused();
+    const saveSettle = await repaintsStarted();
     await window.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(window.locator('.tasks-row-name')).toHaveText('Renamed');
     await expect(terminal).not.toHaveClass(/closed/);
-    await settleFocus();
+    await settleFocus(saveSettle);
     await expect(card).toBeFocused();
 
     // A backdrop click asks the same question as Escape.
@@ -341,10 +354,11 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     await expect(fill).toBeVisible();
     await tabStaysInside(fill);
     await window.locator('.tasks-fill-scroll input').fill('typed run fields');
+    const fillSettle = await repaintsStarted();
     await fill.locator('..').click({ position: { x: 3, y: 3 } });
     await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(fill).toHaveCount(0);
-    await settleFocus();
+    await settleFocus(fillSettle);
     await expect(run).toBeFocused();
 
     await railButton(window, 'Logs').click();
@@ -360,9 +374,10 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     await window.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await expect(viewer).toBeVisible();
+    const logsSettle = await repaintsStarted();
     await window.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
-    await settleFocus();
+    await settleFocus(logsSettle);
     await expect(session).toBeFocused();
   } finally {
     await booted.cleanup();

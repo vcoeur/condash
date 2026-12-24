@@ -295,10 +295,14 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  back on its own microtask, while this side's automatic focus calls (the
    *  visibility chain's `focusActiveDom`, a repaint nudge's delayed
    *  `focusTerm`) run on independent async paths that may land before,
-   *  between or after that restore. Until the next band transition re-asserts
-   *  the terminal, none of them may take the focus back: if focus sits
-   *  somewhere outside the terminal that the dialog did not own, adopt it as
-   *  `returnedFocus` instead of stealing it. */
+   *  between or after that restore. Until the restore has demonstrably landed,
+   *  none of them may take the focus back: if focus sits somewhere outside the
+   *  terminal that the dialog did not own, adopt it as `returnedFocus` instead
+   *  of stealing it. The window ends the moment the restore lands — captured
+   *  by the band microtask or adopted by the deferral branch below — because
+   *  from then on the `returnedFocus` guard alone keeps the automatic calls
+   *  off the restored element, and later explicit re-assertions (a tab
+   *  switch) must focus the terminal again. */
   let dialogReturnedFocus = false;
   const focusTerm = (term: XtermHandle['term']): void => {
     const active = document.activeElement;
@@ -307,8 +311,14 @@ export function createTerminalController(props: TerminalPaneProps) {
       // A closing dialog owns this focus: it is either still on `body`
       // (the restore microtask has not run yet) or already on the element
       // the dialog gave it back to. Record the latter so later automatic
-      // calls keep skipping, and never take the focus back here.
-      if (active !== document.body) returnedFocus = active;
+      // calls keep skipping, and never take the focus back here. Adopting
+      // is also the proof the restore landed, so the deferral window ends
+      // with it: the `returnedFocus` guard takes over, and the next
+      // explicit re-assertion (a tab switch) focuses the terminal again.
+      if (active !== document.body) {
+        returnedFocus = active;
+        dialogReturnedFocus = false;
+      }
       return;
     }
     returnedFocus = null;
@@ -1129,8 +1139,14 @@ export function createTerminalController(props: TerminalPaneProps) {
         dialogClosed &&
         focused !== document.body &&
         !focused?.closest('.terminal-pane, [aria-modal="true"]')
-      )
+      ) {
         returnedFocus = focused;
+        // The restore demonstrably landed, so the deferral window ends here:
+        // the `returnedFocus` guard keeps the later automatic calls off the
+        // restored element, while a later explicit re-assertion (a tab
+        // switch, which clears `returnedFocus`) must still focus it.
+        dialogReturnedFocus = false;
+      }
       // The hosts were CSS-hidden while the Dashboard body showed, so the
       // just-restored host may still read 0×0 this microtask — fitWhenReady
       // retries until it is laid out rather than one-shot no-opping on it. This
