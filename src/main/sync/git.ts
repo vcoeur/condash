@@ -16,6 +16,11 @@ import { exec } from '../exec';
 /** `git add` argv is chunked so a very large sweep can't hit ARG_MAX. */
 const ADD_CHUNK = 100;
 
+/** Ten retries, 200 ms apart: long enough to outlast another process's brief
+ *  hold on the index, short enough to report a stale lock promptly. */
+const INDEX_LOCK_RETRIES = 10;
+const INDEX_LOCK_RETRY_DELAY_MS = 200;
+
 export interface ChangedPath {
   /** Repo-relative, POSIX separators. */
   path: string;
@@ -119,6 +124,25 @@ function isDeleted(x: string, y: string): boolean {
   return !isConflict(x, y) && (x === 'D' || y === 'D');
 }
 
+/** Git refused to start because another process holds the index. */
+function isIndexLockHeld(err: unknown): boolean {
+  const stderr = (err as ExecError).stderr ?? '';
+  return /Unable to create '[^\n]*index\.lock': File exists/.test(stderr);
+}
+
+/** Run a git write, waiting out a briefly held `index.lock`. The lock is never
+ *  removed: its owner may still be writing the index. */
+async function retryWhileIndexLocked<T>(gitWrite: () => Promise<T>): Promise<T> {
+  for (let retriesLeft = INDEX_LOCK_RETRIES; ; retriesLeft--) {
+    try {
+      return await gitWrite();
+    } catch (err) {
+      if (retriesLeft === 0 || !isIndexLockHeld(err)) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, INDEX_LOCK_RETRY_DELAY_MS));
+  }
+}
+
 /**
  * Stage and commit exactly `paths`, leaving any foreign staged content staged.
  *
@@ -140,16 +164,21 @@ export async function commitPaths(
 ): Promise<string | null> {
   if (paths.length === 0) return null;
 
+  // Recovery proves the repo state right before each write; waiting here would
+  // let that proof go stale, so its writes get a single attempt.
+  const gitWrite = (args: string[]) =>
+    recovery ? exec('git', args, { cwd }) : retryWhileIndexLocked(() => exec('git', args, { cwd }));
+
   for (let i = 0; i < paths.length; i += ADD_CHUNK) {
     const chunk = paths.slice(i, i + ADD_CHUNK);
     await recovery?.beforeAdd(chunk);
-    await exec('git', ['add', '-A', '--', ...chunk], { cwd });
+    await gitWrite(['add', '-A', '--', ...chunk]);
     await recovery?.afterAdd(chunk);
   }
 
   await recovery?.beforeCommit(paths);
   try {
-    await exec('git', ['commit', '--only', '--message', subject, '--', ...paths], { cwd });
+    await gitWrite(['commit', '--only', '--message', subject, '--', ...paths]);
   } catch (err) {
     // A recovery failure leaves its durable intent unresolved, even if a hook mimics Git's no-op text.
     if (recovery) throw err;
