@@ -384,6 +384,71 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
   }
 });
 
+for (const { name, command, dialog, opener } of [
+  { name: 'Search', command: 'search', dialog: '.search-modal', opener: 'article.row' },
+  {
+    name: 'New project',
+    command: 'new-project',
+    dialog: '.new-project-modal',
+    opener: 'article.row',
+  },
+  { name: 'About', command: 'about', dialog: '.about-modal', opener: '.terminal-pane .xterm' },
+] as const) {
+  test(`the terminal takes the focus after ${name} closes, and again from its tab`, async () => {
+    const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
+    const { app, window } = booted;
+    try {
+      // Armed before the spawn, so its first repaint is counted too.
+      await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+      const repaints = (): Promise<{ started: number; settled: number }> =>
+        window.evaluate(
+          () =>
+            (window as unknown as { __condashRepaints?: { started: number; settled: number } })
+              .__condashRepaints ?? { started: 0, settled: 0 },
+        );
+      /** Wait until a repaint started after `since`, and every other one, has run
+       *  its last automatic focus. */
+      const settleRepaints = async (since: number): Promise<void> => {
+        await expect
+          .poll(async () => {
+            const { started, settled } = await repaints();
+            return started > since && settled >= started;
+          })
+          .toBe(true);
+      };
+      await window.evaluate(
+        (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'sleep 120' }),
+        booted.conceptionDir,
+      );
+      const terminal = window.locator('.terminal-pane .xterm');
+      await expect(terminal).toBeVisible();
+      await settleRepaints(0);
+
+      const openedFrom = window.locator(opener).first();
+      if (name === 'About') await openedFrom.click();
+      else await openedFrom.focus();
+      await expect.poll(() => focusIsInside(openedFrom)).toBe(true);
+      await sendMenu(app, command);
+      await expect(window.locator(dialog)).toBeVisible();
+      await expect(window.locator('.terminal-pane')).toHaveClass(/closed/);
+      const { started } = await repaints();
+      await window.keyboard.press('Escape');
+      await expect(window.locator(dialog)).toHaveCount(0);
+      await settleRepaints(started);
+      // Soft: the tab click below is a separate promise, checked either way.
+      expect.soft(await focusIsInside(terminal), 'after the close').toBe(true);
+
+      const card = window.locator('article.row').first();
+      await card.focus();
+      await expect(card).toBeFocused();
+      await window.locator('.terminal-tab[data-sid]').click();
+      await expect.poll(() => focusIsInside(terminal), 'after the tab click').toBe(true);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
 test('the panes stay whole at the smallest working-pane width', async () => {
   const booted = await bootApp({
     prepare: async (root) => {
