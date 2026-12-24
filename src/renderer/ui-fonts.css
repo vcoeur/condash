@@ -10,6 +10,26 @@
  * category's primary text surfaces (family covers the rest). */
 
 /* ---- Card & list titles ---- */
+/* Cormorant is thin at title sizes: when picked, it gets the bold weight, and
+ * a light stroke on the project titles. An explicit weight choice replaces both. */
+:root[data-ui-font-card-title='serif'] .row .title,
+:root[data-ui-font-card-title='serif'] .project-preview .modal-title,
+:root[data-ui-font-card-title='serif'] .knowledge-card-title {
+  font-weight: 700;
+}
+:root[data-ui-font-card-title='serif']:not([data-ui-weight-card-title]) .row .title,
+:root[data-ui-font-card-title='serif']:not([data-ui-weight-card-title])
+  .project-preview
+  .modal-title {
+  -webkit-text-stroke: 0.45px currentColor;
+  text-shadow: 0 0 0.6px currentColor;
+  -webkit-font-smoothing: auto;
+}
+/* The stroke is inherited; the glyph must stay hairline. */
+:root[data-ui-font-card-title='serif']:not([data-ui-weight-card-title]) .row .title .kind-glyph {
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
 :root[data-ui-weight-card-title] .row .title,
 :root[data-ui-weight-card-title] .project-preview .modal-title,
 :root[data-ui-weight-card-title] .knowledge-card-title,

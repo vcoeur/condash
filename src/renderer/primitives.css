@@ -108,7 +108,7 @@ details[open] > summary .caret-icon svg {
  * elevated fill, strong hairline, large radius, resting card shadow, and the
  * bg + lift hover. Panes keep their identity (stripes, tints, density) on
  * their own class; the Projects `.row` deliberately keeps its own
- * flatter, family-edged chrome and does not compose this. */
+ * denser, family-edged chrome and does not compose this. */
 .card {
   position: relative;
   background: var(--bg-elevated);

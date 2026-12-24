@@ -226,6 +226,52 @@ test('settings modal: a UI-font category applies live and round-trips to setting
   }
 });
 
+test('card titles default to the sans face, and only a picked serif gets the stroke', async () => {
+  test.setTimeout(60_000);
+  const booted = await bootApp({ extraConfig: {} });
+  try {
+    const win = booted.window;
+    const modal = await openSettings(booted);
+    const family = modal.locator('[aria-label="Card & list titles font family"]');
+    await family.scrollIntoViewIfNeeded();
+    const styleOf = (selector: string) =>
+      win
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const style = getComputedStyle(el);
+          return {
+            face: style.fontFamily.split(',')[0].replace(/["']/g, ''),
+            weight: style.fontWeight,
+            stroke: style.getPropertyValue('-webkit-text-stroke-width'),
+          };
+        });
+    const sans = { face: 'Figtree Variable', weight: '600', stroke: '0px' };
+    expect(await styleOf('.row .title')).toEqual(sans);
+    expect(await styleOf('.settings-fonts-preview-title')).toEqual(sans);
+
+    await family.selectOption('serif');
+    await modal.locator('button.settings-save').click();
+    await expect(win.locator(':root')).toHaveAttribute('data-ui-font-card-title', 'serif');
+    expect(await styleOf('.row .title')).toEqual({
+      face: 'Cormorant',
+      weight: '700',
+      stroke: '0.45px',
+    });
+    expect((await styleOf('.row .title .kind-glyph')).stroke).toBe('0px');
+
+    // An explicit weight replaces the serif's own, stroke included.
+    await modal.locator('[aria-label="Card & list titles weight"]').selectOption('regular');
+    await modal.locator('button.settings-save').click();
+    await expect(win.locator(':root')).toHaveAttribute('data-ui-weight-card-title', 'regular');
+    const regular = { face: 'Cormorant', weight: '400', stroke: '0px' };
+    expect(await styleOf('.row .title')).toEqual(regular);
+    expect(await styleOf('.settings-fonts-preview-title')).toEqual(regular);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('settings modal: the UI-font sizes scale each surface from its own default size', async () => {
   test.setTimeout(60_000);
   const booted = await bootApp({ extraConfig: {} });

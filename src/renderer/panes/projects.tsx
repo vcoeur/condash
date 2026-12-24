@@ -185,6 +185,9 @@ export function ProjectsView(props: {
     if (unknown && unknown.length > 0) counts['?'] = unknown.length;
     return counts;
   });
+  const statusTotals = createMemo<Record<string, number>>(() =>
+    Object.fromEntries(Array.from(props.buckets, ([status, items]) => [status, items.length])),
+  );
   const countItems = (buckets: Map<string, Project[]>): number => {
     let n = 0;
     for (const items of buckets.values()) n += items.length;
@@ -241,6 +244,7 @@ export function ProjectsView(props: {
             active={filterActive()}
             appOptions={appOptions()}
             statusCounts={statusCounts()}
+            statusTotals={statusTotals()}
             matchCount={matchCount()}
             totalCount={totalCount()}
             activeTabAvailable={activeSession() !== null}

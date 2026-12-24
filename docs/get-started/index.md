@@ -267,7 +267,7 @@ Every write condash is capable of is enumerated in **[Mutation model](../referen
 
 ### The three surfaces you'll use on day one
 
-**Projects** (left) renders your items as one scrolling stack of status sections, in the order `now`, `review`, `later`, `backlog`, `done` — plus a trailing `?` section for any item whose `status:` isn't one of those five. `backlog` and `done` start collapsed; `done` further subdivides into "closed in the last 7 days" plus one collapsible subgroup per month.
+**Projects** (left) renders your items as one scrolling stack of status sections, in the order `now`, `review`, `later`, `backlog`, `done` — plus a trailing `?` section for any item whose `status:` isn't one of those five. `backlog` and `done` start collapsed; each `done` card carries its close month as a small label at the right end.
 
 Three ways to change an item's status: **drag its card** to another section, press **`Ctrl`/`Cmd`+`1`…`5`** with the card focused, or click the status pill in the item modal's header. All three rewrite the README's `status:` line.
 

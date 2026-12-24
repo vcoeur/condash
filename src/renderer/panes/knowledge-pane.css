@@ -116,11 +116,9 @@
   margin: 0;
   flex: 1;
   min-width: 0;
-  /* Card & list titles category (`--ui-font-card-title`); unset → editorial
-   * serif base, so the default is unchanged. */
-  font-family: var(--ui-font-card-title, var(--font-serif-base));
+  font-family: var(--ui-font-card-title, var(--font-sans-base));
   font-size: var(--text-lg);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;

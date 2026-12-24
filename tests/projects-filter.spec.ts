@@ -63,7 +63,7 @@ test('the README search narrows the cards and forces matching sections open, kee
 
     // One character is below the search floor: nothing filters, no count.
     await win.fill('.projects-filter-input', 'o');
-    await expect(win.locator('.projects-filter-count')).toHaveCount(0);
+    await expect(win.locator('.projects-filter-count')).toBeHidden();
     await expect(visibleTitles(win)).toHaveText(['Sample project', 'Nodum now', 'Condash later']);
 
     await win.fill('.projects-filter-input', 'orchid');
@@ -99,7 +99,7 @@ test('the README search narrows the cards and forces matching sections open, kee
     await win.press('.projects-filter-input', 'Escape');
     await expect(win.locator('.projects-filter-input')).toHaveValue('');
     await expect(visibleTitles(win)).toHaveText(['Sample project', 'Nodum now', 'Condash later']);
-    await expect(win.locator('.projects-filter-count')).toHaveCount(0);
+    await expect(win.locator('.projects-filter-count')).toBeHidden();
     await expect(done).toHaveClass(/collapsed/);
   } finally {
     await booted.cleanup();
@@ -294,7 +294,7 @@ test('the segmented status switcher narrows the list to one status and resets th
     // Back through All: every section returns to its resting state.
     await switcher.locator('.projects-filter-status-option:not([data-status])').first().click();
     await expect(visibleTitles(win)).toHaveText(['Sample project', 'Nodum now', 'Condash later']);
-    await expect(win.locator('.projects-filter-count')).toHaveCount(0);
+    await expect(win.locator('.projects-filter-count')).toBeHidden();
   } finally {
     await booted.cleanup();
   }
@@ -338,9 +338,10 @@ const prepareCounts =
     }
   };
 
-/** Every pane width where the toolbar is not one 40px row with `minTextRoom` px
- *  of text in the search field: the range in steps, plus one pixel either side
- *  of each container-query limit inside it. */
+/** Every pane width where the toolbar is not one 40px row, at rest and with the
+ *  search open, where opening it moves another control, or where the open field
+ *  has less than `minTextRoom` px for text: the range in steps, plus one pixel
+ *  either side of each container-query limit inside it. */
 const toolbarViolations = (
   win: Page,
   state: string,
@@ -364,10 +365,25 @@ const toolbarViolations = (
       );
       for (let width = range.from; width <= range.to; width += range.step) widths.add(width);
 
+      // The field's final width is under test, not its animation.
+      pane.querySelector<HTMLElement>('.projects-filter-search-field')!.style.transition = 'none';
+      const buttonsLeft = (): string =>
+        Array.from(toolbar.querySelectorAll('button:not(.projects-filter-clear-query)'))
+          .map(
+            (button) => button.getBoundingClientRect().left - toolbar.getBoundingClientRect().left,
+          )
+          .join();
+
       const found: string[] = [];
       for (const width of widths) {
         pane.style.width = `${width}px`;
         const measuredWidth = pane.getBoundingClientRect().width;
+        input.blur();
+        const restHeight = toolbar.getBoundingClientRect().height;
+        const restWidth = input.getBoundingClientRect().width;
+        const restLeft = buttonsLeft();
+        input.focus({ preventScroll: true });
+        const moved = buttonsLeft() !== restLeft;
         const bar = toolbar.getBoundingClientRect();
         const boxes = Array.from(toolbar.querySelectorAll('button, input')).map((control) =>
           control.getBoundingClientRect(),
@@ -382,17 +398,21 @@ const toolbarViolations = (
         if (
           measuredWidth !== width ||
           bar.height > 40 ||
+          restHeight !== bar.height ||
+          restWidth > 112 ||
+          moved ||
           listTop - pane.getBoundingClientRect().top !== bar.height ||
           !singleRow ||
           overflows ||
           textRoom < range.minTextRoom
         ) {
           found.push(
-            `${state} @${width}: pane ${measuredWidth}, height ${bar.height}, text room ${textRoom}`,
+            `${state} @${width}: pane ${measuredWidth}, height ${restHeight} / ${bar.height}, field at rest ${restWidth}, text room ${textRoom}, moved ${moved}`,
           );
         }
       }
       pane.style.width = '';
+      input.blur();
       return found;
     },
     { state, range },
@@ -448,6 +468,98 @@ test('the toolbar is one row with a usable search field at every pane width, at 
   }
 });
 
+/** Left edge of the open search field and of every button, at pane widths from
+ *  380px to 1600px, both sides of each container-query limit included. */
+const openToolbarLayouts = (win: Page): Promise<string[]> =>
+  win.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>('.projects-pane')!;
+    const input = pane.querySelector<HTMLInputElement>('.projects-filter-input')!;
+    pane.querySelector<HTMLElement>('.projects-filter-search-field')!.style.transition = 'none';
+    input.focus({ preventScroll: true });
+    const widths = [479, 729, 899, 1299];
+    for (let width = 380; width <= 1600; width += 10) widths.push(width);
+    const layouts = widths.map((width) => {
+      pane.style.width = `${width}px`;
+      const controls = pane.querySelectorAll(
+        '.projects-toolbar :is(button:not(.projects-filter-clear-query), input)',
+      );
+      const lefts = Array.from(controls, (el) => el.getBoundingClientRect().left.toFixed(1));
+      return `@${width}: ${lefts.join(' ')}`;
+    });
+    pane.style.width = '';
+    return layouts;
+  });
+
+test('typing a query moves neither the open search field nor any other control', async () => {
+  test.setTimeout(120_000);
+  const booted = await bootApp({
+    prepare: prepareCounts({ now: 12, review: 12, later: 12, backlog: 128, done: 1143, wip: 12 }),
+    globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+  });
+  try {
+    const win = booted.window;
+    await win.setViewportSize({ width: 1720, height: 900 });
+    await expect(win.locator('.projects-filter-status-option[data-status="done"]')).toHaveAttribute(
+      'aria-label',
+      'done 1143',
+    );
+    await win.addStyleTag({ content: '.group-body { display: none !important; }' });
+    const input = win.locator('.projects-filter-input');
+    const count = win.locator('.projects-filter-count');
+
+    for (const status of [null, 'backlog', 'done']) {
+      if (status) await win.click(`.projects-filter-status-option[data-status="${status}"]`);
+      const empty = await openToolbarLayouts(win);
+      // Below the search floor, then few matches, then none.
+      await input.fill('s');
+      expect(await openToolbarLayouts(win)).toEqual(empty);
+      await input.fill('sample');
+      await expect(count).toHaveText(status ? '0 of 1320' : '1 of 1320');
+      await expect(count).toBeVisible();
+      expect(await openToolbarLayouts(win)).toEqual(empty);
+      await input.fill('zzznomatch');
+      await expect(count).toHaveText('0 of 1320');
+      expect(await openToolbarLayouts(win)).toEqual(empty);
+      await input.fill('');
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the clear button empties the search and leaves the cursor in the open field', async () => {
+  const booted = await bootApp({
+    prepare,
+    globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+  });
+  try {
+    const win = booted.window;
+    await win.setViewportSize({ width: 1600, height: 900 });
+    const input = win.locator('.projects-filter-input');
+    const widthOf = async () => Math.round((await input.boundingBox())!.width);
+    const expectClearedAndOpen = async (): Promise<void> => {
+      await expect(input).toHaveValue('');
+      await expect(input).toBeFocused();
+      expect(await widthOf()).toBe(360);
+    };
+
+    await input.click();
+    await win.keyboard.type('orchid');
+    await win.click('.projects-filter-clear-query');
+    await expectClearedAndOpen();
+    await win.keyboard.type('flower');
+    await expect(input).toHaveValue('flower');
+
+    // From the closed field too.
+    await input.blur();
+    await expect.poll(widthOf).toBe(112);
+    await win.click('.projects-filter-clear-query');
+    await expectClearedAndOpen();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a first window has a one-row toolbar, with no filter and with one status picked', async () => {
   test.setTimeout(120_000);
   // No layout and no window size: exactly what a fresh install opens with.
@@ -495,6 +607,73 @@ test('a first window has a one-row toolbar, with no filter and with one status p
     await expect(apps.locator('svg').first()).toBeVisible();
     await expect(apps.locator('.projects-filter-apps-label')).toBeHidden();
     await expect(apps).toHaveAttribute('title', 'Filter by app');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the search field opens only while focused, moves nothing else, and keeps its query', async () => {
+  const booted = await bootApp({
+    prepare,
+    globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+  });
+  try {
+    const win = booted.window;
+    await win.setViewportSize({ width: 1600, height: 900 });
+    const input = win.getByRole('textbox', { name: 'Search project READMEs' });
+    const newButton = win.locator('.new-project-button');
+    const widthOf = async () => Math.round((await input.boundingBox())!.width);
+    const accent = await newButton.evaluate((el) => {
+      el.style.color = 'var(--accent)';
+      const { color } = getComputedStyle(el);
+      el.style.color = '';
+      return color;
+    });
+
+    // Tab order is the visual order: filters, then search, then `+ New`.
+    const controls = win.locator('.projects-toolbar').locator('button, input');
+    const lefts = await controls.evaluateAll((all) =>
+      all.map((el) => el.getBoundingClientRect().left),
+    );
+    expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+
+    expect(await widthOf()).toBe(112);
+    await expect(input).not.toHaveCSS('border-color', accent);
+    const right = (await input.boundingBox())!.x + 112;
+    const newLeft = (await newButton.boundingBox())!.x;
+
+    await input.click();
+    await expect.poll(widthOf).toBe(360);
+    const open = (await input.boundingBox())!;
+    expect(open.x + open.width).toBeCloseTo(right, 0);
+    expect((await newButton.boundingBox())!.x).toBe(newLeft);
+
+    // A click on another control while the field is open lands on it.
+    const query = 'nodum now orchid goal';
+    await input.fill(query);
+    await expect(visibleTitles(win)).toHaveText(['Nodum now']);
+    const starred = win.locator('.projects-filter-starred');
+    const starredBox = (await starred.boundingBox())!;
+    await win.mouse.click(starredBox.x + 4, starredBox.y + 4);
+    await expect(starred).toHaveAttribute('aria-pressed', 'true');
+    await starred.click();
+
+    // Closed again, the query is still applied and marked.
+    await expect.poll(widthOf).toBe(112);
+    await expect(input).toHaveValue(query);
+    await expect(input).toHaveCSS('text-overflow', 'ellipsis');
+    await expect(input).toHaveCSS('border-color', accent);
+    await expect(visibleTitles(win)).toHaveText(['Nodum now']);
+
+    // The fixture zeroes every duration, so the property is what tells them apart.
+    const transition = () =>
+      win
+        .locator('.projects-filter-search-field')
+        .evaluate((el) => getComputedStyle(el).transitionProperty);
+    await win.emulateMedia({ reducedMotion: 'no-preference' });
+    expect(await transition()).toBe('width');
+    await win.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await transition()).toBe('none');
   } finally {
     await booted.cleanup();
   }

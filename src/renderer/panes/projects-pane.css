@@ -14,12 +14,12 @@
   padding: 0 12px 12px;
   min-height: 0;
   overflow-y: auto;
-  background: var(--bg-panel);
+  background: var(--bg-card-ground);
 }
 
-/* The pane's one fixed row: filter bar, `+ New`, refresh. The base rules are
- * the narrowest form, sized for a 480px pane; the container queries below give
- * labels and counts back as the pane widens. */
+/* The pane's one fixed row: filters, search, `+ New`, refresh. The base rules
+ * are the narrowest form, sized for a 480px pane; the container queries below
+ * give labels and counts back as the pane widens. */
 .projects-toolbar {
   --toolbar-control: 26px;
   display: flex;
@@ -30,8 +30,7 @@
   background: var(--bg-panel);
 }
 
-/* Wraps only when even the narrowest form no longer fits; the search field
- * takes whatever width the other controls leave. */
+/* Wraps only when even the narrowest form no longer fits. */
 .projects-filter {
   display: flex;
   align-items: center;
@@ -41,12 +40,31 @@
   min-width: 0;
 }
 
-/* The floor leaves 80px for text between the icon and the clear button. */
+/* The slot takes all the free space whether the search is open or not, so the
+ * field opens inside it and no other control moves. Its floor is the open
+ * field's: 80px for text between the icon and the clear button. */
 .projects-filter-search {
+  display: flex;
+  justify-content: flex-end;
+  flex: 1 0 126px;
+}
+
+.projects-filter-search-field {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 0 126px;
+  width: min(112px, 100%);
+  transition: width 140ms ease;
+}
+
+.projects-filter-search-field:focus-within {
+  width: min(360px, 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .projects-filter-search-field {
+    transition: none;
+  }
 }
 
 .projects-filter-search-icon {
@@ -73,10 +91,13 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  text-overflow: ellipsis;
   transition: border-color 100ms ease;
 }
 
-.projects-filter-input:focus {
+/* A query stays in force after the field closes, so it keeps the accent. */
+.projects-filter-input:focus,
+.projects-filter-input:not(:placeholder-shown) {
   outline: none;
   border-color: var(--accent);
 }
@@ -108,6 +129,31 @@
   height: var(--toolbar-control);
   gap: 4px;
   padding: 0 3px;
+}
+
+/* Two quiet trays, the status switcher and the toggles: one frame each, none
+ * around the controls inside. */
+.projects-filter-status,
+.projects-filter-toggles {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: var(--toolbar-control);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.projects-filter .projects-filter-toggles > .btn {
+  height: auto;
+  border-width: 0;
+  border-radius: 0;
+}
+
+.projects-filter .projects-filter-toggles > .btn:focus-visible {
+  outline-offset: -2px;
 }
 
 .projects-filter .btn--sm svg {
@@ -170,24 +216,13 @@
  * status dot and a live count of what the section would show. The bar and the
  * stack cannot disagree: the counts come from the same filtered buckets the
  * sections render, only without the status pick itself applied. */
-.projects-filter-status {
-  display: inline-flex;
-  align-items: stretch;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  height: var(--toolbar-control);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
 .projects-filter-status-option {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 0 3px;
   border: none;
-  border-right: 1px solid var(--border);
+  border-radius: 0;
   background: transparent;
   color: var(--text-muted);
   font: inherit;
@@ -195,10 +230,6 @@
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.projects-filter-status-option:last-child {
-  border-right: none;
 }
 
 .projects-filter-status-option:hover {
@@ -324,21 +355,34 @@
   white-space: nowrap;
 }
 
+.projects-filter .projects-filter-idle {
+  visibility: hidden;
+}
+
+/* A count keeps the width of its unfiltered value, so the row does not shift
+ * as a search narrows it. */
+.projects-filter-status-count::after,
+.projects-filter-count::after {
+  content: attr(data-widest);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 /* Below the base form's own minimum, down to the 380px pane of a first window.
  * Wraps only when more than a status is picked at large counts. */
 @container projects-pane (width < 480px) {
   .projects-toolbar {
-    padding-inline: 6px;
+    padding-inline: 5px;
   }
   .projects-toolbar,
   .projects-filter {
     gap: 2px;
   }
-  /* 60px for text, plus the clear button's room once there is a query. */
+  /* 60px for text. The clear button's room is counted before there is a query,
+   * so typing cannot wrap the row. */
   .projects-filter-search {
-    flex-basis: 90px;
-  }
-  .projects-filter-search:has(.projects-filter-clear-query) {
     flex-basis: 106px;
   }
   .projects-filter-input:placeholder-shown {
@@ -356,7 +400,10 @@
 /* Each step up starts where the worst case fits it on one line: six statuses,
  * four-digit counts, three apps, a query and a match count. The widths are
  * measured by the toolbar test in projects-filter.spec.ts. */
-@container projects-pane (min-width: 640px) {
+@container projects-pane (min-width: 730px) {
+  .projects-toolbar {
+    padding-inline: 12px;
+  }
   .projects-toolbar,
   .projects-filter {
     gap: 4px;
@@ -371,12 +418,6 @@
   }
   .projects-filter-status-count {
     display: inline;
-  }
-}
-
-@container projects-pane (min-width: 760px) {
-  .projects-toolbar {
-    padding-inline: 12px;
   }
   .new-project-button-label,
   .projects-filter-status-option.status-selected .projects-filter-label {
@@ -428,10 +469,10 @@
   display: flex;
   flex-direction: column;
   contain: layout paint;
-  /* One pixel wider than its content, into the stack's inset: a fractional card
-   * width can round the last column's border past the paint containment. */
-  margin-right: -1px;
-  padding-right: 1px;
+  /* Wider than its content, into the stack's inset, so the paint containment
+   * clips neither the cards' shadow nor a fractional last column's border. */
+  margin-inline: -3px;
+  padding-inline: 3px;
   transition: background 120ms ease;
 }
 
@@ -477,8 +518,8 @@
   align-items: center;
   gap: 8px;
   padding: 5px 2px 4px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg-card-ground);
+  border-bottom: 1px solid var(--border-strong);
   cursor: pointer;
   user-select: none;
   flex-shrink: 0;
@@ -548,11 +589,11 @@
  * card does not stretch its row neighbours. */
 .group-body {
   --card-min: var(--card-min-projects, 650px);
-  --card-gap: 8px;
+  --card-gap: 12px;
   align-items: start;
-  /* The bottom pixel keeps the section's paint containment from clipping the
-   * last card's border when a card's height is fractional. */
-  padding: 6px 0 1px;
+  /* The bottom inset keeps the last row's shadow inside the section's paint
+   * containment. */
+  padding: 8px 0 4px;
 }
 
 /* Drag-in-progress affordance. The floating drag image is our own translucent
@@ -578,7 +619,7 @@ body[data-dragging='project'] .group-block.drag-over {
 /* The header is opaque so cards scroll under it, so it needs the wash too: on a
  * folded section it is all there is to tint. */
 body[data-dragging='project'] .group-block.drag-over > .group-header {
-  background: color-mix(in srgb, var(--col-status, var(--accent)) 12%, var(--bg-panel));
+  background: color-mix(in srgb, var(--col-status, var(--accent)) 12%, var(--bg-card-ground));
 }
 
 .drop-indicator {
@@ -605,26 +646,31 @@ body[data-dragging='project'] .row {
   cursor: grabbing;
 }
 
-/* Card: a light neutral box so items separate in both grid directions. Two
- * lines — kind glyph + serif title, then one never-wrapping meta line — plus
- * the relations zone when there is one. */
+/* Card: a neutral box on its own surface so items separate in both grid
+ * directions. Two lines — kind glyph + title, then one never-wrapping meta
+ * line — plus the relations zone when there is one. */
 .row {
   /* Hue of the hierarchy edges (.is-parent / .is-subproject below). Neutral
    * by default, which is what a card whose `parent:` resolves to nothing
    * wears; `.proj-family-<n>` re-hues it (shared/project-color.ts). */
   --row-stripe: var(--border-strong);
+  --row-border: var(--border-strong);
+  --text-faint: var(--text-faint-on-card);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 3px;
   padding: 7px 8px 7px 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  background: var(--bg-card);
+  border: 1px solid var(--row-border);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
   min-width: 0;
   cursor: pointer;
   contain: layout paint;
-  transition: background-color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
 /* Hierarchy edges, the only colour a card's frame carries: solid left = has
@@ -640,8 +686,10 @@ body[data-dragging='project'] .row {
   padding-right: 6px;
 }
 
+/* Through the variable, so the family edges keep their hue. */
 .row:hover {
-  background: var(--bg-hover);
+  --row-border: var(--text-faint);
+  background: var(--bg-card-hover);
 }
 
 /* Focus ring on cards. The card is tabIndex={0} so the user can land on
@@ -720,7 +768,7 @@ body[data-dragging='project'] .row {
   margin-bottom: 8px;
 }
 
-/* Title line — kind glyph + serif title on the left, the action cluster on
+/* Title line — kind glyph + title on the left, the action cluster on
  * the same line at the right edge. The title is the one flexible item: it
  * ellipsises (single-hierarchy row) before anything else moves.
  * Centre alignment, not baseline: the cluster's icon-only buttons carry no
@@ -733,12 +781,9 @@ body[data-dragging='project'] .row {
   min-width: 0;
 }
 
-/* Serif title, never clamped to less than one line: a long title ellipsises
- * instead of wrapping into a block. Upright Cormorant serif, 700 weight at
- * --text-lg with a light stroke keeps the title prominent on the flat row.
- * `--ui-font-card-title` is the user's Settings → Appearance choice for the
- * Card & list titles category (`use-ui-fonts`); unset, the editorial serif
- * base applies. */
+/* Never clamped to less than one line: a long title ellipsises instead of
+ * wrapping into a block. `--ui-font-card-title` is the user's Settings →
+ * Appearance choice for the Card & list titles category. */
 .row .title {
   margin: 0;
   flex: 0 1 auto;
@@ -746,37 +791,19 @@ body[data-dragging='project'] .row {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--ui-font-card-title, var(--font-serif-base));
-  font-weight: 700;
+  font-family: var(--ui-font-card-title, var(--font-sans-base));
+  font-weight: 600;
   font-size: var(--text-lg);
   line-height: 1.25;
   color: var(--text);
   word-break: break-word;
-  -webkit-text-stroke: 0.45px currentColor;
-  text-shadow: 0 0 0.6px currentColor;
-  -webkit-font-smoothing: auto;
 }
 
-/* The stroke + shadow above are a faux-weight tuned for the thin Cormorant
- * serif. The sans/mono/system overrides are already substantial at 700, so the
- * extra stroke muddies them and diverges from the Settings picker preview
- * (which draws no stroke) — drop it whenever a non-default card-title face is
- * active. */
-:root[data-ui-font-card-title] .row .title {
-  -webkit-text-stroke: 0;
-  text-shadow: none;
-}
-
-/* Kind glyph at the head of the title. It keeps its own muted ink and none
- * of the title's faux-weight stroke/shadow — a hairline icon must stay
- * hairline. Inline rather than a flex sibling, so the title's later lines
- * wrap under it and use the row's full width; the −2 px baseline nudge
- * centres the 16 px glyph on the serif's cap height. */
+/* Inline rather than a flex sibling, so it ellipsises with the title; the
+ * −2px nudge centres it on the title's cap height. */
 .row .title .kind-glyph {
   vertical-align: -2px;
   margin-right: 8px;
-  -webkit-text-stroke: 0;
-  text-shadow: none;
 }
 
 .row .title-text {
@@ -1014,7 +1041,7 @@ body[data-dragging='project'] .row {
  * — the 15px glyph plus 2×4px padding, no border term. Trimming the padding is
  * therefore the only thing that shortens the chrome row.
  *
- * 2px, not less: the title line already floors on the serif title's line box
+ * 2px, not less: the title line already floors on the title's line box
  * (taller than this control), so a 1px padding would buy no height at all and
  * only shrink the hit area — the same test that keeps the star at 20px. A
  * `done` card renders no star, so there the floor is the 19px Link button and
@@ -1244,7 +1271,7 @@ body[data-dragging='project'] .row {
   gap: 4px;
   margin-top: 2px;
   padding-top: 6px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-strong);
 }
 
 /* "Part of <plan>" banner in a spin-off card's relations zone. A quiet text
@@ -1386,7 +1413,9 @@ body[data-dragging='project'] .row {
  * already carry the strong accent. A box-shadow, not an outline, so the
  * keyboard focus ring can land on the same card. */
 .row.linked-active {
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    var(--shadow-card);
 }
 
 /* The Link button in the title-actions cluster: a quiet text action that
@@ -1410,9 +1439,8 @@ body[data-dragging='project'] .row {
   color: var(--accent);
 }
 .row .link-button:disabled {
-  color: var(--text-dim);
+  color: var(--text-faint);
   cursor: not-allowed;
-  border-color: var(--border);
 }
 /* Suggested state: main's mention scan read this project's slug in the focused
  * tab's output. Filled accent — the .btn--primary recipe — because a washed
@@ -1507,7 +1535,7 @@ body[data-dragging='project'] .row {
 }
 .row .parent-banner.status-done,
 .row .child-row.status-done {
-  --col-status: var(--col-done);
+  --col-status: var(--col-done-on-card);
 }
 .row .parent-banner.warn,
 .row .child-row.warn {
