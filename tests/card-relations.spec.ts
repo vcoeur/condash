@@ -304,7 +304,7 @@ test('clicking the card body (not the title) opens that project preview', async 
   }
 });
 
-test('project preview renders every Goal paragraph immediately above Activity', async () => {
+test('project preview puts the Goal first, with every paragraph, then Steps', async () => {
   const firstParagraph = `Opening marker ${'complete source text '.repeat(20)}first paragraph marker.`;
   const finalParagraph = 'Final paragraph marker.';
   const goal = `${firstParagraph}\n\n${finalParagraph}`;
@@ -318,7 +318,7 @@ test('project preview renders every Goal paragraph immediately above Activity', 
         await mkdir(projectDir, { recursive: true });
         await writeFile(
           join(projectDir, 'README.md'),
-          `---\ndate: 2026-08-12\nkind: project\nstatus: now\n---\n\n# Long goal\n\n## Goal\n\n${firstParagraph}\n\n\n${finalParagraph}\n\n## Timeline\n\n- 2026-08-12 — Later section marker.\n`,
+          `---\ndate: 2026-08-12\nkind: project\nstatus: now\n---\n\n# Long goal\n\n## Goal\n\n${firstParagraph}\n\n\n${finalParagraph}\n\n## Steps\n\n- [ ] Only step\n\n## Timeline\n\n- 2026-08-12 — Later section marker.\n`,
           'utf8',
         );
       },
@@ -332,9 +332,6 @@ test('project preview renders every Goal paragraph immediately above Activity', 
         has: win.locator('.preview-section-title', { hasText: /^Goal$/ }),
       });
       const goalProse = goalSection.locator('p');
-      const filesSection = sections.filter({
-        has: win.locator('.preview-section-title', { hasText: /^Files$/ }),
-      });
       expect(goal.length).toBeGreaterThan(300);
       await expect(goalProse).toHaveText(goal);
       expect(await goalProse.evaluate((element) => element.textContent)).toBe(goal);
@@ -342,18 +339,64 @@ test('project preview renders every Goal paragraph immediately above Activity', 
         'pre-line',
       );
       await expect(goalSection).not.toContainText('Later section marker');
-      expect(
-        await goalSection.evaluate(
-          (goalElement, filesElement) => {
-            return goalElement.nextElementSibling === filesElement;
-          },
-          await filesSection.elementHandle(),
-        ),
-      ).toBe(true);
+      // The Goal reads at least as strong as the steps under it.
+      const typeOf = (selector: string) =>
+        win.locator(selector).evaluate((element) => {
+          const { color, fontSize } = getComputedStyle(element);
+          return { color, fontSize };
+        });
+      expect(await typeOf('.preview-section[data-section="goal"] > p')).toEqual(
+        await typeOf('.preview-steps .step-text-editable'),
+      );
+      await expect(sections.locator('.preview-section-title')).toHaveText([
+        'Goal',
+        'Steps',
+        'Files',
+        'Activity',
+      ]);
+      await expect(win.locator('.preview-rail-label')).toHaveText([
+        'Goal',
+        'Steps',
+        'Files',
+        'Activity',
+      ]);
       await win.screenshot({ path: join(goalScreenshotDir, `goal-section-${theme}.png`) });
     } finally {
       await booted.cleanup();
     }
+  }
+});
+
+test('project preview starts at Steps for an item without a Goal', async () => {
+  const booted = await bootApp({
+    prepare: async (conceptionDir) => {
+      const projectDir = join(conceptionDir, 'projects', '2026-08', '2026-08-12-no-goal');
+      await mkdir(projectDir, { recursive: true });
+      await writeFile(
+        join(projectDir, 'README.md'),
+        `---\ndate: 2026-08-12\nkind: project\nstatus: now\n---\n\n# No goal\n`,
+        'utf8',
+      );
+    },
+  });
+  try {
+    const win = booted.window;
+    await win.locator('article.row', { hasText: 'No goal' }).click();
+    await expect(win.locator('.preview-content .preview-section-title')).toHaveText([
+      'Steps',
+      'Files',
+      'Activity',
+    ]);
+    await expect(win.locator('.preview-rail-label')).toHaveText(['Files', 'Activity']);
+    // The Goal's stronger type must not leak onto the empty-steps message.
+    const typeOf = (message: string) =>
+      win.locator('.preview-empty', { hasText: message }).evaluate((element) => {
+        const { color, fontSize } = getComputedStyle(element);
+        return { color, fontSize };
+      });
+    expect(await typeOf('No steps yet.')).toEqual(await typeOf('No files besides README.md yet.'));
+  } finally {
+    await booted.cleanup();
   }
 });
 

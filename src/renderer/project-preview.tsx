@@ -332,6 +332,7 @@ export function ProjectPreview(props: {
     const current = props.project;
     if (!current) return [];
     const items: RailItem[] = [];
+    if (current.summary) items.push({ id: 'goal', label: 'Goal' });
     const counts = current.stepCounts;
     const total = counts.todo + counts.doing + counts.done + counts.blocked + counts.dropped;
     if (total > 0)
@@ -340,7 +341,6 @@ export function ProjectPreview(props: {
         label: 'Steps',
         count: `${counts.done + counts.dropped}/${total}`,
       });
-    if (current.summary) items.push({ id: 'goal', label: 'Goal' });
     const fileCount = files()?.length;
     items.push({
       id: 'files',
@@ -674,6 +674,15 @@ export function ProjectPreview(props: {
                   small-caps heading + hairline divider on a single surface,
                   no boxes in boxes. */}
               <main class="preview-content" ref={contentEl}>
+                <Show when={project().summary}>
+                  <section class="preview-section" data-section="goal">
+                    <div class="preview-section-head">
+                      <h3 class="preview-section-title">Goal</h3>
+                    </div>
+                    <p>{project().summary}</p>
+                  </section>
+                </Show>
+
                 <section class="preview-section" data-section="steps">
                   <div class="preview-section-head">
                     <h3 class="preview-section-title">Steps</h3>
@@ -798,15 +807,6 @@ export function ProjectPreview(props: {
                     </div>
                   </Show>
                 </section>
-
-                <Show when={project().summary}>
-                  <section class="preview-section" data-section="goal">
-                    <div class="preview-section-head">
-                      <h3 class="preview-section-title">Goal</h3>
-                    </div>
-                    <p>{project().summary}</p>
-                  </section>
-                </Show>
 
                 <section class="preview-section" data-section="files">
                   <div class="preview-section-head">

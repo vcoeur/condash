@@ -64,11 +64,23 @@ const seed = async (conceptionDir: string): Promise<void> => {
   }
 };
 
-const boot = (theme: 'dark') =>
+const boot = (theme: 'light' | 'dark', prepare = seed) =>
   bootApp({
     globalConfig: { theme, layout: { projects: true, working: 'code', terminal: false } },
-    prepare: seed,
+    prepare,
   });
+
+/** Adds a card whose parent is done, so it wears the `done` pill. */
+const seedWithDoneParent = async (conceptionDir: string): Promise<void> => {
+  await seed(conceptionDir);
+  const dir = join(conceptionDir, 'projects', '2026-08', '2026-08-27-zeta');
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, 'README.md'),
+    `---\ndate: 2026-08-27\nkind: project\nstatus: now\nparent: 2026-07-10-delta\n---\n\n# Zeta in now\n`,
+    'utf8',
+  );
+};
 
 /** Rendered column count of the NOW section's card grid. */
 const nowColumns = (page: Page): Promise<number> =>
@@ -152,7 +164,7 @@ test.describe('Projects pane spacing', () => {
           cardShadow: card ? getComputedStyle(card).boxShadow : null,
           headerRule: getComputedStyle(now.querySelector('.group-header')!).borderBottomWidth,
           titleLineHeight: card ? round(rect(card.querySelector('.title-line')!).height) : null,
-          titleTextHeight: card ? round(rect(card.querySelector('.title-text')!).height) : null,
+          titleTextHeight: card ? round(rect(card.querySelector('.title')!).height) : null,
           starBox: card ? round(rect(card.querySelector('.star-toggle')!).height) : null,
           workOnHeight: card
             ? round(
@@ -169,9 +181,9 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.cardCount).toBe(3);
       expect(geometry.cardsShareAColumn).toBe(true);
 
-      // Cards are separate boxes 8px apart; two sections that both show cards
-      // sit twice as far from each other.
-      expect(geometry.cardGap).toBe(8);
+      // Cards are separate boxes 12px apart; two sections that both show cards
+      // sit further from each other.
+      expect(geometry.cardGap).toBe(12);
       expect(geometry.sectionGap).toBe(16);
       expect(geometry.listInset).toBe(12);
 
@@ -188,14 +200,14 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.emptyLaneBackground).toBe('rgba(0, 0, 0, 0)');
 
       // The section carries no box chrome of its own; a standalone card wears
-      // one even neutral hairline, with no status edge and no resting shadow.
+      // one even neutral hairline and the resting shadow, with no status edge.
       expect(geometry.sectionBorderWidth).toBe('0px');
       expect(geometry.cardBorderWidth).toBe('1px');
-      expect(geometry.cardShadow).toBe('none');
+      expect(geometry.cardShadow).not.toBe('none');
       // The sticky header's hairline, the one drawn edge a section owns.
       expect(geometry.headerRule).toBe('1px');
 
-      // The title line floors on the serif title's line box — the star's 20px
+      // The title line floors on the title's line box — the star's 20px
       // box and the work-on control are both at or under it, so trimming
       // either control further would only cost hit area, not height.
       expect(geometry.titleLineHeight).toBe(geometry.titleTextHeight);
@@ -221,14 +233,14 @@ test.describe('Projects pane spacing', () => {
 
       await page.setViewportSize({ width: 1600, height: 900 });
       await expect.poll(() => nowColumns(page)).toBe(2);
-      // Side by side, and 8px apart horizontally too.
+      // Side by side, and 12px apart horizontally too.
       const columnGap = await page.evaluate(() => {
         const [first, second] = Array.from(
           document.querySelectorAll('.group-block[data-status="now"] .row'),
         ).map((card) => card.getBoundingClientRect());
         return { x: Math.round(second.left - first.right), y: second.top - first.top };
       });
-      expect(columnGap).toEqual({ x: 8, y: 0 });
+      expect(columnGap).toEqual({ x: 12, y: 0 });
 
       // A taller card (an opened fold) leaves its row neighbour at its own height.
       const cards = page.locator('.group-block[data-status="now"] .row');
@@ -241,6 +253,73 @@ test.describe('Projects pane spacing', () => {
       await booted.cleanup();
     }
   });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`cards stand out from the pane and keep their text contrast, ${theme}`, async () => {
+      test.setTimeout(90_000);
+      const booted = await boot(theme, seedWithDoneParent);
+      const page = booted.window;
+      try {
+        const card = page.locator('.row', { hasText: 'Zeta in now' });
+        await expect(card.locator('.rel-status-pill')).toHaveText('done', { timeout: 30_000 });
+        const measure = () =>
+          card.evaluate((card: HTMLElement) => {
+            const luminance = (color: string): number => {
+              const channels = color.match(/[\d.]+/g)!.map(Number);
+              const [r, g, b] = channels.slice(0, 3).map((value) => {
+                const c = value / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            };
+            const contrast = (a: string, b: string): number => {
+              const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+              return (high + 0.05) / (low + 0.05);
+            };
+            card.style.transition = 'none';
+            const surface = getComputedStyle(card).backgroundColor;
+            const probe = document.createElement('i');
+            card.append(probe);
+            const against = (token: string): number => {
+              probe.style.color = `var(${token})`;
+              return contrast(getComputedStyle(probe).color, surface);
+            };
+            const result = {
+              surface,
+              ground: contrast(
+                surface,
+                getComputedStyle(document.querySelector('.projects-stack')!).backgroundColor,
+              ),
+              body: against('--text-body'),
+              muted: against('--text-muted'),
+              faint: against('--text-faint'),
+              donePill: contrast(
+                getComputedStyle(card.querySelector('.rel-status-pill')!).color,
+                surface,
+              ),
+              border: getComputedStyle(card).borderTopColor,
+            };
+            probe.remove();
+            return result;
+          });
+        await page.mouse.move(0, 0);
+        const rest = await measure();
+        await card.locator('.title').hover();
+        const hovered = await measure();
+        expect(hovered.surface).not.toBe(rest.surface);
+        expect(hovered.border).not.toBe(rest.border);
+        expect(rest.ground).toBeGreaterThan(1.12);
+        for (const state of [rest, hovered]) {
+          expect(state.body).toBeGreaterThanOrEqual(4.5);
+          expect(state.muted).toBeGreaterThanOrEqual(4.5);
+          expect(state.faint).toBeGreaterThanOrEqual(3);
+          expect(state.donePill).toBeGreaterThanOrEqual(3);
+        }
+      } finally {
+        await booted.cleanup();
+      }
+    });
+  }
 
   test('a smaller cardMinWidth.projects yields more columns at the same width', async () => {
     test.setTimeout(90_000);
@@ -444,7 +523,7 @@ test.describe('Projects pane spacing', () => {
         return {
           hasStar: card.querySelector('.star-toggle') !== null,
           titleLine: round(rect(card.querySelector('.title-line')!).height),
-          titleText: round(rect(card.querySelector('.title-text')!).height),
+          titleText: round(rect(card.querySelector('.title')!).height),
           link: round(rect(card.querySelector('.link-button')!).height),
           workOn: round(
             rect(card.querySelector('.title-actions .action-dropdown-button.row-action')!).height,
@@ -457,7 +536,7 @@ test.describe('Projects pane spacing', () => {
       // control matches it exactly". That is a relationship, so assert the
       // relationship — a change to the Link button's padding or font would
       // otherwise leave that sentence quietly false. The title line itself
-      // floors on the serif title's line box now, not on either control.
+      // floors on the title's line box now, not on either control.
       expect(doneCard.hasStar).toBe(false);
       expect(doneCard.workOn).toBe(doneCard.link);
       expect(doneCard.titleLine).toBe(doneCard.titleText);

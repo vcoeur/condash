@@ -529,7 +529,7 @@ export function Card(props: {
       onPointerCancel={handlePointerCancel}
       onKeyDown={handleKeyDown}
     >
-      {/* Row 1 — the title line: kind glyph + serif title, with the card's two
+      {/* Row 1 — the title line: kind glyph + title, with the card's two
           actions and the star at the right edge. The actions reveal on hover /
           keyboard focus; a starred star and a suggested Link always show. */}
       <div class="title-line">
