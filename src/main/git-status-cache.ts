@@ -192,7 +192,9 @@ async function runDirtyCount(path: string, opts: DirtyCountOptions): Promise<num
     // without re-parsing simple-git's already-parsed shape. `-- .` scopes
     // the report to the current subtree when `scopeToSubtree` is set —
     // critical for subrepo entries that share a .git with their parent.
-    const args = ['status', '--porcelain=v1'];
+    // A plain `git status` takes `index.lock` to save refreshed stat data, which
+    // can abort a sweep or a user's own git command running at the same time.
+    const args = ['--no-optional-locks', 'status', '--porcelain=v1'];
     if (opts.scopeToSubtree) args.push('--', '.');
     const prefix = await statusPathPrefix(git, opts.scopeToSubtree === true);
     const out = await withGitSlot(() => git.raw(args));

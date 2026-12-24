@@ -144,7 +144,8 @@ async function computeDirtyDetails(
     // only on this post-window "inspect dirty" popover read.
     const { simpleGit } = await import('simple-git');
     const git = simpleGit({ baseDir: path });
-    const statusArgs = ['status', '--porcelain=v1'];
+    // No optional locks, for the same reason as `runDirtyCount`.
+    const statusArgs = ['--no-optional-locks', 'status', '--porcelain=v1'];
     // `--no-renames` keeps numstat paths aligned with porcelain (which we
     // also collapse to the new path on rename) so the join below is by
     // exact-string match.
