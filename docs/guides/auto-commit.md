@@ -69,12 +69,13 @@ The first blocked integration in an episode sends a desktop notification with wa
 
 The status bar carries the same engine, condensed:
 
-- **A sync pill** — a state dot plus a label: `Synced`, `12 to sync`, `3 to push`, `Syncing…`, `Sync failed`, `Integration needed`, or `Auto-sync off`. Its tooltip spells out uncommitted and unpushed counts. **Click it** to open a **Recent commits** popover listing the conception's latest commits with their SHAs and subjects; unpushed ones are tagged.
+- **A sync pill** — a state dot plus a label: `Synced`, `12 to sync`, `3 to push`, `Syncing…`, `Sync failed`, `Integration needed`, or `Auto-sync off`. Its tooltip spells out uncommitted and unpushed counts, and the error after a failed sweep. **Click it** to open a **Recent commits** popover listing the conception's latest commits with their SHAs and subjects; unpushed ones are tagged.
 - **A Sync now button** beside it, and another inside the popover — one immediate sweep, exactly what the Settings button does.
 
 ## When a sweep can't run
 
 - **The lock is already held** (a CLI `condash sync run` is mid-sweep): the tick exits quietly and tries again next interval.
+- **Another git process holds `.git/index.lock`**: the sweep retries for about 2 seconds, then fails with git's own error. It never deletes the lock file. If the error persists and no git process is running, a crashed one left the file behind: remove it yourself.
 - **The repo refuses** — mid-merge, a conflict, anything `syncRun` won't touch: the error is recorded, shown in both the Settings status line and the status-bar pill, and retried on the next interval. A failure is treated as a completed attempt so it can never hot-loop.
 - **The tree has diverged from the remote** (commits on both sides): `ff-only` still commits local work but refuses the push. `safe-merge` can recover automatically on a clean sweep; unsafe conflicts remain *Integration needed*. Reconcile manually with `git pull --rebase` or `git merge` against your upstream only once work is settled, then sync again. Preserve prose/curated rows in conflicted generated indexes, resolve only drafted content, then run `condash projects index` or `condash knowledge index`. Never take a whole index side blindly or discard local commits.
 - **Fetch, fast-forward or safe-merge recovery fails:** later commits and push stop, with bounded multiline diagnostics naming known blockers. Guarded recovery may already have safe writes or completed commits/push; its report preserves those effects and can require manual reconciliation, not retry. A dirty safe-merge checkout no longer commits during refusal; explicit `condash sync run --no-push` can settle ordinary local work but cannot bypass unfinished recovery evidence.

@@ -5,7 +5,7 @@
  * paths are repo-root-relative even from a subtree cwd — the prefix must
  * be stripped before any stat / display).
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -94,6 +94,7 @@ describe('subtree-scoped lookups against a real repo', () => {
     await git(repo, 'config', 'user.name', 'Test');
     writeFileSync(join(sub, 'tracked.txt'), 'one\n');
     writeFileSync(join(repo, 'root-tracked.txt'), 'root\n');
+    writeFileSync(join(repo, 'clean.txt'), 'clean\n');
     await git(repo, 'add', '.');
     await git(repo, 'commit', '-q', '-m', 'init');
     // Dirty state inside the subtree: a modified tracked file, a non-empty
@@ -121,6 +122,15 @@ describe('subtree-scoped lookups against a real repo', () => {
     // tracked.txt (modified) + full.txt (untracked, non-empty); empty.txt
     // filtered; root-tracked.txt out of scope.
     expect(count).toBe(2);
+  });
+
+  it('getDirtyCount leaves the index file alone when stat data is stale', async () => {
+    // A stale mtime is what makes a plain `git status` lock and rewrite the index.
+    utimesSync(join(repo, 'clean.txt'), 1_700_000_000, 1_700_000_000);
+    const before = statSync(join(repo, '.git', 'index')).ino;
+    invalidateAll();
+    expect(await getDirtyCount(repo)).toBe(3);
+    expect(statSync(join(repo, '.git', 'index')).ino).toBe(before);
   });
 
   it('getDirtyDetails reports subtree-relative paths joined with numstat', async () => {

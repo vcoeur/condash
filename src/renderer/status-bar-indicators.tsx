@@ -164,12 +164,14 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
   const syncTitle = (): string => {
     const s = sync();
     const a = auto();
+    const failure =
+      syncState() === 'error' && a?.lastError ? `Last sync failed: ${a.lastError} — ` : '';
     if (a?.blockedEpisode || a?.phase === 'integration-needed') {
       const episode = a.blockedEpisode;
       const evidence = episode
         ? `${episode.waitingCommits ?? 'unknown'} waiting commits · first detected ${new Date(episode.since).toLocaleString()} — `
         : '';
-      return `${evidence}Integration needed — settle work and reconcile upstream, then sync again. For generated index conflicts, preserve prose/curated rows and regenerate projects/knowledge indexes. Never discard local commits.`;
+      return `${failure}${evidence}Integration needed — settle work and reconcile upstream, then sync again. For generated index conflicts, preserve prose/curated rows and regenerate projects/knowledge indexes. Never discard local commits.`;
     }
     const parts: string[] = [];
     if (s) {
@@ -177,7 +179,7 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
       if (s.hasUpstream) parts.push(`${s.ahead} unpushed`);
     }
     parts.push(a?.enabled ? 'auto-sync on' : 'auto-sync off');
-    return `${parts.join(' · ')} — click for recent commits`;
+    return `${failure}${parts.join(' · ')} — click for recent commits`;
   };
 
   const skillsState = (): SkillsState => {
