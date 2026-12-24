@@ -639,7 +639,6 @@ Lives at `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` on Linux (the mat
   },
   "welcome": { "dismissed": true },
   "cardMinWidth": {
-    "projects": 600,
     "code": 600,
     "knowledge": 480
   },
@@ -681,7 +680,7 @@ Personal/per-machine keys — `terminal`, `agents`, `open_with`, `pdf_viewer`, `
 | `projects`      | bool | Independent Projects visibility; `false` remains hidden on reload. |
 | `working`       | `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'automations' \| 'logs' \| 'diagnostics' \| 'none'` | Which pane fills the working slot, or `none` while hidden, persisted across restarts. Any other value, `null` included, becomes `'code'` on read, so an older condash that does not know a pane shows Code; `setLayout` writes reject it. |
 | `terminal`      | bool                                                                 | Show or hide the Terminal pane at the bottom.                                                                                                                                                                                                                                   |
-| `projectsSplit` | number 0.02 – 0.98                                                   | Splitter position as a fraction of the band width, set by dragging. A fraction (not a pixel width) so the split stays proportional when the window is resized. The bounds are loose on purpose — the renderer's px clamp (a 200px floor per pane) is the real constraint, and a tighter fraction bound would disagree with it on a wide monitor and snap the handle away from where it was released. Upgrading from the older `projectsWidth` drops that key; an existing `projectsSplit` is kept, and only an absent or non-numeric one falls back to the default. The pixel value is not converted — the band width it was measured against is unknowable at parse time. |
+| `projectsSplit` | number 0.02 – 0.98                                                   | Splitter position as a fraction of the band width, set by dragging. A fraction (not a pixel width) so the split stays proportional when the window is resized. The bounds are loose on purpose — the renderer's px clamp (at least 400px for the Projects pane and 200px for the right side, which wins when the window is too narrow for both) is the real constraint, and a tighter fraction bound would disagree with it on a wide monitor and snap the handle away from where it was released. Upgrading from the older `projectsWidth` drops that key; an existing `projectsSplit` is kept, and only an absent or non-numeric one falls back to the default. The pixel value is not converted — the band width it was measured against is unknowable at parse time. |
 
 The IPC verbs `getLayout` / `setLayout` read and write this block atomically — selecting a surface from the right bar or the View menu round-trips through `setLayout` so the choice survives a restart.
 
@@ -689,11 +688,10 @@ If an old conception file contains a misplaced `layout`, both raw inputs are sha
 
 ### CardMinWidth
 
-`cardMinWidth` controls the n→n+1 reflow threshold for the active card grids (Projects, Code, Knowledge, Resources, Skills, Logs, and Automations). The legacy `deliverables` preference is retained but the aggregate pane is retired. Each active grid uses `minmax(min(<min>, 100%), 1fr)`, so a row of _n_ cards reflows to _n+1_ once the pane is wide enough to fit _n+1_ cards each at this width.
+`cardMinWidth` controls the n→n+1 reflow threshold for the active card grids (Code, Knowledge, Resources, Skills, Logs, and Automations). The Projects pane is always one column and has no such setting: a `projects` key left by an older condash is ignored, and dropped at the next save. The legacy `deliverables` preference is retained but the aggregate pane is retired. Each active grid uses `minmax(min(<min>, 100%), 1fr)`, so a row of _n_ cards reflows to _n+1_ once the pane is wide enough to fit _n+1_ cards each at this width.
 
 | Field          | Type                | Default | Meaning                                                      |
 | -------------- | ------------------- | ------- | ------------------------------------------------------------ |
-| `projects`     | int 120 – 2400 (px) | 650     | Min width of a project card on the Projects pane.            |
 | `code`         | int 120 – 2400 (px) | 650     | Min width of a repo card on the Code pane.                   |
 | `knowledge`    | int 120 – 2400 (px) | 520     | Min width of a knowledge-section card on the Knowledge pane. |
 | `resources`    | int 120 – 2400 (px) | 280     | Min width of a resource card on the Resources pane.          |
@@ -704,7 +702,7 @@ If an old conception file contains a misplaced `layout`, both raw inputs are sha
 
 Lower numbers pack more cards per row at the same window size; higher numbers keep cards roomy. Values outside the `120–2400` range are silently dropped back to the default. Keys equal to the default are removed from disk so the bundled defaults can change in a future release without leaving stale literals on every machine.
 
-`getCardMinWidth` / `setCardMinWidth` round-trip the block; the renderer also applies the values as CSS variables on `:root` (`--card-min-projects`, `--card-min-code`, `--card-min-knowledge`, `--card-min-resources`, `--card-min-skills`, `--card-min-logs`, `--card-min-tasks`, `--card-min-deliverables`) so live edits in the Settings modal reflow the grids without a reload.
+`getCardMinWidth` / `setCardMinWidth` round-trip the block; the renderer also applies the values as CSS variables on `:root` (`--card-min-code`, `--card-min-knowledge`, `--card-min-resources`, `--card-min-skills`, `--card-min-logs`, `--card-min-tasks`, `--card-min-deliverables`) so live edits in the Settings modal reflow the grids without a reload.
 
 ### Theme
 

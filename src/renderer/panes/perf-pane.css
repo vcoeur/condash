@@ -124,7 +124,7 @@
 
 .perf-table td {
   padding: 4px 8px;
-  border-bottom: 1px solid var(--border-subtle, var(--border));
+  border-bottom: 1px solid var(--border);
 }
 
 .perf-table td:first-child {

@@ -766,7 +766,7 @@ export function NoteModal(props: {
           </Show>
           <Button
             variant="default"
-            class="btn--modal-head"
+            class="btn--modal-head btn--modal-head-text"
             onClick={requestReload}
             disabled={reloading() || saving() || content.loading}
             aria-label="Reload"

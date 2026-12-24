@@ -1,17 +1,7 @@
-import {
-  createContext,
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  Show,
-  useContext,
-} from 'solid-js';
-import type { Accessor } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { ActionTemplate, Project } from '@shared/types';
 import { KNOWN_STATUSES } from '@shared/types';
 import { appColorClass, appPillText } from '@shared/app-color';
-import { projectColorClass } from '@shared/project-color';
 import { shortSlug } from '@shared/projects';
 import { Caret, IconExternal, TerminalIcon } from '../../icons';
 import { ActionDropdownButton } from '../../action-dropdown-button';
@@ -26,6 +16,13 @@ import {
 } from '../../link-store';
 import { doneMonth, Group, firstDate, lastDate, readCollapseMap, writeCollapseEntry } from './data';
 import { KindGlyph, StarIcon, StepProgress, WarnIcon } from './icons';
+import {
+  buildSectionTree,
+  type FamilyIndex,
+  otherChildrenLabel,
+  type SectionTree,
+  type TreeNode,
+} from './tree';
 
 // Status lane the pointer currently hovers during a card drag (null = none).
 // Module scope so every GroupBlock highlights its lane reactively while the
@@ -36,52 +33,14 @@ const [overStatus, setOverStatus] = createSignal<string | null>(null);
 // press stays a click so cards still open on a plain click.
 const DRAG_THRESHOLD_PX = 4;
 
-/** One spin-off child rendered as a row in a parent card's subprojects banner. */
-export interface ChildRow {
-  slug: string;
-  title: string;
-  status: string;
-}
-
-/** Parent/subproject lookups a Card needs but that depend on the whole project
- *  list. Provided once by ProjectsView so cards read them without threading
- *  props through GroupBlock/SubGroup. */
-export interface ParentInfo {
-  /** Full Project for a slug, or undefined when the slug doesn't resolve —
-   *  drives the "Part of" banner (title + status pill) and lets banner rows
-   *  open the referenced project through the same path as a card click. A
-   *  dangling parent slug renders as the raw slug, non-clickable. */
-  projectOf: (slug: string) => Project | undefined;
-  /** Every item declaring this slug as its `parent`, status-ordered — the rows
-   *  of the parent card's subprojects banner. Empty for a leaf item. */
-  childrenOf: (slug: string) => ChildRow[];
-  /** The family root for `slug` — `familyRootOf` from shared/project-color.ts
-   *  over resolving `parent:` links. The family colour hashes this, so a whole
-   *  chain (and every member of a cycle) shares one hue. */
-  familyRootOf: (slug: string) => string;
-}
-
-/** Whether `status` is one of the canonical KNOWN_STATUSES (drives the
- *  status-`<x>` colour class shared by the parent banner and child rows). */
-const isKnownStatus = (status: string): boolean =>
-  (KNOWN_STATUSES as readonly string[]).includes(status);
-
 /** The project of the right side: on screen there, or the last one behind a pane. */
 export interface OpenProject {
   path: string;
   onScreen: boolean;
 }
 
-/** Accessor-typed so cards re-derive their banner/chip when the list changes. */
-export const ParentInfoContext = createContext<Accessor<ParentInfo>>();
-
-export function GroupBlock(props: {
-  group: Group;
-  /** When true, the section starts collapsed and shows an expand affordance. */
-  collapsedByDefault?: boolean;
-  /** Override collapsed state — e.g. when a search filter is active and the
-   * group has matches, force it open so results aren't hidden. */
-  forceOpen?: boolean;
+/** What every card of the pane shares: the open project and the actions. */
+interface CardContext {
   openProject: OpenProject | null;
   onOpen: (project: Project) => void;
   onDropProject: (path: string, newStatus: string) => void;
@@ -91,10 +50,19 @@ export function GroupBlock(props: {
   onFocusTab: (sid: string) => void;
   projectActions?: ActionTemplate[];
   onProjectAction?: (project: Project, action: ActionTemplate) => void;
-}) {
-  // Keyboard alternative for the status drag — same callback as the drop,
-  // signature `(path, newStatus)`, so cards can call it directly.
-  const onChangeStatus = props.onDropProject;
+}
+
+export function GroupBlock(
+  props: CardContext & {
+    group: Group;
+    family: FamilyIndex;
+    /** When true, the section starts collapsed and shows an expand affordance. */
+    collapsedByDefault?: boolean;
+    /** Override collapsed state — e.g. when a search filter is active and the
+     * group has matches, force it open so results aren't hidden. */
+    forceOpen?: boolean;
+  },
+) {
   const initialStored = readCollapseMap()[props.group.status];
   const [userExpanded, setUserExpanded] = createSignal<boolean | null>(
     typeof initialStored === 'boolean' ? initialStored : null,
@@ -153,31 +121,200 @@ export function GroupBlock(props: {
         </Show>
       </header>
       <Show when={isOpen() && !isEmpty()}>
-        {/* One `<For>` over the section's `Group` identity: the
-            reference-keyed loop is what keeps untouched cards mounted. */}
-        <div class="group-body card-grid">
-          <For each={props.group.items}>
-            {(item) => (
-              <Card
-                item={item}
-                openProject={props.openProject}
-                onOpen={props.onOpen}
-                onWorkOn={props.onWorkOn}
-                onToggleStar={props.onToggleStar}
-                onFocusTab={props.onFocusTab}
-                onChangeStatus={onChangeStatus}
-                projectActions={props.projectActions}
-                onProjectAction={props.onProjectAction}
-              />
-            )}
-          </For>
-        </div>
+        <SectionBody group={props.group} family={props.family} cards={props} />
       </Show>
     </section>
   );
 }
 
-export function Card(props: {
+function SectionBody(props: { group: Group; family: FamilyIndex; cards: CardContext }) {
+  let body: HTMLDivElement | undefined;
+  let focused: Element | null = null;
+  let focusedCard: string | undefined;
+  const cards = (): HTMLElement[] => [...(body?.querySelectorAll<HTMLElement>('.row') ?? [])];
+  const tree = createMemo<SectionTree | undefined>((previous) => {
+    focused = document.activeElement;
+    focusedCard = cards().find((card) => card.contains(focused))?.title;
+    return buildSectionTree(props.group.items, props.family, previous);
+  });
+  // A card that changes place is moved, or mounted again under another parent:
+  // the keyboard stays on what it was on, or else on the card.
+  createEffect(() => {
+    tree();
+    if (!focusedCard || document.activeElement !== document.body) return;
+    const target = focused?.isConnected
+      ? (focused as HTMLElement)
+      : cards().find((card) => card.title === focusedCard);
+    target?.focus({ preventScroll: true });
+  });
+  return (
+    <div class="group-body" ref={body}>
+      <For each={tree()!.rootKeys}>
+        {(key) => (
+          <TreeEntry
+            nodeKey={key}
+            tree={tree()!}
+            section={props.group.status}
+            cards={props.cards}
+          />
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** A card, or the link to an absent parent, with its children under it. */
+function TreeEntry(props: {
+  nodeKey: string;
+  tree: SectionTree;
+  section: string;
+  cards: CardContext;
+}) {
+  // An unchanged node keeps its identity, so a change elsewhere in the section
+  // stops here.
+  const node = createMemo<TreeNode>(() => props.tree.nodes.get(props.nodeKey)!);
+  const slug = (): string => node().project?.slug ?? node().absentParent!.slug;
+  const title = (): string => (node().project ?? node().absentParent!.project)?.title ?? slug();
+  return (
+    <div class="project-node">
+      <Show
+        when={node().project}
+        fallback={
+          <ParentLink
+            slug={slug()}
+            parent={node().absentParent?.project}
+            onOpen={props.cards.onOpen}
+          />
+        }
+      >
+        {(project) => (
+          <Card
+            item={project()}
+            openProject={props.cards.openProject}
+            onOpen={props.cards.onOpen}
+            onWorkOn={props.cards.onWorkOn}
+            onToggleStar={props.cards.onToggleStar}
+            onFocusTab={props.cards.onFocusTab}
+            onChangeStatus={props.cards.onDropProject}
+            projectActions={props.cards.projectActions}
+            onProjectAction={props.cards.onProjectAction}
+          />
+        )}
+      </Show>
+      <Show when={node().childKeys.length > 0 || node().otherChildren.length > 0}>
+        <div class="project-children" role="group" aria-label={`Subprojects of ${title()}`}>
+          <For each={node().childKeys}>
+            {(key) => (
+              <TreeEntry
+                nodeKey={key}
+                tree={props.tree}
+                section={props.section}
+                cards={props.cards}
+              />
+            )}
+          </For>
+          <Show when={node().otherChildren.length > 0}>
+            <OtherChildren
+              parentSlug={slug()}
+              section={props.section}
+              items={node().otherChildren}
+              onOpen={props.cards.onOpen}
+            />
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** Names the parent of the entries under it. Plain text when no project has
+ *  that slug. */
+function ParentLink(props: {
+  slug: string;
+  parent: Project | undefined;
+  onOpen: (project: Project) => void;
+}) {
+  return (
+    <Show
+      when={props.parent}
+      fallback={
+        <div class="project-line parent-link" title={`No project is named ${props.slug}`}>
+          <span class="project-line-kind">Parent:</span>
+          <span class="project-line-label">{props.slug}</span>
+        </div>
+      }
+    >
+      {(parent) => (
+        <button
+          type="button"
+          class="project-line parent-link"
+          title={`Open the parent project: ${parent().title}`}
+          onClick={() => props.onOpen(parent())}
+        >
+          <span class="project-line-kind">Parent:</span>
+          <span class="project-line-label">{parent().title}</span>
+          <LineStatus status={parent().status} />
+        </button>
+      )}
+    </Show>
+  );
+}
+
+/** The fold that ends a family: its direct children absent from the section.
+ *  Closed at first; its state is stored per section, like the sections' own. */
+function OtherChildren(props: {
+  parentSlug: string;
+  section: string;
+  items: readonly Project[];
+  onOpen: (project: Project) => void;
+}) {
+  const storageKey = `others.${props.section}.${props.parentSlug}`;
+  const [expanded, setExpanded] = createSignal(readCollapseMap()[storageKey] === true);
+  const toggle = (): void => {
+    setExpanded(!expanded());
+    writeCollapseEntry(storageKey, expanded());
+  };
+  return (
+    <div class="other-children">
+      <button
+        type="button"
+        class="project-line other-children-toggle"
+        aria-expanded={expanded()}
+        onClick={toggle}
+      >
+        <Caret expanded={expanded()} />
+        <span class="project-line-label">{otherChildrenLabel(props.section, props.items)}</span>
+      </button>
+      <Show when={expanded()}>
+        <div class="other-children-rows">
+          <For each={props.items}>
+            {(child) => (
+              <button
+                type="button"
+                class="project-line other-child"
+                title={`Open ${child.title}`}
+                onClick={() => props.onOpen(child)}
+              >
+                <span class="project-line-label">{child.title}</span>
+                <LineStatus status={child.status} />
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+function LineStatus(props: { status: string }) {
+  return (
+    <span class="project-line-status" data-status={props.status}>
+      {props.status}
+    </span>
+  );
+}
+
+function Card(props: {
   item: Project;
   openProject: OpenProject | null;
   onOpen: (project: Project) => void;
@@ -200,21 +337,11 @@ export function Card(props: {
   const isOpenProject = (): boolean => props.openProject?.path === props.item.path;
   const isOnScreen = (): boolean => isOpenProject() && props.openProject!.onScreen;
 
-  // Interactive children keep their own click behaviour — the whole-card
-  // open must not swallow the work-on dropdown, PR badge, the subprojects
-  // fold toggle, the linked-tabs fold toggle, or the clickable relation
-  // banners (which open a *different* project). `button.parent-banner` stays
-  // element-qualified so a dangling parent's non-clickable <div> fallback
-  // still opens the card itself. `.link-button` is the same story: it writes
-  // the link store, never opens the card. The fold's own `.link-row-focus` /
-  // `.link-row-unlink` and the fold toggle sit INSIDE the card, so they need
-  // the exclusion too — both the click-open path and the pointer-drag press
-  // path check this set. `.link-row` itself (the row's label/glyph dead
-  // area) is excluded as well: a click there must not open the card's
-  // preview, and a press must not start a card drag — the row's only actions
-  // are its two buttons.
+  // Interactive children keep their own click behaviour, and a press on them
+  // starts no drag. `.link-row` is listed whole: its label is no way to open
+  // the card either.
   const CARD_CLICK_EXCLUDE =
-    '.row-action, .pr-badge, .title-actions, .star-toggle, .link-button, button.parent-banner, button.child-row, button.children-toggle, button.linked-tabs-toggle, .link-row, .link-row-focus, .link-row-unlink';
+    '.row-action, .pr-badge, .title-actions, .star-toggle, .link-button, button.linked-tabs-toggle, .link-row';
 
   // Reactive read straight from the star store — the starred set is a
   // cross-cutting concern of every card, so it isn't threaded as a prop.
@@ -226,11 +353,6 @@ export function Card(props: {
   const starrable = (): boolean => props.item.status !== 'done';
 
   const handleCardClick = (event: MouseEvent) => {
-    // A click synthesised at the end of a drag must not also open the card.
-    if (draggedThisGesture) {
-      draggedThisGesture = false;
-      return;
-    }
     if ((event.target as HTMLElement).closest(CARD_CLICK_EXCLUDE)) return;
     props.onOpen(props.item);
   };
@@ -238,17 +360,13 @@ export function Card(props: {
   // Pointer-based status drag. Native HTML5 drag-and-drop is silently broken
   // under Chromium's Wayland Ozone backend (electron#49907 / #42252), which
   // condash forces on Wayland sessions for crisp fractional-scaling text — so
-  // the card drag is built on pointer events instead. We capture the pointer
-  // on the source card and never reparent it mid-gesture (pointer-drag
-  // invariant shared with condash-python); a translucent clone follows the
-  // cursor and the drop lane is hit-tested from the pointer on release.
-  let dragPointerId: number | null = null;
-  let dragStartX = 0;
-  let dragStartY = 0;
-  let dragging = false;
-  // Set when a gesture crossed the move threshold; consumed by the click that
-  // the browser synthesises on release so the drag doesn't also open the card.
-  let draggedThisGesture = false;
+  // the card drag is built on pointer events instead. A change on disk can move
+  // the card's node during the gesture, and a node that moves loses its pointer
+  // capture: the gesture is followed on `window` and captured on `<body>`. A
+  // translucent clone follows the cursor and the drop lane is hit-tested from
+  // the pointer on release.
+  let gesture: AbortController | null = null;
+  // The clone under the cursor; it exists exactly while a drag is in progress.
   let ghost: HTMLElement | null = null;
   let ghostOffsetX = 0;
   let ghostOffsetY = 0;
@@ -267,8 +385,6 @@ export function Card(props: {
   };
 
   const beginDrag = (card: HTMLElement, clientX: number, clientY: number) => {
-    dragging = true;
-    draggedThisGesture = true;
     const sourceWidth = card.offsetWidth;
     ghostOffsetX = sourceWidth / 2;
     ghostOffsetY = 24;
@@ -297,78 +413,60 @@ export function Card(props: {
     document.body.dataset.dragging = 'project';
   };
 
-  const endDrag = () => {
-    // Idempotent, and a no-op unless *this* card started a drag — so the
-    // onCleanup below can't clobber another card's in-flight drag chrome
-    // when a non-dragging card unmounts mid-gesture.
-    if (!dragging) return;
-    dragging = false;
-    if (ghost) {
-      ghost.remove();
-      ghost = null;
-    }
+  const endGesture = () => {
+    gesture?.abort();
+    gesture = null;
+    // The marks on the page belong to the card being dragged: another card that
+    // unmounts leaves them alone.
+    if (!ghost) return;
+    ghost.remove();
+    ghost = null;
     delete document.body.dataset.dragging;
     setOverStatus(null);
   };
 
-  // A mid-drag unmount (e.g. a watcher-driven list refresh) would otherwise
-  // orphan the body-appended ghost and leave body.dataset.dragging set.
-  onCleanup(endDrag);
+  onCleanup(endGesture);
 
   const handlePointerDown = (event: PointerEvent) => {
     if (!isDraggable() || event.button !== 0) return;
-    // Let interactive children (work-on dropdown, PR badge, banner buttons)
+    // Let interactive children (work-on dropdown, PR badge)
     // keep their own click behaviour — same exclusion set as the card open.
     if ((event.target as HTMLElement).closest(CARD_CLICK_EXCLUDE)) {
       return;
     }
-    dragPointerId = event.pointerId;
-    dragStartX = event.clientX;
-    dragStartY = event.clientY;
-    dragging = false;
-    draggedThisGesture = false;
-    // No capture yet — a press that never crosses the threshold stays a plain
-    // click, so card-open / child clicks are untouched. Capture is taken in
-    // handlePointerMove the moment the drag actually begins.
-  };
+    endGesture();
+    gesture = new AbortController();
+    const { signal } = gesture;
+    const { pointerId, clientX: startX, clientY: startY } = event;
 
-  const handlePointerMove = (event: PointerEvent) => {
-    if (dragPointerId !== event.pointerId) return;
-    if (!dragging) {
-      if (Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) < DRAG_THRESHOLD_PX) {
-        return;
+    const handleMove = (move: PointerEvent) => {
+      if (move.pointerId !== pointerId) return;
+      // The release can be lost, to a native menu for example.
+      if (move.buttons === 0) return endGesture();
+      if (!ghost) {
+        if (Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_THRESHOLD_PX) return;
+        // Captured only now, so that a press under the threshold stays a plain
+        // click. The click that ends a drag goes to `<body>` and opens nothing.
+        document.body.setPointerCapture(pointerId);
+        beginDrag(cardEl!, move.clientX, move.clientY);
       }
-      const card = event.currentTarget as HTMLElement;
-      // Capture so move/up keep arriving even once the cursor leaves the card.
-      card.setPointerCapture(event.pointerId);
-      beginDrag(card, event.clientX, event.clientY);
-    }
-    positionGhost(event.clientX, event.clientY);
-    setOverStatus(statusUnderPointer(event.clientX, event.clientY));
-  };
-
-  const handlePointerUp = (event: PointerEvent) => {
-    if (dragPointerId !== event.pointerId) return;
-    const card = event.currentTarget as HTMLElement;
-    const wasDragging = dragging;
-    const targetStatus = wasDragging ? statusUnderPointer(event.clientX, event.clientY) : null;
-    if (card.hasPointerCapture(event.pointerId)) card.releasePointerCapture(event.pointerId);
-    dragPointerId = null;
-    endDrag();
-    if (wasDragging && targetStatus && props.onChangeStatus && targetStatus !== props.item.status) {
-      props.onChangeStatus(props.item.path, targetStatus);
-    }
-  };
-
-  const handlePointerCancel = (event: PointerEvent) => {
-    if (dragPointerId !== event.pointerId) return;
-    const card = event.currentTarget as HTMLElement;
-    if (card.hasPointerCapture(event.pointerId)) card.releasePointerCapture(event.pointerId);
-    dragPointerId = null;
-    endDrag();
-    // A cancelled gesture synthesises no click, so an armed flag would
-    // swallow the NEXT genuine click on this card — disarm it here.
-    draggedThisGesture = false;
+      positionGhost(move.clientX, move.clientY);
+      setOverStatus(statusUnderPointer(move.clientX, move.clientY));
+    };
+    const handleUp = (up: PointerEvent) => {
+      if (up.pointerId !== pointerId) return;
+      const targetStatus = ghost ? statusUnderPointer(up.clientX, up.clientY) : null;
+      endGesture();
+      if (targetStatus && targetStatus !== props.item.status) {
+        props.onChangeStatus?.(props.item.path, targetStatus);
+      }
+    };
+    const handleCancel = (cancel: PointerEvent) => {
+      if (cancel.pointerId === pointerId) endGesture();
+    };
+    window.addEventListener('pointermove', handleMove, { signal });
+    window.addEventListener('pointerup', handleUp, { signal });
+    window.addEventListener('pointercancel', handleCancel, { signal });
   };
 
   // Cmd/Ctrl+1..N maps to KNOWN_STATUSES[0..N-1]; ignore anything else so
@@ -395,40 +493,6 @@ export function Card(props: {
   const statusUnknown = (): boolean =>
     !(KNOWN_STATUSES as readonly string[]).includes(props.item.status);
 
-  // Parent banner + subproject rows, from the list-wide lookup provided by
-  // ProjectsView. A dangling parent slug (no resolution) renders as a
-  // non-clickable fallback showing the raw slug.
-  const parentInfo = useContext(ParentInfoContext);
-  const parentProject = (): Project | undefined => {
-    const slug = props.item.parent;
-    if (!slug) return undefined;
-    return parentInfo?.().projectOf(slug);
-  };
-  // Guarded accessors so the banner's classList/title never dereference a
-  // parent that stopped resolving mid-update.
-  const parentStatus = (): string | undefined => parentProject()?.status;
-  // Spin-off children of this card's item, status-ordered — one row each in the
-  // bottom subprojects banner. Empty for a leaf card.
-  const children = (): ChildRow[] => parentInfo?.().childrenOf(props.item.slug) ?? [];
-  // A card is "in a family" — and so wears the family colour — when it has
-  // children, or when its `parent:` resolves to a real item. A dangling
-  // parent slug keeps the dashed subproject right edge (it does declare a
-  // parent) but no colour: there is no second card for the hue to tie it to.
-  const inFamily = (): boolean => children().length > 0 || !!parentProject();
-  // The family colour hashes the family *root* — the topmost item the
-  // `parent:` chain resolves to — so root, middle nodes and leaves of one
-  // chain all wear the same hue. Hashing one hop up (the raw `parent:`)
-  // would give a middle node its grandparent's colour while its children
-  // take the middle node's, and a dangling parent would colour a node from
-  // a slug no card carries.
-  const familyColorClass = (): string =>
-    projectColorClass(parentInfo?.().familyRootOf(props.item.slug) ?? props.item.slug);
-  // Open a banner-referenced project through the same path as a card click.
-  const openSlug = (slug: string): void => {
-    const target = parentInfo?.().projectOf(slug);
-    if (target) props.onOpen(target);
-  };
-
   // Link-store reads: which tabs this card is linked to, and whether the
   // focused one is among them. Reactive at the leaf like `isStarred()` — a
   // link / unlink / focus change re-renders exactly the cards it affects.
@@ -451,11 +515,10 @@ export function Card(props: {
   // the user's visual review rejected; the fold also carries the accent the
   // chip used to — see .row.linked-any / .row.linked-active in the CSS).
   // Collapsed by default; the expanded state persists per card in the same
-  // localStorage collapse map the children fold uses (key `links.<slug>`), so
-  // a watcher-driven list refresh — which remounts the card — doesn't snap an
-  // open fold shut mid-use.
+  // localStorage collapse map the sections use (key `links.<slug>`), so it
+  // survives the card moving to another section or another parent.
   //
-  // Same reactive shape as the children fold: the stored value is a memo on
+  // The stored value is a memo on
   // `linkedTabs()`, not a mount-time read — the Link button can add the first
   // link, and a prune can remove the last, without remounting this card, and
   // the fold must then pick up its persisted state rather than freeze on the
@@ -463,9 +526,10 @@ export function Card(props: {
   // cards — the vast majority — entirely. A user toggle overrides the stored
   // value for the life of the mount and writes it back for the next one.
   const linksStorageKey = `links.${props.item.slug}`;
-  // Focus handoff target: when the Link button unmounts (the focused tab is
-  // now linked), keyboard focus moves to the Linked-tabs fold toggle — the
-  // control that owns undoing the relation — instead of dropping to <body>.
+  // Cloned by the drag, and searched for the focus handoff: when the Link
+  // button unmounts (the focused tab is now linked), keyboard focus moves to
+  // the Linked-tabs fold toggle — the control that owns undoing the relation —
+  // instead of dropping to <body>.
   let cardEl: HTMLElement | undefined;
   const storedLinksExpanded = createMemo(
     (): boolean => linkedTabs().length > 0 && readCollapseMap()[linksStorageKey] === true,
@@ -478,49 +542,12 @@ export function Card(props: {
     writeCollapseEntry(linksStorageKey, next);
   };
 
-  // Subprojects list fold. Collapsed by default so a plan with many spin-offs
-  // stays a normal-height card; the expanded state persists per parent in the
-  // same localStorage collapse map the status sections and Done subgroups use
-  // (key `children.<slug>`), so a watcher-driven list refresh — which
-  // remounts the card — doesn't snap an open list shut mid-use. The key is
-  // captured once: a card is only ever mounted from a reference-keyed <For>,
-  // so a slug change is a remount, never a prop update.
-  //
-  // The stored value is a memo on `children()`, not a mount-time read: a
-  // per-project watcher patch can turn a mounted leaf into a parent (someone
-  // adds `parent:` to another README) without remounting this card, and the
-  // fold must then pick up its persisted state rather than freeze on the
-  // leaf-time answer. The `&&` keeps the localStorage read off leaf cards —
-  // the vast majority — entirely. A user toggle overrides the stored value
-  // for the life of the mount and writes it back for the next one.
-  const childrenStorageKey = `children.${props.item.slug}`;
-  const storedChildrenExpanded = createMemo(
-    (): boolean => children().length > 0 && readCollapseMap()[childrenStorageKey] === true,
-  );
-  const [childrenToggled, setChildrenToggled] = createSignal<boolean | null>(null);
-  const childrenExpanded = (): boolean => childrenToggled() ?? storedChildrenExpanded();
-  const toggleChildren = (): void => {
-    const next = !childrenExpanded();
-    setChildrenToggled(next);
-    writeCollapseEntry(childrenStorageKey, next);
-  };
-
   return (
     <article
       ref={cardEl}
       class="row"
       classList={{
         draggable: isDraggable(),
-        // Family colour class (proj-family-<n>) — only on a card that is in a
-        // family: it sets --row-stripe, the hue of the directional edges
-        // below, shared by the whole family (shared/project-color.ts).
-        'in-family': inFamily(),
-        [familyColorClass()]: inFamily(),
-        // The card's edges are reserved for the hierarchy: solid left = has
-        // children, dashed right = has a parent, both = mid-tree. Cards are
-        // never reordered, indented or nested to express it.
-        'is-parent': children().length > 0,
-        'is-subproject': !!props.item.parent,
         // Link decoration: `linked-any` while any linked tab is live,
         // `linked-active` while the focused tab is among them. The two
         // strengths key the Linked-tabs fold's accent (subtle / strong) in
@@ -541,9 +568,6 @@ export function Card(props: {
       tabIndex={0}
       onClick={handleCardClick}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
       onKeyDown={handleKeyDown}
     >
       {/* Row 1 — the title line: kind glyph + title, with the card's two
@@ -718,170 +742,74 @@ export function Card(props: {
           </span>
         </Show>
       </div>
-      {/* Relations zone at the bottom of the card, hairline-separated from the
-          head so parent/subproject links read as a distinct area rather than
-          part of the title. The "Part of" banner (↑) and the subproject rows
-          (↓) are real buttons that open the referenced project — except a
-          dangling parent slug, which keeps a non-clickable raw-slug fallback.
-          The Linked-tabs fold (the card's link signal AND control) closes the
-          zone. */}
-      <Show when={props.item.parent || children().length > 0 || linkedTabs().length > 0}>
+      <Show when={linkedTabs().length > 0}>
         <div class="row-relations">
-          <Show when={props.item.parent}>
-            <Show
-              when={parentProject()}
-              fallback={
-                <div class="parent-banner" title={`Part of: ${props.item.parent}`}>
-                  <span class="parent-banner-icon" aria-hidden="true">
-                    ↑
-                  </span>
-                  <span class="parent-banner-name">{props.item.parent}</span>
-                </div>
-              }
-            >
-              <button
-                type="button"
-                class="parent-banner"
-                classList={{
-                  warn: !!parentStatus() && !isKnownStatus(parentStatus()!),
-                  [`status-${parentStatus()}`]: !!parentStatus() && isKnownStatus(parentStatus()!),
-                }}
-                title={`Part of: ${parentProject()?.title}${parentStatus() ? ` (${parentStatus()})` : ''} — click to open`}
-                aria-label={`Open parent project: ${parentProject()?.title}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openSlug(props.item.parent!);
-                }}
-              >
-                <span class="parent-banner-icon" aria-hidden="true">
-                  ↑
-                </span>
-                <span class="parent-banner-name">{parentProject()?.title}</span>
-                <Show when={parentStatus()}>
-                  <span class="rel-status-pill">{parentStatus()}</span>
-                </Show>
-              </button>
-            </Show>
-          </Show>
-          <Show when={children().length > 0}>
-            <div class="children-banner">
-              {/* Fold header: caret + label + count. Collapsed by default; a
-                  click only toggles the list (never opens the card — the
-                  toggle is in CARD_CLICK_EXCLUDE and stops propagation). */}
-              <button
-                type="button"
-                class="children-toggle"
-                aria-expanded={childrenExpanded()}
-                title={
-                  childrenExpanded()
-                    ? 'Collapse subprojects'
-                    : `Expand ${children().length} subproject${children().length === 1 ? '' : 's'}`
-                }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleChildren();
-                }}
-              >
-                <Caret expanded={childrenExpanded()} />
-                <span class="children-toggle-label">Subprojects</span>
-                <span class="children-toggle-count">{children().length}</span>
-              </button>
-              <Show when={childrenExpanded()}>
-                <For each={children()}>
-                  {(child) => (
-                    <button
-                      type="button"
-                      class="child-row"
-                      classList={{
-                        warn: !isKnownStatus(child.status),
-                        [`status-${child.status}`]: isKnownStatus(child.status),
-                      }}
-                      title={`Subproject: ${child.title} (${child.status}) — click to open`}
-                      aria-label={`Open subproject: ${child.title}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openSlug(child.slug);
-                      }}
-                    >
-                      <span class="child-row-icon" aria-hidden="true">
-                        ↓
-                      </span>
-                      <span class="child-row-name">{child.title}</span>
-                      <span class="rel-status-pill">{child.status}</span>
-                    </button>
-                  )}
-                </For>
-              </Show>
-            </div>
-          </Show>
           {/* Linked-tabs fold — the card's link signal AND control (2026-08
               v2: replaces the meta-row chip + portaled popover, rejected by
               the user's visual review). Collapsed by default, persisted per
-              card (key `links.<slug>`) exactly like the Subprojects fold. The
+              card (key `links.<slug>`). The
               header is accent-tinted with a full-width underline — subtle
               (linked-any) vs strong (linked-active) — see the CSS. The
               expanded body reuses the .link-row* vocabulary: glyph + label +
               focus → + unlink ×. When the last link goes, the fold disappears
               entirely — no popover-style close logic needed. */}
-          <Show when={linkedTabs().length > 0}>
-            <div class="linked-tabs-banner">
-              <button
-                type="button"
-                class="linked-tabs-toggle"
-                aria-expanded={linksExpanded()}
-                title={
-                  linksExpanded()
-                    ? 'Collapse linked tabs'
-                    : `Expand ${linkedTabs().length} linked tab${linkedTabs().length === 1 ? '' : 's'}`
-                }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleLinks();
-                }}
-              >
-                <Caret expanded={linksExpanded()} />
-                <TerminalIcon />
-                <span class="linked-tabs-toggle-label">Linked tabs</span>
-                <span class="linked-tabs-toggle-count">{linkedTabs().length}</span>
-              </button>
-              <Show when={linksExpanded()}>
-                <For each={linkedTabs()}>
-                  {(tab) => (
-                    <div class="link-row">
-                      <span class="link-row-glyph" aria-hidden="true">
-                        <TerminalIcon />
-                      </span>
-                      <span class="link-row-label">{tab.label}</span>
-                      <button
-                        type="button"
-                        class="link-row-focus"
-                        title={`Focus ${tab.label}`}
-                        aria-label={`Focus ${tab.label}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          props.onFocusTab(tab.sid);
-                        }}
-                      >
-                        →
-                      </button>
-                      <button
-                        type="button"
-                        class="link-row-unlink"
-                        title={`Unlink ${tab.label}`}
-                        aria-label={`Unlink ${tab.label}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          unlinkProjectFromTab(props.item.slug, tab.sid);
-                        }}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-                </For>
-              </Show>
-            </div>
-          </Show>
+          <div class="linked-tabs-banner">
+            <button
+              type="button"
+              class="linked-tabs-toggle"
+              aria-expanded={linksExpanded()}
+              title={
+                linksExpanded()
+                  ? 'Collapse linked tabs'
+                  : `Expand ${linkedTabs().length} linked tab${linkedTabs().length === 1 ? '' : 's'}`
+              }
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleLinks();
+              }}
+            >
+              <Caret expanded={linksExpanded()} />
+              <TerminalIcon />
+              <span class="linked-tabs-toggle-label">Linked tabs</span>
+              <span class="linked-tabs-toggle-count">{linkedTabs().length}</span>
+            </button>
+            <Show when={linksExpanded()}>
+              <For each={linkedTabs()}>
+                {(tab) => (
+                  <div class="link-row">
+                    <span class="link-row-glyph" aria-hidden="true">
+                      <TerminalIcon />
+                    </span>
+                    <span class="link-row-label">{tab.label}</span>
+                    <button
+                      type="button"
+                      class="link-row-focus"
+                      title={`Focus ${tab.label}`}
+                      aria-label={`Focus ${tab.label}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        props.onFocusTab(tab.sid);
+                      }}
+                    >
+                      →
+                    </button>
+                    <button
+                      type="button"
+                      class="link-row-unlink"
+                      title={`Unlink ${tab.label}`}
+                      aria-label={`Unlink ${tab.label}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        unlinkProjectFromTab(props.item.slug, tab.sid);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+              </For>
+            </Show>
+          </div>
         </div>
       </Show>
     </article>

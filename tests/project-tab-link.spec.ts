@@ -151,7 +151,7 @@ test('the Linked tabs fold is collapsed by default, expands on click, and persis
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     // The expanded state is persisted in the same localStorage collapse map
-    // the Subprojects fold uses, under `links.<slug>`.
+    // the sections use, under `links.<slug>`.
     await expect
       .poll(
         () =>

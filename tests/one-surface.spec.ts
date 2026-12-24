@@ -17,7 +17,10 @@ const PANES = [
 ] as const;
 
 const showPane = async (page: Page, pane: string): Promise<void> => {
-  await page.locator(`.rail-item[aria-label^="${pane}"]`).click();
+  const button = page.locator(`.rail-item[aria-label^="${pane}"]`);
+  // A click on the lit button would hide the right side.
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await expect(page.locator('.right-side-line')).toBeVisible();
   await expect(page.locator('.right-side-line')).toContainText(pane);
 };
 const openProject = async (page: Page): Promise<void> => {
@@ -61,6 +64,10 @@ test('the header lines meet above every pane and above a project', async () => {
     const toolbarHeights = new Set<number>();
     for (const width of [1600, 1000]) {
       await page.setViewportSize({ width, height: 900 });
+      // Takes the room that several filters at once would take.
+      if (width === 1000) {
+        await page.addStyleTag({ content: '.projects-toolbar { padding-right: 150px; }' });
+      }
       await visitAll(page, async (place) => {
         await page.mouse.move(0, 0);
         const left = await lineBelow('.projects-toolbar');
@@ -79,6 +86,94 @@ test('the header lines meet above every pane and above a project', async () => {
   }
 });
 
+test('no pane has a fill, a frame or a gap of its own', async () => {
+  test.setTimeout(60_000);
+  const booted = await bootApp({ globalConfig: { layout: { working: 'code', projects: true } } });
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await visitAll(page, async (place) => {
+      const found = await page.evaluate(() => {
+        const visible = [...document.querySelectorAll('.pane')].filter((pane) => pane.clientWidth);
+        const boxes = ['.top-band', '.right-side'].map((name) => document.querySelector(name)!);
+        // The pane, and the view that fills it.
+        const surfaces = [...boxes, ...visible, ...visible.map((pane) => pane.firstElementChild!)];
+        const edges = visible.map((pane) => pane.getBoundingClientRect());
+        const splitter = document.querySelector('.top-band-splitter')!.getBoundingClientRect();
+        return {
+          panes: visible.length,
+          styles: [
+            ...new Set(
+              surfaces.map((surface) => {
+                const style = getComputedStyle(surface);
+                return [
+                  style.backgroundColor,
+                  style.backgroundImage,
+                  style.borderWidth,
+                  style.borderRadius,
+                  style.boxShadow,
+                ].join(' ');
+              }),
+            ),
+          ],
+          gaps: [splitter.left - edges[0].right, edges[1].left - splitter.right],
+        };
+      });
+      expect(found, place).toEqual({
+        panes: 2,
+        styles: ['rgba(0, 0, 0, 0) none 0px 0px none'],
+        gaps: [0, 0],
+      });
+    });
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('on the ground, a control and an empty text take the shared frame and inset', async () => {
+  const booted = await bootApp({
+    globalConfig: {
+      theme: 'light',
+      layout: { working: 'automations', projects: true, terminal: true },
+    },
+  });
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const strong = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--border-strong)';
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    });
+    const framed = async (selector: string): Promise<void> => {
+      const control = page.locator(selector).first();
+      await expect(control, selector).toHaveCSS('border-top-color', strong);
+      await expect(control, selector).toHaveCSS('border-top-width', '1px');
+    };
+
+    await showPane(page, 'Automations');
+    const inset = await page.locator('.tasks-pane-empty').evaluate((text) => {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const pane = text.closest('.pane')!.getBoundingClientRect();
+      return range.getBoundingClientRect().left - pane.left;
+    });
+    expect(inset).toBeCloseTo(16, 0);
+
+    await framed('.terminal-tab-dropdown');
+    await showPane(page, 'Skills');
+    await framed('.skills-refresh');
+    await openProject(page);
+    await framed('.project-header-actions [aria-label="More"]');
+    await page.locator('.add-step-button').click();
+    await framed('.add-step-form .btn--default');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('the splitter is a thin line that stays easy to grab', async () => {
   const booted = await bootApp({ globalConfig: { layout: { working: 'code', projects: true } } });
   try {
@@ -90,9 +185,12 @@ test('the splitter is a thin line that stays easy to grab', async () => {
     // Six pixels beside the line still grab it.
     await page.mouse.move(before.x + 6, 400);
     await page.mouse.down();
-    await page.mouse.move(before.x - 94, 400, { steps: 4 });
+    // The line follows the pointer from where it was grabbed, without a jump.
+    await page.mouse.move(before.x + 7, 400);
+    await expect.poll(async () => (await splitter.boundingBox())!.x).toBeCloseTo(before.x + 1, 0);
+    await page.mouse.move(before.x + 106, 400, { steps: 4 });
     await page.mouse.up();
-    expect((await splitter.boundingBox())!.x).toBeLessThan(before.x - 80);
+    expect((await splitter.boundingBox())!.x).toBeCloseTo(before.x + 100, 0);
   } finally {
     await booted.cleanup();
   }

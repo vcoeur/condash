@@ -13,15 +13,8 @@ import {
   projectsTabGroups,
 } from './projects-parts/data';
 import { ProjectsFilterBar } from './projects-parts/filter-bar';
-import {
-  GroupBlock,
-  ParentInfoContext,
-  type ChildRow,
-  type OpenProject,
-  type ParentInfo,
-} from './projects-parts/cards';
-import { compareByStatusThenSlug } from '@shared/projects';
-import { familyRootOf } from '@shared/project-color';
+import { GroupBlock, type OpenProject } from './projects-parts/cards';
+import { buildFamilyIndex } from './projects-parts/tree';
 import { starredSlugs } from '../star-store';
 import { activeSession, linkedProjectsOf } from '../link-store';
 import { usePaneScrollMemory } from './pane-scroll-memory';
@@ -199,130 +192,97 @@ export function ProjectsView(props: {
   const matchCount = createMemo(() => countItems(filteredBuckets()));
 
   // Materialise the section groups once per bucket change, reusing the prior
-  // Group object for any status whose membership is unchanged so the
-  // reference-keyed `<For>` below doesn't remount an untouched section's
-  // GroupBlock (and its synchronous localStorage collapse read) on an unrelated
-  // status/step change (R2). Runs on the *filtered* buckets: with no filter
-  // active that is `props.buckets` itself, identity included.
+  // Group object for any status whose membership is unchanged (R2). Runs on the
+  // *filtered* buckets: with no filter active that is `props.buckets` itself,
+  // identity included.
   const groups = createMemo<Group[]>((prev) => projectsTabGroups(filteredBuckets(), prev));
-  // List-wide parent/child lookup shared with every Card via context: a slug →
-  // Project map backing the "Part of" banner (title + status pill) and the
-  // banner buttons' open-referenced-project action, and a parent-slug →
-  // status-ordered child rows map for the bottom subprojects banner. Rebuilt
-  // whenever the buckets change.
-  const parentInfo = createMemo<ParentInfo>(() => {
-    const projectBySlug = new Map<string, Project>();
-    const childrenByParent = new Map<string, ChildRow[]>();
-    for (const items of props.buckets.values()) {
-      for (const item of items) {
-        projectBySlug.set(item.slug, item);
-        if (item.parent) {
-          const row: ChildRow = { slug: item.slug, title: item.title, status: item.status };
-          const rows = childrenByParent.get(item.parent);
-          if (rows) rows.push(row);
-          else childrenByParent.set(item.parent, [row]);
-        }
-      }
-    }
-    for (const rows of childrenByParent.values()) rows.sort(compareByStatusThenSlug);
-    // A `parent:` link counts only when it resolves to a real item — the walk
-    // in shared/project-color.ts stops at the last resolving node.
-    const resolvedParentOf = (slug: string): string | undefined => {
-      const parent = projectBySlug.get(slug)?.parent;
-      return parent && projectBySlug.has(parent) ? parent : undefined;
-    };
-    return {
-      projectOf: (slug) => projectBySlug.get(slug),
-      childrenOf: (slug) => childrenByParent.get(slug) ?? [],
-      familyRootOf: (slug) => familyRootOf(slug, resolvedParentOf),
-    };
-  });
+  // Families span sections and ignore the filter, so this reads every bucket.
+  const family = createMemo(() => buildFamilyIndex(props.buckets));
   return (
-    <ParentInfoContext.Provider value={parentInfo}>
-      <div class="projects-pane" role="region" aria-label="Projects">
-        <div class="projects-toolbar">
-          <ProjectsFilterBar
-            filter={filter()}
-            active={filterActive()}
-            appOptions={appOptions()}
-            statusCounts={statusCounts()}
-            statusTotals={statusTotals()}
-            matchCount={matchCount()}
-            totalCount={totalCount()}
-            activeTabAvailable={activeSession() !== null}
-            onChange={setFilter}
-          />
-          <Show when={props.onNewProject}>
-            <ActionDropdownButton
-              trigger={
-                <>
-                  <span class="new-project-button-plus" aria-hidden="true">
-                    +
-                  </span>
-                  <span class="new-project-button-label">New</span>
-                </>
+    <div class="projects-pane" role="region" aria-label="Projects">
+      <div class="projects-toolbar">
+        <ProjectsFilterBar
+          filter={filter()}
+          active={filterActive()}
+          appOptions={appOptions()}
+          statusCounts={statusCounts()}
+          statusTotals={statusTotals()}
+          matchCount={matchCount()}
+          totalCount={totalCount()}
+          activeTabAvailable={activeSession() !== null}
+          onChange={setFilter}
+        />
+        <Show when={props.onNewProject}>
+          <ActionDropdownButton
+            trigger={
+              <>
+                <span class="new-project-button-plus" aria-hidden="true">
+                  +
+                </span>
+                <span class="new-project-button-label">New</span>
+              </>
+            }
+            triggerTitle="New project / incident / document"
+            defaultLabel="New project (modal)"
+            items={props.newProjectActions ?? []}
+            onItem={(idx) => {
+              if (idx === -1) {
+                props.onNewProject?.();
+              } else {
+                const action = props.newProjectActions?.[idx];
+                if (action) props.onNewProjectAction?.(action);
               }
-              triggerTitle="New project / incident / document"
-              defaultLabel="New project (modal)"
-              items={props.newProjectActions ?? []}
-              onItem={(idx) => {
-                if (idx === -1) {
-                  props.onNewProject?.();
-                } else {
-                  const action = props.newProjectActions?.[idx];
-                  if (action) props.onNewProjectAction?.(action);
-                }
-              }}
-              class="new-project-button"
-            />
+            }}
+            class="new-project-button"
+          />
+        </Show>
+        <Show when={props.onRefresh}>
+          <IconButton
+            variant="ghost"
+            class="projects-toolbar-refresh"
+            onClick={() => props.onRefresh?.()}
+            title="Refresh projects"
+            aria-label="Refresh projects"
+          >
+            <RefreshIcon />
+          </IconButton>
+        </Show>
+      </div>
+      <div class="projects-list">
+        <div class="open-card-join" aria-hidden="true" />
+        <div class="projects-stack" ref={scrollRef}>
+          <Show when={filterActive() && matchCount() === 0}>
+            <div class="projects-empty projects-filter-empty">
+              No item matches the current filters.
+            </div>
           </Show>
-          <Show when={props.onRefresh}>
-            <IconButton
-              variant="ghost"
-              class="projects-toolbar-refresh"
-              onClick={() => props.onRefresh?.()}
-              title="Refresh projects"
-              aria-label="Refresh projects"
-            >
-              <RefreshIcon />
-            </IconButton>
-          </Show>
-        </div>
-        <div class="projects-list">
-          <div class="open-card-join" aria-hidden="true" />
-          <div class="projects-stack" ref={scrollRef}>
-            <Show when={filterActive() && matchCount() === 0}>
-              <div class="projects-empty projects-filter-empty">
-                No item matches the current filters.
-              </div>
-            </Show>
-            <For each={groups()}>
-              {(group) => {
-                // Under an active filter every section stays in the DOM — an
-                // empty one as its usual empty header, which is also the drop
-                // lane a card drag needs to move a match to that status — and a
-                // section with matches is forced open so they are visible even
-                // in the collapsed-by-default `backlog` / `done`.
-                return (
-                  <GroupBlock
-                    group={group}
-                    collapsedByDefault={COLLAPSED_BY_DEFAULT.has(group.status)}
-                    forceOpen={filterActive()}
-                    openProject={props.openProject}
-                    onOpen={props.onOpen}
-                    onDropProject={props.onDropProject}
-                    onWorkOn={props.onWorkOn}
-                    onToggleStar={props.onToggleStar}
-                    onFocusTab={props.onFocusTab}
-                    projectActions={props.projectActions}
-                    onProjectAction={props.onProjectAction}
-                  />
-                );
-              }}
-            </For>
-          </div>
+          {/* Keyed by status, not by Group: a change in a section updates it in
+              place, and its other cards stay mounted. */}
+          <For each={groups().map((group) => group.status)}>
+            {(status, index) => (
+              // Under an active filter every section stays in the DOM — an
+              // empty one as its usual empty header, which is also the drop
+              // lane a card drag needs to move a match to that status — and a
+              // section with matches is forced open so they are visible even
+              // in the collapsed-by-default `backlog` / `done`.
+              <GroupBlock
+                group={groups()[index()]}
+                family={family()}
+                collapsedByDefault={COLLAPSED_BY_DEFAULT.has(status)}
+                forceOpen={filterActive()}
+                openProject={props.openProject}
+                onOpen={props.onOpen}
+                onDropProject={props.onDropProject}
+                onWorkOn={props.onWorkOn}
+                onToggleStar={props.onToggleStar}
+                onFocusTab={props.onFocusTab}
+                projectActions={props.projectActions}
+                onProjectAction={props.onProjectAction}
+              />
+            )}
+          </For>
         </div>
       </div>
-    </ParentInfoContext.Provider>
+    </div>
   );
 }

@@ -69,8 +69,9 @@ test('the splitter stays proportional and on screen across a window resize', asy
     expect(wideFraction).toBeGreaterThan(0.48);
     expect(wideFraction).toBeLessThan(0.52);
 
-    // Narrow hard — this is the case that used to strand the splitter.
-    await page.setViewportSize({ width: 800, height: 900 });
+    // Narrow hard — this is the case that used to strand the splitter. Half of
+    // this band is still above the pane's own minimum.
+    await page.setViewportSize({ width: 960, height: 900 });
     await page.waitForTimeout(300);
     const narrow = await splitterBox(booted);
     const narrowFraction = await splitFraction(booted);
@@ -84,7 +85,7 @@ test('the splitter stays proportional and on screen across a window resize', asy
 
     // Reachable: fully inside the viewport, with room to grab it.
     expect(narrow.x).toBeGreaterThan(0);
-    expect(narrow.x + narrow.width).toBeLessThanOrEqual(800);
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(960);
 
     // The working surface keeps a usable width rather than collapsing.
     const codePane = await page.locator('.top-band > *').last().boundingBox();
@@ -95,13 +96,11 @@ test('the splitter stays proportional and on screen across a window resize', asy
 });
 
 test('a drag on a band too narrow for both minimums leaves the stored split alone', async () => {
-  // Regression guard, both directions. Below 2*MIN_PANE_PX + SPLITTER_PX the px
-  // clamp pins the rendered width to MIN_PANE_PX for every pointer position, so
-  // the pane does not move and the gesture expresses nothing. Deriving a
-  // fraction from it is wrong whichever value you pick: from the clamped width,
-  // a leftward drag stored 200/350 = 57%; from the raw pointer, a rightward
-  // drag stored ~0.93, which on re-maximising squeezes the working surface to
-  // its 200px minimum. The stored preference must simply survive.
+  // Regression guard, both directions. When the band cannot hold both minimums
+  // the px clamp pins the rendered width for every pointer position, so the pane
+  // does not move and the gesture expresses nothing. Any fraction derived from
+  // it would squeeze one side once the window is widened again: the stored
+  // preference must simply survive.
   test.setTimeout(90_000);
   const booted = await bootApp({
     extraConfig: {},
@@ -119,12 +118,11 @@ test('a drag on a band too narrow for both minimums leaves the stored split alon
   try {
     const page = booted.window;
     await page.locator('.top-band-splitter').waitFor({ state: 'visible', timeout: 15_000 });
-    // Band lands near 350px — narrower than the 401px both minimums need.
-    await page.setViewportSize({ width: 440, height: 800 });
+    await page.setViewportSize({ width: 600, height: 800 });
     await page.waitForTimeout(300);
 
     const band = await bandBox(booted);
-    expect(band.width).toBeLessThan(2 * 200 + 1);
+    expect(band.width).toBeLessThan(400 + 1 + 200);
 
     const storedSplit = async (): Promise<number | undefined> =>
       JSON.parse(await readFile(globalPath, 'utf8')).layout?.projectsSplit;
@@ -138,12 +136,11 @@ test('a drag on a band too narrow for both minimums leaves the stored split alon
       await page.waitForTimeout(400);
     };
 
-    // Hard left — "make Projects small". Used to store 0.571.
+    // Hard left — "make Projects small".
     await dragTo(band.x + 20);
     expect(await storedSplit()).toBe(0.5);
 
-    // Hard right — "make Projects big". Used to store ~0.93, which collapses
-    // the working surface once the window is widened again.
+    // Hard right — "make Projects big".
     await dragTo(band.x + band.width - 20);
     expect(await storedSplit()).toBe(0.5);
   } finally {
@@ -188,7 +185,7 @@ test('a drag released before the next frame still commits where it ended', async
       if (!handle || !band) throw new Error('splitter or band missing');
       const bandRect = band.getBoundingClientRect();
       const handleRect = handle.getBoundingClientRect();
-      const target = bandRect.left + bandRect.width * 0.25;
+      const target = bandRect.left + bandRect.width * 0.35;
       handle.dispatchEvent(
         new MouseEvent('mousedown', {
           bubbles: true,
@@ -237,9 +234,56 @@ test('a very narrow window still leaves the splitter grabbable', async () => {
     const box = await splitterBox(booted);
     expect(box.x).toBeGreaterThan(0);
     expect(box.x + box.width).toBeLessThanOrEqual(620);
-    // The clamp caps the Projects column at `100% - 201px`, so the handle can
-    // never crowd the right edge no matter how extreme the stored fraction.
-    expect(620 - (box.x + box.width)).toBeGreaterThan(150);
+    // The right side keeps its 200px, whatever the stored fraction, and in a band
+    // too narrow for both minimums the Projects pane gives way.
+    const band = await bandBox(booted);
+    expect(band.width).toBeLessThan(400 + 1 + 200);
+    expect(band.x + band.width - (box.x + box.width)).toBeCloseTo(200, 0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the Projects pane is never narrower than 400px, restored or dragged', async () => {
+  test.setTimeout(90_000);
+  const booted = await bootApp({
+    extraConfig: {},
+    globalConfig: {
+      layout: { projects: true, working: 'code', terminal: false, projectsSplit: 0.1 },
+    },
+  });
+  const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
+  try {
+    const page = booted.window;
+    await page.locator('.top-band-splitter').waitFor({ state: 'visible', timeout: 15_000 });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const paneWidth = async (): Promise<number> =>
+      (await splitterBox(booted)).x - (await bandBox(booted)).x;
+    // The stored 10% is far below the minimum.
+    await expect.poll(paneWidth).toBeCloseTo(400, 0);
+
+    const drag = async (offset: number, release: boolean): Promise<void> => {
+      const band = await bandBox(booted);
+      await page.mouse.move((await splitterBox(booted)).x + 0.5, 400);
+      await page.mouse.down();
+      await page.mouse.move(band.x + offset, 400, { steps: 8 });
+      if (release) await page.mouse.up();
+    };
+    await drag(700, true);
+    await expect.poll(paneWidth).toBeCloseTo(700, 0);
+    await drag(50, false);
+    await expect.poll(paneWidth).toBeCloseTo(400, 0);
+    // The handle does not jump on release, and that width is what is stored.
+    await page.mouse.up();
+    const band = await bandBox(booted);
+    await expect
+      .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).layout?.projectsSplit)
+      .toBeCloseTo(400 / band.width, 3);
+    expect(await paneWidth()).toBeCloseTo(400, 0);
+
+    // The other way, the right side keeps its own 200px.
+    await drag(band.width, true);
+    await expect.poll(paneWidth).toBeCloseTo(band.width - 201, 0);
   } finally {
     await booted.cleanup();
   }

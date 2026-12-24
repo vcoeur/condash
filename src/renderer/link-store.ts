@@ -25,8 +25,7 @@ import { createSignal } from 'solid-js';
 export const LINKS_KEY = 'condash:term:links:v1';
 
 /** One relation (slug × sid): the tab's display name captured at link time and
- *  a diagnostics-only timestamp. No colour — the tab is undecorated by
- *  contract, and the card's family hue is computed by the card itself. */
+ *  a diagnostics-only timestamp. No colour: the tab is undecorated by contract. */
 export interface LinkRecord {
   label: string;
   linkedAt: string;

@@ -239,7 +239,7 @@ export function LogsViewerModal(props: {
         <>
           <Button
             variant="default"
-            class="btn--modal-head"
+            class="btn--modal-head btn--modal-head-text"
             aria-label="Reload"
             title="Reload transcript from disk"
             disabled={loading()}
