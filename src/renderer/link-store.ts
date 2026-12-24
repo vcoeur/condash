@@ -148,12 +148,17 @@ export function latestLinkedTab(slug: string): string | null {
   )[0];
 }
 
-/** The project this tab was linked to last, or null when it links none. */
-export function latestLinkedProject(sid: string): string | null {
+/**
+ * The project this tab was linked to last, or null when it links none.
+ *
+ * @param sid The terminal tab.
+ * @param exists Whether a project is still there: the link of a deleted one stays.
+ */
+export function latestLinkedProject(sid: string, exists: (slug: string) => boolean): string | null {
   let latest: { slug: string; linkedAt: string } | null = null;
   for (const [slug, bySid] of Object.entries(byProject())) {
     const record = bySid[sid];
-    if (record && (!latest || record.linkedAt >= latest.linkedAt)) {
+    if (record && exists(slug) && (!latest || record.linkedAt >= latest.linkedAt)) {
       latest = { slug, linkedAt: record.linkedAt };
     }
   }

@@ -121,10 +121,14 @@ describe('latestLinkedProject', () => {
       }),
     );
     const store = await freshStore();
-    expect(store.latestLinkedProject('t-1')).toBe('slug-b');
+    const all = (): boolean => true;
+    expect(store.latestLinkedProject('t-1', all)).toBe('slug-b');
+    // A deleted project keeps its link, and does not count.
+    expect(store.latestLinkedProject('t-1', (slug) => slug !== 'slug-b')).toBe('slug-a');
+    expect(store.latestLinkedProject('t-1', () => false)).toBeNull();
     store.unlinkProjectFromTab('slug-b', 't-1');
-    expect(store.latestLinkedProject('t-1')).toBe('slug-a');
-    expect(store.latestLinkedProject('t-3')).toBeNull();
+    expect(store.latestLinkedProject('t-1', all)).toBe('slug-a');
+    expect(store.latestLinkedProject('t-3', all)).toBeNull();
   });
 });
 

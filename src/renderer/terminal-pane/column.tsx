@@ -417,22 +417,24 @@ export function TerminalColumn(props: TerminalColumnProps) {
             onSpawn={(id) => props.onSpawnShell(props.col, id)}
           />
         </div>
-        {/* Keeps its room while its project is on screen: the tabs wrap, so a
-            name coming and going would change the height of the terminal. */}
-        <Show when={props.linkedProject}>
-          {(project) => (
-            <button
-              type="button"
-              class="terminal-linked-project"
-              classList={{ 'on-screen': project().onScreen }}
-              title={`Open ${project().title}, the project of this tab`}
-              onClick={() => props.onOpenLinkedProject()}
-            >
-              <ProjectsIcon />
-              <span>{project().title}</span>
-            </button>
-          )}
-        </Show>
+        {/* Always there, in both columns: the tabs wrap, so a room that comes and
+            goes with the name would change the height of the terminal. */}
+        <div class="terminal-linked-room">
+          <Show when={props.linkedProject}>
+            {(project) => (
+              <button
+                type="button"
+                class="terminal-linked-project"
+                classList={{ 'on-screen': project().onScreen }}
+                title={`Open ${project().title}, the project of this tab`}
+                onClick={() => props.onOpenLinkedProject()}
+              >
+                <ProjectsIcon />
+                <span>{project().title}</span>
+              </button>
+            )}
+          </Show>
+        </div>
         <div class="terminal-header-actions">
           <button
             type="button"
