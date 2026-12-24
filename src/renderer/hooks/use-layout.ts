@@ -13,8 +13,9 @@ const DEFAULT_LAYOUT: LayoutState = {
   projectsSplit: DEFAULT_PROJECTS_SPLIT,
 };
 
-/** Splitter thickness in px — mirrored in the grid template. */
-const SPLITTER_PX = 4;
+/** Splitter thickness in px — mirrored in the grid template. The area that can
+ *  be grabbed is wider: `.top-band-splitter::after`. */
+const SPLITTER_PX = 1;
 
 /** Neither pane may be squeezed below this. It is also what guarantees the
  *  splitter stays on screen: capping the Projects column at

@@ -97,7 +97,7 @@ describe('clampSplit', () => {
     for (const bandWidth of [1600, 2560, 3440, 5120]) {
       const atPixelFloor = 200 / bandWidth;
       expect(clampSplit(atPixelFloor)).toBe(atPixelFloor);
-      const atPixelCap = (bandWidth - 204) / bandWidth;
+      const atPixelCap = (bandWidth - 201) / bandWidth;
       expect(clampSplit(atPixelCap)).toBe(atPixelCap);
     }
   });
@@ -114,13 +114,13 @@ describe('splitColumns', () => {
   // they could not be dragged back. A percentage keeps the split proportional.
   it('sizes the Projects column as a percentage, not a fixed width', () => {
     expect(splitColumns(0.5)).toContain('50.0000%');
-    expect(splitColumns(0.5)).not.toMatch(/\d+px\s+4px\s+1fr/);
+    expect(splitColumns(0.5)).not.toMatch(/\d+px\s+1px\s+1fr/);
   });
 
   it('caps the column so the splitter always stays on screen', () => {
-    // 200px min pane + 4px splitter — the handle can never sit closer than
+    // 200px min pane + 1px splitter — the handle can never sit closer than
     // that to the right edge, so it is always grabbable.
-    expect(splitColumns(0.9)).toContain('calc(100% - 204px)');
+    expect(splitColumns(0.9)).toContain('calc(100% - 201px)');
   });
 
   it('floors the column so Projects never collapses', () => {

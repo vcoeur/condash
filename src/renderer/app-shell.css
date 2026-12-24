@@ -7,12 +7,7 @@
   min-height: 30px;
   flex-wrap: wrap;
   flex-shrink: 0;
-  /* Frosted chrome — translucent over the page with a backdrop blur, the
-   * vcoeur/alicepeintures sticky-nav treatment (bold redesign, 2026-07). */
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -58,7 +53,7 @@
   flex-shrink: 0;
   padding: 3px 8px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   color: var(--text);
   font-size: var(--text-xs);
@@ -103,7 +98,7 @@
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   color: var(--text);
@@ -281,35 +276,34 @@
   stroke-width: 2.25;
 }
 
-/* Activity rail — 48 px strip of icon buttons on the right edge. A tall
- * terminal can leave less height than the buttons need: they shrink first,
- * then the strip scrolls. */
+/* Activity rail — 48 px strip of icon buttons on the right edge, the first one
+ * centred on the header line beside it. A tall terminal can leave less height
+ * than the buttons need: they shrink first, then the strip scrolls. */
 .rail {
   width: 48px;
   flex-shrink: 0;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 0;
-  gap: 6px;
+  padding: 2px 0;
+  gap: 5px;
   overflow-x: hidden;
   overflow-y: auto;
 }
 
 .rail-item {
-  /* Narrower than 40 px only beside the strip's own scrollbar. */
-  width: 40px;
+  /* Narrower than 34 px only beside the strip's own scrollbar. */
+  width: 34px;
   max-width: 100%;
-  flex: 0 1 40px;
+  flex: 0 1 34px;
   min-height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   color: var(--text-body);
   cursor: pointer;
   transition:
@@ -373,45 +367,34 @@
   z-index: 60;
 }
 
-/* Pane header — title on the left, action cluster on the right. Actions are
- * pinned to the title's first line so the slide-rule under a serif title
- * doesn't drag the buttons downward. */
-.pane-header {
+/* The row of controls at the top of a pane, one box for all of them: the same
+ * height and inset from pane to pane, and no line, the header line above is the
+ * only one. */
+.pane-header,
+.skills-scope-row,
+.tasks-pane-header,
+.logs-toolbar-row,
+.perf-header {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 18px 8px;
+  align-items: center;
+  flex-wrap: wrap;
   flex-shrink: 0;
+  gap: 6px 12px;
+  min-height: 42px;
+  padding: 7px 16px;
 }
 
-/* Serif display title with a slide-rule that draws in beneath it on mount
- * (every pane switch re-mounts the header, so it redraws). The upright
- * Cormorant + the 40 px accent bar are the pane-level signature of the bold
- * redesign (2026-07). */
-.pane-header-title {
-  position: relative;
-  font-family: var(--font-display);
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.1;
-  color: var(--text);
+/* On the ground, what tells a control apart is its frame: in the light theme its
+ * fill is the colour of the ground. */
+.projects-toolbar .action-dropdown-button:not(:hover),
+.right-side .seg,
+.right-side .seg-item + .seg-item,
+.tasks-pane-header .btn--default {
+  border-color: var(--border-strong);
 }
 
-.pane-header-title::after {
-  content: '';
-  display: block;
-  width: 40px;
-  height: 2px;
-  margin-top: 5px;
-  border-radius: 1px;
-  background: var(--accent);
-  transform-origin: left center;
-  animation: slide-rule 0.8s ease-out both;
-}
-
-.pane-header .spacer {
-  flex: 1;
+.right-side .caret-icon {
+  color: var(--text-muted);
 }
 
 .pane-header-actions {
@@ -424,7 +407,7 @@
 .pane-header-actions button {
   padding: 4px 8px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   color: var(--text);
   font-size: var(--text-xs);
@@ -438,14 +421,6 @@
 .pane-header-actions button:hover {
   background: var(--bg-hover);
   border-color: var(--border-strong);
-}
-
-.pane-header-actions .pane-header-action.icon-only,
-.pane-header-actions button.icon-only {
-  padding: 4px;
-  width: 24px;
-  height: 24px;
-  justify-content: center;
 }
 
 .pane-header-actions .pane-header-action svg,

@@ -20,12 +20,16 @@
 .code-panel-toolbar {
   display: flex;
   justify-content: flex-end;
-  padding: 0 18px;
+  padding: 0 16px;
+}
+
+.code-panel-toolbar .branch-filter-bar {
+  margin: 0;
 }
 
 .code-runs-panel {
   overflow-y: auto;
-  padding: 14px 18px 18px;
+  padding: 8px 16px 18px;
 }
 
 .repos-pane-scroll {
@@ -34,7 +38,7 @@
    * intrinsic content size pushes overflow outside the pane. */
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 18px 18px;
+  padding: 8px 16px 18px;
 }
 
 /* Columns/gap come from `.card-grid` in primitives.css; this only feeds it the

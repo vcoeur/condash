@@ -119,12 +119,12 @@ test('a drag on a band too narrow for both minimums leaves the stored split alon
   try {
     const page = booted.window;
     await page.locator('.top-band-splitter').waitFor({ state: 'visible', timeout: 15_000 });
-    // Band lands near 350px — narrower than the 404px both minimums need.
+    // Band lands near 350px — narrower than the 401px both minimums need.
     await page.setViewportSize({ width: 440, height: 800 });
     await page.waitForTimeout(300);
 
     const band = await bandBox(booted);
-    expect(band.width).toBeLessThan(2 * 200 + 4);
+    expect(band.width).toBeLessThan(2 * 200 + 1);
 
     const storedSplit = async (): Promise<number | undefined> =>
       JSON.parse(await readFile(globalPath, 'utf8')).layout?.projectsSplit;
@@ -237,7 +237,7 @@ test('a very narrow window still leaves the splitter grabbable', async () => {
     const box = await splitterBox(booted);
     expect(box.x).toBeGreaterThan(0);
     expect(box.x + box.width).toBeLessThanOrEqual(620);
-    // The clamp caps the Projects column at `100% - 204px`, so the handle can
+    // The clamp caps the Projects column at `100% - 201px`, so the handle can
     // never crowd the right edge no matter how extreme the stored fraction.
     expect(620 - (box.x + box.width)).toBeGreaterThan(150);
   } finally {

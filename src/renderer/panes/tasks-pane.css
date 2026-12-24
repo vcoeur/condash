@@ -8,34 +8,37 @@
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 14px 18px 24px;
-  /* Standard pane scroll surface — the panel layer, matching the other panes. */
-  background: var(--bg-panel);
+  padding-bottom: 24px;
 }
 
 .tasks-pane-header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  /* Match the pane scroll surface so scrolled rows hide behind the sticky header. */
-  background: var(--bg-panel);
+  /* Opaque: the rows scroll under it. */
+  background: var(--bg-card-ground);
   z-index: 1;
 }
 
+.tasks-grid,
+.tasks-pane-empty,
+.tasks-running {
+  margin-inline: 16px;
+}
+
+/* The header line above already shows the name: this one is for screen readers. */
 .tasks-pane-header h2 {
-  font-size: var(--text-base);
-  font-weight: 600;
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .tasks-pane-actions {
   display: flex;
+  margin-left: auto;
   gap: 0.4rem;
 }
 
@@ -46,6 +49,10 @@
 
 /* Empty state uses the shared `.pane-empty` placeholder (primitives.css); keep
  * only the code colour, which `.pane-empty code` doesn't set. */
+.tasks-pane-empty {
+  padding-inline: 0;
+}
+
 .tasks-pane-empty code {
   color: var(--text);
 }
@@ -358,7 +365,7 @@
 .tasks-running {
   margin-top: 1rem;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-strong);
 }
 
 .tasks-running-header {
@@ -380,7 +387,7 @@
 .tasks-running-header .count {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .tasks-running-list {

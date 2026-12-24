@@ -18,8 +18,8 @@
   overflow-y: auto;
 }
 
-/* The ground, and what joins a card to the right side: both lie under the
- * scrolling stack, so the join also shows behind its scrollbar. */
+/* Holds the scrolling stack and, under it, what joins a card to the right side:
+ * the join also shows behind the scrollbar. */
 .projects-list {
   position: relative;
   flex: 1;
@@ -27,7 +27,6 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-card-ground);
 }
 
 /* From the open card to the pane's right edge, following it as the list
@@ -38,8 +37,8 @@
   position-anchor: --open-card;
   top: anchor(top, 100%);
   bottom: anchor(bottom, 0px);
-  /* Starts under the card, to fill its rounded corners. */
-  left: calc(anchor(right, 100%) - var(--radius-md));
+  /* One pixel under the card, so no seam shows at a fractional width. */
+  left: calc(anchor(right, 100%) - 1px);
   right: 0;
 }
 
@@ -50,6 +49,11 @@
     position: absolute;
     inset: 0;
     background: var(--bg-card-open);
+  }
+  .projects-list:has(.row.on-screen.linked-active) .open-card-join::before {
+    box-shadow:
+      inset 0 1px var(--accent),
+      inset 0 -1px var(--accent);
   }
 }
 
@@ -70,18 +74,22 @@
   display: flex;
   align-items: flex-start;
   gap: 3px;
-  padding: 6px 8px;
+  padding: 6px 8px 8px;
   flex-shrink: 0;
-  background: var(--bg-panel);
+  /* At a fixed height, not at the bottom: when the filters wrap, the line still
+   * meets the one of the right side and their second row lies under it. */
+  background: linear-gradient(var(--border-strong), var(--border-strong)) 0 39px / 100% 1px
+    no-repeat;
 }
 
-/* Wraps only when even the narrowest form no longer fits. */
+/* Wraps only when even the narrowest form no longer fits. The gap between the
+ * rows leaves room for the line. */
 .projects-filter {
   display: flex;
   align-items: center;
   flex: 1;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 14px 3px;
   min-width: 0;
 }
 
@@ -134,7 +142,7 @@
   font-size: var(--text-sm);
   color: var(--text);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   text-overflow: ellipsis;
   transition: border-color 100ms ease;
@@ -186,7 +194,7 @@
   box-sizing: border-box;
   height: var(--toolbar-control);
   background: var(--bg-subtle);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -423,7 +431,7 @@
   }
   .projects-toolbar,
   .projects-filter {
-    gap: 2px;
+    column-gap: 2px;
   }
   /* 60px for text. The clear button's room is counted before there is a query,
    * so typing cannot wrap the row. */
@@ -451,7 +459,7 @@
   }
   .projects-toolbar,
   .projects-filter {
-    gap: 4px;
+    column-gap: 4px;
   }
   .projects-filter .projects-filter-starred,
   .projects-filter .projects-filter-active-tab,
@@ -477,7 +485,7 @@
 @container projects-pane (min-width: 900px) {
   .projects-toolbar,
   .projects-filter {
-    gap: 6px;
+    column-gap: 6px;
   }
   .projects-filter .projects-filter-starred,
   .projects-filter .projects-filter-active-tab,
@@ -744,6 +752,8 @@ body[data-dragging='project'] .row {
   --row-border: transparent;
   --text-faint: var(--text-muted);
   anchor-name: --open-card;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
   background: var(--bg-card-open);
   box-shadow: inset 3px 0 var(--accent);
 }
@@ -752,18 +762,20 @@ body[data-dragging='project'] .row {
   box-shadow: none;
 }
 
-/* Linked to the active terminal tab as well, its ring opens towards the right side. */
+/* Linked to the active terminal tab as well, its ring opens towards the right side:
+ * two lines, that .open-card-join carries on to the edge. Backgrounds, because a
+ * shadow stops short of the border. */
 .row.on-screen.linked-active {
-  box-shadow:
-    inset 3px 0 var(--accent),
-    inset 0 1px var(--accent),
-    inset 0 -1px var(--accent);
+  --ring: linear-gradient(var(--accent), var(--accent));
+  background:
+    var(--ring) top / 100% 1px no-repeat border-box,
+    var(--ring) bottom / 100% 1px no-repeat border-box,
+    var(--bg-card-open);
+  box-shadow: inset 3px 0 var(--accent);
 }
 
 .row.on-screen.linked-active.is-parent {
-  box-shadow:
-    inset 0 1px var(--accent),
-    inset 0 -1px var(--accent);
+  box-shadow: none;
 }
 
 /* Behind a pane, the last project keeps an outline, twice as thick as the ring of
@@ -845,9 +857,6 @@ body[data-dragging='project'] .row {
   padding: 14px 16px;
   color: var(--text-muted);
   font-size: var(--text-md);
-  background: var(--bg-elevated);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
   margin-bottom: 8px;
 }
 
