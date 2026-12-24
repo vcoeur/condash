@@ -30,7 +30,7 @@ Launch condash if it isn't running:
 condash
 ```
 
-The incident is in the **NOW** section of the Projects pane — click its row and the item modal opens. If your tree is bigger than the demo's, `Ctrl+K` (or `Ctrl+Shift+F`) opens search instead: type a few words from the title and hit the item directly.
+The incident is in the **NOW** section of the Projects pane — click its card and the item opens on the right side. If your tree is bigger than the demo's, `Ctrl+K` (or `Ctrl+Shift+F`) opens search instead: type a few words from the title and hit the item directly.
 
 ![The search modal open over the dashboard: the query "fuzzy" matched across projects and knowledge, with per-source filter pills counting the hits and a snippet under each result](../assets/screenshots/item-fuzzy-search-light.png#only-light)
 ![The search modal open over the dashboard: the query "fuzzy" matched across projects and knowledge, with per-source filter pills counting the hits and a snippet under each result](../assets/screenshots/item-fuzzy-search-dark.png#only-dark)
@@ -71,7 +71,7 @@ cargo build --release
 ./target/release/helio search --format=json /tmp/fixtures/1g-corpus.log 'ERROR'
 ```
 
-The process dies with `Killed` — confirmed reproducible. Paste the evidence into the item: open `notes/stack-trace.md` from the item modal, drop the new trace at the bottom, and hit **Save** (`Ctrl+S`). If you try to close the note with unsaved edits still in the buffer, condash asks before discarding.
+The process dies with `Killed` — confirmed reproducible. Paste the evidence into the item: open `notes/stack-trace.md` from the open item, drop the new trace at the bottom, and hit **Save** (`Ctrl+S`). If you try to close the note with unsaved edits still in the buffer, condash asks before discarding.
 
 In your own tree `~/src/helio` won't exist — run the repro from your own incident's notes instead. A missing path here is the expected outcome, not an error.
 
@@ -100,10 +100,10 @@ Then declare it: add a Markdown link under the README's `## Deliverables` headin
 - [Incident report](deliverables/incident-report.pdf) — formal write-up for the 0.4.0-alpha release list.
 ```
 
-— and the item modal's **Deliverables** section picks it up:
+— and the open item's **Deliverables** section picks it up:
 
-![The item modal: status pill and title in the head, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-light.png#only-light)
-![The item modal: status pill and title in the head, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-dark.png#only-dark)
+![The open item: title and status in the header, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-light.png#only-light)
+![The open item: title and status in the header, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-dark.png#only-dark)
 
 Clicking the entry opens the PDF in an in-app modal hosting a Chromium `<webview>` — no OS handler involved. The **Files** panel next to Steps is a live tree of the item's own directory, with `+ Add note` / `+ New file` / `+ New folder` to grow it without leaving the app. There is no deliverable badge on the card itself; the card carries the kind glyph and title on its first row, and a meta row with app pills, the dated slug, branch, open-PR badges, a warn glyph for a non-canonical status, the step progress, and the last-activity date. See [Deliverables and PDFs](../guides/deliverables.md).
 
@@ -122,7 +122,7 @@ gh pr create --fill
 
 Once the PR is open and `gh` can see it, an **Open PR #N** badge appears on the item's card and in the repo row's **Open with…** menu.
 
-The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the item modal's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
+The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the open item's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
 
 The item moves from the `NOW` section to `REVIEW`. The Projects pane is one scrolling stack of sections in the fixed order `now`, `review`, `later`, `backlog`, `done`, plus a trailing `?` for any item whose status isn't one of those five. The `?` section only appears once some item carries an unrecognised status. The demo tree in the screenshot below has one such item; see [Status values](../reference/readme-format.md#status).
 

@@ -167,18 +167,14 @@ test('Escape on the discard prompt leaves the window under it open', async () =>
     await settings.getByRole('button', { name: 'Discard and close' }).click();
     await expect(settings).toHaveCount(0);
 
-    const preview = window.locator('.project-preview');
+    // A project takes the place of the pane, so opening one asks too.
     await sendMenu(app, 'search');
     await window.locator('.search-modal-input').fill('Sample');
     await window.locator('.search-modal').getByText('Sample project').first().click();
-    await expect(preview).toBeVisible();
-    await sendMenu(app, 'show-code');
     await expect(prompt).toBeVisible();
     await window.keyboard.press('Escape');
     await expect(prompt).toHaveCount(0);
-    await expect(preview).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(preview).toHaveCount(0);
+    await expect(window.locator('.project-preview')).toHaveCount(0);
     await expect(name).toHaveValue('Unsaved edit');
   } finally {
     await booted.cleanup();

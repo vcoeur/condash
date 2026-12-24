@@ -4,7 +4,10 @@ import {
   buildFileTree,
   defaultExpanded,
   isLocalScratch,
+  listedFiles,
+  projectDay,
   reconcileFileTree,
+  stepProgress,
   type FileTreeNode,
 } from './data';
 
@@ -16,6 +19,47 @@ function entry(relPath: string, kind: 'file' | 'dir'): ProjectFileEntry {
 function names(nodes: FileTreeNode[]): string[] {
   return nodes.map((n) => n.name);
 }
+
+describe('stepProgress', () => {
+  const counts = { todo: 0, doing: 0, done: 0, blocked: 0, dropped: 0 };
+
+  it('counts dropped steps as done', () => {
+    expect(stepProgress({ todo: 2, doing: 1, done: 2, blocked: 1, dropped: 1 })).toEqual({
+      resolved: 3,
+      total: 7,
+      segmented: true,
+    });
+  });
+
+  it('gives up segments from 20 steps', () => {
+    expect(stepProgress({ ...counts, todo: 19 }).segmented).toBe(true);
+    expect(stepProgress({ ...counts, todo: 20 }).segmented).toBe(false);
+  });
+});
+
+describe('projectDay', () => {
+  it('names the year only when it is not the current one', () => {
+    const today = new Date(2026, 11, 24);
+    expect(projectDay('2026-12-03-current', today)).toMatch(/3/);
+    expect(projectDay('2026-12-03-current', today)).not.toMatch(/2026/);
+    expect(projectDay('2025-12-03-older', today)).toMatch(/2025/);
+  });
+});
+
+describe('listedFiles', () => {
+  it('counts neither folders nor the top-level README.md', () => {
+    const entries = [
+      entry('README.md', 'file'),
+      entry('notes', 'dir'),
+      entry('notes/README.md', 'file'),
+      entry('extra.md', 'file'),
+    ];
+    expect(listedFiles(entries).map((file) => file.relPath)).toEqual([
+      'notes/README.md',
+      'extra.md',
+    ]);
+  });
+});
 
 describe('buildFileTree', () => {
   it('excludes the top-level README.md', () => {

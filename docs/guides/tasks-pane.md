@@ -126,6 +126,6 @@ Both stores — `.condash/scheduled/<slug>/` and `.condash/manual/<slug>/` — a
 
 - **[Agent CLIs and model providers](agent-clis-and-models.md)** — define the agents a task references, including the `promptFlags` a task needs.
 - **[The Logs pane](logs-pane.md)** — where the Task-runs store is browsed.
-- **[Retired Deliverables pane](deliverables-pane.md)** — historical description of the removed aggregate; item-level deliverables remain available from project previews.
+- **[Retired Deliverables pane](deliverables-pane.md)** — historical description of the removed aggregate; item-level deliverables remain available on each project.
 - **[Terminal diagnostics](performance-pane.md)** — performance readings from the **Diagnostics** pane.
 - **[The embedded terminal](terminal.md)** — where a running task's agent tab opens.
