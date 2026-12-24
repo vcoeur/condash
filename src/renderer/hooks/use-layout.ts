@@ -17,22 +17,24 @@ const DEFAULT_LAYOUT: LayoutState = {
  *  be grabbed is wider: `.top-band-splitter::after`. */
 const SPLITTER_PX = 1;
 
-/** Neither pane may be squeezed below this. It is also what guarantees the
- *  splitter stays on screen: capping the Projects column at
- *  `100% - MIN_PANE_PX - SPLITTER_PX` keeps the handle at least that far from
- *  the right edge, so a narrowed window can always be dragged back. */
-const MIN_PANE_PX = 200;
+/** The Projects pane is never narrower than this, unless the band cannot hold
+ *  both minimums: the right side then keeps its own. */
+const MIN_PROJECTS_PX = 400;
+
+/** The right side is never narrower than this. It is also what guarantees the
+ *  splitter stays on screen, so a narrowed window can always be dragged back. */
+const MIN_RIGHT_PX = 200;
 
 /**
  * Keep a stored fraction inside the schema's bounds.
  *
  * These bounds must stay **looser** than the px clamp in `splitColumns`, which
  * is the constraint that actually decides where the splitter can sit. If the
- * fraction bound were the tighter of the two they would disagree on any band
- * wider than ~2000px: dragging fully left pins the pane at 200px, but 200/2560
- * is 0.078, and rounding that up to a 0.1 floor would re-render the pane at
- * 256px — the handle visibly jumping ~56px the instant the mouse is released,
- * with the user unable to park it at the minimum they were just shown.
+ * fraction bound were the tighter of the two they would disagree on a very
+ * wide band: dragging fully left pins the pane at 400px, but 400/5120 is 0.078,
+ * and rounding that up to a 0.1 floor would re-render the pane at 512px — the
+ * handle visibly jumping the instant the mouse is released, with the user
+ * unable to park it at the minimum they were just shown.
  */
 export function clampSplit(fraction: number): number {
   if (!Number.isFinite(fraction)) return DEFAULT_PROJECTS_SPLIT;
@@ -43,15 +45,14 @@ export function clampSplit(fraction: number): number {
  * Grid template for the top band's split state.
  *
  * The Projects column is a **percentage** so the split holds its proportions
- * across a window resize, wrapped in `clamp()` so neither pane collapses. When
- * the band is too narrow to honour both minimums, CSS `clamp()` resolves to its
- * minimum — Projects gets `MIN_PANE_PX` and the working surface takes what is
- * left, which still leaves the splitter visible and grabbable.
+ * across a window resize, bounded so neither pane collapses. The bound on the
+ * right side is applied last: in a band too narrow for both minimums, the
+ * Projects pane gives way and the splitter stays visible.
  */
 export function splitColumns(fraction: number): string {
   const percent = (clampSplit(fraction) * 100).toFixed(4);
-  const cap = `calc(100% - ${MIN_PANE_PX + SPLITTER_PX}px)`;
-  return `clamp(${MIN_PANE_PX}px, ${percent}%, ${cap}) ${SPLITTER_PX}px 1fr`;
+  const cap = `calc(100% - ${MIN_RIGHT_PX + SPLITTER_PX}px)`;
+  return `min(max(${MIN_PROJECTS_PX}px, ${percent}%), ${cap}) ${SPLITTER_PX}px 1fr`;
 }
 
 /**
@@ -166,30 +167,23 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     if (event.button !== 0) return;
     event.preventDefault();
     const rect = band.getBoundingClientRect();
+    // The handle can be grabbed beside its line: keep that distance, or the line
+    // jumps under the pointer on the first move.
+    const handle = event.currentTarget as HTMLElement;
+    const grabOffset = event.clientX - handle.getBoundingClientRect().left;
     let pendingX: number | null = null;
     let rafId: number | null = null;
     let lastSplit = clampSplit(layout().projectsSplit);
     const flush = (): void => {
       rafId = null;
       if (pendingX === null) return;
-      const desired = pendingX - rect.left;
-      const cap = rect.width - MIN_PANE_PX - SPLITTER_PX;
-      // `cap` can fall below MIN_PANE_PX on a very narrow window; Math.max wins
-      // that tie, matching how CSS clamp() resolves an inverted range.
-      const clamped = Math.max(MIN_PANE_PX, Math.min(cap, desired));
+      const desired = pendingX - grabOffset - rect.left;
+      const cap = rect.width - MIN_RIGHT_PX - SPLITTER_PX;
+      const clamped = Math.max(0, Math.min(cap, Math.max(MIN_PROJECTS_PX, desired)));
       // Persist what was actually *rendered*, and only while the band is wide
-      // enough for the gesture to say anything.
-      //
-      // Below 2*MIN_PANE_PX + SPLITTER_PX the two minimums cannot both be
-      // honoured: `cap` drops under MIN_PANE_PX, the floor wins for every
-      // pointer position, and the pane does not move during the drag. Nothing
-      // derived from such a gesture is a preference the user expressed, and
-      // both ways of deriving one are wrong in opposite directions — from the
-      // clamped width, dragging left to shrink stores 200/350 = 57%; from the
-      // raw pointer, dragging right stores ~0.93, which on re-maximising
-      // squeezes the working surface to its minimum. So keep the stored split
-      // and let the drag be the no-op it visibly was.
-      if (cap > MIN_PANE_PX && rect.width > 0) lastSplit = clampSplit(clamped / rect.width);
+      // enough for the gesture to say anything: below both minimums the pane
+      // stays at `cap` for every pointer position, so the drag is no preference.
+      if (cap > MIN_PROJECTS_PX) lastSplit = clampSplit(clamped / rect.width);
       // Straight to the DOM in px during the drag — the pointer is the source
       // of truth here, and skipping the signal keeps INP bounded.
       band.style.gridTemplateColumns = `${Math.round(clamped)}px ${SPLITTER_PX}px 1fr`;

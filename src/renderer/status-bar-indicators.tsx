@@ -347,10 +347,8 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
       </span>
 
       <Show when={popover.open()}>
-        {/* Portalled to the document body so it escapes the status-bar's
-            backdrop-filter stacking context — otherwise its z-index is
-            trapped below the workspace and the popover renders behind the
-            code cards. Same pattern as action-dropdown-button / branch-actions. */}
+        {/* Portalled to the document body so no ancestor can trap its z-index
+            below the workspace or clip it. Same pattern as action-dropdown-button / branch-actions. */}
         <Portal>
           <div
             ref={popRef}

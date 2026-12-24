@@ -109,8 +109,6 @@
   --col-later: #4a7cb8;
   --col-backlog: #6e7a86;
   --col-done: #7a756b;
-  /* The same status as pill text on a project card, holding 3:1 there. */
-  --col-done-on-card: var(--col-done);
   --col-unknown: #b06a5e;
 
   /* Code-pane semantic accents — separate from the status gradient so a
@@ -315,7 +313,6 @@
   --dark-col-later: #7aa2cf;
   --dark-col-backlog: #8a94a0;
   --dark-col-done: #7c766c;
-  --dark-col-done-on-card: #8b8579;
   --dark-warn: #d98070;
   --dark-success: #58a06a;
   --dark-col-unknown: #d6857c;
@@ -368,7 +365,6 @@
     --col-later: var(--dark-col-later);
     --col-backlog: var(--dark-col-backlog);
     --col-done: var(--dark-col-done);
-    --col-done-on-card: var(--dark-col-done-on-card);
     --warn: var(--dark-warn);
     --success: var(--dark-success);
     --col-unknown: var(--dark-col-unknown);
@@ -413,7 +409,6 @@
   --col-later: var(--dark-col-later);
   --col-backlog: var(--dark-col-backlog);
   --col-done: var(--dark-col-done);
-  --col-done-on-card: var(--dark-col-done-on-card);
   --warn: var(--dark-warn);
   --success: var(--dark-success);
   --col-unknown: var(--dark-col-unknown);

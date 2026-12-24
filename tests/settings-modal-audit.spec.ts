@@ -331,9 +331,13 @@ test('settings modal: representative fields render and round-trip to the right f
     // late-added one, the pair that previously shipped unsavable).
     {
       const density: { label: string; key: string; value: number }[] = [
-        { label: 'Project cards', key: 'cardMinWidth.projects', value: 360 },
+        { label: 'Code cards', key: 'cardMinWidth.code', value: 360 },
         { label: 'Log cards', key: 'cardMinWidth.logs', value: 480 },
       ];
+      // The Projects pane is always one column, so it has no width to set.
+      await expect(
+        modal.locator('#settings-section-appearance label', { hasText: 'Project cards' }),
+      ).toHaveCount(0);
       for (const d of density) {
         const input = modal
           .locator('#settings-section-appearance label', { hasText: d.label })

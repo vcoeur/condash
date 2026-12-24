@@ -87,7 +87,7 @@ export function RepoRow(props: {
       }}
     >
       <header class="repo-head">
-        <span style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'flex-wrap': 'wrap' }}>
+        <span class="repo-identity">
           <span
             class={`repo-name app-pill ${appColorClass(props.repo.handle)}`}
             title={props.repo.path}
@@ -108,7 +108,6 @@ export function RepoRow(props: {
             </span>
           </Show>
         </span>
-        <span class="spacer" />
         <Show when={props.repo.parent}>
           <span class="repo-kind-tag" title="Submodule, configured under repositories">
             submodule

@@ -125,16 +125,19 @@ test('a folded section under the pointer is tinted', async () => {
   }
 });
 
-test('dropping between the columns of a two-column section changes the status', async () => {
+test('dropping in the indent beside a child changes the status, and gives no parent', async () => {
   const booted = await bootApp({
     globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
     prepare: async (conceptionDir) => {
-      for (const day of ['20', '21']) {
+      for (const [day, parent] of [
+        ['20', ''],
+        ['21', 'parent: 2026-04-20-later\n'],
+      ]) {
         const dir = join(conceptionDir, 'projects', '2026-04', `2026-04-${day}-later`);
         await mkdir(dir, { recursive: true });
         await writeFile(
           join(dir, 'README.md'),
-          `---\ndate: 2026-04-${day}\nkind: project\nstatus: later\n---\n\n# Later ${day}\n`,
+          `---\ndate: 2026-04-${day}\nkind: project\nstatus: later\n${parent}---\n\n# Later ${day}\n`,
           'utf8',
         );
       }
@@ -145,14 +148,14 @@ test('dropping between the columns of a two-column section changes the status', 
     await window.setViewportSize({ width: 1600, height: 900 });
     const lane = window.locator('.group-block[data-status="later"]');
     const laterCards = lane.locator('.row');
-    // Side by side: the drop point below is the gap between the two columns.
+    // The drop point below is the space the child leaves on its left.
     await expect
       .poll(async () => {
-        const first = await laterCards.nth(0).boundingBox();
-        const second = await laterCards.nth(1).boundingBox();
-        return first && second ? Math.round(second.x - first.x - first.width) : null;
+        const parent = await laterCards.nth(0).boundingBox();
+        const child = await laterCards.nth(1).boundingBox();
+        return parent && child ? Math.round(child.x - parent.x) : null;
       })
-      .toBe(12);
+      .toBe(20);
 
     const card = window.locator('article.row', { hasText: 'Sample project' });
     const box = (await card.boundingBox())!;
@@ -162,7 +165,7 @@ test('dropping between the columns of a two-column section changes the status', 
     const second = (await laterCards.nth(1).boundingBox())!;
     await window.mouse.move(second.x - 6, second.y + second.height / 2, { steps: 8 });
 
-    // The rule spans the whole section, above both columns.
+    // The rule spans the whole section, above its cards.
     const indicator = (await lane.locator('.drop-indicator').boundingBox())!;
     const first = (await laterCards.nth(0).boundingBox())!;
     expect(indicator.y + indicator.height).toBeLessThanOrEqual(first.y);
@@ -174,6 +177,7 @@ test('dropping between the columns of a two-column section changes the status', 
     await expect
       .poll(async () => await readFile(samplePath(booted.conceptionDir), 'utf8'))
       .toContain('**Status**: later');
+    expect(await readFile(samplePath(booted.conceptionDir), 'utf8')).not.toMatch(/parent/i);
   } finally {
     await booted.cleanup();
   }

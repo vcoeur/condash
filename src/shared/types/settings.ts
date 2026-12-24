@@ -168,11 +168,11 @@ export interface TreeExpansionPrefs {
   skillsUser?: string[];
 }
 
-/** Per-pane card min-width in CSS pixels. Used in the grid template
+/** Per-pane card min-width in CSS pixels. The Projects pane has none: it is
+ * always one column. Used in the grid template
  * `minmax(min(<min>, 100%), 1fr)`. Each field is optional — a missing
  * field falls back to the built-in default (`DEFAULT_CARD_MIN_WIDTH`). */
 export interface CardMinWidthPrefs {
-  projects?: number;
   code?: number;
   knowledge?: number;
   resources?: number;
@@ -182,12 +182,11 @@ export interface CardMinWidthPrefs {
   deliverables?: number;
 }
 
-/** Built-in defaults for the eight card grids. Match the literal pixel
+/** Built-in defaults for the seven card grids. Match the literal pixel
  * values previously baked into the pane stylesheets — changing one of
  * these silently changes the layout on every machine that hasn't set the
  * matching key in settings.json, so do it deliberately. */
 export const DEFAULT_CARD_MIN_WIDTH = {
-  projects: 650,
   code: 650,
   knowledge: 520,
   resources: 280,

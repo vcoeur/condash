@@ -5,7 +5,6 @@ import { DEFAULT_CARD_MIN_WIDTH } from '@shared/types';
 
 /** Card-min-width fields, one per pane — shared between tabs. */
 const CARD_DENSITY_FIELDS = [
-  { key: 'projects', label: 'Project cards (Projects pane)', short: 'Project' },
   { key: 'code', label: 'Code cards (Code pane)', short: 'Code' },
   { key: 'knowledge', label: 'Knowledge cards (Knowledge pane)', short: 'Knowledge' },
   { key: 'resources', label: 'Resource cards (Resources pane)', short: 'Resource' },

@@ -675,7 +675,7 @@ describe('configSchema cardMinWidth — every card grid is accepted', () => {
     }
   });
 
-  it('accepts a full eight-key cardMinWidth object', () => {
+  it('accepts a full cardMinWidth object', () => {
     const result = globalSettingsSchema.safeParse({ cardMinWidth: { ...DEFAULT_CARD_MIN_WIDTH } });
     expect(result.success).toBe(true);
   });
@@ -702,6 +702,14 @@ describe('configSchema cardMinWidth — every card grid is accepted', () => {
     const canon = validateAndCanonicaliseGlobalSettings(json);
     const parsed = JSON.parse(canon);
     expect(parsed.cardMinWidth).toEqual({ logs: 500, tasks: 360, deliverables: 380 });
+  });
+
+  it('drops the retired `projects` width and keeps everything else', () => {
+    const json = JSON.stringify({ theme: 'dark', cardMinWidth: { projects: 500, logs: 480 } });
+    expect(JSON.parse(validateAndCanonicaliseGlobalSettings(json))).toEqual({
+      theme: 'dark',
+      cardMinWidth: { logs: 480 },
+    });
   });
 
   it('lets a global save round-trip the new card widths too', () => {

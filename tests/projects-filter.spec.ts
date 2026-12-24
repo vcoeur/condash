@@ -582,7 +582,7 @@ test('a first window has a one-row toolbar, with no filter and with one status p
     expect(await win.evaluate(() => window.innerWidth)).toBe(1280);
     const pane = win.getByRole('region', { name: 'Projects', exact: true });
     const defaultWidth = (await pane.boundingBox())!.width;
-    expect(defaultWidth).toBeGreaterThanOrEqual(380);
+    expect(defaultWidth).toBeGreaterThanOrEqual(400);
     expect(defaultWidth).toBeLessThan(480);
     await win.addStyleTag({ content: '.group-body { display: none !important; }' });
 

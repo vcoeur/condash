@@ -36,6 +36,7 @@ import {
  *   into the `uiFonts.cardTitle` category when the picker generalised to
  *   per-category fonts. Migrated into `uiFonts` (unless already present) then
  *   dropped, so an older global `settings.json` keeps saving.
+ * - `cardMinWidth.projects` — dropped: the Projects pane is always one column.
  * - `terminal.launchers` / `terminal.launcher_command` — legacy tab-strip
  *   launcher keys. Removed silently so existing `settings.json` / `condash.json`
  *   files keep saving; the next write drops them from disk. (Their successor is
@@ -89,6 +90,9 @@ export function migrateRawSettings(parsed: unknown): unknown {
       root.uiFonts = { cardTitle: { family: legacy } };
     }
     delete root.projectCardTitleFont;
+  }
+  if (root.cardMinWidth && typeof root.cardMinWidth === 'object') {
+    delete (root.cardMinWidth as Record<string, unknown>).projects;
   }
   if (root.layout && typeof root.layout === 'object') {
     const layout = root.layout as Record<string, unknown>;
