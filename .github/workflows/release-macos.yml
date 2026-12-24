@@ -1,0 +1,62 @@
+name: release-macos
+
+# Builds the macOS installer after `release` has published, and adds it to that
+# Release. Separate from release.yml so a slow or missing macOS runner never
+# delays the Linux/Windows Release or the apt repo.
+#
+# If it fails or never gets a runner, re-run all its jobs: the assets are
+# replaced in place.
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # The `push` test keeps out a pull request that adds its own workflow named
+    # `release`: this job would run that code from the base repository.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    uses: ./.github/workflows/_build.yml
+    with:
+      os: '["macos-latest"]'
+      # Under workflow_run, github.ref is the default branch, not the tag.
+      ref: ${{ github.event.workflow_run.head_sha }}
+      tag: ${{ github.event.workflow_run.head_branch }}
+
+  publish:
+    name: Add macOS installer to GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    # Two runs for one tag must not interleave their dmg and manifest uploads.
+    concurrency:
+      group: release-macos-${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Download macOS installer artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: installers-macos-latest
+          path: release-staging
+
+      # `gh release upload` fails when the Release is missing and never changes
+      # its state. Each pattern is required: an unmatched one fails the upload.
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" --repo "$GH_REPO" --clobber \
+            release-staging/*.dmg \
+            release-staging/*.dmg.blockmap \
+            release-staging/latest-mac.yml

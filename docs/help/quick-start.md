@@ -15,7 +15,7 @@ Download the latest release for your OS from
 | OS | Asset |
 |---|---|
 | Linux | `condash-<version>.AppImage` or `condash_<version>_amd64.deb` |
-| macOS | `condash-<version>-arm64.dmg` |
+| macOS | `condash-<version>-arm64.dmg` (added after the other files) |
 | Windows | `condash.Setup.<version>.exe` |
 
 Debian/Ubuntu users can install from the signed apt repository instead:

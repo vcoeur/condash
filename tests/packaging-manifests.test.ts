@@ -280,6 +280,20 @@ describe('final installer manifest CLI', () => {
   });
 });
 
+type Step = { name?: string; run?: string };
+
+async function workflow(name: string) {
+  return parse(await readFile(join(root, '.github/workflows', name), 'utf8'));
+}
+
+/** The runner labels `_build.yml` builds when its caller passes no `os`. */
+function defaultMatrix(jobs: ReturnType<typeof parse>): string[] {
+  const expression = String(jobs.build.strategy.matrix.os);
+  const fallback = expression.match(/^\$\{\{ fromJSON\(inputs\.os \|\| '(\[.*\])'\) \}\}$/);
+  if (!fallback) throw new Error(`Unexpected matrix expression: ${expression}`);
+  return JSON.parse(fallback[1]);
+}
+
 describe('packaging configuration wiring', () => {
   it('places exactly one unconditional validation after repacking and immediately before upload', async () => {
     const workflow = parse(await readFile(join(root, '.github/workflows/_build.yml'), 'utf8'));
@@ -320,5 +334,86 @@ describe('packaging configuration wiring', () => {
     expect(manifest.path).toBe(name);
     expect(manifest.files[0].url).toBe(name);
     expect(run().status).toBe(0);
+  });
+});
+
+describe('release workflow wiring', () => {
+  it('builds Linux and Windows in release, macOS apart, and all three by default', async () => {
+    const release = await workflow('release.yml');
+    const macos = await workflow('release-macos.yml');
+    const build = await workflow('_build.yml');
+    const releaseLabels = JSON.parse(release.jobs.build.with.os);
+    const macosLabels = JSON.parse(macos.jobs.build.with.os);
+    expect(releaseLabels).toEqual(['ubuntu-24.04', 'windows-latest']);
+    expect(macosLabels).toEqual(['macos-latest']);
+    expect(defaultMatrix(build.jobs).sort()).toEqual([...releaseLabels, ...macosLabels].sort());
+    expect(build.on).toHaveProperty('workflow_dispatch');
+    for (const caller of [release, macos]) {
+      expect(caller.jobs.build.uses).toBe('./.github/workflows/_build.yml');
+    }
+  });
+
+  it('keeps the release stages in order with no macOS runner in the run', async () => {
+    const { jobs } = await workflow('release.yml');
+    expect(Object.keys(jobs)).toEqual(['validate-tag', 'fast', 'playwright', 'build', 'publish']);
+    expect(jobs.fast.needs).toBe('validate-tag');
+    expect(jobs.playwright.needs).toBe('fast');
+    expect(jobs.build.needs).toBe('playwright');
+    expect(jobs.publish.needs).toEqual(['validate-tag', 'build']);
+    for (const file of ['release.yml', '_fast.yml', '_playwright.yml']) {
+      for (const job of Object.values<{ 'runs-on'?: string }>((await workflow(file)).jobs)) {
+        expect(job['runs-on'] ?? '', file).not.toContain('macos');
+      }
+    }
+  });
+
+  it('starts macOS only after a successful release run pushed for a v* tag', async () => {
+    const release = await workflow('release.yml');
+    const macos = await workflow('release-macos.yml');
+    expect(macos.on).toEqual({ workflow_run: { workflows: [release.name], types: ['completed'] } });
+    // docs.yml listens to the `release` name too; sharing it would double its runs.
+    expect(macos.name).not.toBe(release.name);
+    expect(macos.jobs.build.if.split(/\s*&&\s*/)).toEqual([
+      "github.event.workflow_run.conclusion == 'success'",
+      "github.event.workflow_run.event == 'push'",
+      "startsWith(github.event.workflow_run.head_branch, 'v')",
+    ]);
+    expect(macos.jobs.publish.needs).toBe('build');
+    expect(macos.jobs.publish.if).toBeUndefined();
+  });
+
+  it('builds macOS from the tagged commit and other callers from their own ref', async () => {
+    const release = await workflow('release.yml');
+    const macos = await workflow('release-macos.yml');
+    const { steps } = (await workflow('_build.yml')).jobs.build;
+    expect(macos.jobs.build.with).toMatchObject({
+      ref: '${{ github.event.workflow_run.head_sha }}',
+      tag: '${{ github.event.workflow_run.head_branch }}',
+    });
+    expect(Object.keys(release.jobs.build.with)).toEqual(['os']);
+    expect(steps[0].uses).toBe('actions/checkout@v5');
+    expect(steps[0].with.ref).toBe('${{ inputs.ref }}');
+    const version = steps.find((step: Step) => step.name === 'Set version from tag');
+    expect(version.env).toEqual({ VERSION_TAG: '${{ inputs.tag || github.ref_name }}' });
+    expect(version.run).toBe('npm pkg set version="${VERSION_TAG#v}"');
+  });
+
+  it('only adds macOS assets to the existing Release, with least privilege', async () => {
+    const { jobs, permissions } = await workflow('release-macos.yml');
+    expect(permissions).toEqual({ contents: 'read' });
+    expect(jobs.build.permissions).toBeUndefined();
+    expect(jobs.publish.permissions).toEqual({ contents: 'write' });
+    expect(jobs.publish['timeout-minutes']).toBeLessThanOrEqual(30);
+    const [download, upload] = jobs.publish.steps;
+    expect(jobs.publish.steps).toHaveLength(2);
+    expect(download.with.name).toBe('installers-macos-latest');
+    expect(upload.env.TAG).toBe('${{ github.event.workflow_run.head_branch }}');
+    expect(upload.run).not.toContain('${{');
+    expect(upload.run.match(/^\s*gh .*$/gm)).toEqual([
+      'gh release upload "$TAG" --repo "$GH_REPO" --clobber \\',
+    ]);
+    for (const asset of ['*.dmg', '*.dmg.blockmap', 'latest-mac.yml']) {
+      expect(upload.run.split(/\s+/)).toContain(`release-staging/${asset}`);
+    }
   });
 });
