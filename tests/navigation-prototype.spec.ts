@@ -388,11 +388,11 @@ test('each button sits next to what it opens and stays put when clicked', async 
           .evaluate((header) => header.firstElementChild?.getAttribute('aria-label')),
       ).toBe('Terminal');
 
-      // The panes start at the window edge plus the 8 px padding, and lose no
-      // more than the bar's 48 px: what the left rail took.
+      // The panes run from the window edge to the bar, and lose no more than
+      // its 48 px: what the left rail took.
       const band = await boxOf(window.locator('.top-band'));
-      expect(band.x).toBe(8);
-      expect(band.width).toBe(size.width - 48 - 16);
+      expect(band.x).toBe(0);
+      expect(band.width).toBe(size.width - 48);
 
       const tops: number[] = [];
       for (const label of BAR_LABELS) {
@@ -544,7 +544,7 @@ test('focus rings are drawn whole in the right bar and on the Projects button', 
     };
     for (const height of [1250, 700]) {
       await window.setViewportSize({ width: 1000, height });
-      if (height === 700) await dragTerminalTo(window, 420);
+      if (height === 700) await dragTerminalTo(window, 460);
       const scrolls = await window
         .locator('.rail')
         .evaluate((rail) => rail.scrollHeight > rail.clientHeight);

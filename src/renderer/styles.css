@@ -537,6 +537,8 @@ button:hover:where(:not(.btn--primary, .empty-cta)) {
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* The one ground: bars and panes lie on it without a fill of their own. */
+  background: var(--bg-card-ground);
 }
 
 /* Workspace — flex row between the top bar and the terminal strip: the center
@@ -554,8 +556,6 @@ button:hover:where(:not(.btn--primary, .empty-cta)) {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 8px;
-  gap: 8px;
 }
 
 /* Unified-layout top band — Projects + working surface (Code or
@@ -571,41 +571,42 @@ button:hover:where(:not(.btn--primary, .empty-cta)) {
   /* grid-template-columns set inline — see topBandStyle() in main.tsx. */
 }
 
-/* Vertical handle between Projects and the working surface. The same
- * pattern as .terminal-splitter (col-resize, accent-on-hover) so the two
- * resizers feel related. */
 .top-band.top-band-hidden {
   display: none;
 }
 
+/* The line between Projects and the right side, also the handle that resizes them. */
 .top-band-splitter {
+  position: relative;
+  z-index: 3;
   cursor: col-resize;
-  background: var(--border);
+  background: var(--border-strong);
   transition: background 100ms ease;
+}
+
+/* What the pointer can grab. It spreads to the right only: on the left it would
+ * cover the scrollbar of the list. */
+.top-band-splitter::after {
+  content: '';
+  position: absolute;
+  inset: 0 -6px 0 0;
 }
 
 .top-band-splitter:hover {
   background: var(--accent);
+  box-shadow: 1px 0 var(--accent);
 }
 
 /* Common pane wrapper. Each pane manages its own internal scroll; the
  * wrapper just provides a flex column with min-height: 0 so children
- * can shrink properly inside the grid cell. The new shell uses a panel
- * surface, a hairline border, and a generous radius so the workspace
- * reads as a set of elevated cards rather than a divided page. */
+ * can shrink properly inside the grid cell. No fill and no frame: only
+ * cards are raised. */
 .pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-}
-
-.pane-projects {
-  /* No extra border; the panel surface is the divider. */
 }
 
 .empty {
@@ -630,7 +631,7 @@ button:hover:where(:not(.btn--primary, .empty-cta)) {
 .empty-gloss {
   max-width: 420px;
   font-size: var(--text-sm);
-  color: var(--text-dim);
+  color: var(--text-muted);
 }
 
 /* Inline action button on empty-state cards — pre-2026-05 these cards
@@ -713,8 +714,7 @@ h6 {
  * source); the elements that use them live in the pane stylesheets.
  *   fade-up     staggered card / row entrance
  *   dot-glow    the paint-dot's slow breathing pulse
- *   slide-rule  the accent bar that draws in under a pane header
- * All three are neutralised under prefers-reduced-motion below. */
+ * Both are neutralised under prefers-reduced-motion below. */
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -733,15 +733,6 @@ h6 {
   }
   50% {
     opacity: 0.6;
-  }
-}
-
-@keyframes slide-rule {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
   }
 }
 

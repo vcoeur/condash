@@ -9,7 +9,7 @@
 .project-top {
   flex: none;
   padding: 0 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
 }
 
 /* The one scroller. Running text caps itself at --reading-width while lists and
@@ -209,7 +209,7 @@
 
 .preview-section {
   padding: 10px 0 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -374,7 +374,7 @@
   font-size: var(--text-xs);
   padding: 2px 6px;
   margin: 2px 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   background: var(--bg);
   color: var(--text);
@@ -402,7 +402,7 @@
 
 .file-tree-add {
   border-style: dashed;
-  border-color: var(--border);
+  border-color: var(--border-strong);
 }
 
 .widget-activity {
@@ -709,7 +709,7 @@
   font: inherit;
   font-size: var(--text-sm);
   padding: 2px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 3px;
   background: var(--bg);
   color: var(--text);
@@ -747,7 +747,7 @@
   margin-top: 6px;
   align-self: flex-start;
   border-style: dashed;
-  border-color: var(--border);
+  border-color: var(--border-strong);
 }
 
 .add-step-form {
@@ -884,7 +884,7 @@
   width: 100%;
   padding: 6px 8px;
   background: transparent;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   color: var(--text-body);
   font: inherit;
