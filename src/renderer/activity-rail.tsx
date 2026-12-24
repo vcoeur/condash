@@ -13,24 +13,29 @@ import {
 
 interface RailItemDef {
   key: WorkingSurface;
-  label: string;
+  title: string;
+  shortcut?: string;
   icon: () => JSX.Element;
 }
 
-/** What the conception holds. */
-const CONTENT_ITEMS: RailItemDef[] = [
-  { key: 'code', label: 'Code (Ctrl+Shift+C)', icon: CodeIcon },
-  { key: 'knowledge', label: 'Knowledge', icon: KnowledgeIcon },
-  { key: 'resources', label: 'Resources', icon: ResourcesIcon },
-  { key: 'skills', label: 'Skills', icon: SkillsIcon },
+/** What the conception holds, then what runs on it. */
+const RAIL_ITEMS: RailItemDef[] = [
+  { key: 'code', title: 'Code', shortcut: 'Ctrl+Shift+C', icon: CodeIcon },
+  { key: 'knowledge', title: 'Knowledge', icon: KnowledgeIcon },
+  { key: 'resources', title: 'Resources', icon: ResourcesIcon },
+  { key: 'skills', title: 'Skills', icon: SkillsIcon },
+  { key: 'automations', title: 'Automations', icon: AutomationsIcon },
+  { key: 'logs', title: 'Logs', icon: LogsIcon },
+  { key: 'diagnostics', title: 'Diagnostics', icon: DiagnosticsIcon },
 ];
 
-/** What runs on it, and what those runs leave behind. */
-const ACTIVITY_ITEMS: RailItemDef[] = [
-  { key: 'automations', label: 'Automations', icon: AutomationsIcon },
-  { key: 'logs', label: 'Logs', icon: LogsIcon },
-  { key: 'diagnostics', label: 'Diagnostics', icon: DiagnosticsIcon },
-];
+const labelOf = (item: RailItemDef): string =>
+  item.shortcut ? `${item.title} (${item.shortcut})` : item.title;
+
+/** A pane's name, as its button in the bar gives it. */
+export function paneTitle(surface: WorkingSurface): string {
+  return RAIL_ITEMS.find((item) => item.key === surface)!.title;
+}
 
 /** Pixels between a button and its tooltip. */
 const TOOLTIP_GAP = 8;
@@ -81,8 +86,8 @@ export function ActivityRail(props: ActivityRailProps) {
       class="rail-item"
       classList={{ active: props.workingSurface === item.key }}
       aria-pressed={props.workingSurface === item.key}
-      aria-label={item.label}
-      title={item.label}
+      aria-label={labelOf(item)}
+      title={labelOf(item)}
       disabled={props.disabled}
       // Not `disabled`: that would take the focus off the button just used.
       aria-disabled={props.busy}
@@ -116,9 +121,7 @@ export function ActivityRail(props: ActivityRailProps) {
       onFocusOut={() => showTooltip(null)}
       onScroll={followOwner}
     >
-      <For each={CONTENT_ITEMS}>{renderItem}</For>
-      <div class="rail-divider" />
-      <For each={ACTIVITY_ITEMS}>{renderItem}</For>
+      <For each={RAIL_ITEMS}>{renderItem}</For>
       <Show when={tooltip()}>
         {(current) => (
           <Portal>

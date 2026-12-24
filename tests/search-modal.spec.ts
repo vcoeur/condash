@@ -10,7 +10,7 @@ import { bootApp } from './fixtures/electron-app';
  * project" with summary "Sample fixture project."):
  *   open the modal (the `search` menu command) → type a query that matches the
  *   seed → assert the project result renders → click it → assert it navigates
- *   (the search modal closes and the project-preview popover opens).
+ *   (the search modal closes and the project opens in a tab).
  */
 test('search modal: query surfaces the seed project and a result opens it', async () => {
   const booted = await bootApp();
@@ -35,13 +35,13 @@ test('search modal: query surfaces the seed project and a result opens it', asyn
     const projectHeader = win.locator('.search-project-header', { hasText: 'Sample project' });
     await expect(projectHeader).toBeVisible({ timeout: 5000 });
 
-    // Navigate to the result: clicking the header opens the project preview
-    // popover and closes the search modal.
+    // Navigate to the result: clicking the header opens the project and
+    // closes the search modal.
     await projectHeader.click();
-    await win.waitForSelector('.modal.project-preview', { state: 'visible', timeout: 5000 });
+    await win.waitForSelector('.project-preview', { state: 'visible', timeout: 5000 });
     await win.waitForSelector('.modal.search-modal', { state: 'detached', timeout: 5000 });
 
-    expect(await win.isVisible('.modal.project-preview')).toBe(true);
+    expect(await win.isVisible('.project-preview')).toBe(true);
   } finally {
     await booted.cleanup();
   }

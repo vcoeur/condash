@@ -1,10 +1,13 @@
 import { render } from 'solid-js/web';
 import { createStore, reconcile } from 'solid-js/store';
 import {
+  batch,
+  createComputed,
   createEffect,
   createMemo,
   createResource,
   createSignal,
+  For,
   on,
   Show,
   onCleanup,
@@ -22,7 +25,7 @@ import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
-import { returnFocus } from './modal-helpers';
+import { focusRightSide, placeLostFocus, returnFocus } from './modal-helpers';
 import { ProjectsView } from './panes/projects';
 import { KnowledgeView } from './panes/knowledge';
 import { CodeView } from './panes/code';
@@ -63,8 +66,11 @@ import { useConception } from './hooks/use-conception';
 import { useWelcome } from './hooks/use-welcome';
 import { useSkillsScope } from './hooks/use-skills-scope';
 import { useTreeEvents } from './hooks/use-tree-events';
-import type { Deliverable, Project } from '@shared/types';
+import { useProjectTabs } from './hooks/use-project-tabs';
+import type { Deliverable } from '@shared/types';
 import { ActivityRail } from './activity-rail';
+import { RightSideLine } from './right-side-line';
+import { ProjectPreview } from './project-preview';
 import { ProjectsIcon, SettingsIcon } from './icons';
 import { StatusBarIndicators } from './status-bar-indicators';
 import './styles.css';
@@ -115,8 +121,6 @@ function App() {
     setPaneDialogOpen,
     modal,
     setModal,
-    previewPath,
-    setPreviewPath,
     pdfPath,
     setPdfPath,
     htmlPath,
@@ -178,6 +182,24 @@ function App() {
     clearFocusReturn();
   });
 
+  // A document gives the focus back to what opened it, unless it is elsewhere by
+  // now. This runs before the terminal it hid returns, which would take it.
+  // Each kind keeps its own opener, since one document can open another over it.
+  for (const path of [modal, pdfPath, htmlPath, imagePath, mdxPath]) {
+    const isOpen = createMemo(() => path() !== null);
+    let opener: HTMLElement | null = null;
+    createEffect(
+      on(
+        isOpen,
+        (open) => {
+          if (open) opener = document.activeElement as HTMLElement | null;
+          else queueMicrotask(() => placeLostFocus(opener));
+        },
+        { defer: true },
+      ),
+    );
+  }
+
   // --- Layout (toggle helpers + splitter drag) --------------------------
   const {
     layout,
@@ -195,6 +217,7 @@ function App() {
   // Every change of the working pane goes through its unsaved-edit guard.
   const showWorking = (next: WorkingSurface): void => {
     selectWorking(next);
+    projectTabs.showPane();
     hideWelcomeForSession();
   };
   const changeWorking = (next: WorkingSurface): void => leaveThen(() => showWorking(next));
@@ -241,7 +264,12 @@ function App() {
   // who re-opens the terminal mid-modal keeps it open — until the next modal
   // opens, when a fresh edge re-collapses. The memo fires only on the actual
   // open↔closed edge, not on every doc-path swap that keeps the boolean the same.
-  const anyHeightModalOpen = createMemo(() => heightModalOpen());
+  // While a pane still answers for its unsaved edits the mask stays as it is: the
+  // terminal must not return before the project about to open can hold the focus.
+  const anyHeightModalOpen = createMemo<boolean>(
+    (masked) => (transitionPending() ? masked : heightModalOpen()),
+    false,
+  );
   createEffect(() => setTerminalAutoCollapsed(anyHeightModalOpen()));
 
   // --- Tree expansion + branch filter (existing stores) ------------------
@@ -261,6 +289,58 @@ function App() {
   // --- Domain stores ----------------------------------------------------
   const projectsStore = createProjectsStore({ conceptionPath });
   const { projects, loaded: projectsLoaded, mutate, reload: reloadProjects } = projectsStore;
+
+  // --- Right side: a pane, or a project in front of it --------------------
+  const projectTabs = useProjectTabs({ projects, conceptionPath });
+  // A project can leave the screen with the focus inside it: by a menu accelerator,
+  // or because its folder is gone. A computed reads the focus before the view changes.
+  const projectOnScreen = createMemo(
+    () => projects().find((project) => project.path === projectTabs.shown())?.path,
+  );
+  let focusBeforeSwitch: Element | null = null;
+  createComputed(
+    on(projectOnScreen, () => {
+      focusBeforeSwitch = document.activeElement;
+    }),
+  );
+  createEffect(
+    on(
+      projectOnScreen,
+      () => {
+        // Once its menus, drawn outside it, have closed too.
+        if (focusBeforeSwitch !== document.body) queueMicrotask(() => placeLostFocus(null));
+      },
+      { defer: true },
+    ),
+  );
+  // `layout().working` keeps naming the pane behind a project. A hidden right
+  // side comes back with the pane it last held.
+  const lastPane = createMemo<WorkingSurface>((previous) => {
+    const { working } = layout();
+    return working === 'none' ? previous : working;
+  }, 'code');
+  const paneOnScreen = (): WorkingSurface | 'none' =>
+    projectTabs.shown() ? 'none' : layout().working;
+  const showProject = (path: string): void => {
+    projectTabs.openTab(path);
+    if (layout().working === 'none') selectWorking(lastPane());
+    hideWelcomeForSession();
+  };
+  // A project unmounts the pane, so it goes through the pane's guard too.
+  const openProject = (path: string): void => leaveThen(() => showProject(path));
+  // Search and New project close in the same update as the project opens, so that
+  // the terminal they hid finds the focus already taken when it returns.
+  const openProjectFromWindow = (path: string, afterwards?: () => void): void =>
+    batch(() => {
+      setActiveModal(null);
+      leaveThen(() => {
+        showProject(path);
+        queueMicrotask(focusRightSide);
+        afterwards?.();
+      });
+    });
+  const openProjectNote = (projectPath: string, notePath: string, projectTitle: string): void =>
+    openProjectFromWindow(projectPath, () => setModal({ path: notePath, backLabel: projectTitle }));
 
   // Load the Projects-pane starred set for the active conception. Keyed on the
   // conception path, not the project list: the set lives in that conception's
@@ -286,7 +366,7 @@ function App() {
     conceptionPath,
     fetcher: () => window.condash.readKnowledgeTree(),
     key: 'relPath',
-    active: () => layout().working === 'knowledge',
+    active: () => paneOnScreen() === 'knowledge',
   });
   const knowledge = knowledgeStore.root;
 
@@ -294,7 +374,7 @@ function App() {
     conceptionPath,
     fetcher: () => window.condash.readResourcesTree(),
     key: 'relPath',
-    active: () => layout().working === 'resources',
+    active: () => paneOnScreen() === 'resources',
   });
   const resources = resourcesStore.root;
 
@@ -313,7 +393,7 @@ function App() {
     conceptionPath,
     fetcher: () => window.condash.readSkillsTree(skillsActiveScope()),
     key: 'relPath',
-    active: () => layout().working === 'skills',
+    active: () => paneOnScreen() === 'skills',
     contextKey: skillsActiveScope,
   });
 
@@ -358,7 +438,7 @@ function App() {
   let taskInFlight = false;
   let taskDirtyAgain = false;
   let taskDisposed = false;
-  const tasksShown = createMemo(() => layout().working === 'automations' && !!paneConception());
+  const tasksShown = createMemo(() => paneOnScreen() === 'automations' && !!paneConception());
   const tasksEligible = () => !taskDisposed && tasksShown();
   const readTasks = async (): Promise<void> => {
     if (!tasksEligible() || taskInFlight || !taskDirtyAgain) return;
@@ -430,7 +510,7 @@ function App() {
 
   // --- Modal router + terminal bridge -----------------------------------
   let terminalHandle: TerminalPaneHandle | null = null;
-  const router = createModalRouter({ modal, setModal, setPdfPath, setPreviewPath });
+  const router = createModalRouter({ modal, setModal, setPdfPath });
   const bridge = createTerminalBridge({
     terminalHandle: () => terminalHandle,
     ensureTerminalOpen,
@@ -515,7 +595,6 @@ function App() {
     settleFailedStep: projectsStore.settleFailedStep,
     mutate,
     setModal,
-    setPreviewPath,
     setPdfPath,
     setHtmlPath,
     setImagePath,
@@ -526,10 +605,9 @@ function App() {
   const {
     activeProjectBranches,
     projectsTabGroups,
-    handleOpenProject,
-    handleOpenReadmeFromPreview,
-    handleOpenDeliverableFromPreview,
-    handleOpenFileFromPreview,
+    handleOpenReadme,
+    handleOpenProjectDeliverable,
+    handleOpenProjectFile,
     handleDropOnColumn,
     handleToggleStep,
     handleEditStepText,
@@ -538,7 +616,6 @@ function App() {
     handleCreateProjectNote,
     handleToggleStar,
   } = projectActions;
-  const previewProject = (): Project | null => projectActions.previewProject(previewPath);
 
   // Open a deliverable by kind: wikilinks navigate within condash; file/URL
   // links route through the type-aware opener (PDF/HTML modal, browser, …).
@@ -822,7 +899,7 @@ function App() {
                   >
                     <ProjectsView
                       buckets={projectsTabGroups()}
-                      onOpen={handleOpenProject}
+                      onOpen={(p) => openProject(p.path)}
                       onToggleStep={handleToggleStep}
                       onDropProject={handleDropOnColumn}
                       onWorkOn={(p) => void bridge.handleWorkOn(p)}
@@ -853,193 +930,252 @@ function App() {
                   title="Drag to resize"
                 />
 
-                <Show when={layout().working === 'knowledge'}>
-                  <section class="pane pane-working">
-                    <Show
-                      when={knowledge()}
-                      fallback={
-                        <div class="empty pane-empty">
-                          No knowledge/ directory under the selected conception path.
-                        </div>
-                      }
-                    >
-                      <KnowledgeView
-                        root={knowledge()!}
-                        onOpen={handleOpenKnowledgeFile}
-                        expanded={knowledgeExpanded}
-                        onToggleExpand={(rel) => toggleTreeExpand('knowledge', rel)}
+                <div
+                  class="right-side"
+                  style={{ display: layout().working === 'none' ? 'none' : undefined }}
+                >
+                  <RightSideLine
+                    pane={lastPane()}
+                    tabs={projectTabs}
+                    projects={projects}
+                    onBack={projectTabs.showPane}
+                    onOpen={openProject}
+                    onClose={projectTabs.closeTab}
+                  />
+
+                  {/* Hidden rather than unmounted, so a project comes back at the
+                      same place with what was being typed in it. */}
+                  <For each={projectTabs.open()}>
+                    {(path) => {
+                      const project = createMemo(
+                        () => projects().find((p) => p.path === path) ?? null,
+                      );
+                      return (
+                        <section
+                          class="pane pane-project"
+                          style={{ display: projectTabs.shown() === path ? undefined : 'none' }}
+                        >
+                          <ProjectPreview
+                            conceptionPath={conceptionPath()}
+                            flashToast={flashToast}
+                            project={project()}
+                            shown={projectTabs.shown() === path}
+                            stepDrafts={projectTabs.stepDrafts}
+                            covered={anyHeightModalOpen()}
+                            allProjects={projects}
+                            onOpenProject={(p) => openProject(p.path)}
+                            onToggleStep={handleToggleStep}
+                            onEditStepText={handleEditStepText}
+                            onAddStep={handleAddStep}
+                            onChangeStatus={(p, status) => void handleDropOnColumn(p.path, status)}
+                            onOpenReadme={handleOpenReadme}
+                            onOpenFile={handleOpenProjectFile}
+                            onOpenInEditor={handleOpenInEditor}
+                            onOpenDeliverable={handleOpenProjectDeliverable}
+                            onWorkOn={(p) => void bridge.handleWorkOn(p)}
+                            onFocusTab={(sid) => void bridge.handleFocusLinkedTab(sid)}
+                            projectActions={projectActionItems()}
+                            onProjectAction={(p, action) =>
+                              void bridge.handleProjectAction(p, action)
+                            }
+                            onCreateNote={(p) => void handleCreateProjectNote(p)}
+                          />
+                        </section>
+                      );
+                    }}
+                  </For>
+
+                  <Show when={paneOnScreen() === 'knowledge'}>
+                    <section class="pane pane-working">
+                      <Show
+                        when={knowledge()}
+                        fallback={
+                          <div class="empty pane-empty">
+                            No knowledge/ directory under the selected conception path.
+                          </div>
+                        }
+                      >
+                        <KnowledgeView
+                          root={knowledge()!}
+                          onOpen={handleOpenKnowledgeFile}
+                          expanded={knowledgeExpanded}
+                          onToggleExpand={(rel) => toggleTreeExpand('knowledge', rel)}
+                          mutations={treeMutations}
+                          prompts={treePrompts}
+                          onAfterMutation={(newPath, kind, source) =>
+                            handleAfterTreeMutation('knowledge', newPath, kind, source)
+                          }
+                          onError={treeError}
+                        />
+                      </Show>
+                    </section>
+                  </Show>
+
+                  <Show when={paneOnScreen() === 'resources'}>
+                    <section class="pane pane-working">
+                      <ResourcesView
+                        root={resources() ?? null}
+                        actions={resourcesActions}
+                        onOpenConceptionDir={() => {
+                          void window.condash.openConceptionDirectory().catch((err) => {
+                            flashToast(`Open failed: ${(err as Error).message}`, 'error');
+                          });
+                        }}
+                        expanded={resourcesExpanded}
+                        onToggleExpand={(rel) => toggleTreeExpand('resources', rel)}
                         mutations={treeMutations}
                         prompts={treePrompts}
                         onAfterMutation={(newPath, kind, source) =>
-                          handleAfterTreeMutation('knowledge', newPath, kind, source)
+                          handleAfterTreeMutation('resources', newPath, kind, source)
                         }
                         onError={treeError}
                       />
-                    </Show>
-                  </section>
-                </Show>
+                    </section>
+                  </Show>
 
-                <Show when={layout().working === 'resources'}>
-                  <section class="pane pane-working">
-                    <ResourcesView
-                      root={resources() ?? null}
-                      actions={resourcesActions}
-                      onOpenConceptionDir={() => {
-                        void window.condash.openConceptionDirectory().catch((err) => {
-                          flashToast(`Open failed: ${(err as Error).message}`, 'error');
-                        });
-                      }}
-                      expanded={resourcesExpanded}
-                      onToggleExpand={(rel) => toggleTreeExpand('resources', rel)}
-                      mutations={treeMutations}
-                      prompts={treePrompts}
-                      onAfterMutation={(newPath, kind, source) =>
-                        handleAfterTreeMutation('resources', newPath, kind, source)
-                      }
-                      onError={treeError}
-                    />
-                  </section>
-                </Show>
-
-                <Show when={layout().working === 'skills'}>
-                  <section class="pane pane-working">
-                    <SkillsView
-                      scope={skillsActiveScope()}
-                      onSelectScope={handleSkillsScopeSelect}
-                      onRefresh={() => void skillsStore.reload()}
-                      root={skillsStore.root() ?? null}
-                      onOpen={handleOpenSkillFile}
-                      onCopyInstallCommand={() => {
-                        void navigator.clipboard
-                          .writeText('condash skills install')
-                          .then(() => flashToast('Copied install command', 'success'))
-                          .catch((err) =>
-                            flashToast(`Copy failed: ${(err as Error).message}`, 'error'),
-                          );
-                      }}
-                      expanded={() => skillsExpandedForScope(skillsActiveScope())()}
-                      onToggleExpand={(rel) => toggleTreeExpand('skills', rel, skillsActiveScope())}
-                      mutations={skillsMutations}
-                      prompts={treePrompts}
-                      onAfterMutation={(newPath, kind, source) =>
-                        handleAfterTreeMutation('skills', newPath, kind, source)
-                      }
-                      onError={treeError}
-                    />
-                  </section>
-                </Show>
-
-                <Show when={layout().working === 'code'}>
-                  <section class="pane pane-working">
-                    <Show
-                      when={repos.length > 0}
-                      fallback={
-                        <Show when={reposLoaded()} fallback={<div class="empty">Loading…</div>}>
-                          <div class="empty pane-empty">
-                            <p>No repositories configured yet.</p>
-                            <p>
-                              Add entries under Settings → Workspace & paths → Repositories, or drop
-                              them straight into <code>repositories</code> in{' '}
-                              <code>.condash/settings.json</code>.
-                            </p>
-                            <div class="empty-actions">
-                              <button
-                                type="button"
-                                class="empty-cta"
-                                onClick={() => openSettingsAt('repositories')}
-                              >
-                                + Add repository
-                              </button>
-                            </div>
-                          </div>
-                        </Show>
-                      }
-                    >
-                      <CodeView
-                        selectedTab={codeTab()}
-                        onSelectTab={setCodeTab}
-                        repos={repos}
-                        slots={openWithSlots() ?? {}}
-                        liveRepos={liveRepos()}
-                        liveSessionCwds={liveSessionCwds()}
-                        codeRunSessions={codeRunSessions()}
-                        xtermPrefs={terminalPrefs()?.xterm}
-                        selectedBranches={branchFilter.selectedBranches()}
-                        activeProjectBranches={activeProjectBranches()}
-                        stickyAllBranches={branchFilter.stickyAll()}
-                        onToggleBranch={branchFilter.toggleBranch}
-                        onSetAllSticky={branchFilter.setAllSticky}
-                        onSetNoneBranches={branchFilter.setNone}
-                        onOpen={handleOpenInEditor}
-                        onPull={(path) => void handlePull(path)}
-                        onPullAll={() => void handlePullAll()}
-                        onLaunch={(slot, path) => void handleLaunch(slot, path)}
-                        onForceStop={(r) => void handleForceStop(r)}
-                        onStop={handleStopRepo}
-                        onRun={(r, wt) => void handleRunRepo(r, wt)}
-                        onOpenInTerm={(r, wt) => void bridge.handleOpenInTerm(r, wt)}
-                        onCloseSession={(id) => void window.condash.termClose(id)}
-                      />
-                    </Show>
-                  </section>
-                </Show>
-
-                <Show when={layout().working === 'automations'}>
-                  <section class="pane pane-working">
-                    <Show when={paneConception()} keyed>
-                      <TasksView
-                        tasks={tasks}
-                        reload={reloadTasks}
-                        hasConception={() => !!conceptionPath()}
-                        conceptionPath={conceptionPath}
-                        agents={agents}
-                        projects={() => projects() ?? []}
-                        apps={appOptions}
-                        flashToast={flashToast}
-                        onChildOpen={setPaneDialogOpen}
-                        registerLeaveGuard={registerLeaveGuard}
-                        onRun={(agentId, text, taskName, opts) =>
-                          void bridge.runTask(agentId, text, taskName, opts)
+                  <Show when={paneOnScreen() === 'skills'}>
+                    <section class="pane pane-working">
+                      <SkillsView
+                        scope={skillsActiveScope()}
+                        onSelectScope={handleSkillsScopeSelect}
+                        onRefresh={() => void skillsStore.reload()}
+                        root={skillsStore.root() ?? null}
+                        onOpen={handleOpenSkillFile}
+                        onCopyInstallCommand={() => {
+                          void navigator.clipboard
+                            .writeText('condash skills install')
+                            .then(() => flashToast('Copied install command', 'success'))
+                            .catch((err) =>
+                              flashToast(`Copy failed: ${(err as Error).message}`, 'error'),
+                            );
+                        }}
+                        expanded={() => skillsExpandedForScope(skillsActiveScope())()}
+                        onToggleExpand={(rel) =>
+                          toggleTreeExpand('skills', rel, skillsActiveScope())
                         }
+                        mutations={skillsMutations}
+                        prompts={treePrompts}
+                        onAfterMutation={(newPath, kind, source) =>
+                          handleAfterTreeMutation('skills', newPath, kind, source)
+                        }
+                        onError={treeError}
                       />
-                    </Show>
-                  </section>
-                </Show>
+                    </section>
+                  </Show>
 
-                <Show when={layout().working === 'logs'}>
-                  <section class="pane pane-working">
-                    <Show when={paneConception()} keyed>
-                      <LogsView
-                        conceptionPath={conceptionPath}
-                        openRequest={logsOpenRequest}
-                        refreshSignal={logsRefreshTick}
-                        onRequestConsumed={() => setLogsOpenRequest(null)}
-                        onChildOpen={setPaneDialogOpen}
-                      />
-                    </Show>
-                  </section>
-                </Show>
+                  <Show when={paneOnScreen() === 'code'}>
+                    <section class="pane pane-working">
+                      <Show
+                        when={repos.length > 0}
+                        fallback={
+                          <Show when={reposLoaded()} fallback={<div class="empty">Loading…</div>}>
+                            <div class="empty pane-empty">
+                              <p>No repositories configured yet.</p>
+                              <p>
+                                Add entries under Settings → Workspace & paths → Repositories, or
+                                drop them straight into <code>repositories</code> in{' '}
+                                <code>.condash/settings.json</code>.
+                              </p>
+                              <div class="empty-actions">
+                                <button
+                                  type="button"
+                                  class="empty-cta"
+                                  onClick={() => openSettingsAt('repositories')}
+                                >
+                                  + Add repository
+                                </button>
+                              </div>
+                            </div>
+                          </Show>
+                        }
+                      >
+                        <CodeView
+                          selectedTab={codeTab()}
+                          onSelectTab={setCodeTab}
+                          repos={repos}
+                          slots={openWithSlots() ?? {}}
+                          liveRepos={liveRepos()}
+                          liveSessionCwds={liveSessionCwds()}
+                          codeRunSessions={codeRunSessions()}
+                          xtermPrefs={terminalPrefs()?.xterm}
+                          selectedBranches={branchFilter.selectedBranches()}
+                          activeProjectBranches={activeProjectBranches()}
+                          stickyAllBranches={branchFilter.stickyAll()}
+                          onToggleBranch={branchFilter.toggleBranch}
+                          onSetAllSticky={branchFilter.setAllSticky}
+                          onSetNoneBranches={branchFilter.setNone}
+                          onOpen={handleOpenInEditor}
+                          onPull={(path) => void handlePull(path)}
+                          onPullAll={() => void handlePullAll()}
+                          onLaunch={(slot, path) => void handleLaunch(slot, path)}
+                          onForceStop={(r) => void handleForceStop(r)}
+                          onStop={handleStopRepo}
+                          onRun={(r, wt) => void handleRunRepo(r, wt)}
+                          onOpenInTerm={(r, wt) => void bridge.handleOpenInTerm(r, wt)}
+                          onCloseSession={(id) => void window.condash.termClose(id)}
+                        />
+                      </Show>
+                    </section>
+                  </Show>
 
-                <Show when={layout().working === 'diagnostics'}>
-                  <section class="pane pane-working">
-                    <Show when={paneConception()} keyed>
-                      <PerfView sessions={allSessions} title="Terminal diagnostics" />
-                    </Show>
-                  </section>
-                </Show>
+                  <Show when={paneOnScreen() === 'automations'}>
+                    <section class="pane pane-working">
+                      <Show when={paneConception()} keyed>
+                        <TasksView
+                          tasks={tasks}
+                          reload={reloadTasks}
+                          hasConception={() => !!conceptionPath()}
+                          conceptionPath={conceptionPath}
+                          agents={agents}
+                          projects={() => projects() ?? []}
+                          apps={appOptions}
+                          flashToast={flashToast}
+                          onChildOpen={setPaneDialogOpen}
+                          registerLeaveGuard={registerLeaveGuard}
+                          onRun={(agentId, text, taskName, opts) =>
+                            void bridge.runTask(agentId, text, taskName, opts)
+                          }
+                        />
+                      </Show>
+                    </section>
+                  </Show>
+
+                  <Show when={paneOnScreen() === 'logs'}>
+                    <section class="pane pane-working">
+                      <Show when={paneConception()} keyed>
+                        <LogsView
+                          conceptionPath={conceptionPath}
+                          openRequest={logsOpenRequest}
+                          refreshSignal={logsRefreshTick}
+                          onRequestConsumed={() => setLogsOpenRequest(null)}
+                          onChildOpen={setPaneDialogOpen}
+                        />
+                      </Show>
+                    </section>
+                  </Show>
+
+                  <Show when={paneOnScreen() === 'diagnostics'}>
+                    <section class="pane pane-working">
+                      <Show when={paneConception()} keyed>
+                        <PerfView sessions={allSessions} title="Terminal diagnostics" />
+                      </Show>
+                    </section>
+                  </Show>
+                </div>
               </div>
             </Show>
           </Show>
         </div>
 
         <ActivityRail
-          // Welcome stands in for the panes: none is on screen to toggle off.
-          workingSurface={shouldShowWelcome() ? 'none' : layout().working}
+          // Welcome and an open project stand in for the pane: none is on
+          // screen to toggle off.
+          workingSurface={shouldShowWelcome() ? 'none' : paneOnScreen()}
           disabled={!handlesEnabled()}
           busy={transitionPending()}
           onToggleWorking={(next) =>
             leaveThen(() => {
-              const onScreen = !shouldShowWelcome() && layout().working === next;
+              const onScreen = !shouldShowWelcome() && paneOnScreen() === next;
               if (onScreen) toggleWorking(next);
               else showWorking(next);
             })
@@ -1079,25 +1215,12 @@ function App() {
         requestFocusReturn={requestFocusReturn}
         onChangeVoiceEnabled={handleVoiceEnabledChange}
         onChangeVoicePptShortcut={setVoicePptShortcut}
-        previewProject={previewProject}
-        projects={() => projects() ?? []}
-        handleOpenProject={handleOpenProject}
-        previewPath={previewPath}
-        setPreviewPath={setPreviewPath}
-        handleToggleStep={handleToggleStep}
-        handleEditStepText={handleEditStepText}
-        handleAddStep={handleAddStep}
-        handleDropOnColumn={handleDropOnColumn}
-        handleOpenReadmeFromPreview={handleOpenReadmeFromPreview}
-        handleOpenFileFromPreview={handleOpenFileFromPreview}
-        handleOpenDeliverableFromPreview={handleOpenDeliverableFromPreview}
+        openProject={openProjectFromWindow}
+        openProjectNote={openProjectNote}
         handleWikilink={handleWikilink}
-        handleCreateProjectNote={handleCreateProjectNote}
         handleOpenInEditor={handleOpenInEditor}
         handleOpenKnowledgeFile={handleOpenKnowledgeFile}
         openDeliverable={openDeliverable}
-        projectActionItems={projectActionItems}
-        bridge={bridge}
         router={router}
         modal={modal}
         setModal={setModal}

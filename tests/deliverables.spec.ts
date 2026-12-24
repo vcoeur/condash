@@ -76,9 +76,9 @@ test('project preview retains item deliverables and previews HTML', async () => 
     await window.locator('.rail').first().waitFor({ state: 'visible', timeout: 10_000 });
 
     await window.locator('.row .title-text', { hasText: 'Demo outputs' }).click();
-    await expect(window.locator('.modal.project-preview')).toBeVisible();
+    await expect(window.locator('.project-preview')).toBeVisible();
     await window.locator('.preview-section:has(.deliverables-list) .activity-expand').click();
-    const rows = window.locator('.modal.project-preview .deliverable-row');
+    const rows = window.locator('.project-preview .deliverable-row');
     await expect(rows).toHaveCount(5);
 
     await mkdir(outDir, { recursive: true });

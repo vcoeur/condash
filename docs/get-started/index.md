@@ -191,7 +191,7 @@ The modal is titled **New project** and asks for four things, in this order:
 | **Kind** | `project`, `incident`, or `document`. Leave it on `project`. |
 | **Status** | `now`, `review`, `later`, or `backlog`. Leave it on `now`. (`done` is deliberately not offered here.) |
 
-Picking **Kind = incident** reveals three more: **Environment**, **Severity**, and **Severity impact**. There is no **Apps** field — apps, branch, and base are things you add later by editing the README or from the item's popup.
+Picking **Kind = incident** reveals three more: **Environment**, **Severity**, and **Severity impact**. There is no **Apps** field — apps, branch, and base are things you add later by editing the README.
 
 Click **Create**. condash writes `projects/<YYYY-MM>/<YYYY-MM-DD>-try-condash/README.md`, creates an empty `notes/` beside it, and opens the item:
 
@@ -269,7 +269,7 @@ Every write condash is capable of is enumerated in **[Mutation model](../referen
 
 **Projects** (left) renders your items as one scrolling stack of status sections, in the order `now`, `review`, `later`, `backlog`, `done` — plus a trailing `?` section for any item whose `status:` isn't one of those five. `backlog` and `done` start collapsed; each `done` card carries its close month as a small label at the right end.
 
-Three ways to change an item's status: **drag its card** to another section, press **`Ctrl`/`Cmd`+`1`…`5`** with the card focused, or click the status pill in the item modal's header. All three rewrite the README's `status:` line.
+Three ways to change an item's status: **drag its card** to another section, press **`Ctrl`/`Cmd`+`1`…`5`** with the card focused, or click the status pill in the open item's header. All three rewrite the README's `status:` line.
 
 **Code** (right) lists the git repos this tree cares about, each with its branches, a `N dirty` pill you can click for the file list, and per-branch **Run** / **open a shell here** / **Open with…** actions. It is empty until you set `workspace_path` and `repositories` — Settings → **Workspace & paths** + **Repositories**, or `.condash/settings.json` directly. See **[The Code pane](../guides/code-pane.md)**.
 
@@ -277,7 +277,7 @@ Three ways to change an item's status: **drag its card** to another section, pre
 
 ### Reference and utilities
 
-Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, then **Automations**, **Logs**, **Diagnostics** below a divider — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain in project previews; there is no aggregate Deliverables route.
+Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, **Automations**, **Logs**, **Diagnostics** — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain on each project; there is no aggregate Deliverables route.
 
 | Route | What it is | Guide |
 |---|---|---|
