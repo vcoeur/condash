@@ -17,6 +17,7 @@ import {
   GroupBlock,
   ParentInfoContext,
   type ChildRow,
+  type OpenProject,
   type ParentInfo,
 } from './projects-parts/cards';
 import { compareByStatusThenSlug } from '@shared/projects';
@@ -49,6 +50,7 @@ export { KindGlyph, StepIcon } from './projects-parts/icons';
 
 export function ProjectsView(props: {
   buckets: Map<string, Project[]>;
+  openProject: OpenProject | null;
   onOpen: (project: Project) => void;
   onToggleStep: (project: Project, step: Step) => void;
   onDropProject: (path: string, newStatus: string) => void;
@@ -286,35 +288,39 @@ export function ProjectsView(props: {
             </IconButton>
           </Show>
         </div>
-        <div class="projects-stack" ref={scrollRef}>
-          <Show when={filterActive() && matchCount() === 0}>
-            <div class="projects-empty projects-filter-empty">
-              No item matches the current filters.
-            </div>
-          </Show>
-          <For each={groups()}>
-            {(group) => {
-              // Under an active filter every section stays in the DOM — an
-              // empty one as its usual empty header, which is also the drop
-              // lane a card drag needs to move a match to that status — and a
-              // section with matches is forced open so they are visible even
-              // in the collapsed-by-default `backlog` / `done`.
-              return (
-                <GroupBlock
-                  group={group}
-                  collapsedByDefault={COLLAPSED_BY_DEFAULT.has(group.status)}
-                  forceOpen={filterActive()}
-                  onOpen={props.onOpen}
-                  onDropProject={props.onDropProject}
-                  onWorkOn={props.onWorkOn}
-                  onToggleStar={props.onToggleStar}
-                  onFocusTab={props.onFocusTab}
-                  projectActions={props.projectActions}
-                  onProjectAction={props.onProjectAction}
-                />
-              );
-            }}
-          </For>
+        <div class="projects-list">
+          <div class="open-card-join" aria-hidden="true" />
+          <div class="projects-stack" ref={scrollRef}>
+            <Show when={filterActive() && matchCount() === 0}>
+              <div class="projects-empty projects-filter-empty">
+                No item matches the current filters.
+              </div>
+            </Show>
+            <For each={groups()}>
+              {(group) => {
+                // Under an active filter every section stays in the DOM — an
+                // empty one as its usual empty header, which is also the drop
+                // lane a card drag needs to move a match to that status — and a
+                // section with matches is forced open so they are visible even
+                // in the collapsed-by-default `backlog` / `done`.
+                return (
+                  <GroupBlock
+                    group={group}
+                    collapsedByDefault={COLLAPSED_BY_DEFAULT.has(group.status)}
+                    forceOpen={filterActive()}
+                    openProject={props.openProject}
+                    onOpen={props.onOpen}
+                    onDropProject={props.onDropProject}
+                    onWorkOn={props.onWorkOn}
+                    onToggleStar={props.onToggleStar}
+                    onFocusTab={props.onFocusTab}
+                    projectActions={props.projectActions}
+                    onProjectAction={props.onProjectAction}
+                  />
+                );
+              }}
+            </For>
+          </div>
         </div>
       </div>
     </ParentInfoContext.Provider>

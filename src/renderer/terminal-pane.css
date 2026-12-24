@@ -117,6 +117,37 @@
   min-height: 28px;
 }
 
+/* The project of the active tab, while it is not on screen. */
+.terminal-linked-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: min(220px, 25%);
+  padding: 3px 8px;
+  border-color: var(--border-strong);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+}
+
+.terminal-linked-project.on-screen {
+  visibility: hidden;
+}
+
+.terminal-linked-project svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+  color: var(--accent);
+}
+
+.terminal-linked-project span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .terminal-header-actions {
   display: flex;
   gap: 4px;

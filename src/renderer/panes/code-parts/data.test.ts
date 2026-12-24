@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoEntry, Worktree } from '../../../shared/types';
-import { collectFilterableBranches, filterWorktrees, groupRepos, orderedRepos } from './data';
+import {
+  collectFilterableBranches,
+  filterWorktrees,
+  groupRepos,
+  orderedRepos,
+  orderedWorktrees,
+  splitForProject,
+} from './data';
 
 function wt(branch: string | null, primary = false): Worktree {
   return {
@@ -69,6 +76,12 @@ describe('filterWorktrees', () => {
     expect(out).toEqual([detachedPrimary, foo]);
   });
 
+  it('keeps the branch of the last project whatever the filter says', () => {
+    const out = filterWorktrees([primary, foo, bar, detached], new Set(), false, 'feature-foo');
+    expect(out).toEqual([primary, foo]);
+    expect(filterWorktrees([primary, detached], new Set(), false, null)).toEqual([primary]);
+  });
+
   it('preserves the input order (does not re-sort)', () => {
     const out = filterWorktrees(
       [bar, primary, foo],
@@ -76,6 +89,56 @@ describe('filterWorktrees', () => {
       false,
     );
     expect(out.map((w) => w.branch)).toEqual(['feature-bar', 'main', 'feature-foo']);
+  });
+});
+
+describe('orderedWorktrees', () => {
+  it('puts the branch of the last project right after the primary', () => {
+    const entry = repo('alpha', [wt('zeta'), wt('beta'), wt('main', true)]);
+    const branches = (branch: string | null) =>
+      orderedWorktrees(entry, branch).map((worktree) => worktree.branch);
+    expect(branches(null)).toEqual(['main', 'beta', 'zeta']);
+    expect(branches('zeta')).toEqual(['main', 'zeta', 'beta']);
+  });
+});
+
+describe('splitForProject', () => {
+  const entry = (name: string, parent?: string, handle = name): RepoEntry => ({
+    ...repo(name, []),
+    handle,
+    parent,
+  });
+  const ordered = [
+    entry('amber'),
+    entry('notes.example.com', undefined, 'notes'),
+    entry('cedar'),
+    entry('frontend', 'cedar'),
+    entry('backend', 'cedar'),
+  ];
+  const names = (apps: string[]): string[][] => {
+    const { mine, others } = splitForProject(ordered, apps);
+    return [mine, others].map((repos) => repos.map((item) => item.name));
+  };
+
+  it('takes several apps in their order, by handle or directory name, once each', () => {
+    expect(names(['cedar', '#notes', 'notes.example.com'])).toEqual([
+      ['cedar', 'frontend', 'backend', 'notes.example.com'],
+      ['amber'],
+    ]);
+  });
+
+  it('reads an app with a path as its repository', () => {
+    expect(names(['#cedar/frontend'])[0]).toEqual(['cedar', 'frontend', 'backend']);
+  });
+
+  it('takes only the submodule an app names by itself', () => {
+    expect(names(['frontend'])[0]).toEqual(['frontend']);
+  });
+
+  it('leaves the order alone without a match', () => {
+    const everything = ordered.map((item) => item.name);
+    expect(names([])).toEqual([[], everything]);
+    expect(names(['unknown'])).toEqual([[], everything]);
   });
 });
 

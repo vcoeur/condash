@@ -679,6 +679,82 @@ test('a project that leaves the screen with the focus gives it to what replaces 
   }
 });
 
+for (const [name, act] of [
+  [
+    'from a project, by accelerator',
+    async (page, app) => {
+      await openProjects(page, 'Alpha');
+      await page.locator('.status-select:visible').focus();
+      await sendMenu(app, 'show-knowledge');
+      return page.locator('.pane-working :focus, .rail :focus');
+    },
+  ],
+  [
+    'by a button of the right bar',
+    async (page) => {
+      await railButton(page, 'Knowledge').click();
+      return railButton(page, 'Knowledge');
+    },
+  ],
+  [
+    'with the focus on another control',
+    async (page, app) => {
+      const control = page.locator('.projects-filter-input');
+      await control.focus();
+      await sendMenu(app, 'show-knowledge');
+      return control;
+    },
+  ],
+] as [string, (page: Page, app: BootedApp['app']) => Promise<Locator>][]) {
+  test(`a pane change leaves the focus out of the terminal: ${name}`, async () => {
+    const booted = await bootWithTerminal();
+    try {
+      const page = booted.window;
+      // A new tab repaints once more, and takes the focus with it.
+      await page.waitForTimeout(TERMINAL_SETTLE_MS);
+      const focused = await act(page, booted.app);
+      await expect(page.locator('.knowledge-pane')).toBeVisible();
+      await page.waitForTimeout(TERMINAL_SETTLE_MS);
+      await expect(focused).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('the terminal takes the focus when it is shown, on a tab switch and on "Work on"', async () => {
+  const booted = await bootWithTerminal();
+  try {
+    const page = booted.window;
+    const terminalFocus = page.locator('.terminal-pane .xterm-helper-textarea:focus');
+    const leaveTerminal = async (): Promise<void> => {
+      await railButton(page, 'Knowledge').focus();
+      await expect(terminalFocus).toHaveCount(0);
+    };
+    const toggle = page
+      .locator('.terminal-header')
+      .getByRole('button', { name: 'Terminal', exact: true });
+    await toggle.click();
+    await expect(page.locator('.terminal-pane.closed')).toHaveCount(1);
+    await leaveTerminal();
+    await toggle.click();
+    await expect(terminalFocus).toHaveCount(1);
+
+    await page.evaluate(() => window.condash.termSpawn({ side: 'my', command: 'sleep 120' }));
+    await expect(page.locator('.terminal-tabs [data-sid]')).toHaveCount(2);
+    await leaveTerminal();
+    await page.locator('.terminal-tabs [data-sid]').first().click();
+    await expect(terminalFocus).toHaveCount(1);
+
+    await openProjects(page, 'Alpha');
+    await leaveTerminal();
+    await page.locator('.project-preview:visible').getByText('Work on', { exact: true }).click();
+    await expect(terminalFocus).toHaveCount(1);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('closing a document opened from another gives the focus back to the first', async () => {
   const booted = await bootApp({
     prepare: async (root) => {
@@ -741,6 +817,67 @@ test('a step that fails to save keeps its text', async () => {
     // The new step is still a draft: it outlives the loss of the tab.
     await openProjects(page, 'Bravo', 'Charlie', 'Delta', 'Echo', 'Alpha');
     await expect(newStep).toHaveValue('Kept step');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a failed step edit keeps its text while another step is edited', async () => {
+  const booted = await bootApp({ prepare: seedProjects });
+  try {
+    const page = booted.window;
+    await openProjects(page, 'Alpha');
+    await booted.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('editStepText');
+      ipcMain.handle('editStepText', () => {
+        throw new Error('Disk full');
+      });
+    });
+    const row = (index: number): Locator => page.locator('.step:visible').nth(index);
+    await row(0).locator('.step-text').click();
+    await row(0).locator('input').fill('Kept edit');
+    await row(1).locator('.step-text').click();
+    await expect(page.locator('.toast')).toContainText('Edit step failed');
+    await expect(row(0).locator('input')).toHaveValue('Kept edit');
+    await expect(row(1).locator('input')).toHaveValue('Alpha step 2');
+    await expect(row(1).locator('input')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a second step can be typed while the first one of a project arrives', async () => {
+  const booted = await bootApp({
+    prepare: async (root) => {
+      await seedProjects(root);
+      await writeFile(
+        join(projectDir(root, 'Echo'), 'README.md'),
+        '---\ndate: 2026-05-01\nkind: project\nstatus: now\n---\n\n# Echo\n\n## Steps\n',
+      );
+    },
+  });
+  try {
+    const page = booted.window;
+    await openProjects(page, 'Echo');
+    // Answers before the file changes: the list learns of the step after the typing.
+    await booted.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('addStep');
+      ipcMain.handle('addStep', () => undefined);
+    });
+    const field = page.locator('.add-step-form input:visible');
+    await field.fill('First step');
+    await field.press('Enter');
+    await expect(field).toHaveValue('');
+    await expect(field).toBeFocused();
+    await page.keyboard.type('Second');
+    await writeFile(
+      join(projectDir(booted.conceptionDir, 'Echo'), 'README.md'),
+      '---\ndate: 2026-05-01\nkind: project\nstatus: now\n---\n\n# Echo\n\n## Steps\n\n- [ ] First step\n',
+    );
+    await expect(page.locator('.step-text:visible')).toHaveText('First step');
+    await page.keyboard.type(' step');
+    await expect(field).toHaveValue('Second step');
+    await expect(field).toBeFocused();
   } finally {
     await booted.cleanup();
   }

@@ -1,7 +1,8 @@
-import { createSignal, For, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { Project, Step, StepMarker } from '@shared/types';
 import { StepIcon } from '../panes/projects';
 import { Button } from '../actions';
+import { createStepEditing } from './step-editing';
 
 const MARKER_LABEL: Record<StepMarker, string> = {
   ' ': 'todo',
@@ -30,68 +31,52 @@ export function ProjectSteps(props: {
   onEditStepText: (project: Project, step: Step, newText: string) => Promise<boolean>;
   onAddStep: (project: Project, text: string) => Promise<boolean>;
 }) {
-  const [editingLineIndex, setEditingLineIndex] = createSignal<number | null>(null);
-  const [editingText, setEditingText] = createSignal('');
-  const draft = props.drafts.get(props.project.path);
-  const [adding, setAdding] = createSignal(draft !== undefined);
-  const [addText, setAddText] = createSignal(draft ?? '');
+  const editing = createStepEditing(props.project.path, props.drafts);
   let addField: HTMLInputElement | undefined;
   let addButton: HTMLButtonElement | undefined;
-  const [busy, setBusy] = createSignal(false);
 
   // When a project has no steps yet, expose the new-step input row directly
   // instead of hiding it behind a "+ Add step" button — the empty section
   // is a strong signal the user wants to add one (#88).
-  const showAddForm = () => adding() || props.project.steps.length === 0;
+  const showAddForm = () => !!editing.field('new') || props.project.steps.length === 0;
+  const addText = () => editing.field('new')?.text ?? '';
+  const addSaving = () => editing.field('new')?.saving ?? false;
 
   // A field that is disabled while it saves, or removed, drops the focus.
   const takeLostFocus = (control: HTMLElement | null | undefined) => {
     if (document.activeElement === document.body) control?.focus();
   };
 
-  const beginEdit = (step: Step) => {
-    setEditingLineIndex(step.lineIndex);
-    setEditingText(step.text);
+  const beginEdit = (step: Step, row: HTMLElement) => {
+    editing.open(step.lineIndex, step.text);
+    row.querySelector<HTMLElement>('.step-edit-input')?.focus();
   };
 
-  const cancelEdit = () => {
-    // Emptied first: removing the field blurs it, and a blur saves its text.
-    setEditingText('');
-    setEditingLineIndex(null);
-  };
-
-  const commitEdit = async (project: Project, step: Step) => {
-    const next = editingText().trim();
-    if (!next || next === step.text.trim()) {
-      cancelEdit();
-      return;
-    }
-    setBusy(true);
-    const saved = await props.onEditStepText(project, step, next);
-    setBusy(false);
-    if (saved) cancelEdit();
-  };
+  const saveEdit = (step: Step): Promise<void> =>
+    editing.save(step.lineIndex, (text, original) =>
+      props.onEditStepText(props.project, { ...step, text: original }, text),
+    );
 
   /** After a key in the field of a step: to that field while it is there, else to
    *  the marker of the step. */
   const focusStep = (field: HTMLInputElement, marker: HTMLElement | null) =>
     takeLostFocus(field.isConnected ? field : marker);
 
-  const typeStep = (text: string) => {
-    setAddText(text);
-    if (text) props.drafts.set(props.project.path, text);
-    else props.drafts.delete(props.project.path);
-  };
-
   const beginAdd = () => {
-    setAdding(true);
+    editing.open('new', '');
     addField?.focus();
   };
 
-  const endAdd = () => {
-    setAdding(false);
-    typeStep('');
-    takeLostFocus(showAddForm() ? addField : addButton);
+  const focusAdd = () => takeLostFocus(showAddForm() ? addField : addButton);
+
+  const cancelAdd = () => {
+    editing.close('new');
+    focusAdd();
+  };
+
+  const saveAdd = async (): Promise<void> => {
+    await editing.save('new', (text) => props.onAddStep(props.project, text));
+    focusAdd();
   };
 
   // The first step of a project removes the field once the list has it, after the
@@ -99,19 +84,6 @@ export function ProjectSteps(props: {
   const replaceField = (button: HTMLButtonElement) => {
     addButton = button;
     if (addField && document.activeElement === addField) queueMicrotask(() => button.focus());
-  };
-
-  const commitAdd = async (project: Project) => {
-    const text = addText().trim();
-    if (!text) {
-      endAdd();
-      return;
-    }
-    setBusy(true);
-    const saved = await props.onAddStep(project, text);
-    setBusy(false);
-    if (saved) endAdd();
-    else takeLostFocus(addField);
   };
 
   return (
@@ -135,12 +107,12 @@ export function ProjectSteps(props: {
                   <StepIcon marker={step.marker} />
                 </button>
                 <Show
-                  when={editingLineIndex() === step.lineIndex}
+                  when={editing.field(step.lineIndex)}
                   fallback={
                     <span
                       class="step-text step-text-editable"
                       title="Click to edit step text"
-                      onClick={() => beginEdit(step)}
+                      onClick={(e) => beginEdit(step, e.currentTarget.closest('li')!)}
                     >
                       {step.text}
                     </span>
@@ -149,10 +121,9 @@ export function ProjectSteps(props: {
                   <input
                     class="step-edit-input"
                     type="text"
-                    value={editingText()}
-                    ref={(el) => queueMicrotask(() => el?.focus())}
-                    onInput={(e) => setEditingText(e.currentTarget.value)}
-                    onBlur={() => void commitEdit(props.project, step)}
+                    value={editing.field(step.lineIndex)?.text ?? ''}
+                    onInput={(e) => editing.type(step.lineIndex, e.currentTarget.value)}
+                    onBlur={() => void saveEdit(step)}
                     onKeyDown={(e) => {
                       const field = e.currentTarget;
                       const marker = field
@@ -160,14 +131,14 @@ export function ProjectSteps(props: {
                         .querySelector<HTMLElement>('.step-toggle');
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        void commitEdit(props.project, step).then(() => focusStep(field, marker));
+                        void saveEdit(step).then(() => focusStep(field, marker));
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
-                        cancelEdit();
+                        editing.close(step.lineIndex);
                         focusStep(field, marker);
                       }
                     }}
-                    disabled={busy()}
+                    disabled={editing.field(step.lineIndex)?.saving}
                   />
                 </Show>
               </li>
@@ -185,7 +156,6 @@ export function ProjectSteps(props: {
             tone="add"
             class="add-step-button"
             onClick={beginAdd}
-            disabled={busy()}
             title="Append a new step to ## Steps"
           >
             + Add step
@@ -202,28 +172,28 @@ export function ProjectSteps(props: {
             placeholder="New step…"
             value={addText()}
             ref={addField}
-            onInput={(e) => typeStep(e.currentTarget.value)}
+            onInput={(e) => editing.type('new', e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                void commitAdd(props.project);
+                void saveAdd();
               } else if (e.key === 'Escape') {
                 e.preventDefault();
-                endAdd();
+                cancelAdd();
               }
             }}
-            disabled={busy()}
+            disabled={addSaving()}
           />
           <Button
             variant="primary"
             size="sm"
-            onClick={() => void commitAdd(props.project)}
-            disabled={busy() || addText().trim().length === 0}
+            onClick={() => void saveAdd()}
+            disabled={addSaving() || addText().trim().length === 0}
           >
             Add
           </Button>
           <Show when={props.project.steps.length > 0}>
-            <Button variant="default" size="sm" onClick={endAdd} disabled={busy()}>
+            <Button variant="default" size="sm" onClick={cancelAdd} disabled={addSaving()}>
               Cancel
             </Button>
           </Show>
