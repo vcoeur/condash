@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { bootApp, sendMenu } from './fixtures/electron-app';
+import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 /** Seed a local, harmless automation; no external agent or provider is launched. */
 async function seedTask(root: string): Promise<void> {
@@ -142,6 +142,82 @@ async function focusIsInside(locator: Locator): Promise<boolean> {
   return locator.evaluate((element) => element.contains(document.activeElement));
 }
 
+type RepaintSeams = {
+  __condashRepaints?: { started: number; settled: number };
+  __condashRefreshLog?: string[];
+  focusMove?: { from: string | null; landed: boolean; repaintPending: boolean };
+};
+
+/** Baseline the repaint counter before triggering a close (AGENTS.md: baseline
+ *  `started` first when the repaint you care about is one you are about to
+ *  trigger), so `settleFocus` cannot pass before that repaint is counted. */
+function repaintsStarted(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as RepaintSeams).__condashRepaints?.started ?? 0);
+}
+
+/** Wait for a repaint started after `since`, and every other one, to settle: by
+ *  then each automatic terminal focus decision has run, so a focus assertion
+ *  sees the final state and not the moment before a steal. */
+async function settleFocus(page: Page, since: number): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate((since) => {
+        const counts = (window as unknown as RepaintSeams).__condashRepaints;
+        return !!counts && counts.settled >= counts.started && counts.started > since;
+      }, since),
+    )
+    .toBe(true);
+}
+
+/** Start a live terminal, which asks for the focus each time a dialog stops
+ *  hiding it. The counters are armed before the spawn: armed after it, the
+ *  spawn's own repaint could count as settled only, and `settled` would stay
+ *  one ahead of `started`. */
+async function startTerminal({ window, conceptionDir }: BootedApp): Promise<void> {
+  await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+  await window.evaluate(
+    (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'sleep 120' }),
+    conceptionDir,
+  );
+  await expect(window.locator('.terminal-pane .xterm')).toBeVisible();
+  await settleFocus(window, 0);
+}
+
+/** Move the focus to `target` during the next repaint nudge, and record it in
+ *  `focusMove`. The controller logs a nudge just before it schedules the release
+ *  timer: moving from inside that call always precedes the timer. */
+async function moveFocusDuringNextNudge(target: Locator): Promise<void> {
+  await target.evaluate((element: HTMLElement) => {
+    const seams = window as unknown as RepaintSeams;
+    const log = (seams.__condashRefreshLog ??= []);
+    log.push = (...ids) => {
+      const { started, settled } = seams.__condashRepaints!;
+      const from = document.activeElement?.getAttribute('class') ?? null;
+      element.focus();
+      seams.focusMove = {
+        from,
+        landed: document.activeElement === element,
+        repaintPending: started > settled,
+      };
+      log.push = Array.prototype.push;
+      return log.push(...ids);
+    };
+  });
+}
+
+function recordedFocusMove(page: Page): Promise<RepaintSeams['focusMove']> {
+  return page.evaluate(() => (window as unknown as RepaintSeams).focusMove);
+}
+
+/** Open the automation editor from its card with the keyboard. */
+async function openEditorFromCard(page: Page): Promise<void> {
+  await railButton(page, 'Automations').click();
+  await page.locator('.tasks-row').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tasks-editor-modal')).toBeVisible();
+  await expect(page.locator('.terminal-pane')).toHaveClass(/closed/);
+}
+
 test('every right-bar button shows its pane next to Projects and hides it again', async () => {
   const booted = await bootApp({
     prepare: seedTask,
@@ -262,47 +338,8 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
   });
   const { window } = booted;
   try {
-    // A live terminal asks for the focus each time a dialog stops hiding it.
-    await window.evaluate(
-      (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'sleep 120' }),
-      booted.conceptionDir,
-    );
-    await expect(window.locator('.terminal-pane .xterm')).toBeVisible();
-    // Arms the controller's repaint counters, so `settleFocus` can wait for
-    // the dialog-close repaint — and the delayed focusTerm it schedules — to
-    // finish instead of guessing a duration.
-    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+    await startTerminal(booted);
     const terminal = window.locator('.terminal-pane');
-    /** Baseline the repaint counter before triggering the close (AGENTS.md:
-     *  baseline `started` first when the repaint you care about is one you
-     *  are about to trigger) — without it `settled >= started` below can
-     *  pass trivially on the first sample if the close's repaint has not
-     *  been counted yet. */
-    const repaintsStarted = (): Promise<number> =>
-      window.evaluate(
-        () =>
-          (window as unknown as { __condashRepaints?: { started: number } }).__condashRepaints
-            ?.started ?? 0,
-      );
-    /** Every automatic terminal focus decision for a dialog close — the
-     *  visibility chain's and the repaint nudge's delayed `focusTerm` — has
-     *  run once the close's repaint reports settled. Waiting for a repaint
-     *  started after `since` to settle (AGENTS.md: settle repaints, never a
-     *  duration) is what lets the focus assertions below verify the final
-     *  state: a steal that landed after the assertion would otherwise pass
-     *  unnoticed. */
-    const settleFocus = async (since: number): Promise<void> => {
-      await expect
-        .poll(() =>
-          window.evaluate((since) => {
-            const counts = (
-              window as unknown as { __condashRepaints?: { started: number; settled: number } }
-            ).__condashRepaints;
-            return counts ? counts.settled >= counts.started && counts.started > since : true;
-          }, since),
-        )
-        .toBe(true);
-    };
     const tabStaysInside = async (dialog: Locator): Promise<void> => {
       for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab']) {
         await window.keyboard.press(key);
@@ -339,12 +376,12 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     await window.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await expect(name).toBeFocused();
-    const saveSettle = await repaintsStarted();
+    const saveSettle = await repaintsStarted(window);
     await window.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(window.locator('.tasks-row-name')).toHaveText('Renamed');
     await expect(terminal).not.toHaveClass(/closed/);
-    await settleFocus(saveSettle);
+    await settleFocus(window, saveSettle);
     await expect(card).toBeFocused();
 
     // A backdrop click asks the same question as Escape.
@@ -354,11 +391,11 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     await expect(fill).toBeVisible();
     await tabStaysInside(fill);
     await window.locator('.tasks-fill-scroll input').fill('typed run fields');
-    const fillSettle = await repaintsStarted();
+    const fillSettle = await repaintsStarted(window);
     await fill.locator('..').click({ position: { x: 3, y: 3 } });
     await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(fill).toHaveCount(0);
-    await settleFocus(fillSettle);
+    await settleFocus(window, fillSettle);
     await expect(run).toBeFocused();
 
     await railButton(window, 'Logs').click();
@@ -374,11 +411,82 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     await window.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await expect(viewer).toBeVisible();
-    const logsSettle = await repaintsStarted();
+    const logsSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
-    await settleFocus(logsSettle);
+    await settleFocus(window, logsSettle);
     await expect(session).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('focus moved while the terminal repaints after a dialog close stays where it went', async () => {
+  const booted = await bootApp({
+    prepare: seedTask,
+    globalConfig: { agents: [FIXTURE_AGENT], layout: { terminal: true } },
+  });
+  const { window } = booted;
+  try {
+    await startTerminal(booted);
+    await openEditorFromCard(window);
+    await moveFocusDuringNextNudge(window.locator('.tasks-run'));
+    const closeSettle = await repaintsStarted(window);
+    await window.keyboard.press('Escape');
+    await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
+    await settleFocus(window, closeSettle);
+    expect(await recordedFocusMove(window)).toEqual({
+      from: expect.stringContaining('tasks-row-clickable'),
+      landed: true,
+      repaintPending: true,
+    });
+    await expect(window.locator('.tasks-run')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a terminal tab clicked after a dialog close focuses the terminal', async () => {
+  const booted = await bootApp({
+    prepare: seedTask,
+    globalConfig: { agents: [FIXTURE_AGENT], layout: { terminal: true } },
+  });
+  const { window } = booted;
+  try {
+    await startTerminal(booted);
+    await openEditorFromCard(window);
+    const closeSettle = await repaintsStarted(window);
+    await window.keyboard.press('Escape');
+    await settleFocus(window, closeSettle);
+    await expect(window.locator('.tasks-row')).toBeFocused();
+    await window.locator('.terminal-tab[data-sid]').click();
+    await expect(window.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a terminal tab clicked after focus moved during a dialog close repaint focuses the terminal', async () => {
+  const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
+  const { app, window } = booted;
+  try {
+    await startTerminal(booted);
+    const terminalInput = window.locator('.terminal-pane .xterm-helper-textarea');
+    await terminalInput.focus();
+    await expect(terminalInput).toBeFocused();
+    await sendMenu(app, 'about');
+    await expect(window.locator('[aria-modal="true"]')).toBeVisible();
+    await expect(window.locator('.terminal-pane')).toHaveClass(/closed/);
+    const barButton = railButton(window, 'Automations');
+    await moveFocusDuringNextNudge(barButton);
+    const closeSettle = await repaintsStarted(window);
+    await window.keyboard.press('Escape');
+    await expect(window.locator('[aria-modal="true"]')).toHaveCount(0);
+    await settleFocus(window, closeSettle);
+    expect(await recordedFocusMove(window)).toMatchObject({ landed: true, repaintPending: true });
+    await expect(barButton).toBeFocused();
+    await window.locator('.terminal-tab[data-sid]').click();
+    await expect(terminalInput).toBeFocused();
   } finally {
     await booted.cleanup();
   }
