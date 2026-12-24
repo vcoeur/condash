@@ -716,6 +716,26 @@
   min-width: 0;
 }
 
+/* A field whose step changed or left the README: what happened, on its own line. */
+.preview-steps .step:has(> .step-edit-note) {
+  flex-wrap: wrap;
+}
+
+.step-edit-note {
+  flex: 0 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  font-size: var(--text-xs);
+  color: var(--warn);
+}
+
+.step-edit-note > span {
+  overflow-wrap: anywhere;
+}
+
 .step-edit-input:focus {
   outline: none;
   border-color: var(--accent);

@@ -1,7 +1,8 @@
 import { createEffect, For, on, onCleanup, Show } from 'solid-js';
 import type { Project, WorkingSurface } from '@shared/types';
 import { paneTitle } from './activity-rail';
-import { ChevronIcon, IconClose } from './icons';
+import { ChevronIcon, IconClose, TerminalIcon } from './icons';
+import { linkedTabsOf } from './link-store';
 import { focusRightSide } from './modal-helpers';
 import type { UseProjectTabs } from './hooks/use-project-tabs';
 import './right-side-line.css';
@@ -19,11 +20,10 @@ export function RightSideLine(props: {
 }) {
   let strip: HTMLElement | undefined;
 
+  const slugOf = (path: string): string => path.split('/').at(-2) ?? path;
   // A project just created is not in the list yet: its folder names it until then.
   const titleOf = (path: string): string =>
-    props.projects().find((project) => project.path === path)?.title ??
-    path.split('/').at(-2) ??
-    path;
+    props.projects().find((project) => project.path === path)?.title ?? slugOf(path);
 
   const revealTab = (): void =>
     strip
@@ -98,6 +98,11 @@ export function RightSideLine(props: {
                   aria-current={props.tabs.shown() === path ? 'page' : undefined}
                   onClick={() => props.onOpen(path)}
                 >
+                  <Show when={linkedTabsOf(slugOf(path)).length > 0}>
+                    <span class="project-tab-terminal" role="img" aria-label="In the terminal:">
+                      <TerminalIcon />
+                    </span>
+                  </Show>
                   {titleOf(path)}
                 </button>
                 <button
