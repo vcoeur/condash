@@ -45,6 +45,14 @@ export function appHandle(ref: string): string {
 }
 
 /**
+ * The handle of the repository an `apps:` value names: `condash` for
+ * `#condash/frontend`, since a value may point inside its repository.
+ */
+export function appRootHandle(app: string): string {
+  return appHandle(app.replace(/^#/, '').split('/')[0]);
+}
+
+/**
  * Render an app reference as its pill text: the handle with a single leading
  * `#`. Both panes call this so the same app reads identically everywhere.
  */

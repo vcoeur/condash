@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, type JSX, Show } from 'solid-js';
 import { Caret } from '../icons';
 import './code-pane.css';
 import './app-pill.css';
@@ -13,7 +13,13 @@ import type {
 import { appColorClass } from '@shared/app-color';
 import { CodeRunRows } from '../code-runs';
 import { BranchFilter } from './code-parts/branch-filter';
-import { collectFilterableBranches, groupRepos, orderedRepos } from './code-parts/data';
+import {
+  type CodeProject,
+  collectFilterableBranches,
+  groupRepos,
+  orderedRepos,
+  splitForProject,
+} from './code-parts/data';
 import { RepoRow } from './code-parts/repo-row';
 import { usePaneScrollMemory } from './pane-scroll-memory';
 
@@ -22,6 +28,8 @@ export function CodeView(props: {
   selectedTab: 'code' | 'runs';
   onSelectTab: (tab: 'code' | 'runs') => void;
   repos: readonly RepoEntry[];
+  /** The last project seen: its repositories come first, in a group of their own. */
+  lastProject: CodeProject | null;
   slots: OpenWithSlots;
   liveRepos: ReadonlySet<string>;
   liveSessionCwds: ReadonlyMap<string, string>;
@@ -59,7 +67,8 @@ export function CodeView(props: {
   // pane switches; the outer .repos-pane is no longer the scrolling box.
   const scrollRef = usePaneScrollMemory('code');
   const ordered = createMemo<readonly RepoEntry[]>(() => orderedRepos(props.repos));
-  const grouped = createMemo(() => groupRepos(ordered()));
+  const split = createMemo(() => splitForProject(ordered(), props.lastProject?.apps ?? []));
+  const grouped = createMemo(() => groupRepos(split().others));
   // In-memory only — section collapse state is intentionally not persisted
   // (per the 2026-05-13 design call: keep the renderer simple, re-expand on
   // every reload).
@@ -81,13 +90,45 @@ export function CodeView(props: {
   // Memoised so a parent re-render doesn't re-allocate the array on every
   // pass and force every <CodeRunRow> to remount.
   const dockSessions = createMemo<readonly TermSession[]>(() => {
-    const order = new Map(ordered().map((r, i) => [r.name, i]));
+    const { mine, others } = split();
+    const order = new Map([...mine, ...others].map((r, i) => [r.name, i]));
     return props.codeRunSessions.slice().sort((a, b) => {
       const ai = a.repo ? (order.get(a.repo) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
       const bi = b.repo ? (order.get(b.repo) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
       return ai - bi;
     });
   });
+  const renderCard = (repo: RepoEntry, projectBranch: string | null): JSX.Element => {
+    const liveBranch = (): string | null => {
+      const cwd = props.liveSessionCwds.get(repo.name);
+      if (!cwd) return null;
+      const wt = (repo.worktrees ?? []).find((w) => w.path === cwd);
+      if (wt) return wt.branch ?? '(no branch)';
+      if (cwd === repo.path) {
+        const primary = (repo.worktrees ?? []).find((w) => w.primary);
+        return primary?.branch ?? null;
+      }
+      return null;
+    };
+    return (
+      <RepoRow
+        repo={repo}
+        slots={props.slots}
+        live={props.liveRepos.has(repo.name)}
+        liveBranch={liveBranch()}
+        selectedBranches={props.selectedBranches}
+        stickyAllBranches={props.stickyAllBranches}
+        projectBranch={projectBranch}
+        onOpen={props.onOpen}
+        onPull={props.onPull}
+        onLaunch={props.onLaunch}
+        onForceStop={props.onForceStop}
+        onStop={props.onStop}
+        onRun={props.onRun}
+        onOpenInTerm={props.onOpenInTerm}
+      />
+    );
+  };
   return (
     <div class="repos-pane">
       <header class="pane-header">
@@ -167,45 +208,26 @@ export function CodeView(props: {
           </div>
         </div>
         <div class="repos-pane-scroll" ref={scrollRef}>
+          <Show when={split().mine.length > 0}>
+            <h3 class="repos-group-title">For this project</h3>
+            <div class="repos-grid card-grid for-project">
+              <For each={split().mine}>
+                {(repo) => renderCard(repo, props.lastProject?.branch ?? null)}
+              </For>
+            </div>
+            <Show when={split().others.length > 0}>
+              <h3 class="repos-group-title">Other repositories</h3>
+            </Show>
+          </Show>
           <For each={grouped()}>
             {(group) => {
               const isCollapsed = (): boolean => collapsed().has(group.key);
-              const renderCard = (repo: RepoEntry): ReturnType<typeof RepoRow> => {
-                const liveBranch = (): string | null => {
-                  const cwd = props.liveSessionCwds.get(repo.name);
-                  if (!cwd) return null;
-                  const wt = (repo.worktrees ?? []).find((w) => w.path === cwd);
-                  if (wt) return wt.branch ?? '(no branch)';
-                  if (cwd === repo.path) {
-                    const primary = (repo.worktrees ?? []).find((w) => w.primary);
-                    return primary?.branch ?? null;
-                  }
-                  return null;
-                };
-                return (
-                  <RepoRow
-                    repo={repo}
-                    slots={props.slots}
-                    live={props.liveRepos.has(repo.name)}
-                    liveBranch={liveBranch()}
-                    selectedBranches={props.selectedBranches}
-                    stickyAllBranches={props.stickyAllBranches}
-                    onOpen={props.onOpen}
-                    onPull={props.onPull}
-                    onLaunch={props.onLaunch}
-                    onForceStop={props.onForceStop}
-                    onStop={props.onStop}
-                    onRun={props.onRun}
-                    onOpenInTerm={props.onOpenInTerm}
-                  />
-                );
-              };
               return (
                 <Show
                   when={group.section !== null}
                   fallback={
                     <div class="repos-grid card-grid">
-                      <For each={group.repos}>{renderCard}</For>
+                      <For each={group.repos}>{(repo) => renderCard(repo, null)}</For>
                     </div>
                   }
                 >
@@ -222,7 +244,7 @@ export function CodeView(props: {
                     </button>
                     <Show when={!isCollapsed()}>
                       <div class="repos-grid card-grid">
-                        <For each={group.repos}>{renderCard}</For>
+                        <For each={group.repos}>{(repo) => renderCard(repo, null)}</For>
                       </div>
                     </Show>
                   </div>

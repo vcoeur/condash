@@ -108,6 +108,26 @@ describe('latestLinkedTab', () => {
   });
 });
 
+describe('latestLinkedProject', () => {
+  it('returns the project the tab was linked to last', async () => {
+    lsMock.setItem(
+      'condash:term:links:v1',
+      JSON.stringify({
+        'slug-b': { 't-1': { label: 'one', linkedAt: '2026-08-24T00:00:00.000Z' } },
+        'slug-a': {
+          't-1': { label: 'one', linkedAt: '2026-08-22T00:00:00.000Z' },
+          't-2': { label: 'two', linkedAt: '2026-08-25T00:00:00.000Z' },
+        },
+      }),
+    );
+    const store = await freshStore();
+    expect(store.latestLinkedProject('t-1')).toBe('slug-b');
+    store.unlinkProjectFromTab('slug-b', 't-1');
+    expect(store.latestLinkedProject('t-1')).toBe('slug-a');
+    expect(store.latestLinkedProject('t-3')).toBeNull();
+  });
+});
+
 describe('unlinkProjectFromTab / unlinkAllForTab — atomic remove', () => {
   it('unlinks exactly one relation; siblings survive', async () => {
     const store = await freshStore();

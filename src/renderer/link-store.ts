@@ -148,6 +148,18 @@ export function latestLinkedTab(slug: string): string | null {
   )[0];
 }
 
+/** The project this tab was linked to last, or null when it links none. */
+export function latestLinkedProject(sid: string): string | null {
+  let latest: { slug: string; linkedAt: string } | null = null;
+  for (const [slug, bySid] of Object.entries(byProject())) {
+    const record = bySid[sid];
+    if (record && (!latest || record.linkedAt >= latest.linkedAt)) {
+      latest = { slug, linkedAt: record.linkedAt };
+    }
+  }
+  return latest?.slug ?? null;
+}
+
 /** Every project this tab links, derived over the one map — the tab hover
  *  popover list and the context-menu unlink items. */
 export function linkedProjectsOf(sid: string): { slug: string; label: string }[] {

@@ -120,6 +120,15 @@ button.right-side-home:hover {
   cursor: pointer;
 }
 
+.project-tab-terminal svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  stroke-width: 1.5;
+  vertical-align: -2px;
+  color: var(--col-running);
+}
+
 .project-tab-close {
   display: inline-flex;
   flex: none;
