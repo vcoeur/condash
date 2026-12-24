@@ -110,3 +110,36 @@ test('Code pane: "Open with…" and repo ⋯ menus escape the contained card and
     await booted.cleanup();
   }
 });
+
+test('Code pane: a long path and a narrow pane leave every button inside its card', async () => {
+  const path = 'a-folder-with-a-rather-long-name/and-another-one-below-it/site-two';
+  const booted = await bootApp({
+    extraConfig: { workspace_path: '/nonexistent/workspace', repositories: [path] },
+    globalConfig: { open_with: OPEN_WITH },
+  });
+  try {
+    const win = booted.window;
+    const card = (await showCodePane(booted)).locator('.repo-row').first();
+    await expect(card).toBeVisible();
+    const box = async (selector: string) => (await card.locator(selector).boundingBox())!;
+
+    for (const width of [1000, 650]) {
+      await win.setViewportSize({ width, height: 800 });
+      const { x, width: cardWidth } = (await card.boundingBox())!;
+      for (const button of await card.locator('button').all()) {
+        const { x: left, width: buttonWidth } = (await button.boundingBox())!;
+        expect(left, `${width}px`).toBeGreaterThan(x);
+        expect(left + buttonWidth, `${width}px`).toBeLessThan(x + cardWidth);
+      }
+      if (width === 1000) {
+        // Beside the path, not on a line of its own.
+        const menu = await box('.repo-card-menu-trigger');
+        const pathBox = await box('.repo-dirname');
+        expect(menu.x).toBeGreaterThan(pathBox.x + pathBox.width);
+        expect(menu.y).toBeLessThan(pathBox.y + pathBox.height);
+      }
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});

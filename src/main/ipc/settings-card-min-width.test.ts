@@ -72,7 +72,7 @@ afterEach(async () => {
 describe('setCardMinWidth / getCardMinWidth round-trip', () => {
   it('persists and reads back the new logs / tasks / deliverables keys', async () => {
     await handlers.setCardMinWidth(trustedEvent, {
-      projects: 700,
+      code: 700,
       logs: 500,
       tasks: 360,
       deliverables: 380,
@@ -80,16 +80,16 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
 
     // Read path returns the set values, with built-in defaults for the rest.
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
-    expect(effective.projects).toBe(700);
+    expect(effective.code).toBe(700);
     expect(effective.logs).toBe(500);
     expect(effective.tasks).toBe(360);
     expect(effective.deliverables).toBe(380);
-    expect(effective.code).toBe(DEFAULT_CARD_MIN_WIDTH.code);
+    expect(effective.knowledge).toBe(DEFAULT_CARD_MIN_WIDTH.knowledge);
 
     // On disk only the non-default keys are kept (pruneDefaults).
     const onDisk = await readSettingsFile();
     expect(onDisk.cardMinWidth).toEqual({
-      projects: 700,
+      code: 700,
       logs: 500,
       tasks: 360,
       deliverables: 380,
@@ -103,6 +103,23 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
     for (const key of Object.keys(DEFAULT_CARD_MIN_WIDTH)) {
       expect(effective[key], `getCardMinWidth should return ${key}`).toBe(700);
     }
+  });
+
+  it('loads a file that still has the retired projects key, and drops it on save', async () => {
+    await writeSettings({
+      lastConceptionPath: null,
+      recentConceptionPaths: [],
+      theme: 'dark',
+      terminal: {},
+      cardMinWidth: { projects: 500, logs: 480 },
+    });
+    const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
+    expect(effective).toEqual({ ...DEFAULT_CARD_MIN_WIDTH, logs: 480 });
+
+    await handlers.setBranchFilterStickyAll(trustedEvent, false);
+    const onDisk = await readSettingsFile();
+    expect(onDisk.cardMinWidth).toEqual({ logs: 480 });
+    expect(onDisk.theme).toBe('dark');
   });
 
   it('rejects an unknown key (typo guard intact)', async () => {

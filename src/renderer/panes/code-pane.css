@@ -294,6 +294,7 @@
  * `.card` in primitives.css; this rule keeps only the repo-card identity — the
  * status stripe and the flex layout. */
 .repo-row {
+  container: repo-row / inline-size;
   --repo-stripe: var(--border-strong);
   display: flex;
   flex-direction: column;
@@ -336,8 +337,15 @@
   flex-wrap: wrap;
 }
 
-.repo-head .spacer {
-  flex: 1;
+/* A long path goes under the name, then is cut: a wide text here would push the
+ * card's menu to a line of its own. */
+.repo-identity {
+  display: flex;
+  flex: 1 1 100px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .repo-name {
@@ -348,6 +356,9 @@
 }
 
 .repo-dirname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-mono);
   font-weight: 500;
   font-size: var(--text-2xs);
@@ -550,6 +561,19 @@
 
 .branch-row .spacer {
   flex: 1;
+}
+
+/* Too narrow for a branch and its buttons on one line. */
+@container repo-row (width < 260px) {
+  .branch-row {
+    flex-wrap: wrap;
+  }
+  .branch-row .branch-name {
+    flex: 1 1 100px;
+  }
+  .branch-row .branch-actions {
+    margin-left: auto;
+  }
 }
 
 .branch-dot {

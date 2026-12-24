@@ -67,6 +67,13 @@ test('a tab that names a project turns that card’s Link button into a suggesti
     await window.mouse.move(0, 0);
     await expect(linkButton(window)).toHaveCSS('opacity', '1');
     await expect(window.locator('article.row .work-on').first()).toHaveCSS('opacity', '0');
+    // Nor does it move when the pointer comes and the star appears after it.
+    const workOn = window.locator('article.row .work-on').first();
+    const places = async () => [await workOn.boundingBox(), await linkButton(window).boundingBox()];
+    const atRest = await places();
+    await sampleCard(window).hover();
+    await expect(workOn).toHaveCSS('opacity', '1');
+    expect(await places()).toEqual(atRest);
     // Fully opaque — parse the components so no transparent or translucent
     // value (the old state's wash) can pass. `rgb(...)` has three components
     // and is opaque by definition; `rgba(..., a)` has four, the last the alpha.

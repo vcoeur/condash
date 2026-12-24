@@ -402,7 +402,6 @@ export const layoutSchema = z
 // time. This is the guard that was missing when logs/tasks/deliverables shipped.
 const cardMinWidthSchema = z
   .object({
-    projects: z.number().int().positive().optional(),
     code: z.number().int().positive().optional(),
     knowledge: z.number().int().positive().optional(),
     resources: z.number().int().positive().optional(),

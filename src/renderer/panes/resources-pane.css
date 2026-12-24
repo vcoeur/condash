@@ -85,7 +85,7 @@
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
-  border-top: 1px dashed var(--border-subtle);
+  border-top: 1px dashed var(--border);
   padding-top: 6px;
 }
 
@@ -99,7 +99,7 @@
    * "this is clickable" threshold. Soft accent-tinted background plus
    * primary text gets enough contrast without competing with the
    * card body. */
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border);
   background: color-mix(in srgb, var(--accent) 6%, var(--bg-base));
   color: var(--text-primary);
   cursor: pointer;

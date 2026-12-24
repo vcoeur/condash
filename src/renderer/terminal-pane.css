@@ -649,7 +649,7 @@
 .terminal-tab-dropdown {
   background: var(--bg-tertiary);
   color: var(--text);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 2px 8px;
   margin-left: 2px;

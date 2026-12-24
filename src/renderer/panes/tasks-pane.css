@@ -21,7 +21,6 @@
 }
 
 .tasks-grid,
-.tasks-pane-empty,
 .tasks-running {
   margin-inline: 16px;
 }
@@ -47,12 +46,9 @@
  * disabled) and the bespoke `.tasks-danger` / `.tasks-run` rules are gone; the
  * `.btn` variants (`.btn--default` / `.btn--danger`) and verb tones own them. */
 
-/* Empty state uses the shared `.pane-empty` placeholder (primitives.css); keep
- * only the code colour, which `.pane-empty code` doesn't set. */
-.tasks-pane-empty {
-  padding-inline: 0;
-}
-
+/* Empty state uses the shared `.pane-empty` placeholder (primitives.css), whose
+ * own padding is the pane's inset; keep only the code colour, which
+ * `.pane-empty code` doesn't set. */
 .tasks-pane-empty code {
   color: var(--text);
 }

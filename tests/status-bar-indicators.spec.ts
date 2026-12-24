@@ -33,10 +33,9 @@ test('status bar shows live auto-sync + shipped-skills indicators', async () => 
     await expect(popover).toBeVisible();
     await expect(popover.getByText('No commits yet.')).toBeVisible();
 
-    // The popover must be portalled OUT of the status bar. The status bar has a
-    // `backdrop-filter`, which creates a stacking context that would trap the
-    // popover's z-index below the workspace and paint it *behind* the code
-    // cards. Portalling to the document body is the fix — assert it escaped.
+    // The popover must be portalled OUT of the status bar: any style that gives
+    // the bar a stacking context would trap the popover's z-index and paint it
+    // *behind* the code cards.
     expect(await popover.evaluate((el) => el.closest('.status-bar') === null)).toBe(true);
   } finally {
     await booted.cleanup();

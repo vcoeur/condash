@@ -149,6 +149,11 @@ export function nextOpenStep(item: Project): Step | undefined {
   return item.steps.find((s) => s.marker !== 'x' && s.marker !== '-');
 }
 
+/** The section a status belongs to: `?` holds every unrecognised one. */
+export function sectionOf(status: string): string {
+  return (KNOWN_STATUSES as readonly string[]).includes(status) ? status : UNKNOWN;
+}
+
 export function groupByStatus(
   items: Project[],
   starred: ReadonlySet<string> = EMPTY_STARRED,
@@ -158,8 +163,7 @@ export function groupByStatus(
   buckets.set(UNKNOWN, []);
 
   for (const item of items) {
-    const key = (KNOWN_STATUSES as readonly string[]).includes(item.status) ? item.status : UNKNOWN;
-    buckets.get(key)!.push(item);
+    buckets.get(sectionOf(item.status))!.push(item);
   }
   // Starred first, then most-recent-first. Slugs are `YYYY-MM-DD-…` so
   // descending alpha sort is equivalent to descending date.
@@ -187,11 +191,9 @@ function sameProjectList(a: readonly Project[], b: readonly Project[]): boolean 
 /**
  * Materialise the ordered `Group[]` the Projects pane renders, iterating the
  * stable `PROJECT_SECTION_ORDER`. Pass the previous result as `prev` to keep
- * object identity for any status whose item list is unchanged (R2): the pane's
- * `<For>` is reference-keyed, so a reused `Group` object means its `GroupBlock`
- * (and every card + the synchronous localStorage collapse read it does on
- * mount) survives untouched when an unrelated status changes. Called with no
- * `prev` it allocates fresh groups, exactly as before.
+ * object identity for any status whose item list is unchanged (R2), so an
+ * untouched section does no work when an unrelated status changes. Called with
+ * no `prev` it allocates fresh groups.
  */
 export function projectsTabGroups(
   buckets: Map<string, Project[]>,

@@ -75,7 +75,7 @@ describe('bootstrap IPC', () => {
       projectsSplit: 0.4,
     },
     welcome: { dismissed: true, initShown: false },
-    cardMinWidth: { projects: 700 },
+    cardMinWidth: { code: 700 },
     treeExpansion: { knowledge: ['a/b'], skillsUser: ['x'] },
     selectedBranches: ['feat-1', 'feat-1', 'feat-2'],
     branchFilterStickyAll: false,
@@ -188,16 +188,7 @@ describe('bootstrap IPC', () => {
     expect(boot.selectedBranches).toEqual(['feat-1', 'feat-2']);
     // cardMinWidth is fully resolved (every pane present, missing keys defaulted).
     expect(Object.keys(boot.cardMinWidth as object).sort()).toEqual(
-      [
-        'code',
-        'deliverables',
-        'knowledge',
-        'logs',
-        'projects',
-        'resources',
-        'skills',
-        'tasks',
-      ].sort(),
+      ['code', 'deliverables', 'knowledge', 'logs', 'resources', 'skills', 'tasks'].sort(),
     );
   });
 });

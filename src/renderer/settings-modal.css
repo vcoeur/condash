@@ -326,7 +326,7 @@
 }
 
 .settings-launcher-fieldset {
-  border: 1px solid var(--border-subtle, var(--border, rgba(127, 127, 127, 0.2)));
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px 14px 12px;
   margin: 6px 0 12px;

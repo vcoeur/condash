@@ -329,9 +329,8 @@ async function boot(theme: Theme): Promise<Booted> {
   );
 
   await mkdir(join(userDataDir, 'condash'), { recursive: true });
-  // Layout: projects + code visible at 50/50 (798px each + 4px splitter on
-  // the 1600px viewport) so the documentation screenshots show both panes
-  // with comparable weight. Terminal off by default — individual shots
+  // Layout: projects + code visible at 50/50 so the documentation screenshots
+  // show both panes with comparable weight. Terminal off by default — individual shots
   // toggle it on as needed.
   await writeFile(
     join(userDataDir, 'condash', 'settings.json'),
