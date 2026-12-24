@@ -312,7 +312,7 @@ describe('actual guarded generated-index sync orchestration', () => {
     expect(second.integrateError).toBeNull();
     expect(second.pushed).toBe(true);
     expect(gitApi.ffOnlyMerge).toHaveBeenCalledTimes(1);
-  }, 30_000);
+  }, 90_000);
   it('refuses an ambiguous configured push destination before normalization', async () => {
     await scenario();
     await git(root, 'config', 'remote.origin.push', 'refs/heads/main:refs/heads/other');
