@@ -177,7 +177,6 @@ export function LogsView(props: {
     <div class="logs-pane">
       <div class="logs-toolbar">
         <div class="logs-toolbar-row">
-          <span class="logs-toolbar-title">Logs</span>
           <div class="seg seg--sm" role="tablist" aria-label="Logs view">
             <button
               type="button"

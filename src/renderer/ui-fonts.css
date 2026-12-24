@@ -46,12 +46,10 @@
 }
 
 /* ---- Pane & modal headings ---- */
-:root[data-ui-weight-heading] .pane-header-title,
 :root[data-ui-weight-heading] .about-app-name,
 :root[data-ui-weight-heading] .settings-section h2 {
   font-weight: var(--ui-weight-heading);
 }
-:root[data-ui-size-heading] .pane-header-title,
 :root[data-ui-size-heading] .about-app-name {
   font-size: calc(var(--text-2xl) * var(--ui-size-heading));
 }

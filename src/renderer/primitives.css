@@ -12,7 +12,7 @@
  *   .status-pill     — the item-status chip, coloured via data-status.
  *   .file-glyph      — the file-kind chip (md / pdf / html / image / url /
  *                      wiki), one colour map for every pane.
- *   .pane-empty      — the dashed empty-state placeholder.
+ *   .pane-empty      — the empty-state text, on the ground like the pane.
  *   .card-reveal     — the quiet square reveal-in-file-manager side button.
  *   .section-header  — the uppercase "label · count · rule" bar that groups
  *                      a list of cards. The generic TreeView already owns
@@ -216,16 +216,12 @@ details[open] > summary .caret-icon svg {
   --glyph-color: var(--col-review, var(--accent));
 }
 
-/* Empty state. The dashed "card-shaped" placeholder the Projects and
- * Knowledge panes already used — inline help, not an error. */
+/* Empty state: inline help, not an error. No box, only cards are raised. */
 .pane-empty {
   padding: 14px 16px;
   color: var(--text-muted);
   font-size: var(--text-md);
   line-height: 1.5;
-  background: var(--bg-elevated);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
 }
 .pane-empty code {
   font-family: var(--font-mono);
@@ -248,7 +244,7 @@ details[open] > summary .caret-icon svg {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--text-md);
   line-height: 1;
   cursor: pointer;
