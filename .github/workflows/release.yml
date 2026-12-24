@@ -3,7 +3,11 @@ name: release
 # Real gate + publish on version tags.
 # Runs the full suite (fast -> playwright -> build) sequentially on the
 # exact commit being tagged, then creates/updates the GitHub Release and
-# uploads assets. No stamp mechanism, no commit-status reading.
+# uploads the Linux and Windows assets. No stamp mechanism, no commit-status
+# reading.
+#
+# macOS is built by release-macos.yml once this run succeeds: its runners can
+# queue for hours, and docs.yml rebuilds the apt repo only when this run ends.
 
 on:
   push:
@@ -71,6 +75,8 @@ jobs:
   build:
     needs: playwright
     uses: ./.github/workflows/_build.yml
+    with:
+      os: '["ubuntu-24.04", "windows-latest"]'
 
   publish:
     name: Publish to GitHub Release
@@ -118,7 +124,7 @@ jobs:
               -f make_latest=$MAKE_LATEST >/dev/null
             echo "Release for $TAG already exists ($REL_ID); state re-asserted, uploading into it."
           else
-            BODY=$'Unsigned Electron build of condash.\n\nInstall bypass per OS:\n- Windows: SmartScreen -> "More info" -> "Run anyway".\n- macOS: System Settings -> Privacy & Security -> "Open Anyway".\n- Linux: `chmod +x` the AppImage, run.'
+            BODY=$'Unsigned Electron build of condash.\n\nInstall bypass per OS:\n- Windows: SmartScreen -> "More info" -> "Run anyway".\n- macOS (installer added when its build finishes): System Settings -> Privacy & Security -> "Open Anyway".\n- Linux: `chmod +x` the AppImage, run.'
             gh api -X POST "repos/$GH_REPO/releases" \
               -f tag_name="$TAG" \
               -F draft=false \

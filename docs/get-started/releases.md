@@ -91,7 +91,7 @@ Each release carries:
 
 ## Nothing sits in draft
 
-Releases are published directly. The workflow explicitly sets `draft=false` on both the create and the update path, and channel is decided purely by the tag suffix (see [Prerelease tags](#prerelease-tags)). So a `releases/latest` that looks stale is never "still in draft" — it means the newest tag was a prerelease, or the build is still running. The **Actions** tab shows build progress; a failing lane stops the pipeline before any Release is created, so the tag exists in git but nothing public ships.
+Releases are published directly. The workflow explicitly sets `draft=false` on both the create and the update path, and channel is decided purely by the tag suffix (see [Prerelease tags](#prerelease-tags)). So a `releases/latest` that looks stale is never "still in draft" — it means the newest tag was a prerelease, or the build is still running. The **Actions** tab shows build progress; a failing lane stops the pipeline before any Release is created, so the tag exists in git but nothing public ships. The macOS `.dmg` is the exception: it is built after the Release is published and added to it, so it can be missing for a while.
 
 ## Upgrading
 
