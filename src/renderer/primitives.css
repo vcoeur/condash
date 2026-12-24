@@ -60,7 +60,7 @@
 .section-header .rule {
   flex: 1;
   height: 1px;
-  background: var(--border-subtle, var(--border));
+  background: var(--border);
 }
 
 /* Pill base. The geometry every badge shares — an inline rounded chip.
@@ -108,7 +108,7 @@ details[open] > summary .caret-icon svg {
  * elevated fill, strong hairline, large radius, resting card shadow, and the
  * bg + lift hover. Panes keep their identity (stripes, tints, density) on
  * their own class; the Projects `.row` deliberately keeps its own
- * denser, family-edged chrome and does not compose this. */
+ * denser chrome and does not compose this. */
 .card {
   position: relative;
   background: var(--bg-elevated);
@@ -230,8 +230,8 @@ details[open] > summary .caret-icon svg {
 
 /* Reveal-in-file-manager side button. Deliverable / log cards can't nest it
  * inside their open <button> (button-in-button is invalid), so it rides as a
- * sibling — a quiet square that only grows chrome on hover, instead of a
- * full-height bordered slab beside the card. */
+ * sibling — a quiet square instead of a full-height slab beside the card. It
+ * lies on the ground, where only its frame shows in the light theme. */
 .card-reveal {
   flex-shrink: 0;
   align-self: center;
@@ -241,7 +241,7 @@ details[open] > summary .caret-icon svg {
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   color: var(--text-muted);

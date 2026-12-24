@@ -67,7 +67,6 @@ gives a kill button that frees a stuck port (e.g. `fuser -k 8200/tcp`).
     "screenshot_dir": "/home/you/Pictures/Screenshots"
   },
   "cardMinWidth": {
-    "projects": 650,
     "code": 650,
     "knowledge": 520,
     "resources": 280,

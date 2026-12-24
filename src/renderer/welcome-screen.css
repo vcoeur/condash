@@ -38,8 +38,10 @@
 }
 
 .welcome-path code {
-  background: var(--bg-subtle);
-  padding: 0.1rem 0.4rem;
+  background: var(--bg-hover);
+  /* The frame is taken out of the padding, so the text does not move. */
+  border: 1px solid var(--border-strong);
+  padding: calc(0.1rem - 1px) calc(0.4rem - 1px);
   border-radius: 3px;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);

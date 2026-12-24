@@ -25,7 +25,7 @@ From condash v2.16.0 onward, the canonical header shape is **YAML frontmatter** 
 | Apps | `apps` (sequence) | `**Apps**` | no | all | YAML list of app names; legacy form is comma-separated, backtick-wrapped. Powers the per-app filter. |
 | Branch | `branch` | `**Branch**` | no | projects | Git branch name. Hints the `/pr` skill + worktree isolation rules. |
 | Base | `base` | `**Base**` | no | projects | Base branch for `/pr`. Defaults to `origin/HEAD`. |
-| Parent | `parent` | `**Parent**` | no | all | Slug of the item this one spins off from. Drives the card's **Part of** banner and the parent's **Subprojects** rows. [↓](#parent-subprojects) |
+| Parent | `parent` | `**Parent**` | no | all | Slug of the item this one spins off from. Puts its card under the parent's in the Projects pane. [↓](#parent-subprojects) |
 | Environment | `environment` | `**Environment**` | no | incidents | `PROD` / `STAGING` / `DEV`. |
 | Severity | `severity` | `**Severity**` | no | incidents | `low` / `medium` / `high`. |
 | Severity impact | `severity_impact` | (combined into `**Severity**`) | no | incidents | One-line user-visible impact. |
@@ -238,7 +238,7 @@ parent: 2026-07-15-checkout-revamp
 - **List a plan's children** with [`condash projects list --parent <slug>`](cli.md#projects).
 - **A self-reference is a validation error** (`parent '<slug>' refers to the item itself`). Whether the slug resolves to a real item is checked at create time, not on every parse — a parent that was never created, or was renamed afterwards, is left dangling rather than rejected.
 
-On the Projects pane the edge renders both ways. The child card grows a **Part of ↑** banner carrying the parent's title and status pill; the parent card grows a **Subprojects** fold — a header with the child count, **collapsed by default**, that opens to one clickable row per child with its own status pill, ordered by status then slug (the open/closed state is remembered per parent, in the same browser-local store as the section collapse). Both banner and rows are buttons that open the referenced item. Every card in the chain — the root plan, any middle node, every leaf — shares one **family colour** on the card frame, hashed from the root's slug; it is the only colour a card frame ever carries, and standalone cards stay neutral. The frame itself also encodes the direction: a card with children keeps only a narrow solid **left** edge in the family colour, a card that declares a `parent:` keeps only a narrow dashed **right** edge, and a mid-tree node wears both at once — hierarchy is decoration only, so cards are never reordered, indented or nested to express it. A dangling `parent:` degrades to the raw slug as non-clickable text rather than disappearing; a card whose only relation is that dangling link takes no family colour — there is no second card for a hue to tie it to (a dangling link above a node that has children just makes that node the family's root).
+The Projects pane shows the edge by position: a child stands just under its parent, a step to the right, when both are in the same section. When they are not, the children stand under a **Parent:** link that opens the parent, and a fold under the parent counts the children that are elsewhere. A `parent:` that matches no item shows its raw slug as plain text above its children. See [Parents and children](../guides/projects-pane.md#families). The open item lists its parent and its subprojects too.
 
 ## Step markers
 

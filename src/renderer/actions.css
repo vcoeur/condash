@@ -23,7 +23,8 @@
  *   .seg / .seg-item   segmented toggle group (scope / view switches)
  *   .btn--modal-head   the chunky 32 px modal-head icon idiom (close, reveal,
  *                      edit/save/pdf, …) — the former standalone .modal-button,
- *                      now a modifier in this one vocabulary
+ *                      now a modifier in this one vocabulary; a head button
+ *                      with a word adds .btn--modal-head-text
  *
  * The <Button>/<IconButton>/<ActionBar> wrappers in actions.tsx render these
  * classes so call-sites name intent, not chrome. Built entirely on the
@@ -171,6 +172,10 @@
   /* Glyph buttons (×, ↑, ↓, ⤷) inherited the 14 px body size; `.btn` forces
    * 13 px, so restore it. Harmless for the SVG-icon buttons. */
   font-size: var(--text-md);
+}
+.btn--modal-head-text {
+  width: auto;
+  padding: 0 10px;
 }
 .btn--modal-head svg {
   width: 26px;

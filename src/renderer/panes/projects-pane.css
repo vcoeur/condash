@@ -32,7 +32,6 @@
 /* From the open card to the pane's right edge, following it as the list
  * scrolls. Without such a card it has no size. */
 .open-card-join {
-  container-type: inline-size;
   position: absolute;
   position-anchor: --open-card;
   top: anchor(top, 100%);
@@ -40,21 +39,13 @@
   /* One pixel under the card, so no seam shows at a fractional width. */
   left: calc(anchor(right, 100%) - 1px);
   right: 0;
+  background: var(--bg-card-open);
 }
 
-/* Wider than the inset and the scrollbar, another column lies in between. */
-@container (width < 48px) {
-  .open-card-join::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--bg-card-open);
-  }
-  .projects-list:has(.row.on-screen.linked-active) .open-card-join::before {
-    box-shadow:
-      inset 0 1px var(--accent),
-      inset 0 -1px var(--accent);
-  }
+.projects-list:has(.row.on-screen.linked-active) .open-card-join {
+  box-shadow:
+    inset 0 1px var(--accent),
+    inset 0 -1px var(--accent);
 }
 
 /* A card scrolled under the sticky section header takes its join with it. */
@@ -423,8 +414,9 @@
   visibility: hidden;
 }
 
-/* Below the base form's own minimum, down to the 380px pane of a first window.
- * Wraps only when more than a status is picked at large counts. */
+/* Below the base form's own minimum, down to the pane's own of 400px. Wraps only
+ * when more than a status is picked at large counts, or in a window too narrow
+ * for that minimum. */
 @container projects-pane (width < 480px) {
   .projects-toolbar {
     padding-inline: 5px;
@@ -515,15 +507,14 @@
   }
 }
 
-/* Status section — a typographic header over its card grid, no box of its
- * own. The header is the only place the status shows: the card's edges belong
- * to the parent / child hierarchy. */
+/* Status section — a typographic header over its cards, no box of its own. The
+ * header is the only place the status of a card shows. */
 .group-block {
   display: flex;
   flex-direction: column;
   contain: layout paint;
   /* Wider than its content, into the stack's inset, so the paint containment
-   * clips neither the cards' shadow nor a fractional last column's border. */
+   * clips neither the cards' shadow nor their right border at a fractional width. */
   margin-inline: -3px;
   padding-inline: 3px;
   transition: background 120ms ease;
@@ -636,17 +627,159 @@
   letter-spacing: 0.04em;
 }
 
-/* Columns come from the shared `.card-grid` (primitives.css); this feeds it
- * the `cardMinWidth.projects` setting (the fallback mirrors
- * DEFAULT_CARD_MIN_WIDTH) and the gap. Top-aligned so opening a fold on one
- * card does not stretch its row neighbours. */
+/* One column of families, each entry above its own children. */
 .group-body {
-  --card-min: var(--card-min-projects, 650px);
-  --card-gap: 12px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   /* The bottom inset keeps the last row's shadow inside the section's paint
    * containment. */
   padding: 8px 0 4px;
+}
+
+/* A family: a card, or the link to an absent parent, then its children one step
+ * to the right. The lines are drawn on each child, up to the bottom edge of the
+ * parent or of the child above; the last one turns into it with a rounded
+ * corner. */
+.project-node,
+.project-children {
+  --family-gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--family-gap);
+  min-width: 0;
+}
+
+.project-children {
+  --family-line: 1px solid color-mix(in srgb, var(--text-faint) 75%, transparent);
+  padding-left: 20px;
+}
+
+.project-children > * {
+  /* Where the line meets the child: the middle of a two-line card. */
+  --elbow: 25px;
+  position: relative;
+}
+
+.project-children > .other-children {
+  --elbow: 12px;
+}
+
+.project-children > *::before,
+.project-children > *:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: -11px;
+  pointer-events: none;
+}
+
+.project-children > *::before {
+  top: calc(-1 * var(--family-gap));
+  bottom: 0;
+  border-left: var(--family-line);
+}
+
+.project-children > *:not(:last-child)::after {
+  top: var(--elbow);
+  width: 11px;
+  border-top: var(--family-line);
+}
+
+.project-children > *:last-child::before {
+  bottom: auto;
+  box-sizing: border-box;
+  width: 11px;
+  height: calc(var(--elbow) + var(--family-gap) + 1px);
+  border-bottom: var(--family-line);
+  border-bottom-left-radius: 6px;
+}
+
+/* A family's lines of text: the link to an absent parent, the fold of absent
+ * children and its rows. */
+.project-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  text-align: left;
+}
+
+button.project-line {
+  cursor: pointer;
+}
+
+button.project-line:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+button.project-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.project-line-kind {
+  flex-shrink: 0;
+}
+
+.project-line-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-line.other-children-toggle {
+  width: auto;
+  max-width: 100%;
+}
+
+.other-children-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: 16px;
+}
+
+.other-child .project-line-label {
+  flex: 1;
+}
+
+.project-line-status {
+  --col-status: var(--warn);
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--col-status) 45%, transparent);
+  border-radius: var(--radius-pill);
+  color: var(--col-status);
+  font-size: var(--text-2xs);
+}
+
+.project-line-status[data-status='now'] {
+  --col-status: var(--col-now);
+}
+.project-line-status[data-status='review'] {
+  --col-status: var(--col-review);
+}
+.project-line-status[data-status='later'] {
+  --col-status: var(--col-later);
+}
+.project-line-status[data-status='backlog'] {
+  --col-status: var(--col-backlog);
+}
+.project-line-status[data-status='done'] {
+  --col-status: var(--col-done);
 }
 
 /* Drag-in-progress affordance. The floating drag image is our own translucent
@@ -662,7 +795,7 @@ body[data-dragging='project'] .group-block[data-empty='true'] .group-header {
   opacity: 1;
 }
 
-/* The section under the pointer: a wash behind its grid, and an accent rule
+/* The section under the pointer: a wash behind its cards, and an accent rule
  * under its header. The rule overlays the header's own hairline, so nothing
  * moves while the pointer crosses sections. */
 body[data-dragging='project'] .group-block.drag-over {
@@ -699,14 +832,9 @@ body[data-dragging='project'] .row {
   cursor: grabbing;
 }
 
-/* Card: a neutral box on its own surface so items separate in both grid
- * directions. Two lines — kind glyph + title, then one never-wrapping meta
- * line — plus the relations zone when there is one. */
+/* Card: a neutral box on its own surface. Two lines — kind glyph + title, then one never-wrapping meta
+ * line — plus the Linked-tabs fold when there is one. */
 .row {
-  /* Hue of the hierarchy edges (.is-parent / .is-subproject below). Neutral
-   * by default, which is what a card whose `parent:` resolves to nothing
-   * wears; `.proj-family-<n>` re-hues it (shared/project-color.ts). */
-  --row-stripe: var(--border-strong);
   --row-border: var(--border-strong);
   --text-faint: var(--text-faint-on-card);
   position: relative;
@@ -726,28 +854,13 @@ body[data-dragging='project'] .row {
     border-color 140ms ease;
 }
 
-/* Hierarchy edges, the only colour a card's frame carries: solid left = has
- * subprojects, dashed right = has a parent, both = mid-tree. The padding gives
- * back what the thicker edge takes, so text lines up from card to card. */
-.row.is-parent {
-  border-left: 3px solid var(--row-stripe);
-  padding-left: 8px;
-}
-
-.row.is-subproject {
-  border-right: 3px dashed var(--row-stripe);
-  padding-right: 6px;
-}
-
-/* Through the variable, so the family edges keep their hue. */
 .row:hover {
   --row-border: var(--text-faint);
   background: var(--bg-card-hover);
 }
 
 /* The project on screen in the right side: its card is raised, and joined to it
- * by .open-card-join. The accent bar is drawn inside, and not on a parent, whose
- * left edge belongs to the family. No box changes size. */
+ * by .open-card-join. The accent bar is drawn inside: no box changes size. */
 .row.on-screen {
   --row-border: transparent;
   --text-faint: var(--text-muted);
@@ -756,10 +869,6 @@ body[data-dragging='project'] .row {
   border-bottom-right-radius: 0;
   background: var(--bg-card-open);
   box-shadow: inset 3px 0 var(--accent);
-}
-
-.row.on-screen.is-parent {
-  box-shadow: none;
 }
 
 /* Linked to the active terminal tab as well, its ring opens towards the right side:
@@ -772,10 +881,6 @@ body[data-dragging='project'] .row {
     var(--ring) bottom / 100% 1px no-repeat border-box,
     var(--bg-card-open);
   box-shadow: inset 3px 0 var(--accent);
-}
-
-.row.on-screen.linked-active.is-parent {
-  box-shadow: none;
 }
 
 /* Behind a pane, the last project keeps an outline, twice as thick as the ring of
@@ -798,61 +903,6 @@ body[data-dragging='project'] .row {
   outline-offset: -2px;
 }
 
-/* Family colour palette for the hierarchy edges (--row-stripe), applied only
- * to cards that are in a family (cards.tsx adds the class when the card has
- * children or a parent that resolves). The slot is a stable hash of the
- * family's root slug, resolved in shared/project-color.ts. 16 mid-tone hues
- * stepped around the wheel so a 3px edge reads on both grounds. Keep the slot
- * count in sync with PROJECT_COLOR_SLOT_COUNT. */
-.row.proj-family-0 {
-  --row-stripe: hsl(4 72% 57%);
-}
-.row.proj-family-1 {
-  --row-stripe: hsl(24 74% 54%);
-}
-.row.proj-family-2 {
-  --row-stripe: hsl(42 70% 50%);
-}
-.row.proj-family-3 {
-  --row-stripe: hsl(66 55% 47%);
-}
-.row.proj-family-4 {
-  --row-stripe: hsl(96 46% 48%);
-}
-.row.proj-family-5 {
-  --row-stripe: hsl(140 45% 47%);
-}
-.row.proj-family-6 {
-  --row-stripe: hsl(168 55% 43%);
-}
-.row.proj-family-7 {
-  --row-stripe: hsl(188 62% 46%);
-}
-.row.proj-family-8 {
-  --row-stripe: hsl(205 68% 54%);
-}
-.row.proj-family-9 {
-  --row-stripe: hsl(222 68% 61%);
-}
-.row.proj-family-10 {
-  --row-stripe: hsl(246 58% 65%);
-}
-.row.proj-family-11 {
-  --row-stripe: hsl(266 55% 63%);
-}
-.row.proj-family-12 {
-  --row-stripe: hsl(286 52% 59%);
-}
-.row.proj-family-13 {
-  --row-stripe: hsl(312 55% 59%);
-}
-.row.proj-family-14 {
-  --row-stripe: hsl(332 66% 59%);
-}
-.row.proj-family-15 {
-  --row-stripe: hsl(350 70% 61%);
-}
-
 .projects-empty {
   padding: 14px 16px;
   color: var(--text-muted);
@@ -867,6 +917,7 @@ body[data-dragging='project'] .row {
  * text, so flex baseline would key on their bottom edges and inflate the
  * line box. */
 .row .title-line {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -907,6 +958,7 @@ body[data-dragging='project'] .row {
  * on each button rather than the cluster so the two that carry state — a
  * starred star, a suggested Link — can stay visible at rest. */
 .row .title-actions {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -917,7 +969,6 @@ body[data-dragging='project'] .row {
 /* One transition list for every button in the cluster: this selector outranks
  * the per-button rules, so a list of their own would be dropped. */
 .row .title-actions > button {
-  opacity: 0;
   transition:
     opacity 120ms ease,
     background 100ms ease,
@@ -926,11 +977,26 @@ body[data-dragging='project'] .row {
     transform 100ms ease;
 }
 
-.row:hover .title-actions > button,
-.row:focus-within .title-actions > button,
-.row .title-actions > .star-toggle.starred,
-.row .title-actions > .link-button.suggested {
-  opacity: 1;
+.row:not(:hover, :focus-within) .title-actions > button:not(.starred, .suggested) {
+  opacity: 0;
+  transition-duration: 0s;
+}
+
+/* At rest the cluster leaves the flow without moving, so the title runs under
+ * the hidden buttons and ends before a visible one: a starred star takes its
+ * width and the gap, a suggested Link stays in the flow. */
+.row:not(:hover, :focus-within) .title-actions:not(:has(.suggested)) {
+  position: absolute;
+  right: 0;
+}
+
+.row:not(:hover, :focus-within) .title-line:has(.starred):not(:has(.suggested)) {
+  padding-right: 27px;
+}
+
+.row:not(:hover, :focus-within) .title-actions:has(.suggested) > .work-on {
+  position: absolute;
+  right: calc(100% + 6px);
 }
 
 /* Star flag. Quieter than `.row-action`'s boxed chrome on purpose: only the
@@ -1355,8 +1421,7 @@ body[data-dragging='project'] .row {
   line-height: 1;
 }
 
-/* Relations zone at the bottom of a card, set off by a neutral hairline — the
- * family hue is carried by the card's edges alone. */
+/* The Linked-tabs fold's place at the bottom of a card, set off by a hairline. */
 .row .row-relations {
   display: flex;
   flex-direction: column;
@@ -1366,83 +1431,12 @@ body[data-dragging='project'] .row {
   border-top: 1px solid var(--border-strong);
 }
 
-/* "Part of <plan>" banner in a spin-off card's relations zone. A quiet text
- * row now — no pill fill; the hover tint is the only affordance beyond the
- * ↑ glyph. Ellipsises rather than wrapping. */
-.row .parent-banner {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  align-self: stretch;
-  max-width: 100%;
-  min-width: 0;
-  padding: 1px 6px 1px 2px;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-}
-.row .parent-banner-icon {
-  color: var(--accent);
-  font-weight: 700;
-  flex-shrink: 0;
-}
-.row .parent-banner-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* Subprojects banner in a parent card's relations zone: a fold header
- * (caret + "Subprojects" + count) over one row per spin-off child. Same
- * quiet text-row treatment; the ↓ icon and status pill echo the child
- * card's ↑ icon and pill. Collapsed by default (cards.tsx) so a plan with
- * many spin-offs stays a normal-height card. */
-.row .children-banner {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* Fold header — quiet meta-text row. The caret is the shared section
- * caret so the affordance reads the same as the status sections above. */
-.row .children-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  align-self: flex-start;
-  padding: 1px 4px 1px 2px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition: background 100ms ease;
-}
-.row .children-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text-body);
-}
-.row .children-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.row .children-toggle-count {
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Linked-tabs fold in a card's relations zone — the card's link signal AND
- * control. Collapsed by default, persisted per card (key `links.<slug>`)
- * exactly like the Subprojects fold. The header carries a full-width
+/* Linked-tabs fold — the card's link signal AND control. Collapsed by
+ * default, persisted per card (key `links.<slug>`). The header carries a full-width
  * accent underline; expanded, it opens to one .link-row per linked tab.
  * Strength follows the .row.linked-any / .row.linked-active classes:
  * subtle = washed-out underline + plain count, strong = solid underline +
- * accent-filled count. The accent is var(--accent) only — never the
- * family hue. */
+ * accent-filled count. */
 .row .linked-tabs-banner {
   display: flex;
   flex-direction: column;
@@ -1553,90 +1547,6 @@ body[data-dragging='project'] .row {
 }
 .row .link-button.suggested:not(:disabled):hover {
   filter: brightness(1.06);
-}
-
-/* Resolved banner rows are real <button>s that open the referenced project —
- * strip the UA button chrome back to the quiet text-row look, then add the
- * clickable affordances (hover tint, focus ring for the keyboard path). The
- * dangling-parent fallback stays a <div> and takes none of this. */
-.row button.parent-banner,
-.row button.child-row {
-  border: none;
-  font: inherit;
-  font-size: var(--text-2xs);
-  text-align: left;
-  cursor: pointer;
-  transition: background 100ms ease;
-}
-.row button.parent-banner:hover,
-.row button.child-row:hover {
-  background: var(--bg-hover);
-}
-.row button.parent-banner:focus-visible,
-.row button.child-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.row .child-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 1px 6px 1px 2px;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-}
-.row .child-row-icon {
-  color: var(--accent);
-  font-weight: 700;
-  flex-shrink: 0;
-}
-.row .child-row-name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* Status pill shared by both relationship banners — text + border tinted by the
- * linked item's status via --col-status, set by the status-<x> / warn class on
- * the banner element (mirrors the open project's subproject pill). */
-.row .rel-status-pill {
-  flex-shrink: 0;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: var(--text-2xs);
-  color: var(--col-status, var(--text-muted));
-  border: 1px solid color-mix(in srgb, var(--col-status, var(--text-muted)) 40%, transparent);
-}
-
-/* Status → colour token, shared by the top parent banner and the child rows. */
-.row .parent-banner.status-now,
-.row .child-row.status-now {
-  --col-status: var(--col-now);
-}
-.row .parent-banner.status-review,
-.row .child-row.status-review {
-  --col-status: var(--col-review);
-}
-.row .parent-banner.status-later,
-.row .child-row.status-later {
-  --col-status: var(--col-later);
-}
-.row .parent-banner.status-backlog,
-.row .child-row.status-backlog {
-  --col-status: var(--col-backlog);
-}
-.row .parent-banner.status-done,
-.row .child-row.status-done {
-  --col-status: var(--col-done-on-card);
-}
-.row .parent-banner.warn,
-.row .child-row.warn {
-  --col-status: var(--warn);
 }
 
 /* Linked-tab rows in the fold — the shared row language (design contract):

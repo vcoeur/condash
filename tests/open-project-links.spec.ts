@@ -125,9 +125,9 @@ test('the card on screen joins the right side, and keeps an outline behind a pan
     expect(joined.x + joined.width).toBeCloseTo(list.x + list.width, 0);
     expect(joined.y).toBeCloseTo(atRest.box.y, 0);
     expect(joined.height).toBeCloseTo(atRest.box.height, 0);
-    expect(
-      await join.evaluate((element) => getComputedStyle(element, '::before').backgroundColor),
-    ).toBe((await paint('Alpha')).background);
+    expect(await join.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+      (await paint('Alpha')).background,
+    );
 
     // Nothing of it covers the section header.
     const header = page.locator('.group-block[data-status="now"] > .group-header');

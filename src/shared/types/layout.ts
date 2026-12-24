@@ -43,9 +43,9 @@ export interface LayoutState {
 
 /**
  * Bounds for `projectsSplit`. Deliberately far wider than any position the UI
- * can produce: the *real* constraint is the renderer's px clamp (a 200px floor
- * on each pane), and these exist only so a hand-edited settings.json can't
- * store something absurd. Keeping them loose is load-bearing — a tighter
+ * can produce: the *real* constraint is the renderer's px clamp (400px for the
+ * Projects pane, 200px for the right side), and these exist only so a
+ * hand-edited settings.json can't store something absurd. Keeping them loose is load-bearing — a tighter
  * fraction bound would disagree with the px clamp on a wide monitor and snap
  * the splitter away from where the user released it. 0.02 stays out of the way
  * up to a ~10000px band.

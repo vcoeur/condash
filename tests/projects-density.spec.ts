@@ -24,8 +24,7 @@ import { bootApp } from './fixtures/electron-app';
  *     declares — `.action-dropdown-button.row-action.work-on` resets it to
  *     `width/height: auto` at higher specificity — so its height comes from its
  *     own padding, and the title line's real floor is the star's 20px box.
- *   - The column count is `cardMinWidth.projects` reaching `.card-grid` through
- *     two CSS variables; any broken hop leaves the setting silently inert.
+ *   - The cards are one column at any width, and no stored setting changes that.
  *
  * **Assert rendered distances, never declarations**, so every distance below is
  * measured between two rectangles.
@@ -70,7 +69,7 @@ const boot = (theme: 'light' | 'dark', prepare = seed) =>
     prepare,
   });
 
-/** Adds a card whose parent is done, so it wears the `done` pill. */
+/** Adds a card whose parent is done, so its link wears the `done` status. */
 const seedWithDoneParent = async (conceptionDir: string): Promise<void> => {
   await seed(conceptionDir);
   const dir = join(conceptionDir, 'projects', '2026-08', '2026-08-27-zeta');
@@ -82,7 +81,7 @@ const seedWithDoneParent = async (conceptionDir: string): Promise<void> => {
   );
 };
 
-/** Rendered column count of the NOW section's card grid. */
+/** Rendered column count of the NOW section's cards. */
 const nowColumns = (page: Page): Promise<number> =>
   page.evaluate(() => {
     const cards = Array.from(document.querySelectorAll('.group-block[data-status="now"] .row'));
@@ -139,7 +138,6 @@ test.describe('Projects pane spacing', () => {
           emptyLaneHasPanelBelow: below !== null,
           cardCount: cards.length,
           cardGap: cards.length > 1 ? gapBetween(cards[0], cards[1]) : null,
-          // One column at this window width.
           cardsShareAColumn:
             cards.length > 1 ? round(rect(cards[0]).left) === round(rect(cards[1]).left) : null,
           sectionGap: gapBetween(now, at('review')),
@@ -181,9 +179,9 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.cardCount).toBe(3);
       expect(geometry.cardsShareAColumn).toBe(true);
 
-      // Cards are separate boxes 12px apart; two sections that both show cards
+      // Cards are separate boxes 10px apart; two sections that both show cards
       // sit further from each other.
-      expect(geometry.cardGap).toBe(12);
+      expect(geometry.cardGap).toBe(10);
       expect(geometry.sectionGap).toBe(16);
       expect(geometry.listInset).toBe(12);
 
@@ -219,36 +217,30 @@ test.describe('Projects pane spacing', () => {
     }
   });
 
-  test('cards split into columns when the pane is wide enough, keyed on cardMinWidth.projects', async () => {
+  test('cards are one column at any width, whatever the retired width setting says', async () => {
     test.setTimeout(90_000);
     const booted = await bootApp({
-      globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+      globalConfig: {
+        theme: 'light',
+        layout: { projects: true, working: 'none', terminal: false },
+        cardMinWidth: { projects: 240, code: 500 },
+      },
       prepare: seed,
     });
     const page = booted.window;
     try {
-      await page.setViewportSize({ width: 900, height: 900 });
       await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      expect(await nowColumns(page)).toBe(1);
-
-      await page.setViewportSize({ width: 1600, height: 900 });
-      await expect.poll(() => nowColumns(page)).toBe(2);
-      // Side by side, and 12px apart horizontally too.
-      const columnGap = await page.evaluate(() => {
-        const [first, second] = Array.from(
-          document.querySelectorAll('.group-block[data-status="now"] .row'),
-        ).map((card) => card.getBoundingClientRect());
-        return { x: Math.round(second.left - first.right), y: second.top - first.top };
-      });
-      expect(columnGap).toEqual({ x: 12, y: 0 });
-
-      // A taller card (an opened fold) leaves its row neighbour at its own height.
-      const cards = page.locator('.group-block[data-status="now"] .row');
-      const before = (await cards.nth(1).boundingBox())!.height;
-      await cards.nth(0).evaluate((card) => {
-        card.style.minHeight = '300px';
-      });
-      expect((await cards.nth(1).boundingBox())!.height).toBe(before);
+      // The file still loads: the settings next to the retired one are in force.
+      expect(
+        await page.evaluate(() => ({
+          theme: document.documentElement.dataset.theme,
+          code: document.documentElement.style.getPropertyValue('--card-min-code'),
+        })),
+      ).toEqual({ theme: 'light', code: '500px' });
+      for (const width of [600, 1600, 2400]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await nowColumns(page)).toBe(1);
+      }
     } finally {
       await booted.cleanup();
     }
@@ -261,7 +253,9 @@ test.describe('Projects pane spacing', () => {
       const page = booted.window;
       try {
         const card = page.locator('.row', { hasText: 'Zeta in now' });
-        await expect(card.locator('.rel-status-pill')).toHaveText('done', { timeout: 30_000 });
+        await expect(page.locator('.parent-link .project-line-status')).toHaveText('done', {
+          timeout: 30_000,
+        });
         const measure = () =>
           card.evaluate((card: HTMLElement) => {
             const luminance = (color: string): number => {
@@ -284,19 +278,22 @@ test.describe('Projects pane spacing', () => {
               probe.style.color = `var(${token})`;
               return contrast(getComputedStyle(probe).color, surface);
             };
+            // The pane paints no ground of its own: take the first one behind it.
+            let behind: Element = document.querySelector('.projects-stack')!;
+            while (getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)') {
+              behind = behind.parentElement!;
+            }
+            const ground = getComputedStyle(behind).backgroundColor;
+            const onGround = (selector: string): number =>
+              contrast(getComputedStyle(document.querySelector(selector)!).color, ground);
             const result = {
               surface,
-              ground: contrast(
-                surface,
-                getComputedStyle(document.querySelector('.projects-stack')!).backgroundColor,
-              ),
+              ground: contrast(surface, ground),
+              parentLink: onGround('.parent-link'),
+              doneStatus: onGround('.parent-link .project-line-status'),
               body: against('--text-body'),
               muted: against('--text-muted'),
               faint: against('--text-faint'),
-              donePill: contrast(
-                getComputedStyle(card.querySelector('.rel-status-pill')!).color,
-                surface,
-              ),
               border: getComputedStyle(card).borderTopColor,
             };
             probe.remove();
@@ -313,7 +310,8 @@ test.describe('Projects pane spacing', () => {
           expect(state.body).toBeGreaterThanOrEqual(4.5);
           expect(state.muted).toBeGreaterThanOrEqual(4.5);
           expect(state.faint).toBeGreaterThanOrEqual(3);
-          expect(state.donePill).toBeGreaterThanOrEqual(3);
+          expect(state.parentLink).toBeGreaterThanOrEqual(4.5);
+          expect(state.doneStatus).toBeGreaterThanOrEqual(3);
         }
       } finally {
         await booted.cleanup();
@@ -321,40 +319,36 @@ test.describe('Projects pane spacing', () => {
     });
   }
 
-  test('a smaller cardMinWidth.projects yields more columns at the same width', async () => {
+  test('the meta line stays inside a deeply nested card at the minimum pane width', async () => {
     test.setTimeout(90_000);
+    const slugs = Array.from({ length: 7 }, (_, index) => `2026-09-0${index + 1}-level`);
     const booted = await bootApp({
       globalConfig: {
-        layout: { projects: true, working: 'none', terminal: false },
-        cardMinWidth: { projects: 400 },
+        layout: { projects: true, working: 'code', terminal: false, projectsSplit: 0.02 },
       },
-      prepare: seed,
-    });
-    const page = booted.window;
-    try {
-      await page.setViewportSize({ width: 1600, height: 900 });
-      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      await expect.poll(() => nowColumns(page)).toBe(3);
-    } finally {
-      await booted.cleanup();
-    }
-  });
-
-  test('the meta line stays inside the card at the narrowest pane width', async () => {
-    test.setTimeout(90_000);
-    const booted = await bootApp({
-      globalConfig: {
-        layout: { projects: true, working: 'none', terminal: false },
-        cardMinWidth: { projects: 240 },
+      prepare: async (conceptionDir) => {
+        for (const [index, slug] of slugs.entries()) {
+          const dir = join(conceptionDir, 'projects', '2026-09', slug);
+          await mkdir(dir, { recursive: true });
+          const parent = index > 0 ? `parent: ${slugs[index - 1]}\n` : '';
+          await writeFile(
+            join(dir, 'README.md'),
+            `---\ndate: ${slug.slice(0, 10)}\nkind: project\nstatus: now\n${parent}apps:\n  - condash\n---\n\n# Level ${index}\n`,
+            'utf8',
+          );
+        }
       },
-      prepare: seed,
     });
     const page = booted.window;
     try {
       await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      // Just over two 240px columns: the narrowest a grid cell gets here.
-      await page.setViewportSize({ width: 590, height: 900 });
-      await expect.poll(() => nowColumns(page)).toBe(2);
+      await expect
+        .poll(async () => (await page.locator('.projects-pane').boundingBox())!.width)
+        .toBe(400);
+      const widths = await page
+        .locator('.row')
+        .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().width));
+      expect(Math.max(...widths) - Math.min(...widths)).toBe(6 * 20);
       const overflowing = await page.evaluate(
         () =>
           Array.from(document.querySelectorAll('.row')).filter((card) => {
@@ -369,26 +363,19 @@ test.describe('Projects pane spacing', () => {
     }
   });
 
-  test('the last column keeps its right border when cards have a fractional width', async () => {
+  test('cards keep their right border when they have a fractional width', async () => {
     test.setTimeout(90_000);
     const booted = await bootApp({
       globalConfig: {
         theme: 'dark',
         layout: { projects: true, working: 'none', terminal: false },
-        cardMinWidth: { projects: 360 },
       },
       prepare: seed,
     });
     const page = booted.window;
     try {
       await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      const chrome = await page.evaluate(
-        () =>
-          window.innerWidth -
-          document.querySelector('.projects-pane')!.getBoundingClientRect().width,
-      );
-      await page.setViewportSize({ width: 765 + chrome, height: 900 });
-      await expect.poll(() => nowColumns(page)).toBe(2);
+      await page.addStyleTag({ content: '.projects-stack { padding-right: 12.5px; }' });
       const card = page.locator('.group-block[data-status="now"] .row').nth(1);
       const box = (await card.boundingBox())!;
       expect(box.width % 1).toBe(0.5);
@@ -410,6 +397,7 @@ test.describe('Projects pane spacing', () => {
         const pixel = (x: number, y: number): string =>
           context.getImageData(x, y, 1, 1).data.join();
         return {
+          leftBorder: pixel(0, middle),
           surface: pixel(4, middle),
           outside: pixel(image.width - 1, middle),
           rightEdge: [4, 3, 2].map((fromEnd) => pixel(image.width - fromEnd, middle)),
@@ -417,9 +405,8 @@ test.describe('Projects pane spacing', () => {
       }, png);
       expect(painted.surface).not.toBe(painted.outside);
       // Clipped, the edge goes straight from the card's surface to the pane's.
-      expect(
-        painted.rightEdge.filter((color) => ![painted.surface, painted.outside].includes(color)),
-      ).toHaveLength(1);
+      expect(painted.leftBorder).not.toBe(painted.surface);
+      expect(painted.rightEdge).toContain(painted.leftBorder);
     } finally {
       await booted.cleanup();
     }
