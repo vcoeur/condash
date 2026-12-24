@@ -47,6 +47,7 @@ import { createSessionsStore } from './sessions-store';
 import { createProjectsStore } from './projects-store';
 import { createPrIndexSync, PR_INDEX_DEBOUNCE_MS } from './pr-index-store';
 import { reconcileStarred, reloadStarred, starredSlugs } from './star-store';
+import { activeSession, latestLinkedProject } from './link-store';
 import { createTreeStore } from './tree-store';
 import { createGlobalKeyboard } from './global-keyboard';
 import { createMenuRouter } from './menu-commands';
@@ -246,6 +247,9 @@ function App() {
     conceptionPath();
     setCodeTab('code');
   });
+  // By value: the layout object is replaced on every pane change, and the terminal
+  // takes the focus each time this one is notified.
+  const terminalOpen = createMemo(() => layout().terminal);
   const selectBottomBand = (view: 'terminal' | 'dashboard'): void => {
     if (layout().terminal && bottomView() === view) {
       toggleTerminal();
@@ -292,20 +296,24 @@ function App() {
 
   // --- Right side: a pane, or a project in front of it --------------------
   const projectTabs = useProjectTabs({ projects, conceptionPath });
-  // A project can leave the screen with the focus inside it: by a menu accelerator,
-  // or because its folder is gone. A computed reads the focus before the view changes.
-  const projectOnScreen = createMemo(
-    () => projects().find((project) => project.path === projectTabs.shown())?.path,
+  const paneOnScreen = (): WorkingSurface | 'none' =>
+    projectTabs.shown() ? 'none' : layout().working;
+  // A project or a pane can leave the screen with the focus inside it: by a menu
+  // accelerator, or because the folder of the project is gone. A computed reads the
+  // focus before the view changes.
+  const rightSideContent = createMemo(
+    () =>
+      projects().find((project) => project.path === projectTabs.shown())?.path ?? paneOnScreen(),
   );
   let focusBeforeSwitch: Element | null = null;
   createComputed(
-    on(projectOnScreen, () => {
+    on(rightSideContent, () => {
       focusBeforeSwitch = document.activeElement;
     }),
   );
   createEffect(
     on(
-      projectOnScreen,
+      rightSideContent,
       () => {
         // Once its menus, drawn outside it, have closed too.
         if (focusBeforeSwitch !== document.body) queueMicrotask(() => placeLostFocus(null));
@@ -319,8 +327,25 @@ function App() {
     const { working } = layout();
     return working === 'none' ? previous : working;
   }, 'code');
-  const paneOnScreen = (): WorkingSurface | 'none' =>
-    projectTabs.shown() ? 'none' : layout().working;
+  // The last project stays marked in the list, and leads the Code pane, behind a pane.
+  const lastProject = createMemo(() =>
+    projects().find((project) => project.path === projectTabs.lastSeen()),
+  );
+  // By value: another edit of its README must not reorder the Code pane.
+  const codeProject = createMemo(
+    () => {
+      const project = lastProject();
+      return project ? { apps: [...project.apps], branch: project.branch } : null;
+    },
+    null,
+    { equals: (left, right) => JSON.stringify(left) === JSON.stringify(right) },
+  );
+  const terminalProject = createMemo(() => {
+    const sid = activeSession()?.sid;
+    const bySlug = new Map(projects().map((project) => [project.slug, project]));
+    const slug = sid ? latestLinkedProject(sid, (other) => bySlug.has(other)) : null;
+    return slug ? bySlug.get(slug) : undefined;
+  });
   const showProject = (path: string): void => {
     projectTabs.openTab(path);
     if (layout().working === 'none') selectWorking(lastPane());
@@ -328,6 +353,12 @@ function App() {
   };
   // A project unmounts the pane, so it goes through the pane's guard too.
   const openProject = (path: string): void => leaveThen(() => showProject(path));
+  // The name in the terminal bar leaves once its project shows: the focus goes there.
+  const openTerminalProject = (path: string): void =>
+    leaveThen(() => {
+      showProject(path);
+      queueMicrotask(focusRightSide);
+    });
   // Search and New project close in the same update as the project opens, so that
   // the terminal they hid finds the focus already taken when it returns.
   const openProjectFromWindow = (path: string, afterwards?: () => void): void =>
@@ -899,6 +930,11 @@ function App() {
                   >
                     <ProjectsView
                       buckets={projectsTabGroups()}
+                      openProject={
+                        lastProject()
+                          ? { path: lastProject()!.path, onScreen: projectTabs.shown() !== null }
+                          : null
+                      }
                       onOpen={(p) => openProject(p.path)}
                       onToggleStep={handleToggleStep}
                       onDropProject={handleDropOnColumn}
@@ -960,7 +996,7 @@ function App() {
                             flashToast={flashToast}
                             project={project()}
                             shown={projectTabs.shown() === path}
-                            stepDrafts={projectTabs.stepDrafts}
+                            stepEdits={projectTabs.stepEdits}
                             covered={anyHeightModalOpen()}
                             allProjects={projects}
                             onOpenProject={(p) => openProject(p.path)}
@@ -1015,6 +1051,7 @@ function App() {
                     <section class="pane pane-working">
                       <ResourcesView
                         root={resources() ?? null}
+                        loaded={resourcesStore.loaded()}
                         actions={resourcesActions}
                         onOpenConceptionDir={() => {
                           void window.condash.openConceptionDirectory().catch((err) => {
@@ -1093,6 +1130,7 @@ function App() {
                           selectedTab={codeTab()}
                           onSelectTab={setCodeTab}
                           repos={repos}
+                          lastProject={codeProject()}
                           slots={openWithSlots() ?? {}}
                           liveRepos={liveRepos()}
                           liveSessionCwds={liveSessionCwds()}
@@ -1186,7 +1224,7 @@ function App() {
       {/* Always mounted at full window width, below the workspace row: closed,
           only its strip remains, so the strip's Terminal button stays reachable. */}
       <TerminalPane
-        open={layout().terminal}
+        open={terminalOpen()}
         masked={terminalAutoCollapsed()}
         onToggle={toggleTerminal}
         toggleDisabled={!handlesEnabled()}
@@ -1205,6 +1243,15 @@ function App() {
         // the app toast — the pane's own onError hop would otherwise drop
         // them, since nothing above the pane consumed it.
         onError={(message) => flashToast(message)}
+        linkedProject={
+          terminalProject()
+            ? {
+                title: terminalProject()!.title,
+                onScreen: projectTabs.shown() === terminalProject()!.path,
+              }
+            : null
+        }
+        onOpenLinkedProject={() => openTerminalProject(terminalProject()!.path)}
         registerHandle={(handle) => {
           terminalHandle = handle;
         }}

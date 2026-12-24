@@ -1121,12 +1121,10 @@ export function createTerminalController(props: TerminalPaneProps) {
   let bandWasMasked = false;
   createEffect(() => {
     const visible = props.open && props.bottomView === 'terminal';
-    // The repaint below is gated on an actual hidden→visible transition, NOT on
-    // this effect running: `props.open` is `layout().terminal`, and `layout` is a
-    // memo over a persisted object that `updateLayout` reallocates on every
-    // patch, so the effect re-runs on every layout mutation — a sidebar toggle, a
-    // splitter commit, a modal open. Repainting there would put a full SIGWINCH
-    // round-trip through a live agent TUI on unrelated UI events.
+    // The repaint below is gated on an actual hidden→visible transition, not on
+    // this effect running: a repaint is a full SIGWINCH round-trip through a live
+    // agent TUI. `props.open` must come by value (`terminalOpen` in main.tsx), or
+    // every layout change would re-run this effect and focus the terminal.
     const cameIntoView = visible && !bandWasVisible;
     bandWasVisible = visible;
     const dialogClosed = cameIntoView && bandWasMasked;

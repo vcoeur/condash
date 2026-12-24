@@ -18,6 +18,7 @@ import {
   type ProjectHeaderProps,
 } from './project-preview-parts/header';
 import { ProjectSteps } from './project-preview-parts/steps';
+import type { StepEditing } from './project-preview-parts/step-editing';
 import { parseReadmeSections, ReadmeSections } from './project-preview-parts/readme';
 import { listedFiles, stepProgress } from './project-preview-parts/data';
 
@@ -48,8 +49,8 @@ export interface ProjectPreviewProps extends Omit<
   onOpenProject: (project: Project) => void;
   /** A window is open over the project. */
   covered: boolean;
-  /** New steps being typed, by README path. */
-  stepDrafts: Map<string, string>;
+  /** The step fields of every project, by README path. */
+  stepEdits: Map<string, StepEditing>;
 }
 
 /**
@@ -295,7 +296,7 @@ export function ProjectPreview(props: ProjectPreviewProps) {
               </div>
               <ProjectSteps
                 project={project()}
-                drafts={props.stepDrafts}
+                edits={props.stepEdits}
                 onToggleStep={props.onToggleStep}
                 onEditStepText={props.onEditStepText}
                 onAddStep={props.onAddStep}

@@ -1,3 +1,4 @@
+import { appHandle, appRootHandle } from '@shared/app-color';
 import type { OpenWithSlotKey, RepoEntry, Worktree } from '@shared/types';
 
 export type RepoStatus = 'missing' | 'unknown' | 'clean' | 'dirty';
@@ -86,6 +87,39 @@ export function orderedRepos(repos: readonly RepoEntry[]): RepoEntry[] {
   return out;
 }
 
+/** What the Code pane needs of the last project. */
+export interface CodeProject {
+  apps: readonly string[];
+  branch: string | null;
+}
+
+/**
+ * Split the cards between the last project and the rest.
+ *
+ * @param ordered Cards in display order, submodules after their parent.
+ * @param apps The project's `apps`: directory names or handles, possibly with a
+ *   path inside the repository.
+ * @returns The project's repositories in the order of `apps`, each with its
+ *   submodules, and the other cards in their usual order.
+ */
+export function splitForProject(
+  ordered: readonly RepoEntry[],
+  apps: readonly string[],
+): { mine: RepoEntry[]; others: RepoEntry[] } {
+  const mine = new Set<RepoEntry>();
+  for (const app of apps) {
+    const handle = appRootHandle(app);
+    const named =
+      ordered.find((repo) => !repo.parent && appHandle(repo.name) === handle) ??
+      ordered.find((repo) => repo.handle === handle);
+    if (!named) continue;
+    mine.add(named);
+    if (named.parent) continue;
+    for (const repo of ordered) if (repo.parent === named.name) mine.add(repo);
+  }
+  return { mine: [...mine], others: ordered.filter((repo) => !mine.has(repo)) };
+}
+
 /** Synthesise the primary checkout as a Worktree-shaped row when the data
  * layer didn't return any worktrees (e.g. repo missing or git failed). The
  * branch is unknown so we leave it null. */
@@ -101,11 +135,15 @@ export function ensureWorktrees(repo: RepoEntry): Worktree[] {
   ];
 }
 
-/** Sort: primary checkout first, then worktrees alphabetically. */
-export function orderedWorktrees(repo: RepoEntry): Worktree[] {
+/** Sort: primary checkout first, then the project's branch, then the other
+ *  worktrees alphabetically. */
+export function orderedWorktrees(repo: RepoEntry, projectBranch: string | null = null): Worktree[] {
   const list = ensureWorktrees(repo).slice();
+  const isProjects = (worktree: Worktree): boolean =>
+    projectBranch !== null && worktree.branch === projectBranch;
   list.sort((a, b) => {
     if (a.primary !== b.primary) return a.primary ? -1 : 1;
+    if (isProjects(a) !== isProjects(b)) return isProjects(a) ? -1 : 1;
     return (a.branch ?? '').localeCompare(b.branch ?? '');
   });
   return list;
@@ -122,6 +160,8 @@ export function orderedWorktrees(repo: RepoEntry): Worktree[] {
  *   - `stickyAll` false + empty `selected` → only the primary row (the
  *     "None / only main" mode added in issue #169).
  *
+ * The branch of the last project is kept whatever the filter says.
+ *
  * Pure / order-preserving so the renderer can call it on a memo result
  * without re-sorting.
  */
@@ -129,12 +169,13 @@ export function filterWorktrees(
   worktrees: readonly Worktree[],
   selected: ReadonlySet<string>,
   stickyAll: boolean,
+  projectBranch: string | null = null,
 ): Worktree[] {
   if (stickyAll) return worktrees.slice();
   return worktrees.filter((wt) => {
     if (wt.primary) return true;
     if (wt.branch == null) return false;
-    return selected.has(wt.branch);
+    return wt.branch === projectBranch || selected.has(wt.branch);
   });
 }
 
