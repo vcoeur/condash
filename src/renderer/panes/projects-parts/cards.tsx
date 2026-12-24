@@ -66,6 +66,12 @@ export interface ParentInfo {
 const isKnownStatus = (status: string): boolean =>
   (KNOWN_STATUSES as readonly string[]).includes(status);
 
+/** The project of the right side: on screen there, or the last one behind a pane. */
+export interface OpenProject {
+  path: string;
+  onScreen: boolean;
+}
+
 /** Accessor-typed so cards re-derive their banner/chip when the list changes. */
 export const ParentInfoContext = createContext<Accessor<ParentInfo>>();
 
@@ -76,6 +82,7 @@ export function GroupBlock(props: {
   /** Override collapsed state — e.g. when a search filter is active and the
    * group has matches, force it open so results aren't hidden. */
   forceOpen?: boolean;
+  openProject: OpenProject | null;
   onOpen: (project: Project) => void;
   onDropProject: (path: string, newStatus: string) => void;
   onWorkOn: (project: Project) => void;
@@ -153,6 +160,7 @@ export function GroupBlock(props: {
             {(item) => (
               <Card
                 item={item}
+                openProject={props.openProject}
                 onOpen={props.onOpen}
                 onWorkOn={props.onWorkOn}
                 onToggleStar={props.onToggleStar}
@@ -171,6 +179,7 @@ export function GroupBlock(props: {
 
 export function Card(props: {
   item: Project;
+  openProject: OpenProject | null;
   onOpen: (project: Project) => void;
   onWorkOn: (project: Project) => void;
   /** Flip this card's star. The starred state is read from the star store, not
@@ -188,6 +197,9 @@ export function Card(props: {
   projectActions?: ActionTemplate[];
   onProjectAction?: (project: Project, action: ActionTemplate) => void;
 }) {
+  const isOpenProject = (): boolean => props.openProject?.path === props.item.path;
+  const isOnScreen = (): boolean => isOpenProject() && props.openProject!.onScreen;
+
   // Interactive children keep their own click behaviour — the whole-card
   // open must not swallow the work-on dropdown, PR badge, the subprojects
   // fold toggle, the linked-tabs fold toggle, or the clickable relation
@@ -517,8 +529,13 @@ export function Card(props: {
         // see .row.linked-active in the CSS).
         'linked-any': linkedTabs().length > 0,
         'linked-active': linkedToActive(),
+        // On screen in the right side, the card joins it; behind a pane, it
+        // keeps an outline.
+        'on-screen': isOnScreen(),
+        'behind-pane': isOpenProject() && !isOnScreen(),
       }}
       title={props.item.path}
+      aria-current={isOnScreen() ? 'true' : undefined}
       aria-label={`${props.item.title}, ${props.item.status}`}
       data-status-card={props.item.status}
       tabIndex={0}
@@ -823,6 +840,7 @@ export function Card(props: {
                 }}
               >
                 <Caret expanded={linksExpanded()} />
+                <TerminalIcon />
                 <span class="linked-tabs-toggle-label">Linked tabs</span>
                 <span class="linked-tabs-toggle-count">{linkedTabs().length}</span>
               </button>

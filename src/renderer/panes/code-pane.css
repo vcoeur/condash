@@ -46,6 +46,17 @@
   --card-gap: 12px;
 }
 
+.repos-group-title {
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.repos-grid + .repos-group-title {
+  margin-top: 18px;
+}
+
 .repos-section {
   display: flex;
   flex-direction: column;
@@ -583,6 +594,11 @@
 
 .branch-row[data-primary='true'] .branch-name {
   font-weight: 700;
+}
+
+/* Among the last project's repositories, only its own branch is bold. */
+.for-project .branch-row:not(.project-branch) .branch-name {
+  font-weight: 400;
 }
 
 /* Top-of-pane branch filter bar — sits above the repo grid in

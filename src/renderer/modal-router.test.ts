@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createModalRouter, type ModalRouterDeps } from './modal-router';
 import type { ModalState } from './modal-types';
 
-/** Minimal in-memory host: tracks the modal signal plus the pdf / preview
- *  side-channels the router writes to. */
+/** Minimal in-memory host: tracks the modal signal plus the pdf side-channel. */
 function makeHost() {
   let modal: ModalState = null;
   let pdfPath: string | null = null;
-  let previewPath: string | null = null;
   const deps: ModalRouterDeps = {
     modal: () => modal,
     setModal: (next) => {
@@ -16,15 +14,11 @@ function makeHost() {
     setPdfPath: (next) => {
       pdfPath = next;
     },
-    setPreviewPath: (next) => {
-      previewPath = next;
-    },
   };
   return {
     deps,
     modal: () => modal,
     pdfPath: () => pdfPath,
-    previewPath: () => previewPath,
   };
 }
 
@@ -81,17 +75,6 @@ describe('createModalRouter', () => {
     router.navigateInModal(state('/a.md', 'A'));
     router.handleModalBack();
     expect(host.modal()).toBeNull();
-  });
-
-  it('back on an empty stack restores a pending preview', () => {
-    const host = makeHost();
-    const router = createModalRouter(host.deps);
-    router.setPreviewBackPath('/project/readme');
-    router.navigateInModal(state('/a.md', 'A'));
-    router.handleModalBack();
-    expect(host.modal()).toBeNull();
-    expect(host.previewPath()).toBe('/project/readme');
-    expect(router.previewBackPath()).toBeNull();
   });
 
   it('close wipes the whole stack — a reopened modal has no history', () => {

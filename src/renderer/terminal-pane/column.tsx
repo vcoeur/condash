@@ -2,7 +2,8 @@ import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { Agent, TermDeath } from '@shared/types';
 import { isAbnormalDeath } from '@shared/term-death-shape';
-import { RefreshIcon, TerminalIcon } from '../icons';
+import { ProjectsIcon, RefreshIcon, TerminalIcon } from '../icons';
+import type { LinkedProject } from '../terminal-pane';
 import { createDropdownMenu } from '../dropdown-menu';
 import { SpawnDropdown } from './column-parts/spawn-dropdown';
 import { VoiceControls } from './column-parts/voice-controls';
@@ -119,6 +120,9 @@ export interface TerminalColumnProps {
   /** Surface a user-facing notice/error (wired to the app toast). Used by the
    *  voice controls for dictation results and mic/readback errors. */
   onNotice: (message: string) => void;
+  /** The project of the active tab, in the active column only. */
+  linkedProject: LinkedProject | null;
+  onOpenLinkedProject: () => void;
   /** Whether voice dictation + readback is enabled (`voice.enabled`, default
    *  off). Gates the voice controls entirely: when false they never mount, so
    *  a disable also unmounts them and the session's onCleanup releases the
@@ -412,6 +416,24 @@ export function TerminalColumn(props: TerminalColumnProps) {
             agents={props.agents}
             onSpawn={(id) => props.onSpawnShell(props.col, id)}
           />
+        </div>
+        {/* Always there, in both columns: the tabs wrap, so a room that comes and
+            goes with the name would change the height of the terminal. */}
+        <div class="terminal-linked-room">
+          <Show when={props.linkedProject}>
+            {(project) => (
+              <button
+                type="button"
+                class="terminal-linked-project"
+                classList={{ 'on-screen': project().onScreen }}
+                title={`Open ${project().title}, the project of this tab`}
+                onClick={() => props.onOpenLinkedProject()}
+              >
+                <ProjectsIcon />
+                <span>{project().title}</span>
+              </button>
+            )}
+          </Show>
         </div>
         <div class="terminal-header-actions">
           <button

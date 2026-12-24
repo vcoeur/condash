@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { simpleGit } from 'simple-git';
+import { getDirtyDetails } from './git-details';
 import { getDirtyCount, invalidateAll, invalidateForPath, STATUS_TTL_MS } from './git-status-cache';
 
 vi.mock('simple-git', () => ({ simpleGit: vi.fn() }));
@@ -33,6 +34,17 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('background git status', () => {
+  it.each([
+    ['getDirtyCount', getDirtyCount],
+    ['getDirtyDetails', getDirtyDetails],
+  ])('%s asks git not to take the index lock', async (_name, lookup) => {
+    rawMock.mockResolvedValue('');
+    await lookup('/lock-free');
+    expect(rawMock).toHaveBeenCalledWith(['--no-optional-locks', 'status', '--porcelain=v1']);
+  });
 });
 
 describe('getDirtyCount coalescing', () => {

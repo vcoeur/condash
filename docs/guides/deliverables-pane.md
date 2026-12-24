@@ -5,9 +5,9 @@ description: Every project's `## Deliverables`, aggregated across the whole conc
 
 # Deliverables
 
-> **Retired surface.** This page preserves the former aggregate pane's behavior for historical reference. It is not available in current navigation. Item-level `## Deliverables` still render in project previews and note modals.
+> **Retired surface.** This page preserves the former aggregate pane's behavior for historical reference. It is not available in current navigation. Item-level `## Deliverables` still render in the open project and note modals.
 
-The aggregate pane is retired; the `## Deliverables` section itself is unchanged. To open an item, use its project preview.
+The aggregate pane is retired; the `## Deliverables` section itself is unchanged. To open one, open its project.
 
 ## What it shows
 

@@ -36,6 +36,8 @@ export interface ResourcesViewActions {
 
 export function ResourcesView(props: {
   root: ResourceNode | null;
+  /** Whether `root` has been read: until then its absence says nothing. */
+  loaded: boolean;
   actions: ResourcesViewActions;
   /** Open the conception folder in the OS file manager. */
   onOpenConceptionDir?: () => void;
@@ -61,23 +63,25 @@ export function ResourcesView(props: {
       <Show
         when={props.root}
         fallback={
-          <div class="empty pane-empty">
-            <p>No resources directory yet.</p>
-            <p>
-              Drop any file under <code>resources/</code> at the conception root.
-            </p>
-            <div class="empty-actions">
-              <Show when={props.onOpenConceptionDir}>
-                <button
-                  type="button"
-                  class="empty-cta"
-                  onClick={() => props.onOpenConceptionDir?.()}
-                >
-                  Open in file manager
-                </button>
-              </Show>
+          <Show when={props.loaded} fallback={<div class="empty">Loading…</div>}>
+            <div class="empty pane-empty">
+              <p>No resources directory yet.</p>
+              <p>
+                Drop any file under <code>resources/</code> at the conception root.
+              </p>
+              <div class="empty-actions">
+                <Show when={props.onOpenConceptionDir}>
+                  <button
+                    type="button"
+                    class="empty-cta"
+                    onClick={() => props.onOpenConceptionDir?.()}
+                  >
+                    Open in file manager
+                  </button>
+                </Show>
+              </div>
             </div>
-          </div>
+          </Show>
         }
       >
         {(root) => (

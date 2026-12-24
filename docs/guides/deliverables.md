@@ -9,7 +9,7 @@ description: The `## Deliverables` section syntax, filename conventions, PDF gen
 
 **When to read this.** Your item produces a tangible output — a report, a design doc, an incident post-mortem — and you want it to show up on the card with a download link and an embedded viewer.
 
-Deliverables are a first-class concept: a `## Deliverables` section in a README lists one or more artifacts, and condash renders them on the project card / preview and opens each in a type-appropriate viewer. The former cross-project [Deliverables pane](deliverables-pane.md) is retired.
+Deliverables are a first-class concept: a `## Deliverables` section in a README lists one or more artifacts, and condash renders them on the project card and the open project, and opens each in a type-appropriate viewer. The former cross-project [Deliverables pane](deliverables-pane.md) is retired.
 
 A deliverable item can be **any local file** (PDF, Markdown, HTML, image, …), an **http(s) URL** (e.g. a deployed page), or a **`[[wikilink]]`** to another conception item. PDF-only was the pre-3.20 behaviour.
 
@@ -37,7 +37,7 @@ Per line, one of:
 - **Target** — a local file relative to the item's directory (any extension), an absolute `http(s)://` URL kept verbatim, or a `[[slug]]` wikilink to another conception item. `mailto:` and in-page `#anchor` links are ignored.
 - **Comment** (optional, after ` — `, `-`, or `:`) — a one-line note shown next to the label, for any item type.
 
-Multiple deliverables per item are fine; each renders as its own row in the Deliverables section of the item modal.
+Multiple deliverables per item are fine; each renders as its own row in the Deliverables section of the open item.
 
 ### How each item opens
 
@@ -67,10 +67,10 @@ Slug the filename to match the item: `<item-slug>.pdf` for the primary deliverab
 
 ## What the modal looks like
 
-![An item modal with a Deliverables section and a PDF entry](../assets/screenshots/item-document-with-pdf-light.png#only-light)
-![An item modal with a Deliverables section and a PDF entry](../assets/screenshots/item-document-with-pdf-dark.png#only-dark)
+![An open item with a Deliverables section and a PDF entry](../assets/screenshots/item-document-with-pdf-light.png#only-light)
+![An open item with a Deliverables section and a PDF entry](../assets/screenshots/item-document-with-pdf-dark.png#only-dark)
 
-- Open the item modal (click the card). Below the body, the **Deliverables** section lists every entry with its label, description, and resolved path.
+- Open the item (click its card). Below the body, the **Deliverables** section lists every entry with its label, description, and resolved path.
 - Click a row to open the PDF in an embedded viewer modal.
 - The viewer's header has an **↗ Open in OS default viewer** button (`shell.openPath`, so whichever app your OS associates with `.pdf`) and an **× Close** button.
 
@@ -118,4 +118,4 @@ Do **not** check multiple versioned PDFs into the deliverables directory (`…-v
 ## Next
 
 - [Search](search.md) — a `.pdf` is not an indexed extension, so neither its text nor its path is searchable. Keep the source Markdown in `notes/` if you want the content findable.
-- [Retired Deliverables pane](deliverables-pane.md) — historical description; per-item entries remain available in project previews.
+- [Retired Deliverables pane](deliverables-pane.md) — historical description; per-item entries remain available on each project.

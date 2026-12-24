@@ -120,7 +120,7 @@ The parser preserves source order. Drag-and-drop reorder rewrites the affected s
 
 ## Deliverables
 
-The outputs an item produces — reports, executables, deployed pages, links — surfaced on the project card and preview. Declared in a section literally named `## Deliverables`:
+The outputs an item produces — reports, executables, deployed pages, links — surfaced on the project card and the open project. Declared in a section literally named `## Deliverables`:
 
 ```markdown
 ## Deliverables
@@ -147,7 +147,7 @@ See [Deliverables and PDFs](../guides/deliverables.md) for how each item opens (
 
 ## Timeline
 
-An append-only human-facing log. The parser ([`src/main/parse.ts`](https://github.com/vcoeur/condash/blob/main/src/main/parse.ts)) reads the section to extract the `Closed.` date for done items and any structured `YYYY-MM-DD — text` entries; the dashboard surfaces the timeline in the project popover. Lines that don't match the date prefix are kept verbatim but ignored by the timeline view.
+An append-only human-facing log. The parser ([`src/main/parse.ts`](https://github.com/vcoeur/condash/blob/main/src/main/parse.ts)) reads the section to extract the `Closed.` date for done items and any structured `YYYY-MM-DD — text` entries; the dashboard surfaces the timeline on the open project. Lines that don't match the date prefix are kept verbatim but ignored by the timeline view.
 
 ```markdown
 ## Timeline
@@ -161,7 +161,7 @@ One line per event, dated, imperative, linkable. Useful when re-reading the item
 
 ## Notes and subdirectories
 
-Anything not in the README goes in `notes/<name>.md` (or any other subdirectory you create from the dashboard — `scripts/`, `drafts/`, whatever). The item preview's **Files** section renders the whole item directory as a collapsible tree: directories (empty ones included) toggle open/closed, files open in the in-app viewers, and every row has a hover affordance to open it with the OS. New files and folders can be created inline — at the item root or inside any directory. Hidden entries (leading `.`) and the top-level `README.md` are skipped. Top-level directories start expanded, except `local/` — the gitignored scratch dir by conception convention — which renders dimmed with a "gitignored" badge, sorts last, and starts collapsed.
+Anything not in the README goes in `notes/<name>.md` (or any other subdirectory you create from the dashboard — `scripts/`, `drafts/`, whatever). The open item's **Files** section renders the whole item directory as a collapsible tree: directories (empty ones included) toggle open/closed, files open in the in-app viewers, and every row has a hover affordance to open it with the OS. New files and folders can be created inline — at the item root or inside any directory. Hidden entries (leading `.`) and the top-level `README.md` are skipped. Top-level directories start expanded, except `local/` — the gitignored scratch dir by conception convention — which renders dimmed with a "gitignored" badge, sorts last, and starts collapsed.
 
 The dashboard **creates** — `createProjectNote` for the next `notes/NN-<slug>.md`, `createProjectFile` and `createProjectDir` for the inline file-tree buttons — and **overwrites** an open note through `writeNote`. It does **not** rename, move, or upload into an item directory: there is no rename verb, and `treeImportFile` targets the Knowledge and Resources trees only. Use your shell for the rest. See [mutations](mutations.md) for the exact surface, and [Linking items with wikilinks](../guides/wikilinks.md) for the in-note link syntax.
 

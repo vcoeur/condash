@@ -12,7 +12,7 @@ import { readHeader } from '../header-io';
 import { exec } from '../exec';
 import { isSectionMarker, walkRepos, type ConfigShape } from '../config-walk';
 import { getEffectiveConceptionConfig } from '../effective-config';
-import { appHandle } from '../../shared/app-color';
+import { appHandle, appRootHandle } from '../../shared/app-color';
 
 export interface ConfigWithPaths extends ConfigShape {
   worktrees_path?: string;
@@ -138,7 +138,7 @@ export function rootRepoFromApp(app: string): string {
   // table column) and is not part of the canonical repo name in
   // condash.json. The worktree is always at the top-level repo, so strip
   // both the `#` and the inner path.
-  return appHandle(app.replace(/^#/, '').split('/')[0]);
+  return appRootHandle(app);
 }
 
 /**

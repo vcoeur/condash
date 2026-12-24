@@ -11,7 +11,7 @@ description: The header fields condash reads from each item's README.md — type
 
 Every item lives at `projects/YYYY-MM/YYYY-MM-DD-slug/README.md`. The file opens with a **header** (item metadata) followed by an H1 title and the body content.
 
-The project preview's **Copy link** action copies its directory URL on GitHub or GitLab when the conception checkout has a supported public `origin` (HTTPS or SSH) and an attached current branch. It uses that conception branch, not the item's `branch` field. Missing/unsupported origins and detached HEAD hide the action. Newly created or unpushed items may return 404 until pushed; copying performs no network lookup.
+An open project's **More → Copy link** action copies its directory URL on GitHub or GitLab when the conception checkout has a supported public `origin` (HTTPS or SSH) and an attached current branch. It uses that conception branch, not the item's `branch` field. Missing/unsupported origins and detached HEAD hide the action. Newly created or unpushed items may return 404 until pushed; copying performs no network lookup.
 
 A tag sharing the current branch's name does not change the branch name used in the copied link.
 
@@ -84,7 +84,7 @@ Both shapes feed the same parser output ([`src/main/parse.ts`](https://github.co
 - `date`, `kind`, `status` (aka `priority`), `apps`, `branch`, `base`, `parent`, `extra` (severity, environment, …) — typed fields.
 - `summary` — the complete, unbounded content of the first `##` section only. Wrapped
   source lines within a paragraph become spaces; one or more blank lines between
-  paragraphs become a single blank line, which the project preview preserves.
+  paragraphs become a single blank line, which the open project preserves.
 - `sections` — every `## <heading>` with checkboxes under it (see [conception convention](conception-convention.md)).
 - `deliverables` — every `## Deliverables` link to a `.pdf` (see [conception convention](conception-convention.md)).
 
@@ -109,7 +109,7 @@ base: main
 ## Goal
 
 Complete intent for the project. The Goal may contain multiple paragraphs; all of
-them appear in the project preview with paragraph separation preserved.
+them appear on the open project with paragraph separation preserved.
 
 ## Scope
 …
@@ -140,7 +140,7 @@ severity_impact: Login returns 500 under concurrent load
 
 ## Description
 
-The complete first H2 section is the summary shown in the project preview. It may
+The complete first H2 section is the summary shown on the open project. It may
 contain multiple paragraphs; the next H2 heading ends it.
 
 ## Timeline
