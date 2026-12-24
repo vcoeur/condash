@@ -1,28 +1,24 @@
-/* One panel holds the line and whatever is under it, a pane or a project. */
+/* The line, and under it a pane or a project. */
 .right-side {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
 }
 
 .right-side > .pane {
   flex: 1;
-  border: none;
-  border-radius: 0;
 }
 
+/* Same height and same line as .projects-toolbar, beside it. */
 .right-side-line {
   display: flex;
   align-items: stretch;
   flex: none;
   height: 40px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 10px 1px;
+  border-bottom: 1px solid var(--border-strong);
 }
 
 /* A title or a button, with the same box: the tabs beside it must not move
