@@ -7,7 +7,7 @@
  *      `SKILL.md` (+ optional task `.md` files and an optional
  *      `SKILL.<harness>.md` overlay), copied verbatim with refuse-on-edit.
  *      A file that a skill no longer ships is deleted unless the user changed it,
- *      or changed another file of that skill, which may still link to it.
+ *      or a file still shipped was refused, since it may link to the old one.
  *      condash no longer compiles them to per-harness dirs; the harness
  *      launcher renders them per agent at run time.
  *   2. **Maintain the `AGENTS.md` marker region** — regenerate the head (line 1
