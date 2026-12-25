@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
+import { viteNoteExportAssets } from './scripts/shared/note-export-assets.mjs';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  plugins: [solid()],
+  plugins: [solid(), viteNoteExportAssets()],
   root: resolve(__dirname, 'src/renderer'),
   base: './',
   server: {

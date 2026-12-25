@@ -404,6 +404,7 @@ a few shared classes and inline SVG.
 | Verb | Behaviour |
 |------|-----------|
 | `check <path>...` | Check one or more `.note.html` files. A path is absolute, or relative to the current directory or the conception root. Errors exit 3 (validation), with line numbers; warnings alone exit 0. A path without a regular file, or a file that cannot be read, exits 4, and the other files are still reported |
+| `export <note> --output <file>` | Write a note as [one HTML file that works offline](../guides/plan-documents.md#export-a-note-as-one-html-file). The note path is read as in `check`; the output path is relative to the current directory. An existing file there is replaced in one step, never changed in place, so a file linked to it keeps its content. A `.note.html` file, a symbolic link to one, and a directory exit 2; a folder that does not exist exits 4. An export that would exceed 30 MB, because its images are too heavy, exits 3 and writes nothing. A note with errors is not exported, and exits 3 as in `check` |
 | `classes` | Print the reference of shared classes, allowed elements and allowed CSS, as Markdown |
 
 `check` reports as errors:
@@ -426,6 +427,11 @@ file, an image outside the conception, and a file stored in Git LFS.
 
 With `--json`, the data is `{ "notes": [{ path, title, kind, errors, warnings }] }`.
 On errors the same `notes` array is under `error` in the failure envelope.
+
+`export` reports the warnings of `check`, one for each Mermaid diagram, which it
+leaves as text (the app draws them), and one for each image it could not embed.
+With `--json`, the data is `{ path, title, kind, warnings, output, bytes }`. On
+errors the envelope is the one of `check`.
 
 ### `config`
 

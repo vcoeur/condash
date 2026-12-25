@@ -1,3 +1,4 @@
+import type { AnswerText } from '@shared/html-note/answer-text';
 import type { NoteAnswer, NoteQuestion } from '@shared/html-note/questions';
 import type { SavedAnswers } from './open-note';
 
@@ -23,6 +24,17 @@ export interface AnswerState {
   drafts: Record<string, NoteAnswer>;
   lost: readonly LostAnswer[];
 }
+
+/** An answer that a reader of an exported note sent back. */
+export interface PastedAnswer {
+  /** With the answer that the file holds. */
+  question: NoteQuestion;
+  answer: NoteAnswer;
+  /** An unsaved answer on screen that it replaces. */
+  unsaved: NoteAnswer | null;
+}
+
+export type PasteReview = { ok: true; pasted: PastedAnswer[] } | { ok: false; problem: string };
 
 export const noAnswers: AnswerState = { saved: null, drafts: {}, lost: [] };
 
@@ -58,6 +70,65 @@ export function reloadAnswers(state: AnswerState, saved: SavedAnswers): AnswerSt
   return { saved, drafts: Object.fromEntries(drafts), lost };
 }
 
+/**
+ * Compare pasted answers with the note as it is on disk.
+ *
+ * @returns every pasted answer next to what it replaces, or why none is accepted
+ */
+export function reviewPaste(
+  state: AnswerState,
+  note: { file: string; title: string | null; saved: SavedAnswers },
+  content: AnswerText,
+): PasteReview {
+  if (content.file !== note.file) {
+    return refused(`These answers are for the file "${content.file}", not for "${note.file}".`);
+  }
+  const title = note.title ?? note.file;
+  if (withSingleSpaces(content.title) !== withSingleSpaces(title)) {
+    return refused(
+      `These answers are for a note titled "${content.title}". This one is titled "${title}".`,
+    );
+  }
+  const questions = new Map(note.saved.questions.map((question) => [question.name, question]));
+  const unsaved = new Map(Object.entries(unsavedAnswers(movedTo(state, note.saved))));
+  const pasted: PastedAnswer[] = [];
+  for (const [name, answer] of Object.entries(content.answers)) {
+    const question = questions.get(name);
+    if (!question) return refused(`The note has no question "${name}" that can be answered.`);
+    const isTooLong = Array.isArray(answer) && answer.length > question.options.length;
+    const { kept, missing } = isTooLong
+      ? { kept: null, missing: answer }
+      : fitAnswer(answer, question);
+    if (kept === null || missing !== null) {
+      const values = typeof missing === 'string' ? missing : missing?.join(', ');
+      return refused(`The question "${question.legend || name}" does not take "${values}".`);
+    }
+    const draft = unsaved.get(name) ?? null;
+    pasted.push({ question, answer: kept, unsaved: isSameAnswer(draft, kept) ? null : draft });
+  }
+  if (pasted.length === 0) return refused('The text holds no answer.');
+  return { ok: true, pasted };
+}
+
+/**
+ * Pasted answers were saved. The other unsaved answers stay unsaved.
+ *
+ * @param read what the file held when the pasted answers were compared with it
+ * @param saved what it holds now
+ */
+export function finishPaste(
+  state: AnswerState,
+  read: SavedAnswers,
+  pasted: readonly PastedAnswer[],
+  saved: SavedAnswers,
+): AnswerState {
+  const answered = pasted.reduce(
+    (current, { question, answer }) => editAnswer(current, question.name, answer),
+    movedTo(state, read),
+  );
+  return finishSave(answered, saved);
+}
+
 export function dismissLostAnswers(state: AnswerState): AnswerState {
   return { ...state, lost: [] };
 }
@@ -66,15 +137,32 @@ export function dismissLostAnswers(state: AnswerState): AnswerState {
 export function unsavedAnswers({ saved, drafts }: AnswerState): Record<string, NoteAnswer> {
   const savedByName = new Map(saved?.questions.map(({ name, answer }) => [name, answer]));
   return Object.fromEntries(
-    Object.entries(drafts).filter(
-      ([name, draft]) => JSON.stringify(draft) !== JSON.stringify(savedByName.get(name)),
-    ),
+    Object.entries(drafts).filter(([name, draft]) => !isSameAnswer(draft, savedByName.get(name))),
   );
 }
 
 /** Whether closing the note would lose an answer. */
 export function isAnythingUnsaved(state: AnswerState): boolean {
   return state.lost.length > 0 || Object.keys(unsavedAnswers(state)).length > 0;
+}
+
+export function isSameAnswer(
+  first: NoteAnswer | null | undefined,
+  second: NoteAnswer | null | undefined,
+): boolean {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
+
+function movedTo(state: AnswerState, saved: SavedAnswers): AnswerState {
+  return state.saved?.source === saved.source ? state : reloadAnswers(state, saved);
+}
+
+function refused(problem: string): PasteReview {
+  return { ok: false, problem };
+}
+
+function withSingleSpaces(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /** Split an answer into what the question takes and what has no place in it. */
@@ -84,7 +172,8 @@ function fitAnswer(
 ): { kept: NoteAnswer | null; missing: NoteAnswer | null } {
   const isText = typeof answer === 'string';
   if (!question || isText !== (question.mode === 'text')) return { kept: null, missing: answer };
-  if (isText) return { kept: answer, missing: null };
+  // A file holds one kind of line break, whatever the text was typed on.
+  if (isText) return { kept: answer.replace(/\r\n?/g, '\n'), missing: null };
   const options = question.options.map(({ value }) => value);
   // In the order of the question, as the file is read back after a save.
   const found = options.filter((value) => answer.includes(value));

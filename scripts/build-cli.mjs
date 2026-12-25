@@ -23,6 +23,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { SHARED_EXTERNALS } from './shared/externals.mjs';
+import { esbuildNoteExportAssets } from './shared/note-export-assets.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -69,6 +70,7 @@ await build({
   entryPoints: [resolve(root, 'src/cli/index.ts')],
   outfile,
   external: EXTERNAL,
+  plugins: [esbuildNoteExportAssets()],
   sourcemap: devMode ? 'inline' : false,
   minify: !devMode,
   banner: {

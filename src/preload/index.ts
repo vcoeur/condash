@@ -99,6 +99,9 @@ const api: CondashApi = {
     ipcRenderer.invoke('writeNote', path, expectedContent, newContent),
   readHelpDoc: (name) => ipcRenderer.invoke('readHelpDoc', name),
   exportNotePdf: (path, html) => ipcRenderer.invoke('exportNotePdf', path, html),
+  exportNoteHtml: (path, html, missingImages) =>
+    ipcRenderer.invoke('exportNoteHtml', path, html, missingImages),
+  readNoteImage: (path, room) => ipcRenderer.invoke('readNoteImage', path, room),
   saveSvg: (defaultPath, svg) => ipcRenderer.invoke('saveSvg', defaultPath, svg),
   onTreeEvents: (callback) => {
     const handler = (_: unknown, events: TreeEvent[]): void => callback(events);

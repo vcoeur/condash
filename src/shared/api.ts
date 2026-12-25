@@ -1,3 +1,4 @@
+import type { NoteImage } from './html-note/export/limits';
 import type { TaskDef, TaskListItem } from './tasks';
 import type {
   Agent,
@@ -610,6 +611,15 @@ export interface CondashApi {
    *  hidden window via `printToPDF`, and writes the result. Resolves to the
    *  saved file's path, or `null` when the user cancels the dialog. */
   exportNotePdf(path: string, html: string): Promise<string | null>;
+  /** Save an HTML note as one file that needs no other. `html` is the document
+   *  the renderer built; `path` only seeds the save dialog. After the save, a
+   *  message lists `missingImages`, the paths of images the file has not got.
+   *  Resolves to the saved path, or `null` when the dialog is cancelled. */
+  exportNoteHtml(path: string, html: string, missingImages: string[]): Promise<string | null>;
+  /** An image of a note as a `data:` address, to put in an export, or why there
+   *  is none: no such image inside the conception, or an address of more than
+   *  `room` characters. The size is checked before the file is read. */
+  readNoteImage(path: string, room: number): Promise<NoteImage>;
   /** Save an svg block's diagram as a standalone `.svg` file. `defaultPath`
    *  only seeds the save dialog (`<note-stem>-<block-id>.svg` beside the
    *  note) — never read or written itself; the write target is whatever the
