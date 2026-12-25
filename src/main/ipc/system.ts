@@ -18,7 +18,11 @@ import { setWatchedConception } from '../watcher';
 import { setMentionConception, syncPerfLogging } from '../terminals';
 import { disposeRepoWatchers } from '../repo-watchers';
 import { readHelpDoc } from '../help';
-import { requireMainWindowSender, requireNonEmptyString } from './utils';
+import { atomicWrite } from '../atomic-write';
+import { findExportTargetProblem } from '../note-export-target';
+import { readNoteImage } from '../note-image';
+import { ExportTooHeavyError, MAX_EXPORT_CHARACTERS } from '../../shared/html-note/export/limits';
+import { requireMainWindowSender, requireNonEmptyString, requireStringArray } from './utils';
 
 /** Backstop cap on renderer-built payloads handed to `exportNotePdf` / `saveSvg`. */
 const MAX_EXPORT_HTML_CHARS = 8 * 1024 * 1024;
@@ -146,6 +150,45 @@ export function registerSystemIpc(opts: {
     const pdf = await htmlToPdf(html);
     await fs.writeFile(result.filePath, pdf);
     return toPosix(result.filePath);
+  });
+
+  ipcMain.handle(
+    'exportNoteHtml',
+    async (event, path: string, html: string, missingImages: string[]) => {
+      requireMainWindowSender(event);
+      requireNonEmptyString('exportNoteHtml', path);
+      requireNonEmptyString('exportNoteHtml', html);
+      requireStringArray('exportNoteHtml', missingImages);
+      if (html.length > MAX_EXPORT_CHARACTERS) throw new ExportTooHeavyError();
+      // Same trust boundary as `exportNotePdf`: `path` only seeds the dialog.
+      const result = await dialog.showSaveDialog({
+        title: 'Export as HTML',
+        defaultPath: path.replace(/\.note\.html$/i, '') + '.html',
+        filters: [{ name: 'HTML', extensions: ['html'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
+      const problem = await findExportTargetProblem(result.filePath);
+      if (problem) throw new Error(problem.message);
+      // Not in place: the target may be a hard link to a note.
+      await atomicWrite(result.filePath, html);
+      if (missingImages.length > 0) {
+        await dialog.showMessageBox({
+          type: 'warning',
+          message: 'The file was exported without some images',
+          detail: `Not found in the conception, or not an image that a browser shows:\n${missingImages.join('\n')}`,
+        });
+      }
+      return toPosix(result.filePath);
+    },
+  );
+
+  ipcMain.handle('readNoteImage', async (event, path: string, room: number) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('readNoteImage', path);
+    if (!Number.isFinite(room)) throw new Error('readNoteImage: expected a number');
+    const { lastConceptionPath: conceptionPath } = await readSettings();
+    if (!conceptionPath) return { problem: 'missing' };
+    return readNoteImage(path, conceptionPath, Math.min(room, MAX_EXPORT_CHARACTERS));
   });
 
   ipcMain.handle('saveSvg', async (event, defaultPath: string, svg: string) => {

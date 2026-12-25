@@ -12,21 +12,29 @@ import {
   untrack,
 } from 'solid-js';
 import { categorise } from '@shared/file-category';
+import { parseAnswerText } from '@shared/html-note/answer-text';
+import type { NoteAnswer } from '@shared/html-note/questions';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
 import type { HtmlNoteGuard } from './hooks/use-modals';
 import {
   dismissLostAnswers,
   editAnswer,
+  finishPaste,
   finishSave,
   isAnythingUnsaved,
   noAnswers,
   reloadAnswers,
+  reviewPaste,
   unsavedAnswers,
   type AnswerState,
+  type PastedAnswer,
 } from './html-note-modal-parts/answers';
+import { AnswersPasteDialog, type CheckedPaste } from './html-note-modal-parts/answers-paste';
 import { copyDiagram, diagramAt, drawDiagrams } from './html-note-modal-parts/diagrams';
 import { DiagramLightbox, type LightboxDiagram } from './html-note-modal-parts/diagram-lightbox';
+import { IconExportHtml, IconPasteAnswers } from './html-note-modal-parts/icons';
+import type { OpenedNote, SavedAnswers } from './html-note-modal-parts/open-note';
 import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-parts/questions';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
@@ -37,6 +45,11 @@ import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
 
 const DONE_MARK_MS = 1500;
+
+interface LoadedNote {
+  note: OpenedNote;
+  saved: SavedAnswers;
+}
 
 /** Something that takes the note away, held until the reader has decided about
  *  the unsaved answers. Each request is an object of its own, to tell it from a
@@ -77,9 +90,10 @@ export function HtmlNoteModal(props: {
   /** The file changed since it was read, so its answers cannot be saved. */
   const [isOutdated, setOutdated] = createSignal(false);
   const [lightbox, setLightbox] = createSignal<LightboxDiagram | null>(null);
+  const [isPasting, setPasting] = createSignal(false);
   const [pendingLeave, setPendingLeave] = createSignal<LeaveRequest | null>(null);
 
-  const load = async (path: string) => {
+  const load = async (path: string): Promise<LoadedNote> => {
     const source = await window.condash.readNote(path);
     const { openNote, readAnswers } = await import('./html-note-modal-parts/open-note');
     return { note: await openNote(path, source), saved: readAnswers(source) };
@@ -104,6 +118,7 @@ export function HtmlNoteModal(props: {
         setError(null);
         setOutdated(false);
         setLightbox(null);
+        setPasting(false);
       },
       { defer: true },
     ),
@@ -144,6 +159,18 @@ export function HtmlNoteModal(props: {
   };
   onCleanup(() => clearTimeout(doneTimer));
 
+  /** Rejects when the file no longer holds `source`, or cannot take the answers. */
+  const writeToNote = async (
+    path: string,
+    source: string,
+    changed: Record<string, NoteAnswer>,
+  ): Promise<SavedAnswers> => {
+    const { readAnswers, writeAnswers } = await import('./html-note-modal-parts/open-note');
+    const updated = writeAnswers(source, changed);
+    await window.condash.writeNote(path, source, updated);
+    return readAnswers(updated);
+  };
+
   /** Resolves to false when the answers did not reach the file. */
   const save = async (): Promise<boolean> => {
     const { saved } = answers();
@@ -152,12 +179,10 @@ export function HtmlNoteModal(props: {
     setBusy(true);
     setError(null);
     try {
-      const { readAnswers, writeAnswers } = await import('./html-note-modal-parts/open-note');
-      const updated = writeAnswers(saved.source, unsavedAnswers(answers()));
-      await window.condash.writeNote(path, saved.source, updated);
+      const written = await writeToNote(path, saved.source, unsavedAnswers(answers()));
       if (path !== props.path) return false;
       // The page on screen already shows the answers, so it is not loaded again.
-      setAnswers(finishSave(answers(), readAnswers(updated)));
+      setAnswers(finishSave(answers(), written));
       showDone('Saved');
       return true;
     } catch (cause) {
@@ -196,21 +221,94 @@ export function HtmlNoteModal(props: {
     }
   };
 
-  const exportPdf = async (): Promise<void> => {
+  /** Compare a pasted text with the note as it is on disk now. Changes nothing. */
+  const checkPastedText = async (text: string): Promise<CheckedPaste> => {
+    const path = props.path;
+    try {
+      const parsed = parseAnswerText(text);
+      if (!parsed.ok) return parsed;
+      const source = await window.condash.readNote(path);
+      const shown = note();
+      const { saved } = answers();
+      const onDisk = shown && saved?.source === source ? { note: shown, saved } : await load(path);
+      const review = reviewPaste(
+        answers(),
+        { file: fileNameOf(path), title: onDisk.note.title, saved: onDisk.saved },
+        parsed.content,
+      );
+      if (!review.ok) return review;
+      // Whatever would make the save fail shows now, before the reader confirms.
+      const { writeAnswers } = await import('./html-note-modal-parts/open-note');
+      writeAnswers(onDisk.saved.source, answersByName(review.pasted));
+      return { ...review, save: () => savePasted(path, onDisk, review.pasted) };
+    } catch (cause) {
+      return { ok: false, problem: `These answers cannot be saved: ${messageOf(cause)}` };
+    }
+  };
+
+  /** Resolves to what went wrong, or to null. */
+  const savePasted = async (
+    path: string,
+    onDisk: LoadedNote,
+    pasted: PastedAnswer[],
+  ): Promise<string | null> => {
+    setBusy(true);
+    try {
+      const written = await writeToNote(path, onDisk.saved.source, answersByName(pasted));
+      if (path !== props.path) return null;
+      batch(() => {
+        setAnswers(finishPaste(answers(), onDisk.saved, pasted, written));
+        if (onDisk.note === note()) {
+          for (const { question, answer } of pasted) {
+            showAnswer(onDisk.note.page, question.name, answer);
+          }
+        } else {
+          setLoaded(onDisk);
+        }
+        setOutdated(false);
+        setError(null);
+        setPasting(false);
+      });
+      closeMootQuestion();
+      showDone('Saved');
+      return null;
+    } catch (cause) {
+      const message = messageOf(cause);
+      return message.includes(WRITE_DRIFT_MARKER)
+        ? 'The note changed on disk in the meantime, so nothing was saved. Check the answers again.'
+        : `Could not save the answers: ${message}`;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportAs = async (
+    format: 'PDF' | 'HTML',
+    write: (opened: OpenedNote) => Promise<boolean>,
+  ): Promise<void> => {
     const opened = note();
     if (!opened || busy()) return;
     setBusy(true);
     setError(null);
     try {
-      const { buildNotePrintDocument } = await import('./html-note-modal-parts/export-pdf');
-      const html = await buildNotePrintDocument(opened, title());
-      if (await window.condash.exportNotePdf(opened.path, html)) showDone('PDF exported');
+      if (await write(opened)) showDone(`${format} exported`);
     } catch (cause) {
-      setError(`Could not export the PDF: ${messageOf(cause)}`);
+      setError(`Could not export the ${format}: ${messageOf(cause)}`);
     } finally {
       setBusy(false);
     }
   };
+  const exportPdf = (): Promise<void> =>
+    exportAs('PDF', async (opened) => {
+      const { buildNotePrintDocument } = await import('./html-note-modal-parts/export-pdf');
+      const html = await buildNotePrintDocument(opened, title());
+      return (await window.condash.exportNotePdf(opened.path, html)) !== null;
+    });
+  const exportHtml = (): Promise<void> =>
+    exportAs('HTML', async (opened) => {
+      const { exportNoteHtml } = await import('./html-note-modal-parts/export-html');
+      return exportNoteHtml(opened, title());
+    });
 
   /** Do something that takes this note away, after asking about unsaved answers. */
   const leaveThen = (leave: () => void): void => {
@@ -218,6 +316,8 @@ export function HtmlNoteModal(props: {
       leave();
       return;
     }
+    // While pasted answers are being saved, their dialog closes by itself.
+    if (!busy()) setPasting(false);
     setPendingLeave({ leave });
     props.onAsk();
   };
@@ -231,7 +331,7 @@ export function HtmlNoteModal(props: {
   /** Save, then leave if that was the request and nothing is unsaved. */
   const saveFor = async (request: LeaveRequest | null): Promise<void> => {
     if (request && busy()) {
-      setError('A PDF export or a save is still running. Press Save again when it is done.');
+      setError('An export or a save is still running. Press Save again when it is done.');
       return;
     }
     const isSaved = await save();
@@ -371,7 +471,7 @@ export function HtmlNoteModal(props: {
       .filter(Boolean)
       .join(' ');
   };
-  const title = (): string => note()?.title || (props.path.split('/').pop() ?? props.path);
+  const title = (): string => note()?.title || fileNameOf(props.path);
   const kind = (): string => note()?.kind || 'note';
   const issues = () => note()?.issues ?? [];
   const errorCount = (): number => issues().filter(({ severity }) => severity === 'error').length;
@@ -440,6 +540,16 @@ export function HtmlNoteModal(props: {
             >
               <IconSave />
             </Button>
+            <Button
+              variant="default"
+              class="btn--modal-head"
+              onClick={() => setPasting(true)}
+              disabled={busy()}
+              title="Paste answers"
+              aria-label="Paste answers"
+            >
+              <IconPasteAnswers />
+            </Button>
           </Show>
           <Show when={mode() === 'rendered' && note()}>
             <Button
@@ -451,6 +561,16 @@ export function HtmlNoteModal(props: {
               aria-label="Export as PDF"
             >
               <IconPdf />
+            </Button>
+            <Button
+              variant="default"
+              class="btn--modal-head"
+              onClick={() => void exportHtml()}
+              disabled={busy()}
+              title="Export as HTML"
+              aria-label="Export as HTML"
+            >
+              <IconExportHtml />
             </Button>
           </Show>
           <Button
@@ -548,8 +668,19 @@ export function HtmlNoteModal(props: {
       <Show when={lightbox()}>
         {(diagram) => <DiagramLightbox diagram={diagram()} onClose={closeLightbox} />}
       </Show>
+      <Show when={isPasting()}>
+        <AnswersPasteDialog onCheck={checkPastedText} onClose={() => setPasting(false)} />
+      </Show>
     </Modal>
   );
+}
+
+function answersByName(pasted: readonly PastedAnswer[]): Record<string, NoteAnswer> {
+  return Object.fromEntries(pasted.map(({ question, answer }) => [question.name, answer]));
+}
+
+function fileNameOf(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
 }
 
 function messageOf(cause: unknown): string {

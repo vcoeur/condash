@@ -7,10 +7,11 @@
     "src/**/*.test.ts",
     "tests/**/*.spec.ts",
     "scripts/*.mjs",
+    "src/renderer/html-note-export/page-script.ts",
     "build/*.cjs"
   ],
   "project": ["src/**/*.{ts,tsx}"],
-  "ignore": ["src/renderer/*.d.ts"],
+  "ignore": ["src/renderer/*.d.ts", "src/shared/html-note/export/assets.d.ts"],
   "ignoreDependencies": ["electron-updater"],
   "ignoreExportsUsedInFile": true,
   "vite": {

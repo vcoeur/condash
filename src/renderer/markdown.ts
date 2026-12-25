@@ -367,14 +367,18 @@ export async function renderMarkdownForExport(
  * Render every unprocessed `pre.mermaid` under `container` with the light
  * theme, for a document that is about to be printed. Shared by the markdown
  * note export (fresh render) and the visual-note export (a clone of the live
- * document whose mermaid blocks were reset to their source). The shared
- * singleton is re-initialised back to the live app theme afterwards.
+ * document whose mermaid blocks were reset to their source). An exported HTML
+ * note asks for a dark drawing too. The shared singleton is re-initialised back
+ * to the live app theme afterwards.
  */
-export async function renderMermaidForExportIn(container: HTMLElement): Promise<void> {
+export async function renderMermaidForExportIn(
+  container: HTMLElement,
+  theme: 'default' | 'dark' = 'default',
+): Promise<void> {
   resetMermaidBlocksIn(container);
   if (!container.querySelector('pre.mermaid')) return;
   const mermaid = await getMermaid();
-  await configureMermaid(mermaid, 'default');
+  await configureMermaid(mermaid, theme);
   try {
     // Straight into the block: a shadow root would not be in the printed markup.
     await renderMermaidBlocks(container, mermaid, true);

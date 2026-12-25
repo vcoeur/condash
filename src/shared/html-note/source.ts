@@ -1,11 +1,19 @@
 /** Reading a note's source with parse5, keeping the position of every tag. */
-import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from 'parse5';
+import {
+  defaultTreeAdapter,
+  html as htmlNames,
+  parse,
+  parseFragment,
+  serialize,
+  type DefaultTreeAdapterTypes,
+} from 'parse5';
 import { MAX_ELEMENTS } from './policy';
 
 export type NoteDocument = DefaultTreeAdapterTypes.Document;
 export type NoteElement = DefaultTreeAdapterTypes.Element;
 export type NoteComment = DefaultTreeAdapterTypes.CommentNode;
 type NoteNode = DefaultTreeAdapterTypes.Node;
+export type NoteChild = DefaultTreeAdapterTypes.ChildNode;
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -131,6 +139,63 @@ export function textContent(root: NoteNode): string {
     if (node.nodeName === '#text' && 'value' in node) text += node.value;
   });
   return text;
+}
+
+/** A new HTML element, in no document yet. */
+export function createHtmlElement(
+  tagName: string,
+  attributes: Readonly<Record<string, string>>,
+  children: readonly NoteChild[],
+): NoteElement {
+  const attrs = Object.entries(attributes).map(([name, value]) => ({ name, value }));
+  const element = defaultTreeAdapter.createElement(tagName, htmlNames.NS.HTML, attrs);
+  setChildren(element, children);
+  return element;
+}
+
+export function createText(value: string): NoteChild {
+  const text: DefaultTreeAdapterTypes.TextNode = { nodeName: '#text', value, parentNode: null };
+  return text;
+}
+
+/** Read a piece of markup made by condash itself. */
+export function parseMarkup(markup: string): NoteChild[] {
+  return parseFragment(markup).childNodes;
+}
+
+/** Put `children`, which must be in no other element, in place of what `element` holds. */
+export function setChildren(element: NoteElement, children: readonly NoteChild[]): void {
+  element.childNodes = [...children];
+  for (const child of children) child.parentNode = element;
+}
+
+/** Take a node out of the tree, and put another one in its place if there is one. */
+export function replaceNode(node: NoteChild, replacement: NoteChild | null): void {
+  if (node.parentNode && replacement) {
+    defaultTreeAdapter.insertBefore(node.parentNode, replacement, node);
+  }
+  defaultTreeAdapter.detachNode(node);
+}
+
+/**
+ * HTML ignores one line break right after these tags. parse5 writes none for a
+ * text that starts with one, which would lose it.
+ */
+const lineBreakKeeper: typeof defaultTreeAdapter = {
+  ...defaultTreeAdapter,
+  getTextNodeContent: (text) => {
+    const parent = text.parentNode;
+    const isFirstIn =
+      parent !== null &&
+      parent.childNodes[0] === text &&
+      /^(?:pre|textarea)$/.test(parent.nodeName);
+    return isFirstIn && text.value.startsWith('\n') ? `\n${text.value}` : text.value;
+  },
+};
+
+/** The HTML of what is below `root`. */
+export function serializeContent(root: DefaultTreeAdapterTypes.ParentNode): string {
+  return serialize(root, { treeAdapter: lineBreakKeeper });
 }
 
 /**
