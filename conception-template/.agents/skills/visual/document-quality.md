@@ -1,82 +1,47 @@
-# Document quality — single source of truth
+# The text of a plan or a design
 
-The canonical quality bar for the visual note, whatever its posture
-(design / plan / review / note). Read it in full before authoring.
+What a `plan` or a `design` needs beyond "What makes a note good" in
+[`SKILL.md`](SKILL.md).
 
-**The document is serious technical writing, not marketing.** Write a `plan` or
-`design` the way a strong implementation plan reads, a `review` the way a strong
-change summary reads: outcome-first, prose-first, self-contained, specific.
-State the objective and what "done" means, the scope and non-goals, the approach
-with key decisions and their rationale, ordered steps that name real files,
-symbols, actions, and data shapes, the risks, and a closing verification step.
-Replace vague prose with specifics; never ship a step like "make it work". No
-hero art, slogans, value props, or marketing cards.
+## What it must contain
 
-**Every document must stand alone.** Even when revising, the output is the note
-itself, not a changelog of the conversation. No "preserve the previous plan",
-"as discussed above", "this revision", "unlike the prior version". A reader who
-opens the note with no chat history should understand it. State the positive
-model directly instead of negative framing against absent context.
+1. **The goal**, and how we will know that it is reached.
+2. **How it works today**, only as far as the change needs it, with real files.
+3. **The approach**: the decisions and why. Say what is reused, then what is new.
+4. **The steps, in order.** Each names its files, fields and commands. "Make it
+   work" is not a step.
+5. **What is not included.**
+6. **The risks**, and what happens when one comes true.
+7. **The proof**: at least one check of the real use, from start to end, with the
+   command or the clicks. "The tests pass" is not enough when a screen, a file or
+   several programs change.
 
-**Make abstract notes instantly legible.** If the idea is broad or strategic,
-put one concrete product snapshot near the top — for UI-capable concepts a
-wireframe of the real app state plus a short paragraph — before dense
-architecture, mode tables, or roadmaps.
+These are contents, not headings. A small plan covers them in one page.
 
-**Preserve the user's level of abstraction.** A motivating use case is not
-automatically the architecture. Separate the reusable core from
-app-specific adapters and examples; label examples as examples unless they
-are the whole requested scope.
+## Which form for which content
 
-**Use the right block, and make it carry substance.** The authoritative
-vocabulary is `blocks.md` (`condash mdx blocks`); highlights:
+| Content | Form |
+|---|---|
+| Reasons, context, decisions | paragraphs under a heading that states the claim |
+| Options that differ on the same points | a table, `class="pick"` on the row you recommend |
+| Order, direction, boundaries | a diagram: [`diagrams.md`](diagrams.md) |
+| What the user sees | a screen: [`wireframe.md`](wireframe.md) |
+| Fields of a table or a message | a table, or the real `CREATE TABLE` or type in a code block |
+| A request and its answer | a code block for each, with one real example |
+| Files that change | a list: path, then what changes there |
+| Code | `<pre><code class="language-ts">`, copied from the file, only the lines that matter |
+| Long detail that few readers need | `<details>` with a clear `<summary>`; a PDF shows it closed |
 
-- Prose for the plan narrative — ordinary markdown between blocks.
-- `annotated-code` for the file map: when a load-bearing file is worth
-  highlighting, carry the real code AND anchor short margin notes to the
-  lines that actually change. A few high-signal notes per file, never one
-  per line; only files worth reading, never an exhaustive list. Drop to a
-  plain `code` block only for a throwaway snippet. Group several files in a
-  vertical `tabs` block. If the exact code is unknown, show the smallest
-  plausible planned shape or a commented stub.
-- For a decision: a genuinely open either/or goes in an Open Questions
-  `question-form` — the bottom one, or the one below the section that
-  decision belongs to — as a `single` question with `recommended: true` on
-  your pick. An already-committed approach is settled prose or a
-  `callout` with `tone="decision"`, optionally beside a `columns` comparison
-  of the options weighed — never a mid-document form for a question you
-  already answered.
-- `columns` for side-by-side before/after or current/target comparisons
-  where each side carries real nested blocks; label the columns.
-- `svg` for a diagram with geometry — architecture maps, pipelines, flows
-  with arrows, layered systems — only when it clarifies something real.
-  Hand-authored inline SVG in a ```svg fence (rules in `svg.md`): `viewBox`,
-  `--wf-*` tokens for every colour, text classes in the ```css fence, `alt`
-  set, one idea per diagram. No sidecar file, no PNG step.
-- `diagram` for two-dimensional relationships whose text must reflow: paired
-  panels, layers, swimlanes, matrices, grouped regions — not a default
-  left-to-right chain. Author `html`/`css` with the `.diagram-*` primitives
-  (`.diagram-panel`, `.diagram-node`, `.diagram-pill`, …) and `--wf-*`
-  tokens; never `font-family` or hex/rgb/hsl literals. Keep labels short;
-  labels must not overlap nodes or each other.
-- `tabs` for multiple states or comparisons. A tab that reveals only prose
-  usually means the plan is under-specified.
-- `table`, `checklist`, `callout` for scannable structure.
-- `custom-html` is a bounded escape hatch — never the primary home for a
-  mockup or comparison, and it must read correctly in both themes via the
-  `--wf-*` tokens.
+## Writing
 
-**Open questions follow the open-questions rule in `SKILL.md`** — forms sit
-beside the sections they decide, and the placement and shape rules live
-there, not here. The quality bar this file owns is the final open-question
-audit: every meaningful decision is either committed with rationale or in a
-form with a recommended default.
+- Serious technical writing, not marketing: no slogans, no large banners, no
+  list of benefits.
+- Short sentences and common words.
+- Start an abstract idea with one concrete example, then give the general rule.
+- Keep the example apart from the design. One case that started the work is not
+  the whole scope.
+- Say what is, not what is absent: "The job writes the row first" is better than
+  "We no longer send before we write".
 
-**Verification must exercise the real workflow.** Beyond typecheck/tests when
-the plan changes UI, files, or multi-app flows: at least one end-to-end smoke
-matching the user journey, naming the command or manual path when known.
-
-**Before handoff, open the plan in condash and check it.** `condash mdx
-check` must be green, and the rendered document must read cleanly: no
-overlap, no clipped fragments, wireframes correct in the current theme (dark
-especially — hard-coded light colors are defects; use `--wf-*` tokens).
+Every decision that matters is either in the text with its reason, or a question.
+The rule for where questions go is in [`SKILL.md`](SKILL.md).
