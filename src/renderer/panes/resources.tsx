@@ -26,6 +26,8 @@ export interface ResourcesViewActions {
   viewImage: (path: string) => void;
   /** View a plan/review `.mdx` in the block viewer. */
   viewMdx: (path: string) => void;
+  /** View an HTML visual note (`.note.html`) in its viewer. */
+  viewHtmlNote: (path: string) => void;
   /** Reveal the file in the OS file manager. */
   reveal: (path: string) => void;
   /** Copy a path to the system clipboard. */
@@ -144,7 +146,8 @@ function ResourceCard(props: { node: ResourceNode; actions: ResourcesViewActions
       c === 'text' ||
       c === 'html' ||
       c === 'image' ||
-      c === 'mdx'
+      c === 'mdx' ||
+      c === 'html-note'
     );
   };
 
@@ -155,6 +158,7 @@ function ResourceCard(props: { node: ResourceNode; actions: ResourcesViewActions
     else if (c === 'html') props.actions.viewHtml(props.node.path);
     else if (c === 'image') props.actions.viewImage(props.node.path);
     else if (c === 'mdx') props.actions.viewMdx(props.node.path);
+    else if (c === 'html-note') props.actions.viewHtmlNote(props.node.path);
     else if (c === 'text') props.actions.viewText(props.node.path, props.node.title);
   };
 
@@ -263,6 +267,8 @@ function CategoryGlyph(props: { category: ResourceCategory }) {
         return 'MD';
       case 'mdx':
         return 'MDX';
+      case 'html-note':
+        return 'NOTE';
       case 'pdf':
         return 'PDF';
       case 'html':

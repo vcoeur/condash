@@ -189,6 +189,11 @@ async function dispatch(
       await runMdx(args.verb, args, ctx, conceptionPath, help);
       return ExitCodes.OK;
     }
+    case 'notes': {
+      const { runNotes } = await import('./commands/notes');
+      await runNotes(args.verb, args, ctx, conceptionPath, help);
+      return ExitCodes.OK;
+    }
     case 'config': {
       const { runConfig } = await import('./commands/config');
       await runConfig(args.verb, args, ctx, conceptionPath, help);

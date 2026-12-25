@@ -7,6 +7,7 @@ export interface DeliverableOpenSetters {
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
   setMdxPath: Setter<string | null>;
+  setHtmlNotePath: (path: string | null) => void;
   setModal: Setter<ModalState>;
 }
 
@@ -21,6 +22,7 @@ export interface DeliverableOpenSetters {
  *   - html        → in-app HTML preview (rendered, with a source toggle)
  *   - image       → in-app image viewer
  *   - mdx         → in-app plan/review viewer (typed blocks, source toggle)
+ *   - html-note   → in-app visual note viewer (`.note.html`, source toggle)
  *   - markdown    → in-app read-only markdown viewer
  *   - text/code   → in-app read-only, syntax-highlighted viewer
  *   - everything else → OS default application
@@ -48,6 +50,9 @@ export function openDeliverableTarget(target: string, setters: DeliverableOpenSe
       return;
     case 'mdx':
       setters.setMdxPath(target);
+      return;
+    case 'html-note':
+      setters.setHtmlNotePath(target);
       return;
     case 'markdown':
     case 'text':

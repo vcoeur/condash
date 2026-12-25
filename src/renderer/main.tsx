@@ -21,6 +21,7 @@ import type {
   WorkingSurface,
 } from '@shared/types';
 import type { TaskListItem } from '@shared/tasks';
+import { isHtmlNote } from '@shared/file-category';
 import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
@@ -130,6 +131,10 @@ function App() {
     setImagePath,
     mdxPath,
     setMdxPath,
+    htmlNotePath,
+    setHtmlNotePath,
+    setHtmlNoteGuard,
+    hasUnsavedAnswers,
     heightModalOpen,
     helpDoc,
     setHelpDoc,
@@ -186,7 +191,7 @@ function App() {
   // A document gives the focus back to what opened it, unless it is elsewhere by
   // now. This runs before the terminal it hid returns, which would take it.
   // Each kind keeps its own opener, since one document can open another over it.
-  for (const path of [modal, pdfPath, htmlPath, imagePath, mdxPath]) {
+  for (const path of [modal, pdfPath, htmlPath, imagePath, mdxPath, htmlNotePath]) {
     const isOpen = createMemo(() => path() !== null);
     let opener: HTMLElement | null = null;
     createEffect(
@@ -371,7 +376,10 @@ function App() {
       });
     });
   const openProjectNote = (projectPath: string, notePath: string, projectTitle: string): void =>
-    openProjectFromWindow(projectPath, () => setModal({ path: notePath, backLabel: projectTitle }));
+    openProjectFromWindow(projectPath, () => {
+      if (isHtmlNote(notePath)) setHtmlNotePath(notePath);
+      else setModal({ path: notePath, backLabel: projectTitle });
+    });
 
   // Load the Projects-pane starred set for the active conception. Keyed on the
   // conception path, not the project list: the set lives in that conception's
@@ -597,6 +605,7 @@ function App() {
     setHtmlPath,
     setImagePath,
     setMdxPath,
+    setHtmlNotePath,
     setSettingsOpen,
     bridge,
     flashToast,
@@ -630,6 +639,7 @@ function App() {
     setHtmlPath,
     setImagePath,
     setMdxPath,
+    setHtmlNotePath,
     openPrompt,
     flashToast,
   });
@@ -1289,6 +1299,10 @@ function App() {
         setImagePath={setImagePath}
         mdxPath={mdxPath}
         setMdxPath={setMdxPath}
+        htmlNotePath={htmlNotePath}
+        setHtmlNotePath={setHtmlNotePath}
+        setHtmlNoteGuard={setHtmlNoteGuard}
+        hasUnsavedAnswers={hasUnsavedAnswers}
         searchModalOpen={searchModalOpen}
         setSearchModalOpen={setSearchModalOpen}
         showSessionLog={showSessionLog}

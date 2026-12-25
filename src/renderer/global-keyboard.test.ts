@@ -49,7 +49,7 @@ function keyEvent(init: {
     altKey: false,
     metaKey: false,
     repeat: init.repeat ?? false,
-    target: null,
+    composedPath: () => [],
     preventDefault: vi.fn(),
     stopPropagation: vi.fn(),
   } as unknown as FakeEvent;
@@ -68,7 +68,10 @@ type Listener = (event: KeyboardEvent) => void;
 /** Stub `document`, create the listener inside a Solid root, and hand back
  *  the registered handlers. Events are driven into the captured listeners —
  *  the unit under test is what the handler does with an event. */
-async function createKeyboardHarness(voicePptShortcut?: string): Promise<KeyboardHarness> {
+async function createKeyboardHarness(
+  voicePptShortcut?: string,
+  setShortcutsOpen: () => void = () => undefined,
+): Promise<KeyboardHarness> {
   const keydown: Listener[] = [];
   const keyup: Listener[] = [];
   const visibility: Listener[] = [];
@@ -92,7 +95,7 @@ async function createKeyboardHarness(voicePptShortcut?: string): Promise<Keyboar
       toggleTerminal: () => undefined,
       bridge: {} as TerminalBridge,
       setSearchModalOpen: () => undefined,
-      setShortcutsOpen: () => undefined,
+      setShortcutsOpen,
       voicePptShortcut: () => voicePptShortcut,
     });
     return disposeRoot;
@@ -252,6 +255,19 @@ describe('global keyboard PTT wiring', () => {
     h.dispatchDown(event);
     expect(event.preventDefault).not.toHaveBeenCalled();
     unregister();
+    h.dispose();
+  });
+
+  it('yields to a text field inside a shadow root', async () => {
+    const setShortcutsOpen = vi.fn();
+    const h = await createKeyboardHarness(undefined, setShortcutsOpen);
+    const host = { closest: () => null };
+    const textarea = { closest: () => textarea };
+    const typed = { ...keyEvent({ key: '?' }), target: host, composedPath: () => [textarea, host] };
+    h.dispatchDown(typed as unknown as KeyboardEvent);
+    expect(setShortcutsOpen).not.toHaveBeenCalled();
+    h.dispatchDown(keyEvent({ key: '?' }));
+    expect(setShortcutsOpen).toHaveBeenCalledTimes(1);
     h.dispose();
   });
 

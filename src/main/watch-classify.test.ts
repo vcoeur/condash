@@ -148,6 +148,12 @@ describe('classify — unchanged routing for the other panes', () => {
     });
   });
 
+  it('knowledge HTML note, but no other HTML', () => {
+    const path = '/c/knowledge/topics/x.note.html';
+    expect(cl('change', path)).toEqual({ kind: 'knowledge', op: 'change', path });
+    expect(cl('change', '/c/knowledge/topics/x.html')).toEqual({ kind: 'unknown' });
+  });
+
   it('config settings.json', () => {
     expect(cl('change', '/c/.condash/settings.json')).toEqual({
       kind: 'config',

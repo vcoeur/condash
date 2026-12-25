@@ -33,7 +33,7 @@ One binary, one launcher: the `condash` entry on PATH inspects its argv. With no
 CLI nouns (Daily):
 
 ```
-init   projects   knowledge   search   repos   applications   worktrees   audit   sync   logs   skills   mdx   config   help
+init   projects   knowledge   search   repos   applications   worktrees   audit   sync   logs   skills   mdx   notes   config   help
 ```
 
 Maintenance — hidden from the top-level help's Daily list, fully functional:
@@ -126,7 +126,7 @@ Item lifecycle and reads.
 | `backfill-closed [--dry-run]` | Append a `Closed.` timeline entry to legacy `done` items missing one |
 | `index [--dry-run] [--rewrite-aggregated]` | Regenerate every `projects/**/index.md` from the on-disk tree; clear `projects/.index-dirty` |
 | `create --kind <k> --slug <s> --title "<t>" [--apps "<a>"] [flags]` | Create a new project / incident / document folder + README from the canonical template. `--apps` is optional (defaults to `[]` — the GUI create modal omits the field; a fresh tree with an empty registry gets a one-line stderr nudge pointing at `condash applications add`). `--status` accepts `now \| review \| later \| backlog` (default `now`); `done` is rejected — use `condash projects close` to flip status to done. `--date <YYYY-MM-DD>` overrides today (it picks both the `YYYY-MM/` bucket and the folder's date prefix), `--branch <name>` and `--base <ref>` seed the matching header fields, and `--parent <slug>` records the plan this item spins off from — the slug is resolved against the tree and stored in its canonical dated form, so a short form works and an unknown one exits 4 / 6. Incidents add `--severity` + `--severity-impact` + `--environment`. Every create also emits a **Prior art** block — the two most recent items sharing an app, and up to five `knowledge/` lines matching the title — so what the tree already knows arrives without anyone remembering to go and look for it (`priorArt` in the JSON envelope; omitted entirely when nothing matches) |
-| `rename <old-slug> <new-slug> [--dry-run]` | Rename an item: move `projects/<month>/<YYYY-MM-DD>-<old>/` to `…/<YYYY-MM-DD>-<new>/` (date prefix and month directory never change; gitignored content under the item moves along) and rewrite every inbound reference — `[[dated-slug]]` wikilinks (with `\|label`, `#anchor`, `/path`), `parent:` / `**Parent**:` header fields, and `projects/<month>/<slug>/` path text (relative links, backticked citations, `**Verified:**` stamps) — across `.md`/`.mdx` under `projects/`, `knowledge/` and `docs/`, generated `index.md` files excluded. The full dated slug is the match key on a slug boundary, so renaming `…-foo` never touches `…-foo-bar`; short-form wikilinks (`[[foo]]`) are deliberately **not** rewritten (substring collisions). Then regenerates the projects indexes. `--dry-run` prints every planned edit as `file:line old → new` plus the move and writes nothing |
+| `rename <old-slug> <new-slug> [--dry-run]` | Rename an item: move `projects/<month>/<YYYY-MM-DD>-<old>/` to `…/<YYYY-MM-DD>-<new>/` (date prefix and month directory never change; gitignored content under the item moves along) and rewrite every inbound reference — `[[dated-slug]]` wikilinks (with `\|label`, `#anchor`, `/path`), `parent:` / `**Parent**:` header fields, and `projects/<month>/<slug>/` path text (relative links, backticked citations, `**Verified:**` stamps) — across `.md`/`.mdx`/`.note.html` files under `projects/`, `knowledge/` and `docs/`, generated `index.md` files excluded. The full dated slug is the match key on a slug boundary, so renaming `…-foo` never touches `…-foo-bar`; short-form wikilinks (`[[foo]]`) are deliberately **not** rewritten (substring collisions). Then regenerates the projects indexes. `--dry-run` prints every planned edit as `file:line old → new` plus the move and writes nothing |
 | `scan-promotions <slug>` | Walk a closed item's notes for "always / never / next time / use X" cues that suggest a knowledge promotion; print suggestions |
 | `check-knowledge <slug> [--record]` | Signal whether a `done` project still needs a knowledge-promotion check (read-only). `--record` remains the standalone recorder: after a real review it appends dated `Checked knowledge promotion` as the last timeline entry. `close --knowledge-checked` is the equivalent recorder when closing after that review. No mass/backfill writer: the marker is only ever written for a project that was actually reviewed |
 | `rewrite-headers [--dry-run]` | One-shot migration of legacy bold-prose headers to YAML frontmatter; idempotent (already-YAML files are no-ops). Skips any README whose body has unexpected content between the meta block and the first `##` heading |
@@ -395,6 +395,37 @@ without `alt`, and any element the viewer's sanitizer will strip — `<style>`,
 `<script>`, `<foreignObject>`, `<use>`, `<animate>`, `<animateMotion>`,
 `<animateTransform>`, `<set>` (one list, `SVG_STRIPPED_ELEMENTS`, shared with
 the sanitizer). Nested svg blocks inside `tabs` get the same checks.
+
+### `notes`
+
+HTML visual notes: files named `NN-slug.note.html`, written with plain elements,
+a few shared classes and inline SVG.
+
+| Verb | Behaviour |
+|------|-----------|
+| `check <path>...` | Check one or more `.note.html` files. A path is absolute, or relative to the current directory or the conception root. Errors exit 3 (validation), with line numbers; warnings alone exit 0. A path without a regular file, or a file that cannot be read, exits 4, and the other files are still reported |
+| `classes` | Print the reference of shared classes, allowed elements and allowed CSS, as Markdown |
+
+`check` reports as errors:
+
+- a script, an event handler, or any element or attribute outside the allowed list (`condash notes classes` prints the elements);
+- an unsafe address (`javascript:`, `data:text/html`, `//host`), an absolute path or `file:` address, a path with a backslash or a malformed percent escape, and any file loaded from the web by an image, an SVG or CSS. Ordinary links to the web are fine;
+- in CSS, any function or at-rule outside the allowed lists, such as `image-set()` or `@import` (`condash notes classes` prints the lists), an `attr()` with more than an attribute name, and a `url()` that is neither `#id` nor an embedded bitmap;
+- a question without a name, with a name used more than once, with options that have no value or the same value, or whose radio buttons do not repeat its name;
+- `<template class="live">`, which is not supported yet;
+- a note that does not begin with `<meta charset="utf-8">` (only `<!doctype html>`, `<html>` with ordinary attributes and `<head>` may come before it), another encoding, or a NUL character: a browser could read another text than the one checked;
+- an SVG `<use>` that points at an element that is or holds another `<use>`, or whose address is not a plain `#id`, and more than 10,000 elements copied by all the `<use>` of a note;
+- more than 256 elements nested in one another, or more than 50,000 elements in all, counting the ones that a formatting tag left open, such as `<b>`, makes again in each later paragraph;
+- a file that is not valid UTF-8, or a Git LFS pointer whose content was not fetched.
+
+It warns about a class that is neither shared nor styled by the note, a fixed
+colour in a `<style>`, a `style` attribute or an SVG without `class="light"`
+(a `<mask>` may use any), an answer field outside a question, a missing `<title>`
+or `<meta name="condash-note">`, a comment or `<title>` left open, a missing local image or linked
+file, an image outside the conception, and a file stored in Git LFS.
+
+With `--json`, the data is `{ "notes": [{ path, title, kind, errors, warnings }] }`.
+On errors the same `notes` array is under `error` in the failure envelope.
 
 ### `config`
 

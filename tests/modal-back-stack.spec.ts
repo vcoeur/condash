@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { bootApp } from './fixtures/electron-app';
+import { bootApp, sendMenu } from './fixtures/electron-app';
 
 /**
  * A document opens over the project it came from, which stays there: closing the
@@ -53,6 +53,40 @@ test('Esc on the README leaves the project too', async () => {
     await win.waitForSelector('.modal.note-modal', { state: 'detached' });
 
     expect(await win.isVisible('.project-preview')).toBe(true);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Help, About and the shortcuts open over a document', async () => {
+  const booted = await bootApp();
+  const { app, window: win } = booted;
+  try {
+    await win.click('.row .title');
+    await win.getByRole('button', { name: 'More', exact: true }).click();
+    await win.getByRole('menuitem', { name: 'README.md', exact: true }).click();
+    const note = win.locator('.modal.note-modal');
+    await expect(note).toBeVisible();
+
+    /** Whether the middle of the window belongs to this dialog. */
+    const isOnTop = (dialog: string) =>
+      win.evaluate((selector) => {
+        const element = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+        return element?.closest('[aria-modal="true"]')?.matches(selector) ?? false;
+      }, dialog);
+    const openers = {
+      '.help-modal': () => sendMenu(app, 'help-configuration'),
+      '.about-modal': () => sendMenu(app, 'about'),
+      '.shortcuts-overlay': () => win.keyboard.press('?'),
+    };
+    for (const [dialog, open] of Object.entries(openers)) {
+      await open();
+      await expect(win.locator(dialog)).toBeVisible();
+      await expect.poll(() => isOnTop(dialog)).toBe(true);
+      await win.locator(dialog).getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(win.locator(dialog)).toHaveCount(0);
+      await expect(note).toBeVisible();
+    }
   } finally {
     await booted.cleanup();
   }

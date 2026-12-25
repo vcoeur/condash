@@ -1,6 +1,6 @@
 import codeThemeCss from '../code-theme.css?inline';
+import { escapeHtml } from '../escape-html';
 import { renderMarkdownForExport } from '../markdown';
-import { escapeHtml } from '../mdx-modal-parts/data';
 import exportCss from './export-pdf.css?inline';
 
 /**

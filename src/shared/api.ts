@@ -15,6 +15,7 @@ import type {
   LayoutState,
   OpenPullRequest,
   OpenWithSlotKey,
+  PathLocation,
   OpenWithSlots,
   Platform,
   Project,
@@ -599,6 +600,9 @@ export interface CondashApi {
    *  and percent-encoding). Returns the URL plus the basename so the
    *  renderer can render it without doing its own POSIX-only path split. */
   pdfToFileUrl(path: string): Promise<{ url: string; filename: string }>;
+  /** Where a path leads, symbolic links followed. The HTML note viewer asks
+   *  before it follows a link, since anybody may have written the note. */
+  locateInConception(path: string): Promise<PathLocation>;
   /** Export a rendered note as a PDF. `html` is the self-contained document
    *  the renderer built (see `note-modal-parts/export-pdf.ts`); `path` is the
    *  source note, used only to seed the save dialog's default `<name>.pdf`
