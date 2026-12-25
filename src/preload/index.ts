@@ -102,6 +102,10 @@ const api: CondashApi = {
   exportNoteHtml: (path, html, missingImages) =>
     ipcRenderer.invoke('exportNoteHtml', path, html, missingImages),
   readNoteImage: (path, room) => ipcRenderer.invoke('readNoteImage', path, room),
+  readProjectForExport: (path) => ipcRenderer.invoke('readProjectForExport', path),
+  readProjectImage: (path, imagePath, room) =>
+    ipcRenderer.invoke('readProjectImage', path, imagePath, room),
+  exportProjectHtml: (path, html) => ipcRenderer.invoke('exportProjectHtml', path, html),
   saveSvg: (defaultPath, svg) => ipcRenderer.invoke('saveSvg', defaultPath, svg),
   onTreeEvents: (callback) => {
     const handler = (_: unknown, events: TreeEvent[]): void => callback(events);

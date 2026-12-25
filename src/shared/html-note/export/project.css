@@ -1,0 +1,145 @@
+/* The page of an exported project: the list of notes, and one note at a time.
+   No script: the address of the page says which note shows. */
+html {
+  background: var(--wf-paper);
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  margin: 0;
+  font: 14px/1.45 var(--wf-font-text);
+  color: var(--wf-ink);
+}
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--wf-accent);
+  outline-offset: -2px;
+}
+
+nav {
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
+  height: 100vh;
+  padding: 20px 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-right: 1px solid var(--wf-line);
+  background: var(--wf-card);
+}
+nav p {
+  margin: 0 10px 14px;
+  font: 600 17px/1.25 var(--wf-font-title);
+}
+nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+nav a {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+nav a:hover {
+  background: var(--wf-accent-soft);
+}
+nav small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--wf-muted);
+}
+nav details {
+  margin-top: 16px;
+  padding: 12px 10px 0;
+  border-top: 1px solid var(--wf-line);
+  font-size: 12px;
+  color: var(--wf-muted);
+}
+nav summary {
+  cursor: pointer;
+}
+nav details li {
+  padding-top: 6px;
+}
+
+section {
+  display: none;
+}
+section:target,
+section:has(:target),
+main:not(:has(:target)) > section:first-child {
+  display: block;
+}
+/* A note cannot draw outside of its frame, whatever its own rules say. */
+.frame {
+  position: relative;
+  isolation: isolate;
+  contain: layout paint style;
+}
+/* The last resort for what fits in no other box: nothing is cut off. */
+@media screen {
+  .frame {
+    overflow: auto;
+  }
+}
+/* Out of the flow: a place in a grid would take a cell of it. */
+.frame span {
+  position: absolute;
+  scroll-margin-top: 24px;
+}
+.bar {
+  display: none;
+}
+
+@media screen and (max-width: 760px) {
+  body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main {
+    order: -1;
+  }
+  nav {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-top: 1px solid var(--wf-line);
+  }
+  .bar {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    border-bottom: 1px solid var(--wf-line);
+    background: var(--wf-card);
+  }
+  .bar a {
+    display: block;
+    padding: 11px 16px;
+    color: var(--wf-accent);
+  }
+  .frame span {
+    scroll-margin-top: 72px;
+  }
+}
+
+@media print {
+  body {
+    display: block;
+  }
+  nav {
+    display: none;
+  }
+  section {
+    display: block;
+  }
+  section + section {
+    break-before: page;
+  }
+}

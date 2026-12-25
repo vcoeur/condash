@@ -31,7 +31,7 @@ Daily:
   init         [--path <dir>] Initialise a conception from the bundled template
   projects     list, read, activity, resolve, search, validate, status get|set,
                close, check-knowledge, reopen, index, create, rename,
-               backfill-closed [internal], scan-promotions [internal],
+               export, backfill-closed [internal], scan-promotions [internal],
                rewrite-headers [internal]
   knowledge    tree, verify, retrieve, stamp, index
   search       cross-tree search (--scope all|projects|knowledge|resources|skills|logs)

@@ -10,6 +10,8 @@ import { createContext, useContext } from 'solid-js';
 export interface PlanDocInfo {
   /** Absolute path of the `.mdx` being rendered. */
   notePath: string;
+  /** See `RenderMarkdownOptions`. */
+  linksAddressesOnly?: boolean;
 }
 
 export const PlanDocContext = createContext<PlanDocInfo>();

@@ -104,6 +104,7 @@ only.
 
 To send a note to someone without condash, open it and choose **Export as HTML**.
 [`condash notes export`](../reference/cli.md#notes) does the same from a terminal.
+A [whole project](projects-pane.md#export) can be exported too.
 The file holds its images and fonts, works offline, and follows the light or dark
 mode of the reader. It is complete with scripts off, prints on paper in light
 colours, and reads well on a phone.

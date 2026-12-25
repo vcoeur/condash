@@ -1,6 +1,6 @@
 import { app, dialog, ipcMain, shell } from 'electron';
 import { promises as fs } from 'node:fs';
-import { basename, parse } from 'node:path';
+import { basename, dirname, join, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { toPosix } from '../../shared/path';
 import {
@@ -49,6 +49,24 @@ async function requireOpenablePath(target: string): Promise<string> {
     // uniform error for unresolvable paths.
   }
   return requirePathUnderWorkspace(target);
+}
+
+/**
+ * Ask where to save an HTML export, and write it there. Same trust boundary as
+ * `exportNotePdf`: `defaultPath` only seeds the dialog.
+ */
+async function saveHtmlExport(defaultPath: string, html: string): Promise<string | null> {
+  const result = await dialog.showSaveDialog({
+    title: 'Export as HTML',
+    defaultPath,
+    filters: [{ name: 'HTML', extensions: ['html'] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  const problem = await findExportTargetProblem(result.filePath);
+  if (problem) throw new Error(problem.message);
+  // Not in place: the target may be a hard link to a note.
+  await atomicWrite(result.filePath, html);
+  return toPosix(result.filePath);
 }
 
 /**
@@ -160,27 +178,26 @@ export function registerSystemIpc(opts: {
       requireNonEmptyString('exportNoteHtml', html);
       requireStringArray('exportNoteHtml', missingImages);
       if (html.length > MAX_EXPORT_CHARACTERS) throw new ExportTooHeavyError();
-      // Same trust boundary as `exportNotePdf`: `path` only seeds the dialog.
-      const result = await dialog.showSaveDialog({
-        title: 'Export as HTML',
-        defaultPath: path.replace(/\.note\.html$/i, '') + '.html',
-        filters: [{ name: 'HTML', extensions: ['html'] }],
-      });
-      if (result.canceled || !result.filePath) return null;
-      const problem = await findExportTargetProblem(result.filePath);
-      if (problem) throw new Error(problem.message);
-      // Not in place: the target may be a hard link to a note.
-      await atomicWrite(result.filePath, html);
-      if (missingImages.length > 0) {
+      const saved = await saveHtmlExport(path.replace(/\.note\.html$/i, '') + '.html', html);
+      if (saved !== null && missingImages.length > 0) {
         await dialog.showMessageBox({
           type: 'warning',
           message: 'The file was exported without some images',
           detail: `Not found in the conception, or not an image that a browser shows:\n${missingImages.join('\n')}`,
         });
       }
-      return toPosix(result.filePath);
+      return saved;
     },
   );
+
+  ipcMain.handle('exportProjectHtml', async (event, path: string, html: string) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('exportProjectHtml', path);
+    requireNonEmptyString('exportProjectHtml', html);
+    if (html.length > MAX_EXPORT_CHARACTERS) throw new ExportTooHeavyError('project');
+    const folder = dirname(path);
+    return saveHtmlExport(join(folder, `${basename(folder)}.html`), html);
+  });
 
   ipcMain.handle('readNoteImage', async (event, path: string, room: number) => {
     requireMainWindowSender(event);

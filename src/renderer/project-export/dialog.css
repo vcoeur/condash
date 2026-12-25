@@ -1,0 +1,42 @@
+/* What the export of a project holds, shown before it is saved. */
+.project-export {
+  width: var(--modal-w-md);
+}
+.project-export-body {
+  min-height: 0;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: var(--text-sm);
+}
+.project-export-body p {
+  margin: 0;
+}
+.project-export-problem {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.project-export-list {
+  min-height: 0;
+  max-height: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.project-export-list section {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.project-export-list h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-sm);
+}
+.project-export-list ul {
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  list-style: none;
+}
+.project-export-list li {
+  padding: 2px 0;
+}

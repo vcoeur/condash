@@ -21,6 +21,7 @@ The skill is editorial only. **Every mechanical step shells out to `condash`.** 
 | `read`     | `/projects read <slug>`                                                     | [retrieve.md](retrieve.md) |
 | `search`   | `/projects search <keyword>`                                                | [retrieve.md](retrieve.md) |
 | `validate` | `/projects validate [<slug>]` — header sanity check                         | [retrieve.md](retrieve.md) |
+| `export`   | `/projects export <slug>` — one HTML file to send to someone               | [retrieve.md](retrieve.md) |
 | `create`   | `/projects create <kind>` — kind ∈ {project, incident, document}            | [create.md](create.md)     |
 | `update`   | `/projects update <slug>`                                                   | [update.md](update.md)     |
 | `close`           | `/projects close <slug>`                                                    | [close.md](close.md)       |
