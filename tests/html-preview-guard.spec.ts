@@ -682,6 +682,9 @@ const FLOODS = {
   title: 'document.title = count++',
   icon: "icon.href = 'data:,' + count++",
   colour: "colour.content = '#' + (100000 + (count++ % 800000))",
+  permission: "navigator.permissions.query({ name: 'geolocation' })",
+  notification: 'Notification.requestPermission()',
+  image: "new Image().src = 'calm.html?' + count++",
 };
 
 const floodPage = (loop: string): string => `<!doctype html><title>Flood</title>
@@ -749,6 +752,95 @@ setInterval(() => { slider.value = (Number(slider.value) + 1) % 100; slider.onin
       .toBeGreaterThan(500);
     await expect(window.locator('.html-modal .html-webview')).toBeVisible();
     await expect(window.locator('.html-modal [role="alert"]')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('file requests that wait all load, and a steady stream leaves the app usable', async () => {
+  const gallery = (count: number): string => `<!doctype html><script>
+let loaded = 0;
+for (let i = 0; i < ${count}; i++) {
+  const image = new Image();
+  image.onload = () => (loaded += 1);
+  image.src = 'pixel.png?' + i;
+}
+</script>`;
+  const booted = await bootWithResources({
+    'pixel.png': PNG_1x1,
+    'gallery-300.html': gallery(300),
+    'gallery-1500.html': gallery(1500),
+    'stream.html': `<!doctype html><script>
+let count = 0;
+setInterval(() => { for (let i = 0; i < 5; i++) new Image().src = 'pixel.png?' + count++; }, 5);
+</script>`,
+  });
+  const { app, window } = booted;
+  try {
+    for (const [name, count] of [
+      ['gallery-300.html', 300],
+      ['gallery-1500.html', 1500],
+    ] as const) {
+      await openPreview(window, app, name);
+      await expect.poll(() => inPreview(app, 'loaded'), { timeout: 20_000 }).toBe(count);
+      await expect(window.locator('.html-modal [role="alert"]')).toHaveCount(0);
+      await closePreview(window);
+    }
+    await openPreview(window, app, 'stream.html');
+    await window.waitForTimeout(3000);
+    await closePreview(window);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Make main believe that the webview showing `ending` sends too much. */
+const flood = (app: ElectronApplication, ending: string): Promise<boolean> =>
+  app.evaluate(({ webContents }, end) => {
+    const webview = webContents
+      .getAllWebContents()
+      .find((c) => c.getType() === 'webview' && c.getURL().endsWith(end));
+    for (let i = 0; i <= 1000; i++) webview?.emit('page-title-updated');
+    return webview !== undefined;
+  }, ending);
+
+test('the message shows only in the window of the page that was stopped', async () => {
+  const booted = await bootWithResources({
+    'calm.html': '<!doctype html><p>calm</p>',
+    'other.html': '<!doctype html><p>other</p>',
+    'report.pdf': '%PDF-1.4\n% demo\n',
+  });
+  const { app, window, conceptionDir } = booted;
+  try {
+    await openPreview(window, app, 'calm.html');
+    await window.evaluate(
+      (address) => {
+        const webview = document.createElement('webview');
+        webview.setAttribute('src', address);
+        document.body.append(webview);
+        const stopped = ((window as any).__stopped = [] as number[]);
+        (window as any).condash.onPreviewStopped((id: number) => stopped.push(id));
+      },
+      `condash-file://${join(conceptionDir, 'resources', 'other.html')}`,
+    );
+    await expect.poll(() => flood(app, 'other.html')).toBe(true);
+    await expect.poll(() => window.evaluate(() => (window as any).__stopped.length)).toBe(1);
+    await expect(window.locator('.html-modal .html-webview')).toBeVisible();
+    await expect(window.locator('[role="alert"]')).toHaveCount(0);
+    await expect.poll(() => flood(app, 'calm.html')).toBe(true);
+    await expect(window.locator('.html-modal [role="alert"]')).toBeVisible();
+    await closePreview(window);
+
+    await window
+      .locator('.resources-card', { hasText: 'report.pdf' })
+      .locator('.resources-card-body')
+      .click();
+    await expect(window.locator('.pdf-modal .pdf-webview')).toBeVisible();
+    await expect.poll(() => flood(app, 'report.pdf')).toBe(true);
+    await expect(window.locator('.pdf-modal [role="alert"]')).toContainText('stopped this page');
+    await expect(window.locator('.pdf-webview')).toHaveCount(0);
+    await mkdir(SHOTS, { recursive: true });
+    await window.screenshot({ path: join(SHOTS, 'stopped-pdf.png') });
   } finally {
     await booted.cleanup();
   }

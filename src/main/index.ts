@@ -8,10 +8,9 @@ import { pathToFileURL } from 'node:url';
 import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
-import { createFloodCounter } from './flood-counter';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
-import { safeSend } from './safe-send';
+import { countWebviewCall, limitWebviewLoad, limitWebviewRequests } from './webview-load';
 import { rebuildSearchIndex } from './search/index-cache';
 import { scheduleBootSearchKick, type BootSearchKickHandle } from './boot-search-kick';
 import { setScheduledConception } from './task-scheduler';
@@ -50,7 +49,6 @@ import { registerDashboardIpc } from './ipc/dashboard';
 import { registerAutoSyncIpc } from './ipc/auto-sync';
 import { registerVoiceIpc } from './ipc/voice';
 import { instrumentIpcMain } from './ipc/instrument';
-import { EVENT_CHANNELS } from '../shared/ipc-channels';
 
 // Unified-binary dispatch (v2.24.0). The Linux bash wrapper at
 // build/after-pack.cjs already routes CLI invocations to plain-Node mode
@@ -247,7 +245,7 @@ function isOwnWindowContents(contents: Electron.WebContents | null): boolean {
   return contents !== null && contents.getType() === 'window';
 }
 
-function isWebview(contents: Electron.WebContents | null): boolean {
+function isWebview(contents: Electron.WebContents | null): contents is Electron.WebContents {
   return contents?.getType() === 'webview';
 }
 
@@ -492,27 +490,6 @@ function hardenWebviewPreferences(
   delete webPreferences.preload;
 }
 
-/** Far above what a busy page sends, far below what blocks the main process. */
-const MAX_WEBVIEW_EVENTS_PER_SECOND = 1000;
-
-/**
- * End a page that floods the main process: each of these events is handled
- * here, so enough of them freeze the whole app.
- */
-function stopFloodingWebview(webview: Electron.WebContents): void {
-  const countEvent = createFloodCounter(MAX_WEBVIEW_EVENTS_PER_SECOND, () => {
-    const host = webview.hostWebContents;
-    webview.forcefullyCrashRenderer();
-    safeSend(host, EVENT_CHANNELS.previewStopped, undefined);
-  });
-  webview.on('console-message', countEvent);
-  webview.on('page-title-updated', countEvent);
-  webview.on('page-favicon-updated', countEvent);
-  webview.on('did-change-theme-color', countEvent);
-  webview.on('did-navigate-in-page', countEvent);
-  webview.on('will-navigate', countEvent);
-}
-
 /**
  * Take Escape before the page, which may block keys or hang, and press it in the
  * app, which closes its top dialog. The PDF viewer keeps its keys: it runs in
@@ -550,7 +527,7 @@ function guardWebview(webview: Electron.WebContents): void {
     requestAddress(url);
     return { action: 'deny' };
   });
-  stopFloodingWebview(webview);
+  limitWebviewLoad(webview);
   takeEscapeFromWebview(webview);
 }
 
@@ -595,6 +572,7 @@ app.whenReady().then(async () => {
   instrumentIpcMain();
   registerIpc();
   registerNoteAssetProtocol();
+  limitWebviewRequests(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
   // notifications and full screen included. `media`, for push-to-talk
   // dictation, goes only to the app's own top-level window contents. Every
@@ -603,6 +581,7 @@ app.whenReady().then(async () => {
   // first use, never at boot.
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     if (isWebview(webContents)) {
+      countWebviewCall(webContents);
       callback(false);
       return;
     }
@@ -616,7 +595,10 @@ app.whenReady().then(async () => {
   // request: same scoping, audio capture only (the check carries a mediaType).
   session.defaultSession.setPermissionCheckHandler(
     (webContents, permission, _requestingOrigin, details) => {
-      if (isWebview(webContents)) return false;
+      if (isWebview(webContents)) {
+        countWebviewCall(webContents);
+        return false;
+      }
       if (permission !== 'media') return true;
       return details.mediaType === 'audio' && isOwnWindowContents(webContents);
     },
