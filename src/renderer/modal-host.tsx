@@ -77,6 +77,8 @@ export interface ModalHostProps {
   setMdxPath: UseModals['setMdxPath'];
   htmlNotePath: UseModals['htmlNotePath'];
   setHtmlNotePath: UseModals['setHtmlNotePath'];
+  setHtmlNoteGuard: UseModals['setHtmlNoteGuard'];
+  hasUnsavedAnswers: UseModals['hasUnsavedAnswers'];
   // --- Search modal ---
   searchModalOpen: UseModals['searchModalOpen'];
   setSearchModalOpen: UseModals['setSearchModalOpen'];
@@ -160,6 +162,8 @@ export function ModalHost(props: ModalHostProps) {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    setHtmlNoteGuard,
+    hasUnsavedAnswers,
     searchModalOpen,
     setSearchModalOpen,
     showSessionLog,
@@ -223,6 +227,13 @@ export function ModalHost(props: ModalHostProps) {
     bringToTop('htmlNote');
     setHtmlNotePath(path);
   };
+  /** Its question must not stay under a window opened over the note. */
+  const uncoverHtmlNote = (): void => {
+    bringToTop('htmlNote');
+    setPdfPath(null);
+    setHtmlPath(null);
+    setImagePath(null);
+  };
 
   const documentWindows: Record<DocumentKind, () => JSX.Element> = {
     markdown: () => (
@@ -280,6 +291,8 @@ export function ModalHost(props: ModalHostProps) {
             openMdx(path);
           }}
           onOpenHtmlNote={openHtmlNote}
+          registerGuard={setHtmlNoteGuard}
+          onAsk={uncoverHtmlNote}
         />
       </Show>
     ),
@@ -287,6 +300,10 @@ export function ModalHost(props: ModalHostProps) {
 
   return (
     <>
+      {/* The backdrops share one z-index, so the last window here is on top: the
+          documents in the order they were opened, then what opens over them. */}
+      <For each={documentOrder()}>{(kind) => documentWindows[kind]()}</For>
+
       <Show when={helpDoc()}>
         <HelpModal doc={helpDoc()!} onClose={() => setHelpDoc(null)} />
       </Show>
@@ -300,10 +317,6 @@ export function ModalHost(props: ModalHostProps) {
       </Show>
 
       <PromptModal state={promptState()} onClose={() => setPromptState(null)} />
-
-      {/* The backdrops share one z-index, so the last window here is on top: the
-          documents in the order they were opened, then the files they open. */}
-      <For each={documentOrder()}>{(kind) => documentWindows[kind]()}</For>
 
       <Show when={pdfPath()}>
         <PdfModal
@@ -391,6 +404,9 @@ export function ModalHost(props: ModalHostProps) {
               <p class="confirm-message">Any running terminal sessions will be terminated.</p>
               <Show when={noteDirty()}>
                 <p class="confirm-warn">Unsaved note edits will also be lost.</p>
+              </Show>
+              <Show when={hasUnsavedAnswers()}>
+                <p class="confirm-warn">Unsaved answers in the open note will also be lost.</p>
               </Show>
             </>
           )}

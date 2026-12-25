@@ -28,6 +28,13 @@ export type ActiveModal =
   | { kind: 'help'; doc: HelpDoc }
   | null;
 
+/** What the open HTML note answers for: the reader's answers that are not in its file. */
+export interface HtmlNoteGuard {
+  hasUnsavedAnswers: () => boolean;
+  /** Take the note away now, or once the reader has saved or discarded the answers. */
+  leaveThen: (leave: () => void) => void;
+}
+
 export interface UseModals {
   modal: () => ModalState;
   setModal: Setter<ModalState>;
@@ -40,7 +47,11 @@ export interface UseModals {
   mdxPath: () => string | null;
   setMdxPath: Setter<string | null>;
   htmlNotePath: () => string | null;
-  setHtmlNotePath: Setter<string | null>;
+  /** The only way to open, replace or close an HTML note: the note on screen
+   *  first asks about unsaved answers, so the path may change later or never. */
+  setHtmlNotePath: (path: string | null) => void;
+  setHtmlNoteGuard: Setter<HtmlNoteGuard | null>;
+  hasUnsavedAnswers: () => boolean;
   /** The single active-overlay signal backing the boolean accessors below. */
   activeModal: () => ActiveModal;
   setActiveModal: (next: ActiveModal) => void;
@@ -114,7 +125,17 @@ export function useModals(): UseModals {
   const [htmlPath, setHtmlPath] = createSignal<string | null>(null);
   const [imagePath, setImagePath] = createSignal<string | null>(null);
   const [mdxPath, setMdxPath] = createSignal<string | null>(null);
-  const [htmlNotePath, setHtmlNotePath] = createSignal<string | null>(null);
+  const [htmlNotePath, applyHtmlNotePath] = createSignal<string | null>(null);
+  const [htmlNoteGuard, setHtmlNoteGuard] = createSignal<HtmlNoteGuard | null>(null);
+  const setHtmlNotePath = (path: string | null): void => {
+    if (path === htmlNotePath()) return;
+    const change = (): void => {
+      applyHtmlNotePath(path);
+    };
+    const guard = htmlNoteGuard();
+    if (guard) guard.leaveThen(change);
+    else change();
+  };
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
   const [focusReturnTarget, setFocusReturnTarget] = createSignal<HTMLElement | null>(null);
   const [focusReturnPending, setFocusReturnPending] = createSignal(false);
@@ -233,6 +254,8 @@ export function useModals(): UseModals {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    setHtmlNoteGuard,
+    hasUnsavedAnswers: () => htmlNoteGuard()?.hasUnsavedAnswers() ?? false,
     activeModal,
     setActiveModal,
     focusReturnTarget,

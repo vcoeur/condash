@@ -88,7 +88,8 @@ export function routeMarkdownClick(
   currentDoc: CurrentDoc,
   cb: MdLinkCallbacks,
 ): boolean {
-  const target = e.target as HTMLElement | null;
+  // Outside a shadow root, `target` is its host: only the path names the link.
+  const target = e.composedPath()[0] as Element | undefined;
   const link = target?.closest('a');
   if (!link) return false;
 

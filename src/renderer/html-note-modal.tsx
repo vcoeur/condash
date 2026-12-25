@@ -12,19 +12,22 @@ import {
   untrack,
 } from 'solid-js';
 import { categorise } from '@shared/file-category';
-import type { NoteAnswer } from '@shared/html-note/questions';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
+import type { HtmlNoteGuard } from './hooks/use-modals';
+import {
+  dismissLostAnswers,
+  editAnswer,
+  finishSave,
+  isAnythingUnsaved,
+  noAnswers,
+  reloadAnswers,
+  unsavedAnswers,
+  type AnswerState,
+} from './html-note-modal-parts/answers';
 import { copyDiagram, diagramAt, drawDiagrams } from './html-note-modal-parts/diagrams';
 import { DiagramLightbox, type LightboxDiagram } from './html-note-modal-parts/diagram-lightbox';
-import type { SavedAnswers } from './html-note-modal-parts/open-note';
-import {
-  answerAt,
-  carryOver,
-  lockUnsavableControls,
-  showAnswer,
-  unsavedAnswers,
-} from './html-note-modal-parts/questions';
+import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-parts/questions';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { Modal } from './modal';
@@ -34,6 +37,13 @@ import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
 
 const DONE_MARK_MS = 1500;
+
+/** Something that takes the note away, held until the reader has decided about
+ *  the unsaved answers. Each request is an object of its own, to tell it from a
+ *  later one for the same thing. */
+interface LeaveRequest {
+  leave: () => void;
+}
 
 /**
  * Viewer for HTML visual notes (`.note.html`). The note is cleaned and shown in a
@@ -51,47 +61,48 @@ export function HtmlNoteModal(props: {
   onOpenImage: (path: string) => void;
   onOpenMdx: (path: string) => void;
   onOpenHtmlNote: (path: string) => void;
+  /** Takes what whoever replaces or closes the note must go through; null at the end. */
+  registerGuard: (guard: HtmlNoteGuard | null) => void;
+  /** The note is about to ask about unsaved answers, and must be seen. */
+  onAsk: () => void;
 }) {
   let body: HTMLDivElement | undefined;
   let frame!: HTMLDivElement;
 
   const [mode, setMode] = createSignal<'rendered' | 'source'>('rendered');
-  const [drafts, setDrafts] = createSignal<Record<string, NoteAnswer>>({});
+  const [answers, setAnswers] = createSignal<AnswerState>(noAnswers);
   const [busy, setBusy] = createSignal(false);
   const [done, setDone] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   /** The file changed since it was read, so its answers cannot be saved. */
   const [isOutdated, setOutdated] = createSignal(false);
-  /** Unsaved answers that the note on disk has no question for any more. */
-  const [lostAnswers, setLostAnswers] = createSignal<Record<string, NoteAnswer>>({});
   const [lightbox, setLightbox] = createSignal<LightboxDiagram | null>(null);
-  /** What to do once the reader has decided about the unsaved answers. */
-  const [pendingLeave, setPendingLeave] = createSignal<(() => void) | null>(null);
+  const [pendingLeave, setPendingLeave] = createSignal<LeaveRequest | null>(null);
 
   const load = async (path: string) => {
     const source = await window.condash.readNote(path);
     const { openNote, readAnswers } = await import('./html-note-modal-parts/open-note');
-    return { note: await openNote(path, source), answers: readAnswers(source) };
+    return { note: await openNote(path, source), saved: readAnswers(source) };
   };
-  const [loaded, { mutate: setLoaded }] = createResource(() => props.path, load);
+  const [loaded, { mutate: setLoaded }] = createResource(
+    () => props.path,
+    async (path) => {
+      const opened = await load(path);
+      if (path === props.path) setAnswers({ ...noAnswers, saved: opened.saved });
+      return opened;
+    },
+  );
   const note = createMemo(() => (loaded.state === 'ready' ? loaded().note : undefined));
 
-  // A save changes the file but not the page on screen, so it does not reload.
-  const [savedAnswers, setSavedAnswers] = createSignal<SavedAnswers>();
-  const answers = (): SavedAnswers | undefined =>
-    savedAnswers() ?? (loaded.state === 'ready' ? loaded().answers : undefined);
-  const unsaved = createMemo(() => unsavedAnswers(drafts(), answers()?.questions ?? []));
-  const unsavedCount = (): number => Object.keys(unsaved()).length;
+  const unsavedCount = createMemo(() => Object.keys(unsavedAnswers(answers())).length);
 
   createEffect(
     on(
       () => props.path,
       () => {
-        setDrafts({});
-        setSavedAnswers(undefined);
+        setAnswers(noAnswers);
         setError(null);
         setOutdated(false);
-        setLostAnswers({});
         setLightbox(null);
       },
       { defer: true },
@@ -102,8 +113,9 @@ export function HtmlNoteModal(props: {
     frame.replaceChildren();
     if (loaded.state !== 'ready') return;
     const { page, styles } = loaded().note;
-    lockUnsavableControls(page, loaded().answers.questions);
-    for (const [name, draft] of Object.entries(untrack(drafts))) showAnswer(page, name, draft);
+    lockUnsavableControls(page, loaded().saved.questions);
+    for (const [name, draft] of Object.entries(untrack(answers).drafts))
+      showAnswer(page, name, draft);
     // On the page: outside of the shadow root, every event seems to come from the host.
     page.addEventListener('click', handlePageClick);
     page.addEventListener('keydown', handlePageKeydown);
@@ -120,7 +132,7 @@ export function HtmlNoteModal(props: {
   });
 
   const [sourceHtml] = createResource(
-    () => (mode() === 'source' ? answers()?.source : undefined),
+    () => (mode() === 'source' ? answers().saved?.source : undefined),
     (source) => highlightCode(source, props.path),
   );
 
@@ -134,21 +146,22 @@ export function HtmlNoteModal(props: {
 
   /** Resolves to false when the answers did not reach the file. */
   const save = async (): Promise<boolean> => {
-    const saved = answers();
+    const { saved } = answers();
     if (!saved || busy()) return false;
     const path = props.path;
     setBusy(true);
     setError(null);
     try {
       const { readAnswers, writeAnswers } = await import('./html-note-modal-parts/open-note');
-      const updated = writeAnswers(saved.source, unsaved());
+      const updated = writeAnswers(saved.source, unsavedAnswers(answers()));
       await window.condash.writeNote(path, saved.source, updated);
       if (path !== props.path) return false;
-      // Drafts stay: they now match the note, unless the reader went on typing.
-      setSavedAnswers(readAnswers(updated));
+      // The page on screen already shows the answers, so it is not loaded again.
+      setAnswers(finishSave(answers(), readAnswers(updated)));
       showDone('Saved');
       return true;
     } catch (cause) {
+      if (path !== props.path) return false;
       const message = messageOf(cause);
       setOutdated(message.includes(WRITE_DRIFT_MARKER));
       setError(
@@ -162,7 +175,7 @@ export function HtmlNoteModal(props: {
     }
   };
 
-  /** Read the note again and put the unsaved answers back, without saving them. */
+  /** Read the note again and put the answers back, without saving them. */
   const reload = async (): Promise<void> => {
     if (busy()) return;
     const path = props.path;
@@ -170,11 +183,8 @@ export function HtmlNoteModal(props: {
     try {
       const fresh = await load(path);
       if (path !== props.path) return;
-      const { kept, lost } = carryOver(unsaved(), fresh.answers.questions);
       batch(() => {
-        setDrafts(kept);
-        setLostAnswers(lost);
-        setSavedAnswers(undefined);
+        setAnswers(reloadAnswers(answers(), fresh.saved));
         setLoaded(fresh);
         setOutdated(false);
         setError(null);
@@ -204,23 +214,44 @@ export function HtmlNoteModal(props: {
 
   /** Do something that takes this note away, after asking about unsaved answers. */
   const leaveThen = (leave: () => void): void => {
-    if (unsavedCount() === 0) leave();
-    else setPendingLeave(() => leave);
+    if (!isAnythingUnsaved(answers())) {
+      leave();
+      return;
+    }
+    setPendingLeave({ leave });
+    props.onAsk();
   };
-  const saveAndLeave = async (): Promise<void> => {
-    if (busy()) {
+  onMount(() =>
+    props.registerGuard({ hasUnsavedAnswers: () => isAnythingUnsaved(answers()), leaveThen }),
+  );
+  onCleanup(() => props.registerGuard(null));
+  const closeMootQuestion = (): void => {
+    if (!isAnythingUnsaved(answers())) setPendingLeave(null);
+  };
+  /** Save, then leave if that was the request and nothing is unsaved. */
+  const saveFor = async (request: LeaveRequest | null): Promise<void> => {
+    if (request && busy()) {
       setError('A PDF export or a save is still running. Press Save again when it is done.');
       return;
     }
-    const leave = pendingLeave();
     const isSaved = await save();
-    setPendingLeave(null);
-    if (isSaved) leave?.();
+    // The reader may have cancelled during the write, or typed more.
+    const isStillAsked = pendingLeave() === request;
+    if (isSaved) closeMootQuestion();
+    if (!isStillAsked) return;
+    if (!isSaved) setPendingLeave(null);
+    else if (!isAnythingUnsaved(answers())) request?.leave();
+  };
+  const dismissLost = (): void => {
+    setAnswers(dismissLostAnswers(answers()));
+    closeMootQuestion();
   };
   const discardAndLeave = (): void => {
-    const leave = pendingLeave();
+    const request = pendingLeave();
     setPendingLeave(null);
-    leave?.();
+    // Leaving goes through the guard again, which must find nothing to ask about.
+    setAnswers({ ...noAnswers, saved: answers().saved });
+    request?.leave();
   };
 
   /** Follow a link to a file, which anybody may have written: not out of the conception. */
@@ -275,7 +306,8 @@ export function HtmlNoteModal(props: {
   const handlePageInput = (event: Event): void => {
     const changed = answerAt(event.target as Element);
     if (!changed) return;
-    setDrafts({ ...drafts(), [changed.name]: changed.answer });
+    setAnswers(editAnswer(answers(), changed.name, changed.answer));
+    closeMootQuestion();
     setError(null);
   };
 
@@ -323,11 +355,22 @@ export function HtmlNoteModal(props: {
     if (event.shiftKey || event.altKey || unsavedCount() === 0) return;
     event.preventDefault();
     event.stopPropagation();
-    void save();
+    void saveFor(null);
   };
   onMount(() => window.addEventListener('keydown', handleKeydown, true));
   onCleanup(() => window.removeEventListener('keydown', handleKeydown, true));
 
+  const leaveQuestion = (): string => {
+    const lostCount = answers().lost.length;
+    return [
+      unsavedCount() === 1 && '1 answer is not saved to the note.',
+      unsavedCount() > 1 && `${unsavedCount()} answers are not saved to the note.`,
+      lostCount === 1 && '1 answer has no place in the note any more.',
+      lostCount > 1 && `${lostCount} answers have no place in the note any more.`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
   const title = (): string => note()?.title || (props.path.split('/').pop() ?? props.path);
   const kind = (): string => note()?.kind || 'note';
   const issues = () => note()?.issues ?? [];
@@ -386,11 +429,11 @@ export function HtmlNoteModal(props: {
               </span>
             )}
           </Show>
-          <Show when={answers()?.questions.length}>
+          <Show when={answers().saved?.questions.length}>
             <Button
               variant="default"
               class="btn--modal-head"
-              onClick={() => void save()}
+              onClick={() => void saveFor(null)}
               disabled={unsavedCount() === 0 || busy()}
               title="Save answers (Ctrl+S)"
               aria-label="Save answers"
@@ -431,14 +474,12 @@ export function HtmlNoteModal(props: {
     >
       <Show when={pendingLeave()}>
         <div class="modal-confirm" role="alertdialog" aria-label="Unsaved answers">
-          <span class="modal-confirm-message">
-            {unsavedCount() === 1
-              ? '1 answer is not saved to the note.'
-              : `${unsavedCount()} answers are not saved to the note.`}
-          </span>
-          <Button variant="default" onClick={() => void saveAndLeave()}>
-            Save
-          </Button>
+          <span class="modal-confirm-message">{leaveQuestion()}</span>
+          <Show when={unsavedCount() > 0}>
+            <Button variant="default" onClick={() => void saveFor(pendingLeave())}>
+              Save
+            </Button>
+          </Show>
           <Button variant="default" onClick={discardAndLeave}>
             Discard
           </Button>
@@ -458,19 +499,19 @@ export function HtmlNoteModal(props: {
           </Show>
         </div>
       </Show>
-      <Show when={Object.keys(lostAnswers()).length > 0}>
+      <Show when={answers().lost.length > 0}>
         <div class="modal-error html-note-lost" role="alert">
           The note no longer has a place for these answers:
           <ul>
-            <For each={Object.entries(lostAnswers())}>
-              {([name, answer]) => (
+            <For each={answers().lost}>
+              {({ name, missing }) => (
                 <li>
-                  {name}: {typeof answer === 'string' ? answer : answer.join(', ')}
+                  {name}: {typeof missing === 'string' ? missing : missing.join(', ')}
                 </li>
               )}
             </For>
           </ul>
-          <Button variant="default" onClick={() => setLostAnswers({})}>
+          <Button variant="default" onClick={dismissLost}>
             Dismiss
           </Button>
         </div>

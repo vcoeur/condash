@@ -153,8 +153,8 @@ only.
   box.
 - **Safety.** What the format does not allow is removed before the note is shown:
   scripts, event handlers, frames, forms and anything loaded from the web. A Mermaid
-  diagram is cleaned as well: its labels hold text and plain formatting, and it cannot
-  bring its own CSS or fonts. A note with more than 256 elements nested in one another,
+  diagram is cleaned as well: its labels hold text and plain formatting, its CSS stays
+  inside the diagram, and it loads nothing. A note with more than 256 elements nested in one another,
   or more than 50,000 in all, is not shown.
   These limits stop accidents and simple traps, not every one: a note built on purpose
   can still freeze condash when you open it, or use a lot of memory. Open notes only
@@ -168,10 +168,14 @@ only.
   the conception.
 - **Answers.** Save all of them at once with the Save button or **Ctrl+S**. Only
   the answers change in the file; the rest stays as it was written. Closing the
-  viewer, or following a link out of the note, asks first when answers are not
-  saved. If the file has changed on disk in the meantime, nothing is written:
+  viewer, following a link out of the note, or opening another HTML note over it
+  (from search, for example) asks first when an answer is not saved or has no
+  question any more. **File → Quit** mentions such answers in its own question;
+  closing the window does not ask. If the file has changed on disk in the meantime, nothing is written:
   **Reload and keep my answers** shows the new text with your answers in it, and lists
-  those whose question is gone. Save again to write them.
+  those whose question is gone until you dismiss them. If a later version of the file
+  asks the question again, the listed answer goes back into it, unless you have answered
+  it anew. Save again to write them.
 - **Links.** A link to another note, a PDF or an image opens in its viewer, a web
   link in the browser, and `#id` scrolls to that place. Any other file opens in its
   default program. A file outside the conception is not opened, and a message says so.

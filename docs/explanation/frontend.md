@@ -53,11 +53,11 @@ came out too narrow and clipped their labels once the animation settled to
 Figtree, and boxes size correctly even with a cold web font — so
 `document.fonts.ready` would not have helped.
 
-**Fix:** render each block with `mermaid.render(id, source)` (no container arg) and
-inject the returned SVG, instead of `mermaid.run`. With no container mermaid builds
-its measurement DOM in a throwaway element on `<body>` (it does `select("body")`),
-which has no transform, so widths are correct regardless of any ancestor transform
-or animation (`src/renderer/markdown.ts`, `runMermaidIn`). **Lesson: never let
+**Fix:** render each block with `mermaid.render(id, source, drawingArea)` and
+inject the returned SVG, instead of `mermaid.run`. The drawing area is a throwaway
+child of `<body>`, as wide as the page, with no transform on it or above it, so
+widths are correct regardless of any transform or animation around the block
+(`src/renderer/markdown.ts`, `renderMermaidBlocks`). **Lesson: never let
 mermaid measure inside a transformed/animating subtree — measurement that relies on
 `getBoundingClientRect` inherits every ancestor `transform`.** Quantified repro: box
 width tracks the ancestor scale under `run` (260 → 254 at `scale(0.97)` → 180 at
@@ -130,26 +130,35 @@ Unit tests in `sanitize.test.ts` / `parse-mdx.test.ts`; e2e `tests/mdx-svg-block
 
 A `.note.html` file is written by someone else and brings its own `<style>`. It is cleaned with DOMPurify from the lists in `src/shared/html-note/`, then shown in an open shadow root (`src/renderer/html-note-modal-parts/open-note.ts`), so its rules select nothing in the app. That alone does not stop a note from covering the app: a `position: fixed` element leaves its scroll box, and `:host { … !important }` in the note beats the app's own rule on the host. So `contain: layout paint` sits on `.html-note-frame`, the element **around** the host, which no selector in the note can reach.
 
-Three things follow for code around a note:
+Four things follow for code around a note:
 
 - An event seen outside the shadow root has the host as its `target`. The app's shortcuts read `event.composedPath()[0]`, or typing `?` in an answer would open the shortcuts sheet. Link clicks are listened to inside the root.
 - `data-*` attributes survive cleaning, so an attribute found on note content proves nothing. The app keeps its state about an element in a map or on elements it created. Mermaid is the exception: the shared engine keeps `data-processed` and `data-mermaid-source` on the note's own `<pre>`, so `forgetMermaidState` (`open-note.ts`) removes them before the first drawing.
+- Every way to open, replace or close a note ends in `setHtmlNotePath` (`hooks/use-modals.ts`), which asks the open note's guard first: with unsaved answers, the change waits for Save or Discard, and Cancel drops it. An opener needs no check of its own, and must not count on the path having changed when the call returns. Before it asks, the note comes above the other documents, and the PDF, HTML and image viewers close, so that the question is seen.
 - The full-screen drawing is a second `Modal`, portalled to `document.body`, with a copy of the note's styles in its own shadow root.
 
 `tests/html-note-isolation.spec.ts` opens every file of the hostile folder in the app.
 
 ## A Mermaid diagram is cleaned twice
 
-Mermaid turns labels into HTML and draws in the app's own `<body>` before it returns anything, so a form in a label was a working form in the app, in Markdown, MDX and HTML notes alike. `src/renderer/markdown.ts` is the one engine of all three, and `src/renderer/clean-diagram.ts` has both steps:
+Mermaid turns labels into HTML and draws on the app's own page before it returns anything, so a form in a label was a working form in the app, in Markdown, MDX and HTML notes alike. `src/renderer/markdown.ts` is the one engine of all three, and `src/renderer/clean-diagram.ts` has both steps:
 
-1. **Before drawing**, `DIAGRAM_LABEL_CONFIG` goes in as Mermaid's `dompurifyConfig`: a label keeps text, plain formatting, MathML and the shapes of Mermaid's own icons. The `secure` list stops a diagram's `%%{init}%%` or front matter from changing that, or from adding CSS and fonts.
-2. **After drawing**, `cleanDiagram` cleans the SVG whatever the first step did. Mermaid decodes `#lt;` after it filters labels, so the first step alone is not enough. No address of a file is left except in a plain link.
+1. **Before drawing**, `DIAGRAM_LABEL_CONFIG` goes in as Mermaid's `dompurifyConfig`: a label keeps text, plain formatting, MathML and the shapes of Mermaid's own icons. The `secure` list stops a diagram's `%%{init}%%` or front matter from changing that. It does not keep a diagram's CSS out: some theme settings still carry rules of the author.
+2. **After drawing**, `cleanDiagram` cleans the SVG whatever the first step did. Mermaid decodes `#lt;` after it filters labels, so the first step alone is not enough. No address of a file is left except in a plain link, so what CSS a diagram brings loads nothing.
 
-A few nested `<use>` elements can stand for millions of copies, and the browser makes them when it next draws. `removeCostlyCopies` therefore runs in the same task that changes the page. `tests/mermaid-isolation.spec.ts` draws the hostile diagrams in Markdown and MDX, `tests/html-note-isolation.spec.ts` in an HTML note and its PDF.
+That CSS must also stay inside the diagram, whatever it selects. In Markdown, MDX and the Help window, `addShadowRoot` (`markdown.ts`) gives each drawing a shadow root, and `contain: layout paint` sits on the `pre.mermaid` around it (`note-modal.css`), which nothing in the drawing can select. An HTML note is in such a box already. An export draws straight into the block, since a shadow root is not part of the printed markup.
+
+Before that, Mermaid draws on the page, for a second or more when a diagram waits for a picture, and the CSS already applies there. `renderMermaidBlocks` therefore gives it `.mermaid-drawing-area` (`note-modal.css`) as the container: `contain: layout paint` on a box without a height paints nothing, while the diagram is still laid out, so that text can be measured. It must stay a child of `<body>` as wide as the page: Mermaid sizes a Gantt chart from the width of its parent. Mermaid puts the id of the drawing in front of every selector, so the diagram's CSS does not reach the box itself. The exception is `@keyframes`: their names belong to the whole document, so until the drawing ends a diagram can redefine an animation of the app that is running. Do not filter Mermaid's theme settings one by one instead: they are many and nested.
+
+A few nested `<use>` elements can stand for millions of copies, and the browser makes them when it next draws. `removeCostlyCopies` therefore runs in the same task that changes the page. `tests/html-note-viewer.spec.ts` holds a diagram half drawn, `tests/mermaid-isolation.spec.ts` draws the hostile diagrams in Markdown and MDX, `tests/html-note-isolation.spec.ts` in an HTML note and its PDF.
 
 ## The document window opened last is on top
 
-Every modal backdrop has the same `z-index`, so the last one in the DOM is on top. Markdown, MDX and HTML note windows open one another through links, so `modal-host.tsx` draws them in the order they were opened (`documentOrder`) and not in a fixed one.
+Every modal backdrop has the same `z-index`, so the last one in the DOM is on top. Markdown, MDX and HTML note windows open one another through links, so `modal-host.tsx` draws them in the order they were opened (`documentOrder`) and not in a fixed one. Every other window comes after them: Help, About, the shortcuts, prompts and the file viewers open over a document.
+
+## The answers of an HTML note have one state
+
+The answers to the questions of a note are lost easily: a reload, a save that ends late, a question that is gone. `html-note-modal-parts/answers.ts` holds all of that state and its transitions as pure functions, and the viewer only calls them. An answer leaves it in two ways: the reader dismisses it, or leaves the note after being asked. Add a transition there, with a unit test, and never a signal of its own in the viewer.
 
 ## Screenshot regeneration: isolate a UI change's pixel deltas with old-vs-new CSS runs — the capture env does not byte-reproduce committed shots (v4.116.0)
 

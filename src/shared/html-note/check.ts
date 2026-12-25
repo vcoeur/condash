@@ -98,7 +98,8 @@ const USE_PROBLEMS: Record<NoteUseProblem, string> = {
  * How a note must begin, spaces reduced to one. Browsers look for the encoding
  * before they parse, by simpler rules: a comment, a `<title>` or an odd tag in
  * front could show them another declaration than the one read here. For the
- * same reason no attribute may hold `<`, `>` or a quote of its own kind.
+ * same reason the attributes of `<html>` may hold only plain ASCII characters,
+ * without `<` or `>`. What follows the declaration is not looked at.
  */
 const HEAD_START = new RegExp(
   [

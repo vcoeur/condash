@@ -20,7 +20,7 @@ export interface UseTreeActionsDeps {
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
   setMdxPath: Setter<string | null>;
-  setHtmlNotePath: Setter<string | null>;
+  setHtmlNotePath: (path: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
   bridge: TerminalBridge;
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;

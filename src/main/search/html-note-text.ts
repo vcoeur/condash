@@ -1,80 +1,136 @@
 /**
  * What a reader sees of an HTML visual note, as text: one line for each block,
  * headings marked as in Markdown, so that titles, regions and snippets are found
- * the same way. Loaded on demand, since it brings an HTML parser with it.
+ * the same way. Every note is read here without being opened, so this is one
+ * pass over the tags and not an HTML parser, which a small hostile file can
+ * block for seconds. The result is never markup: on a malformed note it may be
+ * a little wrong. Loaded on demand, since the entity table is large.
  */
-import { MAX_NESTING_DEPTH } from '../../shared/html-note/policy';
-import {
-  isElement,
-  isHtmlElement,
-  parseShallowNote,
-  textContent,
-  walkNodes,
-  type NoteElement,
-} from '../../shared/html-note/source';
+import { unescapeAll } from 'markdown-it/lib/common/utils.mjs';
 
+/** Elements left out with all they hold, up to the first end tag of that name. */
 const UNSEEN_ELEMENTS: ReadonlySet<string> = new Set([
-  ...['title', 'desc', 'style', 'script', 'template', 'noscript', 'iframe'],
+  ...['title', 'desc', 'style', 'script', 'noscript', 'iframe'],
 ]);
 
 /** Elements that share a line with the text around them. */
 const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
   ...['a', 'span', 'strong', 'b', 'em', 'i', 's', 'u', 'del', 'ins', 'mark', 'small', 'sub'],
   ...['sup', 'abbr', 'cite', 'q', 'time', 'code', 'kbd', 'samp', 'var', 'label', 'tspan'],
+  ...['img', 'input', 'wbr'],
 ]);
+
+const HEADING_OR_CODE = /^(?:h[1-6]|pre)$/;
 
 /**
  * @param source the content of a `.note.html` file
- * @returns the name of the note as the first heading, then its lines; nothing
- *   for a note nested too deep to read in a reasonable time
+ * @returns the name of the note as the first heading, then its lines
  */
 export function htmlNoteText(source: string): string {
-  const note = parseShallowNote(source, MAX_NESTING_DEPTH);
-  // The viewer does not open such a note either. Search still finds its name.
-  if (note === null) return '';
-  const pieces: { block: NoteElement | null; text: string }[] = [];
-  /** The nearest block around the text directly inside each element. */
-  const blocks = new Map<NoteElement, NoteElement | null>();
+  const markupStart = /<(?:!--|\/?([a-z][^\s/>]*)|[!?/])/gi;
+  const lines: { block: string; text: string }[] = [];
   let title = '';
+  let text = '';
+  /** The block that the text is in, and the open heading or code around it. */
+  let block = '';
+  let headingOrCode = '';
+  let openTemplates = 0;
+  let hasDrawing = false;
 
-  walkNodes(note, (node) => {
-    if (isElement(node)) {
-      if (title === '' && isHtmlElement(node) && node.tagName === 'title')
-        title = oneLine(textContent(node));
-      if (UNSEEN_ELEMENTS.has(node.tagName)) return false;
-      if (node.tagName === 'br' && pieces.length > 0) pieces[pieces.length - 1].text += ' ';
-      const isInline = INLINE_ELEMENTS.has(node.tagName);
-      blocks.set(node, isInline ? blockOf(node.parentNode) : node);
-      return;
-    }
-    if (node.nodeName !== '#text' || !('value' in node)) return;
-    const block = blockOf(node.parentNode);
-    const last = pieces.at(-1);
-    if (last && last.block === block) last.text += node.value;
-    else pieces.push({ block, text: node.value });
-  });
-
-  function blockOf(parent: NoteElement['parentNode']): NoteElement | null {
-    return (isElement(parent) && blocks.get(parent)) || null;
+  function endLine(): void {
+    const line = block === 'pre' ? decodeEntities(text).trim() : oneLine(text);
+    if (line !== '') lines.push({ block, text: line });
+    text = '';
   }
+
+  let position = 0;
+  while (position < source.length) {
+    markupStart.lastIndex = position;
+    const markup = markupStart.exec(source);
+    if (openTemplates === 0) text += source.slice(position, markup?.index);
+    if (!markup) break;
+
+    const name = markup[1]?.toLowerCase();
+    if (name === undefined) {
+      // From the third character, since `<!-->` is a whole comment.
+      position = endOf(markup[0] === '<!--' ? '-->' : '>', source, markup.index + 2);
+      continue;
+    }
+    const isEndTag = markup[0][1] === '/';
+    position = endOfTag(source, markupStart.lastIndex);
+
+    if (UNSEEN_ELEMENTS.has(name)) {
+      const isEmpty = source[position - 2] === '/';
+      if (isEndTag || isEmpty) continue;
+      const contentEnd = startOfEndTag(name, source, position);
+      // In a drawing, a <title> is a hint about a shape.
+      if (name === 'title' && title === '' && !hasDrawing && openTemplates === 0) {
+        title = oneLine(source.slice(position, contentEnd));
+      }
+      position = contentEnd;
+    } else if (name === 'template') {
+      openTemplates = Math.max(0, openTemplates + (isEndTag ? -1 : 1));
+    } else if (openTemplates > 0) {
+      continue;
+    } else if (name === 'br') {
+      text += ' ';
+    } else if (!INLINE_ELEMENTS.has(name)) {
+      endLine();
+      if (name === 'svg') hasDrawing = true;
+      if (HEADING_OR_CODE.test(name)) headingOrCode = isEndTag ? '' : name;
+      block = isEndTag ? headingOrCode : name;
+    }
+  }
+  endLine();
 
   // First, because the search takes the first line that looks like a heading for
   // the title, and a line of code may start with a `#`.
-  const heading = pieces.find(({ block, text }) => block?.tagName === 'h1' && oneLine(text) !== '');
-  const name = heading ? oneLine(heading.text) : title;
-  const lines = pieces
-    .filter((piece) => piece !== heading)
-    .map(({ block, text }) => lineOf(block, text));
-  return [name && `# ${name}`, ...lines].filter((line) => line !== '').join('\n');
+  const heading = lines.find((line) => line.block === 'h1');
+  const noteName = heading?.text ?? title;
+  const body = lines.filter((line) => line !== heading).map(markHeading);
+  return [...(noteName === '' ? [] : [`# ${noteName}`]), ...body].join('\n');
 }
 
-function lineOf(block: NoteElement | null, text: string): string {
-  if (block?.tagName === 'pre') return text.trim();
-  const line = oneLine(text);
-  const headingLevel = /^h([1-6])$/.exec(block?.tagName ?? '')?.[1];
-  return headingLevel && line !== '' ? `${'#'.repeat(Number(headingLevel))} ${line}` : line;
+function markHeading({ block, text }: { block: string; text: string }): string {
+  const level = /^h([1-6])$/.exec(block)?.[1];
+  return level ? `${'#'.repeat(Number(level))} ${text}` : text;
+}
+
+/** The position after the next `mark`, or the end of the source. */
+function endOf(mark: string, source: string, from: number): number {
+  const start = source.indexOf(mark, from);
+  return start === -1 ? source.length : start + mark.length;
+}
+
+/** The position after a tag, from inside it. A quoted value may hold a `>`. */
+function endOfTag(source: string, from: number): number {
+  let position = from;
+  let isValueStart = false;
+  while (position < source.length) {
+    const character = source[position];
+    if (character === '>') return position + 1;
+    if (isValueStart && (character === '"' || character === "'")) {
+      position = endOf(character, source, position + 1);
+      isValueStart = false;
+      continue;
+    }
+    if (!/\s/.test(character)) isValueStart = character === '=';
+    position += 1;
+  }
+  return position;
+}
+
+function startOfEndTag(name: string, source: string, from: number): number {
+  const endTag = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
+  endTag.lastIndex = from;
+  return endTag.exec(source)?.index ?? source.length;
 }
 
 function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+  return decodeEntities(text).replace(/\s+/g, ' ').trim();
+}
+
+function decodeEntities(text: string): string {
+  // One entity at a time: `unescapeAll` alone would also remove backslashes.
+  return text.replace(/&#?[a-z0-9]{1,31};/gi, (entity) => unescapeAll(entity));
 }

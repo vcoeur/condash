@@ -26,16 +26,13 @@ class LimitPassed extends Error {
   }
 }
 
-/** Parse a note as `parseNoteWithinLimits` does, when which limit it passes does not matter. */
-export function parseShallowNote(source: string, maxDepth: number): NoteDocument | null {
-  const note = parseNoteWithinLimits(source, maxDepth);
-  return typeof note === 'string' ? null : note;
-}
-
 /**
- * Parse a note, unless a small file made to be slow would block the app. parse5
- * takes quadratic time on nested blocks, and each `<p>` opens again every
- * formatting tag left open before it: 82 KB can make millions of elements.
+ * Parse a note, unless it grows too large a tree. parse5 takes quadratic time on
+ * nested blocks, and each `<p>` opens again every formatting tag left open before
+ * it: 82 KB can make millions of elements. The limits bound the tree, not the
+ * time: a small file made to be slow, such as `<body>` repeated with new
+ * attributes, can still take many seconds. Only parse a note that someone opens
+ * or checks.
  *
  * @returns the limit that the note passes, if any: more than `maxDepth`
  *   elements open at once, or more than `MAX_ELEMENTS` created

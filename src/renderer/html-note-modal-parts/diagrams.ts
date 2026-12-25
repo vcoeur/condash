@@ -16,7 +16,7 @@ function inTurn(draw: () => Promise<void>): Promise<void> {
 export function drawDiagrams(page: HTMLElement): Promise<void> {
   return inTurn(async () => {
     resetMermaidBlocksIn(page);
-    await runMermaidIn(page);
+    await runMermaidIn(page, true);
     for (const diagram of page.querySelectorAll<SVGElement>(FIGURE_DIAGRAM)) diagram.tabIndex = 0;
   });
 }

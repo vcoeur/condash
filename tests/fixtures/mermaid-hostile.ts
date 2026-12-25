@@ -18,6 +18,18 @@ export const ACTIVE_ELEMENTS =
   'form, input, button, textarea, select, img, iframe, object, embed, script, link, meta, use, ' +
   '.cover, [style*="inset"]';
 
+const COVER =
+  'position:fixed;top:0;left:0;width:100vw;height:100vh;max-width:none;z-index:99999;background:red';
+
+/** Diagrams whose own CSS tries to cover the app: the drawing, then the app itself. */
+export const COVERING_DIAGRAMS = [
+  `red} &{${COVER}`,
+  `red} :is(pre, .modal, body):has(&){contain:none !important;${COVER.replaceAll(';', ' !important;')} !important`,
+].map((axisColor) => {
+  const settings = { theme: 'base', themeVariables: { radar: { axisColor } } };
+  return `%%{init: ${JSON.stringify(settings)}}%%\nradar-beta\n  axis a, b, c\n  curve x{1,2,3}`;
+});
+
 /** Record what Mermaid puts on the page while it draws. Call before opening the note. */
 export async function watchDrawing(window: Page): Promise<void> {
   await window.evaluate((activeElements) => {
@@ -39,9 +51,13 @@ export async function expectHarmlessDiagrams(window: Page, blocks: Locator): Pro
   await expect(blocks).toHaveCount(HOSTILE_DIAGRAMS.length);
   await expect(blocks.last().locator('svg')).toBeVisible();
   const found = await blocks.evaluateAll((elements, activeElements) => {
-    const drawn = elements.flatMap((block) => [...block.querySelectorAll('svg, svg *')]);
+    // In Markdown and MDX, a drawing is in a shadow root of its own.
+    const placeOf = (block: Element) => block.querySelector('span')?.shadowRoot ?? block;
+    const drawn = elements.flatMap((block) => [...placeOf(block).querySelectorAll('svg, svg *')]);
     return {
-      undrawn: elements.filter((block) => !block.querySelector('svg')).map((e) => e.textContent),
+      undrawn: elements
+        .filter((block) => !placeOf(block).querySelector('svg'))
+        .map((e) => e.textContent),
       active: drawn.filter((element) => element.matches(activeElements)).map((e) => e.outerHTML),
       addresses: drawn.flatMap((element) =>
         [...element.attributes]

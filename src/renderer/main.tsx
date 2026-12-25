@@ -133,6 +133,8 @@ function App() {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    setHtmlNoteGuard,
+    hasUnsavedAnswers,
     heightModalOpen,
     helpDoc,
     setHelpDoc,
@@ -1299,6 +1301,8 @@ function App() {
         setMdxPath={setMdxPath}
         htmlNotePath={htmlNotePath}
         setHtmlNotePath={setHtmlNotePath}
+        setHtmlNoteGuard={setHtmlNoteGuard}
+        hasUnsavedAnswers={hasUnsavedAnswers}
         searchModalOpen={searchModalOpen}
         setSearchModalOpen={setSearchModalOpen}
         showSessionLog={showSessionLog}

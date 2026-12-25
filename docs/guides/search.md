@@ -33,7 +33,7 @@ Four Markdown sources are held in an in-memory index, plus terminal logs which a
 
 For each file, the **path** is indexed alongside the content, so you can find a note by its filename even when the body doesn't match.
 
-An [HTML visual note](plan-documents.md#html-visual-notes-notehtml) is indexed by its title and the text a reader sees, without its tags, styles and comments. One with more than 256 elements nested in one another, or more than 50,000 in all, is found by its path only. Other `.html` files and `.mdx` notes are not indexed.
+An [HTML visual note](plan-documents.md#html-visual-notes-notehtml) is indexed by its title and the text a reader sees, without its tags, styles and comments. One that the viewer refuses to show is indexed too. The text of a note with malformed HTML may differ a little from what the viewer shows. Other `.html` files and `.mdx` notes are not indexed.
 
 There is no file-size cap: every file matching those extensions is indexed in full.
 
