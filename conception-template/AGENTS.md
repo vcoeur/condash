@@ -11,7 +11,7 @@ A conception is a Markdown tree condash manages: durable reference material unde
 ### Layout
 
 - Tree roots: [`projects/index.md`](projects/index.md), [`knowledge/index.md`](knowledge/index.md).
-- Skills — drive each kind of work through its slash command: `/projects` (project / incident / document mutations), `/knowledge` (durable reference material), `/pr` (pull requests), `/applications` (app registry), `/visual` (visual notes — plans, wireframes, diagrams as MDX blocks). Invoking it loads the skill — don't open the file to use it.
+- Skills — drive each kind of work through its slash command: `/projects` (project / incident / document mutations), `/knowledge` (durable reference material), `/pr` (pull requests), `/applications` (app registry), `/visual` (visual notes — plans, designs and reviews as HTML pages with diagrams, screens and questions). Invoking it loads the skill — don't open the file to use it.
 - [`.condash/settings.json`](.condash/settings.json) — per-conception config overrides. Read paths with `condash config get workspace_path` / `worktrees_path`; never hardcode `~/src/...`.
 
 ### Workflow
@@ -46,4 +46,4 @@ Conception-specific content lives here, below the marker. condash never reads or
 
 ### Notes
 
-Notes live in `notes/` as flat files: `NN-<descriptive-slug>.md` or `NN-<descriptive-slug>.mdx`. When a note needs supporting files, place them in `notes/NN-<slug>/` (directory named after the note without extension). Keep the item root flat: `README.md` is the only file allowed at the project folder root.
+Notes live in `notes/` as flat files: `NN-<descriptive-slug>.md`, or `NN-<descriptive-slug>.note.html` for a visual note (`/visual`; older ones end in `.mdx`). When a note needs supporting files, place them in `notes/NN-<slug>/` (directory named after the note without extension). Keep the item root flat: `README.md` is the only file allowed at the project folder root.

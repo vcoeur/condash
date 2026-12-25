@@ -28,8 +28,8 @@ Each card carries a coloured glyph for its file type:
 | Glyph | Categories                            |
 |-------|---------------------------------------|
 | `MD`  | `.md`, `.markdown`                    |
-| `MDX` | `.mdx` — [visual notes](plan-documents.md) |
-| `NOTE` | `.note.html` — [HTML visual notes](plan-documents.md#html-visual-notes-notehtml) |
+| `MDX` | `.mdx` — [older visual notes](plan-documents.md#older-notes-in-mdx) |
+| `NOTE` | `.note.html` — [visual notes](plan-documents.md#html-visual-notes-notehtml) |
 | `PDF` | `.pdf`                                |
 | `WEB` | Any other `.html`, `.htm`             |
 | `TXT` | Source code, JSON, YAML, plain text   |
@@ -49,7 +49,7 @@ A button row at the bottom of each card exposes:
     - Text / source code (JSON, YAML, CSS, JS, …) → the note modal, **read-only**, syntax-highlighted by extension.
     - PDF → the PDF viewer modal.
     - HTML → the HTML viewer modal, rendered, with a **Rendered / Source** toggle in the header.
-    - `.mdx` → the **visual-note block viewer** — typed blocks (wireframes, diffs, data models, …) with the same Rendered / Source toggle. See [Visual notes](plan-documents.md).
+    - `.mdx` → the **visual-note block viewer** — typed blocks (wireframes, diffs, data models, …) with the same Rendered / Source toggle. See [Older notes in MDX](plan-documents.md#older-notes-in-mdx).
     - `.note.html` → the **HTML visual note viewer**, with the same toggle. See [HTML visual notes](plan-documents.md#html-visual-notes-notehtml).
     - Image (raster or SVG) → the image viewer modal, fit-to-window.
     - Audio, video, archives and binaries have no in-app viewer — the button is hidden and the card opens them in the OS default app instead.

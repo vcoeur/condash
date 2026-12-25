@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { toPosix } from '../../shared/path';
 import { findProjectReadmes } from '../../main/walk';
+import { readProjectNotes } from '../../main/project-notes';
 import { parseHeader } from '../../shared/header';
 import { appendTimelineEntry, parseTimelineEntries } from '../../main/mutate';
 import { regenerateIndex, type IndexRegenReport } from '../../main/index-tree';
@@ -309,6 +310,14 @@ export async function createCommand(
   }
 }
 
+interface PromotionCandidate {
+  relPath: string;
+  /** Null in an HTML note, whose visible text has other lines than its source. */
+  line: number | null;
+  paragraph: string;
+  match: string;
+}
+
 export async function scanPromotionsCommand(
   args: ParsedArgs,
   ctx: OutputContext,
@@ -320,27 +329,16 @@ export async function scanPromotionsCommand(
     throw new CliError(ExitCodes.USAGE, 'Usage: condash projects scan-promotions <slug>');
   }
   const candidate = await resolveSlug(conceptionPath, slug);
-  const notesDir = join(candidate.itemDir, 'notes');
-  let entries: string[];
-  try {
-    entries = (await fs.readdir(notesDir)).filter((n) => n.toLowerCase().endsWith('.md')).sort();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') entries = [];
-    else throw err;
-  }
-  const candidates: { relPath: string; line: number; paragraph: string; match: string }[] = [];
-  for (const name of entries) {
-    const abs = join(notesDir, name);
-    const raw = await fs.readFile(abs, 'utf8');
-    const lines = raw.split(/\r?\n/);
+  const candidates: PromotionCandidate[] = [];
+  for (const { relPath, content, isHtml } of await readProjectNotes(candidate.itemDir)) {
+    const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const m = PROMOTION_RE.exec(lines[i]);
       if (!m) continue;
-      const paragraph = extractParagraph(lines, i);
       candidates.push({
-        relPath: `notes/${name}`,
-        line: i + 1,
-        paragraph,
+        relPath,
+        line: isHtml ? null : i + 1,
+        paragraph: isHtml ? lines[i].trim() : extractParagraph(lines, i),
         match: m[0],
       });
     }
@@ -357,7 +355,7 @@ export async function scanPromotionsCommand(
       if (d.candidates.length === 0) return '(no promotion candidates found)\n';
       const out: string[] = [];
       for (const c of d.candidates) {
-        out.push(`${c.relPath}:${c.line}  [${c.match}]`);
+        out.push(`${c.relPath}${c.line === null ? '' : `:${c.line}`}  [${c.match}]`);
         for (const para of c.paragraph.split('\n')) out.push(`  ${para}`);
       }
       return out.join('\n') + '\n';

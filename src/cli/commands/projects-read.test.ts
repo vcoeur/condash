@@ -268,6 +268,32 @@ describe('readProject', () => {
     expect(notes[0].relPath).toBe('notes/01-design.md');
     expect(notes[0].content).toContain('# Design');
   });
+
+  it('--with-notes returns visual notes too: MDX as written, HTML as its visible text', async () => {
+    await seedThreeProjects();
+    const notesDir = join(conceptionPath, 'projects', '2026-05', '2026-05-01-alpha', 'notes');
+    await fs.mkdir(notesDir, { recursive: true });
+    const mdx = '---\ntitle: Old\n---\n\n<Callout>Kept</Callout>\n';
+    await fs.writeFile(join(notesDir, '01-old.mdx'), mdx, 'utf8');
+    await fs.writeFile(
+      join(notesDir, '02-new.note.html'),
+      '<title>New</title><style>.x { top: 0 }</style><h1>New</h1><p>Read <b>me</b>.</p>',
+      'utf8',
+    );
+    await fs.writeFile(join(notesDir, '03-page.html'), '<p>Not a note</p>', 'utf8');
+
+    const { stdout } = await captureStdout(() =>
+      readProject(
+        { noun: 'projects', verb: 'read', positional: ['alpha'], flags: { 'with-notes': true } },
+        jsonCtx(),
+        conceptionPath,
+      ),
+    );
+    expect(parseJsonEnvelope<{ notes: unknown }>(stdout).data!.notes).toEqual([
+      { relPath: 'notes/01-old.mdx', content: mdx },
+      { relPath: 'notes/02-new.note.html', content: '# New\nRead me.' },
+    ]);
+  });
 });
 
 describe('resolveCommand', () => {

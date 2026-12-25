@@ -33,8 +33,9 @@ export async function resolveConception(flagValue: string | undefined): Promise<
 
   if (flagValue) {
     const abs = absolutise(flagValue);
-    if (await looksLikeConception(abs)) return { path: abs, source: 'flag' };
-    tried.push(`--conception ${flagValue} (no recognised config file)`);
+    const problem = await findConceptionProblem(abs);
+    if (!problem) return { path: abs, source: 'flag' };
+    tried.push(`--conception ${flagValue} (${problem})`);
     noConception(tried);
   }
 
@@ -47,32 +48,32 @@ export async function resolveConception(flagValue: string | undefined): Promise<
     : 'CONDASH_CONCEPTION';
   if (envOverride) {
     const abs = absolutise(envOverride);
-    if (await looksLikeConception(abs)) return { path: abs, source: 'env' };
-    tried.push(`$${envName}=${envOverride} (no recognised config file)`);
+    const problem = await findConceptionProblem(abs);
+    if (!problem) return { path: abs, source: 'env' };
+    tried.push(`$${envName}=${envOverride} (${problem})`);
     noConception(tried);
   }
 
   const skillDir = process.env.CLAUDE_PROJECT_DIR;
   if (skillDir) {
     const abs = absolutise(skillDir);
-    if (await looksLikeConception(abs)) {
-      return { path: abs, source: 'CLAUDE_PROJECT_DIR' };
-    }
-    tried.push(`$CLAUDE_PROJECT_DIR=${skillDir} (no recognised config file)`);
+    const problem = await findConceptionProblem(abs);
+    if (!problem) return { path: abs, source: 'CLAUDE_PROJECT_DIR' };
+    tried.push(`$CLAUDE_PROJECT_DIR=${skillDir} (${problem})`);
   }
 
-  const walked = await walkUpForConception(process.cwd());
-  if (walked) return { path: walked, source: 'cwd-walk' };
-  tried.push(`cwd-walk from ${process.cwd()} (no recognised config file found)`);
+  const { found, withoutProjects } = await walkUpForConception(process.cwd());
+  if (found) return { path: found, source: 'cwd-walk' };
+  const walkProblem = withoutProjects
+    ? `${withoutProjects}: ${NO_PROJECTS_FOLDER}`
+    : 'no recognised config file found';
+  tried.push(`cwd-walk from ${process.cwd()} (${walkProblem})`);
 
   const settings = await readSettings();
-  if (settings.lastConceptionPath && (await looksLikeConception(settings.lastConceptionPath))) {
-    return { path: settings.lastConceptionPath, source: 'settings' };
-  }
   if (settings.lastConceptionPath) {
-    tried.push(
-      `settings.lastConceptionPath=${settings.lastConceptionPath} (not a conception tree)`,
-    );
+    const problem = await findConceptionProblem(settings.lastConceptionPath);
+    if (!problem) return { path: settings.lastConceptionPath, source: 'settings' };
+    tried.push(`settings.lastConceptionPath=${settings.lastConceptionPath} (${problem})`);
   } else {
     tried.push('settings.lastConceptionPath is unset');
   }
@@ -80,24 +81,26 @@ export async function resolveConception(flagValue: string | undefined): Promise<
   noConception(tried);
 }
 
-async function looksLikeConception(path: string): Promise<boolean> {
-  try {
-    const stat = await fs.stat(path);
-    if (!stat.isDirectory()) return false;
-  } catch {
-    return false;
-  }
+const NO_CONFIG_FILE = 'no recognised config file';
+const NO_PROJECTS_FOLDER = 'it has a config file, but no projects/ folder';
+
+/** What `path` lacks to be a conception, in words for the user; null when it is one. */
+async function findConceptionProblem(path: string): Promise<string | null> {
+  if (!(await isDirectory(path))) return NO_CONFIG_FILE;
   // Both a config file and a `projects/` directory are required: any folder
   // with a stray config file (e.g. a webpack/babel config in an unrelated
   // repo) used to silently retarget the CLI. Any of the recognised config
   // candidates (`.condash/settings.json` canonical, then the legacy names)
   // satisfies the marker.
   if (!conceptionConfigCandidates(path).some((candidate) => existsSync(candidate))) {
-    return false;
+    return NO_CONFIG_FILE;
   }
+  return (await isDirectory(`${path}/projects`)) ? null : NO_PROJECTS_FOLDER;
+}
+
+async function isDirectory(path: string): Promise<boolean> {
   try {
-    const projects = await fs.stat(`${path}/projects`);
-    return projects.isDirectory();
+    return (await fs.stat(path)).isDirectory();
   } catch {
     return false;
   }
@@ -109,15 +112,21 @@ async function looksLikeConception(path: string): Promise<boolean> {
 // the worst case bounded.
 const MAX_WALK_UP_DEPTH = 16;
 
-async function walkUpForConception(start: string): Promise<string | null> {
+/** The nearest conception above `start`, or else the nearest folder that only lacks `projects/`. */
+async function walkUpForConception(
+  start: string,
+): Promise<{ found: string | null; withoutProjects: string | null }> {
   let dir = absolutise(start);
+  let withoutProjects: string | null = null;
   for (let depth = 0; depth < MAX_WALK_UP_DEPTH; depth++) {
-    if (await looksLikeConception(dir)) return dir;
+    const problem = await findConceptionProblem(dir);
+    if (!problem) return { found: dir, withoutProjects };
+    if (problem === NO_PROJECTS_FOLDER) withoutProjects ??= dir;
     const parent = dirname(dir);
-    if (parent === dir) return null;
+    if (parent === dir) break;
     dir = parent;
   }
-  return null;
+  return { found: null, withoutProjects };
 }
 
 function absolutise(value: string): string {
