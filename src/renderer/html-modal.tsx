@@ -11,8 +11,11 @@ type HtmlMode = 'rendered' | 'source';
  *   - Rendered — a sandboxed `<webview>` loading the page over the
  *     conception-sandboxed `condash-file://` protocol, so relative references
  *     (`<img src="sibling.jpg">`, relative CSS/JS) resolve against the file's
- *     own directory. Root-absolute (`/assets/…`) and remote assets may not load
- *     under the renderer CSP — the open-in-OS button is the fallback for those.
+ *     own directory. The page is untrusted: main answers with a content policy
+ *     under which its scripts run without network, and it loads files only from
+ *     its own folder and below. Remote assets, files of other folders
+ *     (`../shared/logo.png`) and root-absolute (`/assets/…`) paths do not load;
+ *     the open-in-OS button is the fallback.
  *   - Source — the raw markup, syntax-highlighted (read via `readNote`, which
  *     is conception-bounded like every file the tree surfaces).
  *
@@ -96,15 +99,16 @@ export function HtmlModal(props: {
           fallback={<div class="html-source md-rendered raw-code" innerHTML={sourceHtml() ?? ''} />}
         >
           {/* Hardened webview: Node off, context isolated, OS-sandboxed. The
-                defence-in-depth `web-contents-created` handler in main/index.ts
-                re-applies these if the attribute is ever dropped.
+                `will-attach-webview` handler in main/index.ts re-applies these
+                if the attribute is ever dropped.
 
                 Deliberately NO `partition` — same lesson as the PDF viewer
                 (3.19.4): a custom partition runs in a non-default session.
                 Worse here, the `condash-file://` protocol handler is registered
                 on the *default* session, so a partitioned webview can't resolve
-                the document or its relative assets at all (blank). The webview
-                only loads a local, conception-sandboxed file. */}
+                the document or its relative assets at all (blank). The page is
+                isolated by the content policy of the protocol answer instead,
+                and main asks before a link leaves for the system browser. */}
           <webview
             src={url()}
             class="html-webview"
