@@ -1,11 +1,13 @@
-import { app, BrowserWindow, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, net, protocol, session, shell } from 'electron';
 import { spawnSync } from 'node:child_process';
 import { existsSync, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { withContentPolicy } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
+import { createExternalAddressGate, formatAddressForQuestion } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
 import { rebuildSearchIndex } from './search/index-cache';
@@ -160,11 +162,12 @@ if (forcedScale) {
 }
 
 // Register a custom scheme for serving local files (images embedded in note
-// markdown via relative paths). The renderer is loaded over file:// (prod) or
-// http:// (dev), neither of which can resolve cross-directory file:// images
-// under our CSP. The custom scheme is restricted to files inside the active
-// conception path and is the only way relative-path images surface in note
-// view. See `renderMarkdown` for the matching renderer-side rewrite.
+// markdown via relative paths, the HTML preview and its assets). The renderer
+// is loaded over file:// (prod) or http:// (dev), neither of which can resolve
+// cross-directory file:// images under our CSP. The custom scheme is restricted
+// to files inside the active conception path and is the only way relative-path
+// images surface in note view. See `renderMarkdown` for the matching
+// renderer-side rewrite.
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'condash-file',
@@ -202,6 +205,15 @@ if (isDev) {
     process.env.CONDASH_DEV_USER_DATA_DIR ?? join(homedir(), '.config', 'condash-dev');
   app.setPath('userData', devUserData);
 }
+
+// Give Chromium no network at all: the rule fails every host, IP addresses
+// included. A previewed page could otherwise leak text through DNS prefetch or
+// WebRTC over TCP, which no content policy stops. condash's own requests are
+// made by Node, which this does not touch.
+app.commandLine.appendSwitch(
+  'host-resolver-rules',
+  isDev ? 'MAP * ~NOTFOUND, EXCLUDE localhost' : 'MAP * ~NOTFOUND',
+);
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -249,8 +261,9 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // <webview> is used for the in-modal PDF viewer. The webview is sandboxed
-      // separately and only loads `file://` URLs we control.
+      // <webview> is used for the in-modal PDF viewer (`file://`) and HTML
+      // preview (`condash-file://`, whose pages are untrusted). Each webview is
+      // sandboxed separately.
       webviewTag: true,
     },
   });
@@ -305,42 +318,50 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
 }
 
 /**
- * Serve files referenced from note-view markdown (images via relative path)
- * over a `condash-file:///abs/path` URL. Sandboxed: the requested path must
- * resolve under the current conception path. The renderer rewrites relative
- * `<img src="…">` to this scheme; see `renderer/markdown.ts`.
+ * Serve files referenced from note-view markdown (images via relative path),
+ * and previewed HTML pages with their assets, over a `condash-file:///abs/path`
+ * URL. The requested path must resolve under the current conception path. The
+ * renderer rewrites relative `<img src="…">` to this scheme; see
+ * `renderer/markdown.ts`.
+ *
+ * Every answer carries the content policy, whatever its type: an SVG opened as
+ * a page can hold scripts too.
  */
 function registerNoteAssetProtocol(): void {
-  protocol.handle('condash-file', async (request) => {
-    const url = new URL(request.url);
-    // The renderer formats URLs as `condash-file:///<abs-path>` (triple
-    // slash, empty host). Chromium's URL parser for standard schemes can't
-    // hold an empty host though — it shifts the first path segment into the
-    // host slot, so what we get back is `condash-file://<seg0>/<seg1>/…`.
-    // Re-stitch host + pathname to recover the original absolute path. Both
-    // shapes are decoded individually to handle %-escaped segments uniformly,
-    // then joined with the leading `/` re-added by the pathname itself.
-    const host = decodeURIComponent(url.host);
-    const path = decodeURIComponent(url.pathname);
-    const requested = host ? `/${host}${path}` : path;
-    const root = cachedConceptionPath;
-    if (!root) return new Response('no conception path', { status: 403 });
-    // Reject `..` traversal at the URL layer before we touch the filesystem.
-    // realpath() alone could resolve a symlink that escapes the conception,
-    // so this also catches the `<conception>/foo → /etc` symlink case.
-    if (requested.split(/[/\\]/).some((seg) => seg === '..')) {
-      return new Response('forbidden', { status: 403 });
-    }
-    // Require the resolved path to live inside the conception tree. This
-    // blocks both absolute-path tricks (`condash-file:///etc/passwd`) and
-    // `..`-traversal attempts.
-    const resolved = await fsp.realpath(requested).catch(() => null);
-    const rootResolved = await fsp.realpath(root).catch(() => root);
-    if (!resolved || !isPathUnder(resolved, rootResolved)) {
-      return new Response('forbidden', { status: 403 });
-    }
-    return net.fetch(pathToFileURL(resolved).toString());
-  });
+  protocol.handle('condash-file', async (request) =>
+    withContentPolicy(await answerNoteAssetRequest(request)),
+  );
+}
+
+async function answerNoteAssetRequest(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  // The renderer formats URLs as `condash-file:///<abs-path>` (triple
+  // slash, empty host). Chromium's URL parser for standard schemes can't
+  // hold an empty host though — it shifts the first path segment into the
+  // host slot, so what we get back is `condash-file://<seg0>/<seg1>/…`.
+  // Re-stitch host + pathname to recover the original absolute path. Both
+  // shapes are decoded individually to handle %-escaped segments uniformly,
+  // then joined with the leading `/` re-added by the pathname itself.
+  const host = decodeURIComponent(url.host);
+  const path = decodeURIComponent(url.pathname);
+  const requested = host ? `/${host}${path}` : path;
+  const root = cachedConceptionPath;
+  if (!root) return new Response('no conception path', { status: 403 });
+  // Reject `..` traversal at the URL layer before we touch the filesystem.
+  // realpath() alone could resolve a symlink that escapes the conception,
+  // so this also catches the `<conception>/foo → /etc` symlink case.
+  if (requested.split(/[/\\]/).some((seg) => seg === '..')) {
+    return new Response('forbidden', { status: 403 });
+  }
+  // Require the resolved path to live inside the conception tree. This
+  // blocks both absolute-path tricks (`condash-file:///etc/passwd`) and
+  // `..`-traversal attempts.
+  const resolved = await fsp.realpath(requested).catch(() => null);
+  const rootResolved = await fsp.realpath(root).catch(() => root);
+  if (!resolved || !isPathUnder(resolved, rootResolved)) {
+    return new Response('forbidden', { status: 403 });
+  }
+  return net.fetch(pathToFileURL(resolved).toString());
 }
 
 // `child.startsWith(parent + sep)` test that handles both `/` and `\` so a
@@ -422,18 +443,50 @@ function registerIpc(): void {
   });
 }
 
+const requestExternalAddress = createExternalAddressGate<Electron.WebContents>({
+  confirm: confirmExternalAddress,
+  open: (address) => shell.openExternal(address),
+});
+
+async function confirmExternalAddress(
+  address: string,
+  webview: Electron.WebContents,
+): Promise<boolean> {
+  const window = BrowserWindow.fromWebContents(webview.hostWebContents);
+  if (!window) return false;
+  const cancelButton = 0;
+  const openButton = 1;
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question',
+    title: 'Open address',
+    message: 'This document wants to open an address outside condash.',
+    detail: `${formatAddressForQuestion(address)}\n\nThe address may contain text taken from the document.`,
+    buttons: ['Cancel', 'Open'],
+    defaultId: cancelButton,
+    cancelId: cancelButton,
+    noLink: true,
+  });
+  return response === openButton;
+}
+
 /**
  * Defence-in-depth: clamp every newly-created `<webview>`'s preferences
  * to the same hardened defaults the main BrowserWindow uses, and re-apply
  * the navigate/window-open denials. A future widget that forgets to set
  * the right attributes won't open a Node-enabled, non-isolated child
- * process; an in-PDF link click can't navigate the webview off-domain.
+ * process; a link in a PDF or HTML preview can't navigate the webview away.
+ *
+ * A web address is never opened without asking: a script can change the page
+ * address by itself, or wait for any click, with stolen text in the address.
  *
  * Runs at module top-level so it's wired before any window — and any
  * webview — is created.
  */
 app.on('web-contents-created', (_event, contents) => {
   if (contents.getType() !== 'webview') return;
+  // WebRTC ignores content policies. This stops its UDP traffic; the
+  // `host-resolver-rules` switch stops its TCP connections.
+  contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   // Mutating `webPreferences` post-creation is best-effort: Electron has
   // already attached the preload, but flipping these fields off now still
   // hardens any future load this contents serves.
@@ -448,20 +501,16 @@ app.on('web-contents-created', (_event, contents) => {
     delete webPreferences.preload;
     webPreferences.webSecurity = true;
   });
+  const requestAddress = (url: string): void =>
+    void requestExternalAddress(url, contents).catch((err) =>
+      console.error('[shell] opening an address from a webview failed', url, err),
+    );
   contents.on('will-navigate', (event, url) => {
     event.preventDefault();
-    if (/^(https?|mailto):/i.test(url)) {
-      void shell
-        .openExternal(url)
-        .catch((err) => console.error('[shell] openExternal failed', url, err));
-    }
+    requestAddress(url);
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) {
-      void shell
-        .openExternal(url)
-        .catch((err) => console.error('[shell] openExternal failed', url, err));
-    }
+    requestAddress(url);
     return { action: 'deny' };
   });
 });
