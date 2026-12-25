@@ -14,7 +14,7 @@ import {
   MAX_ELEMENTS,
   MAX_NESTING_DEPTH,
 } from './policy';
-import { parseNoteWithinLimits, parseShallowNote } from './source';
+import { parseNoteWithinLimits } from './source';
 import { NOTE_CLASSES } from './vocabulary';
 
 const FIXTURES = resolve(__dirname, '../../../tests/fixtures/html-notes');
@@ -547,8 +547,7 @@ describe('checkNote', () => {
   it('tells which limit was passed, counting <html>, <head> and <body>', () => {
     const drawing = (paths: number): string => `<svg>${'<path/>'.repeat(paths)}</svg>`;
     const most = MAX_ELEMENTS - 4;
-    expect(parseShallowNote(drawing(most), MAX_NESTING_DEPTH)).not.toBeNull();
-    expect(parseShallowNote(drawing(most + 1), MAX_NESTING_DEPTH)).toBeNull();
+    expect(parseNoteWithinLimits(drawing(most), MAX_NESTING_DEPTH)).toBeTypeOf('object');
     expect(parseNoteWithinLimits(drawing(most + 1), MAX_NESTING_DEPTH)).toBe('elements');
     expect(parseNoteWithinLimits('<div>'.repeat(300), MAX_NESTING_DEPTH)).toBe('depth');
   });

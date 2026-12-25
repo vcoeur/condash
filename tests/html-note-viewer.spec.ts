@@ -398,6 +398,146 @@ test('a note that changed on disk is reloaded with the unsaved answers', async (
   }
 });
 
+const textQuestion = (name: string) =>
+  `<fieldset class="question" name="${name}"><legend>${name}</legend><textarea></textarea></fieldset>`;
+const noteWith = (content: string) =>
+  `<!doctype html>\n<meta charset="utf-8">\n<title>Changing</title>\n${content}`;
+
+test('an answer without a question stays through reloads, and comes back with it', async () => {
+  const booted = await bootWithNotes({
+    'changing.note.html': noteWith(textQuestion('why') + textQuestion('old')),
+  });
+  const file = join(booted.conceptionDir, 'resources', 'changing.note.html');
+  try {
+    const modal = await openResource(booted, 'changing.note.html');
+    const lost = modal.locator('.html-note-lost');
+    const answerTo = (name: string) => modal.locator(`fieldset[name="${name}"] textarea`);
+    const reloadWith = async (content: string) => {
+      await writeFile(file, noteWith(content));
+      await modal.getByRole('button', { name: 'Save answers' }).click();
+      await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
+    };
+    await answerTo('why').fill('Because');
+    await answerTo('old').fill('Long typed answer');
+
+    await reloadWith(`<p>v2</p>${textQuestion('why')}`);
+    await expect(lost).toContainText('old: Long typed answer');
+    await reloadWith(`<p>v3</p>${textQuestion('why')}`);
+    await expect(modal.locator('.html-note')).toContainText('v3');
+    await expect(lost).toContainText('old: Long typed answer');
+    await expect(answerTo('why')).toHaveValue('Because');
+
+    await reloadWith(`<p>v4</p>${textQuestion('old')}${textQuestion('why')}`);
+    await expect(modal.locator('.html-note')).toContainText('v4');
+    await expect(lost).toHaveCount(0);
+    await expect(answerTo('old')).toHaveValue('Long typed answer');
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await expect
+      .poll(() => readFile(file, 'utf8'))
+      .toContain('<textarea>Long typed answer</textarea>');
+    expect(await readFile(file, 'utf8')).toContain('<textarea>Because</textarea>');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('closing asks first when only answers without a question are left', async () => {
+  const booted = await bootWithNotes({ 'changing.note.html': noteWith(textQuestion('old')) });
+  const { window, conceptionDir } = booted;
+  try {
+    const modal = await openResource(booted, 'changing.note.html');
+    await modal.locator('textarea').fill('Long typed answer');
+    await writeFile(
+      join(conceptionDir, 'resources', 'changing.note.html'),
+      noteWith(textQuestion('new')),
+    );
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
+    await expect(modal.locator('.html-note-lost')).toBeVisible();
+
+    await window.keyboard.press('Escape');
+    const question = modal.locator('.modal-confirm');
+    await expect(question).toContainText('1 answer has no place in the note any more.');
+    await expect(question.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await modal.screenshot({ path: join(SHOTS, 'leave-lost-light.png') });
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(modal.locator('.html-note-lost')).toContainText('Long typed answer');
+
+    // Once they are dismissed, nothing is left to ask about.
+    await modal.getByRole('button', { name: 'Close' }).click();
+    await modal.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(question).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Save in the leave question does not leave after Cancel, or with newer text', async () => {
+  const booted = await bootWithNotes({ 'slow.note.html': noteWith(textQuestion('q')) });
+  const { app, window, conceptionDir } = booted;
+  try {
+    // Each write waits until the test lets it go on.
+    await app.evaluate(({ ipcMain }) => {
+      type Handler = (...args: unknown[]) => unknown;
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
+        ._invokeHandlers;
+      const write = handlers.get('writeNote')!;
+      handlers.set('writeNote', async (...args) => {
+        await new Promise<void>((resolve) => {
+          (globalThis as { finishWrite?: () => void }).finishWrite = resolve;
+        });
+        return write(...args);
+      });
+    });
+    const waitForWrite = () =>
+      expect
+        .poll(() => app.evaluate(() => !!(globalThis as { finishWrite?: unknown }).finishWrite))
+        .toBe(true);
+    const finishWrite = () =>
+      app.evaluate(() => {
+        const state = globalThis as { finishWrite?: () => void };
+        state.finishWrite!();
+        state.finishWrite = undefined;
+      });
+    const saved = () => readFile(join(conceptionDir, 'resources', 'slow.note.html'), 'utf8');
+    const modal = await openResource(booted, 'slow.note.html');
+    const answer = modal.locator('textarea');
+    const question = modal.locator('.modal-confirm');
+    const save = question.getByRole('button', { name: 'Save' });
+
+    await answer.fill('one');
+    await window.keyboard.press('Escape');
+    await save.click();
+    await waitForWrite();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await finishWrite();
+    await expect(modal.locator('.modal-saved')).toBeVisible();
+    await expect(modal).toBeVisible();
+    expect(await saved()).toContain('<textarea>one</textarea>');
+
+    await answer.fill('one two');
+    await window.keyboard.press('Escape');
+    await save.click();
+    await waitForWrite();
+    await answer.fill('one two three');
+    await finishWrite();
+    await expect(modal.locator('.modal-saved')).toBeVisible();
+    await expect(question).toContainText('1 answer is not saved');
+    await expect(answer).toHaveValue('one two three');
+    expect(await saved()).toContain('<textarea>one two</textarea>');
+
+    await save.click();
+    await waitForWrite();
+    await finishWrite();
+    await expect(modal).toHaveCount(0);
+    expect(await saved()).toContain('<textarea>one two three</textarea>');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a theme change in full screen, and wide content in a narrow window', async () => {
   const cells = Array.from({ length: 12 }, (_, i) => `<td><code>a_long_name_${i}</code></td>`);
   const booted = await bootWithNotes({
@@ -469,6 +609,202 @@ test('Save in the leave question says why it waits during a PDF export', async (
     expect(
       await readFile(join(booted.conceptionDir, 'resources', 'busy.note.html'), 'utf8'),
     ).toContain('<textarea>answer</textarea>');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Search for a note from the menu and open it. */
+async function openFromSearch({ app, window }: BootedApp, query: string): Promise<void> {
+  await sendMenu(app, 'search');
+  await window.locator('.search-modal-input').fill(query);
+  await window.locator('.search-row', { hasText: query }).first().click();
+  await expect(window.locator('.search-modal')).toHaveCount(0);
+}
+const titledNote = (title: string, content = '') =>
+  `<!doctype html>\n<meta charset="utf-8">\n<title>${title}</title>\n<h1>${title}</h1>${content}`;
+
+for (const choice of ['Cancel', 'Discard', 'Save'] as const) {
+  test(`another note picked in search asks about unsaved answers: ${choice}`, async () => {
+    const first = titledNote('Heron', textQuestion('q'));
+    const booted = await bootWithNotes({
+      'heron.note.html': first,
+      'magpie.note.html': titledNote('Magpie'),
+    });
+    try {
+      const modal = await openResource(booted, 'heron.note.html');
+      const title = modal.locator('.modal-title');
+      const answer = modal.locator('textarea');
+      const question = modal.locator('.modal-confirm');
+      await answer.fill('typed');
+      await openFromSearch(booted, 'Heron');
+      await expect(question).toHaveCount(0);
+      await expect(answer).toHaveValue('typed');
+
+      await openFromSearch(booted, 'Magpie');
+      await expect(question).toContainText('1 answer is not saved to the note.');
+      await expect(title).toHaveText('Heron');
+      await question.getByRole('button', { name: choice }).click();
+      await expect(question).toHaveCount(0);
+      await expect(title).toHaveText(choice === 'Cancel' ? 'Heron' : 'Magpie');
+      if (choice === 'Cancel') await expect(answer).toHaveValue('typed');
+      const saved = await readFile(
+        join(booted.conceptionDir, 'resources', 'heron.note.html'),
+        'utf8',
+      );
+      expect(saved).toBe(
+        choice === 'Save' ? first.replace('></textarea>', '>typed</textarea>') : first,
+      );
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('the question about unsaved answers shows above the windows opened over the note', async () => {
+  const booted = await bootWithNotes({
+    'heron.note.html': titledNote('Heron', `<a href="picture.svg">picture</a>${textQuestion('q')}`),
+    'magpie.note.html': titledNote('Magpie'),
+    'picture.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+    'curlew.md': '# Curlew\n',
+  });
+  const { window } = booted;
+  try {
+    const modal = await openResource(booted, 'heron.note.html');
+    const cancel = modal.locator('.modal-confirm').getByRole('button', { name: 'Cancel' });
+    await modal.locator('textarea').fill('typed');
+
+    await openFromSearch(booted, 'Curlew');
+    await expect(window.locator('.note-modal')).toBeVisible();
+    await openFromSearch(booted, 'Magpie');
+    await cancel.click();
+
+    await modal.getByRole('link', { name: 'picture' }).click();
+    await expect(window.locator('.image-modal')).toBeVisible();
+    await openFromSearch(booted, 'Magpie');
+    await cancel.click();
+    await expect(modal.locator('textarea')).toHaveValue('typed');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a save that fails after its note was left shows no error on the next note', async () => {
+  const booted = await bootWithNotes({
+    'heron.note.html': titledNote('Heron', textQuestion('q')),
+    'magpie.note.html': titledNote('Magpie', textQuestion('q')),
+  });
+  const { app, window } = booted;
+  try {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('writeNote');
+      ipcMain.handle(
+        'writeNote',
+        () =>
+          new Promise((_, reject) => {
+            (globalThis as { failWrite?: () => void }).failWrite = () => reject(new Error('full'));
+          }),
+      );
+    });
+    const modal = await openResource(booted, 'heron.note.html');
+    const save = modal.getByRole('button', { name: 'Save answers' });
+    await modal.locator('textarea').fill('typed');
+    await window.keyboard.press('Control+s');
+    await expect.poll(() => app.evaluate(() => 'failWrite' in globalThis)).toBe(true);
+    await openFromSearch(booted, 'Magpie');
+    await modal.locator('.modal-confirm').getByRole('button', { name: 'Discard' }).click();
+    await expect(modal.locator('.modal-title')).toHaveText('Magpie');
+    await modal.locator('textarea').fill('other');
+    await expect(save).toBeDisabled();
+    await app.evaluate(() => (globalThis as { failWrite?: () => void }).failWrite!());
+    await expect(save).toBeEnabled();
+    await expect(modal.locator('.modal-error')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('quitting warns about unsaved answers, those without a question included', async () => {
+  const booted = await bootWithNotes({ 'changing.note.html': noteWith(textQuestion('old')) });
+  const { app, window, conceptionDir } = booted;
+  try {
+    const modal = await openResource(booted, 'changing.note.html');
+    const prompt = window.getByRole('alertdialog', { name: 'Quit Condash?' });
+    const warning = prompt.getByText('Unsaved answers in the open note will also be lost.');
+    const askToQuit = async () => {
+      await sendMenu(app, 'request-quit');
+      await expect(prompt).toBeVisible();
+    };
+    const cancel = prompt.getByRole('button', { name: 'Cancel' });
+    await askToQuit();
+    await expect(warning).toHaveCount(0);
+    await cancel.click();
+
+    await modal.locator('textarea').fill('typed');
+    await askToQuit();
+    await expect(warning).toBeVisible();
+    await cancel.click();
+
+    await writeFile(
+      join(conceptionDir, 'resources', 'changing.note.html'),
+      noteWith(textQuestion('new')),
+    );
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
+    await expect(modal.locator('.html-note-lost')).toBeVisible();
+    await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+    await askToQuit();
+    await expect(warning).toBeVisible();
+    await cancel.click();
+
+    await modal.getByRole('button', { name: 'Dismiss' }).click();
+    await askToQuit();
+    await expect(warning).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a diagram cannot cover the app while Mermaid draws it', async () => {
+  const cover =
+    'red} &{position:fixed !important;inset:0;width:100vw !important;height:100vh !important;max-width:none !important;z-index:2147483647;background:red';
+  const settings = { theme: 'base', themeVariables: { nodeBorder: [cover] } };
+  const picture =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const diagram = `%%{init: ${JSON.stringify(settings)}}%%\nflowchart LR\n  a@{ img: "${picture}", label: "x", h: 20, w: 20 }`;
+  const booted = await bootWithNotes({
+    'cover.note.html': titledNote(
+      'Cover',
+      `<pre class="mermaid">${diagram.replaceAll('&', '&amp;')}</pre>`,
+    ),
+  });
+  const { window } = booted;
+  try {
+    // Mermaid waits for the picture: hold it there.
+    await window.evaluate(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      HTMLImageElement.prototype.decode = async function () {
+        await new Promise<void>((resolve) => {
+          (globalThis as { finishDrawing?: () => void }).finishDrawing = resolve;
+        });
+        return decode.call(this);
+      };
+    });
+    const modal = await openResource(booted, 'cover.note.html');
+    await window.waitForFunction(() => 'finishDrawing' in globalThis);
+    const temporary = window.locator('[id^="dcondash-mermaid"] > svg');
+    await expect(temporary).toHaveCSS('position', 'fixed');
+    const isCovered = await temporary.evaluate((svg) =>
+      [
+        [5, 5],
+        [innerWidth / 2, innerHeight / 2],
+        [innerWidth - 5, innerHeight - 5],
+      ].map(([x, y]) => svg.contains(document.elementFromPoint(x, y))),
+    );
+    expect(isCovered).toEqual([false, false, false]);
+    await window.evaluate(() => (globalThis as { finishDrawing?: () => void }).finishDrawing!());
+    await expect(modal.locator('pre.mermaid svg image')).toHaveCount(1);
+    await expect(temporary).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

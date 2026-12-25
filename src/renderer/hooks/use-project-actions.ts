@@ -22,7 +22,7 @@ export interface UseProjectActionsDeps {
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
   setMdxPath: Setter<string | null>;
-  setHtmlNotePath: Setter<string | null>;
+  setHtmlNotePath: (path: string | null) => void;
   openPrompt: (init: Omit<PromptModalState, 'resolve'>) => Promise<string | null>;
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
 }

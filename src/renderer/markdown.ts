@@ -331,12 +331,18 @@ export function resetMermaidTheme(): void {
   mermaidPromise = null;
 }
 
-export async function runMermaidIn(container: HTMLElement): Promise<void> {
+/**
+ * Draw every `pre.mermaid` under `container` that is not drawn yet.
+ *
+ * @param isContained The container is in a shadow root of its own, inside a box
+ *   with `contain`: a diagram there cannot reach the app.
+ */
+export async function runMermaidIn(container: HTMLElement, isContained = false): Promise<void> {
   const blocks = container.querySelectorAll<HTMLElement>('pre.mermaid');
   if (blocks.length === 0) return;
 
   const mermaid = await getMermaid();
-  await renderMermaidBlocks(container, mermaid);
+  await renderMermaidBlocks(container, mermaid, isContained);
 }
 
 /**
@@ -370,7 +376,8 @@ export async function renderMermaidForExportIn(container: HTMLElement): Promise<
   const mermaid = await getMermaid();
   await configureMermaid(mermaid, 'default');
   try {
-    await renderMermaidBlocks(container, mermaid);
+    // Straight into the block: a shadow root would not be in the printed markup.
+    await renderMermaidBlocks(container, mermaid, true);
   } finally {
     await configureMermaid(mermaid, activeMermaidTheme());
   }
@@ -388,7 +395,34 @@ export function resetMermaidBlocksIn(container: HTMLElement): void {
   }
 }
 
-async function renderMermaidBlocks(container: HTMLElement, mermaid: Mermaid): Promise<void> {
+/** The rules of the app that a drawing needs in its shadow root: `*` from
+ *  `styles.css`, and code in a label as `.md-rendered pre code` shows it. */
+const DRAWING_CSS = `
+  * { box-sizing: border-box }
+  :host-context(.md-rendered) code { font-family: var(--font-mono); font-size: 0.92em }
+`;
+
+/**
+ * Give a block a shadow root to draw in. A diagram brings CSS that can select
+ * what is around it, the app included: from in there it reaches no further than
+ * the block, whose `contain` (`note-modal.css`) then keeps the drawing inside.
+ */
+function addShadowRoot(block: HTMLElement): HTMLElement {
+  // Inline, so that the block lays the drawing out as if it were its own.
+  const host = document.createElement('span');
+  const drawing = document.createElement('span');
+  const style = document.createElement('style');
+  style.textContent = DRAWING_CSS;
+  host.attachShadow({ mode: 'open' }).append(style, drawing);
+  block.replaceChildren(host);
+  return drawing;
+}
+
+async function renderMermaidBlocks(
+  container: HTMLElement,
+  mermaid: Mermaid,
+  isContained: boolean,
+): Promise<void> {
   const { cleanDiagram, removeCostlyCopies } = await import('./clean-diagram');
   const blocks = container.querySelectorAll<HTMLElement>('pre.mermaid');
   for (const block of blocks) {
@@ -398,29 +432,34 @@ async function renderMermaidBlocks(container: HTMLElement, mermaid: Mermaid): Pr
     const source = block.textContent ?? '';
     if (!source.trim()) continue;
     const id = `condash-mermaid-${(mermaidRenderSeq += 1)}`;
+    // Mermaid draws on the page first, where the diagram's CSS already applies.
+    const drawingArea = document.createElement('div');
+    drawingArea.className = 'mermaid-drawing-area';
+    document.body.append(drawingArea);
     try {
       // Render via mermaid.render, not mermaid.run. run() measures each node
       // label inside `block` with getBoundingClientRect (screen space); the note
       // and help modals mount mermaid while their `modal-in` scale() animation is
       // live, so every node box is sized to the transformed (shrunken) text and
-      // then clips once the animation settles to scale(1). render() measures in a
-      // throwaway element on the untransformed <body>, so box widths are correct
+      // then clips once the animation settles to scale(1). render() measures in the
+      // drawing area on the untransformed <body>, so box widths are correct
       // regardless of any ancestor transform. See issue #319.
-      const { svg, bindFunctions } = await mermaid.render(id, source);
+      const { svg, bindFunctions } = await mermaid.render(id, source, drawingArea);
       // The source is gone from the DOM once the SVG replaces it; keep it on
       // the element so an export can reset the block and re-render it light
       // (`resetMermaidBlocksIn`).
       block.dataset.mermaidSource = source;
-      block.replaceChildren(cleanDiagram(svg));
-      // A `<use>` of the note around it may point at something just drawn.
-      removeCostlyCopies(container);
+      const drawing = isContained ? block : addShadowRoot(block);
+      drawing.replaceChildren(cleanDiagram(svg));
+      // A `<use>` of the note around it may point at something just drawn, but
+      // not into a shadow root.
+      removeCostlyCopies(isContained ? container : drawing);
       block.dataset.processed = 'true';
-      bindFunctions?.(block);
+      bindFunctions?.(drawing);
     } catch (err) {
       console.error('[mermaid]', err);
     } finally {
-      // Mermaid leaves what it had drawn on the page when it fails.
-      document.getElementById(`d${id}`)?.remove();
+      drawingArea.remove();
     }
   }
 }

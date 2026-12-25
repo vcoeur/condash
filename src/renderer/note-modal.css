@@ -157,6 +157,26 @@
   height: auto;
 }
 
+/* Keeps what a diagram positions, even as `fixed`, inside its block. The diagram
+ * is in a shadow root (`addShadowRoot` in markdown.ts), so its CSS cannot undo
+ * this. One that is wider than the block scrolls. */
+pre.mermaid {
+  contain: layout paint;
+  overflow-x: auto;
+}
+
+/* Where Mermaid draws and measures before the diagram goes into its block. It is
+ * as wide as the page, as Mermaid expects, and paints nothing: without a height,
+ * `contain` cuts off all of it, what the diagram's CSS makes `fixed` included. */
+.mermaid-drawing-area {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  contain: layout paint;
+}
+
 .md-rendered .mermaid {
   background: var(--bg);
   border: 1px solid var(--border);

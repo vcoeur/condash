@@ -51,7 +51,10 @@ describe('routeMarkdownClick', () => {
       classList: { contains: (name: string) => (attributes.class ?? '').split(' ').includes(name) },
       getAttribute: (name: string) => attributes[name] ?? null,
     };
-    return { target: { closest: () => link }, preventDefault: vi.fn() } as unknown as MouseEvent;
+    return {
+      composedPath: () => [{ closest: () => link }],
+      preventDefault: vi.fn(),
+    } as unknown as MouseEvent;
   }
   const doc = { path: '/conception/notes/01-a.md' };
 
