@@ -64,6 +64,10 @@ A previewed page is treated as untrusted. Its inline and local scripts run, but 
 
 When a link in a page or in a PDF leads to a web or mail address, or a script changes the page's address to one, condash shows the site or the recipients, then the full address, and opens it only if you accept. The address can contain text a script took from the page, so refuse one you do not recognise. A text too long for the dialog shows its start, its end and the number of characters left out. An address with a user name or password (`https://name@site/`) never opens, because that part can pass for the site. If a page keeps asking, tick **Block further requests from this page**: it can ask nothing more until you open the preview again or switch between **Rendered** and **Source**. A link meant for a new tab or window (`target="_blank"`) does nothing in the preview.
 
+**Esc** closes the HTML preview, even after a click in the page, so a page never receives that key. After a click inside a PDF, use the close button: the PDF viewer keeps its keys.
+
+A page that sends too much to condash, such as thousands of console lines each second, would freeze the whole app. condash stops it and says so in its place. **Source** still shows its code, and **Rendered** starts it again.
+
 **↗ Open externally** opens the file in your browser, where none of these limits apply.
 
 ## Filename convention

@@ -50,6 +50,8 @@ export const EVENT_CHANNELS = {
    *  on each `transcription.text.delta`. Rendered by the live-caption strip;
    *  never written to the PTY. */
   voicePartial: 'voice-partial',
+  /** The previewed page was ended because it flooded the main process. */
+  previewStopped: 'preview-stopped',
 } as const;
 
 /**

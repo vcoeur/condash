@@ -101,7 +101,7 @@ only.
   the note. `<a class="run" href="…">Run</a>` looks like a button and opens the file
   over the note, in the HTML preview, which gives it no network and no file from other
   folders. Close the preview to go back to the same place, with your answers kept.
-  After a click inside the part, **Esc** goes to the part: use the close button.
+  **Esc** closes it too, even after a click inside the part.
 - **PDF.** **Export as PDF** prints the note in the light theme with the answers as
   they stand on screen.
 - **Search.** The visible text is [searched](search.md) like that of a Markdown note.

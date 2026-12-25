@@ -49,6 +49,17 @@ export function isInTopmostDialog(element: HTMLElement | undefined): boolean {
   return !!dialog && dialog === topmostDialog();
 }
 
+/** A positive `tabIndex` comes first; the rest follows in document order. */
+function tabRank(element: HTMLElement): number {
+  return element.tabIndex > 0 ? element.tabIndex : Number.MAX_SAFE_INTEGER;
+}
+
+/** Whether Tab stops on `element`. A webview does not say so in its `tabIndex`:
+ *  the stop is the frame it holds. */
+function isTabStop(element: HTMLElement): boolean {
+  return element.tabIndex >= 0 || element.localName === 'webview';
+}
+
 /** What Tab can reach inside `container`, in browser order. Natively focusable
  *  elements such as `<summary>` count; those of a nested dialog do not. */
 function tabbableIn(container: HTMLElement): HTMLElement[] {
@@ -56,14 +67,14 @@ function tabbableIn(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>('*')]
     .filter(
       (element) =>
-        element.tabIndex >= 0 &&
+        isTabStop(element) &&
         !element.matches(':disabled') &&
         !element.closest('[inert]') &&
         element.getClientRects().length > 0 &&
         getComputedStyle(element).visibility === 'visible' &&
         element.closest('[aria-modal="true"]') === owner,
     )
-    .sort((left, right) => (left.tabIndex || Infinity) - (right.tabIndex || Infinity));
+    .sort((left, right) => tabRank(left) - tabRank(right));
 }
 
 /**
@@ -118,6 +129,14 @@ export function isFocusRestorePending(): boolean {
   return pendingFocusRestores > 0;
 }
 
+/** What has the focus, looked up inside shadow roots: `document.activeElement`
+ *  stops at the host, which cannot take the focus back. */
+function focusedElement(): HTMLElement | null {
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  return focused as HTMLElement | null;
+}
+
 /** Hand the focus back to a closed dialog's opener, or else to the right side. */
 async function restoreFocus(opener: HTMLElement | null): Promise<void> {
   const focusIsLost = (): boolean => document.activeElement === document.body;
@@ -153,7 +172,7 @@ export function useDialogFocus(
   panel: () => HTMLElement,
   firstFocus: () => HTMLElement,
 ): () => boolean {
-  const opener = document.activeElement as HTMLElement | null;
+  const opener = focusedElement();
   const handleTab = (event: KeyboardEvent): void => {
     const focused = document.activeElement as HTMLElement;
     if (event.key !== 'Tab' || topmostDialog() !== panel()) return;
