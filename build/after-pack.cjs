@@ -38,9 +38,17 @@ const path = require('node:path');
 
 // Bash wrapper for /opt/condash/condash. Dispatches on argv:
 //   • no args            → GUI.
-//   • `condash gui …`    → GUI, with `gui` stripped.
+//   • `condash gui …`    → GUI.
 //   • `condash <other>`  → CLI (re-execs the Electron binary as Node against
 //                                the bundled dist-cli/condash.cjs).
+//
+// `gui` always goes to the binary first: src/main/dispatch.ts strips it, and
+// sends any other first argument, a Chromium switch included, to the CLI.
+//
+// An AppImage cannot carry the root-owned SUID helper of Chromium's sandbox, so
+// Chromium aborts without `--no-sandbox`. APPDIR alone does not identify our own
+// AppImage: a .deb install started from another AppImage inherits that one's
+// APPDIR, and must keep its sandbox.
 const LINUX_WRAPPER = `#!/usr/bin/env bash
 DIR="$(dirname -- "$(readlink -f -- "$0")")"
 BIN="$DIR/__BIN_NAME__"
@@ -59,7 +67,10 @@ run_gui() {
   if [ "\${XDG_SESSION_TYPE:-}" = "wayland" ] && [ -z "\${ELECTRON_OZONE_PLATFORM_HINT:-}" ]; then
     export ELECTRON_OZONE_PLATFORM_HINT=wayland
   fi
-  exec "$BIN" "$@"
+  if [ -n "\${APPDIR:-}" ] && [ "$(readlink -f -- "$APPDIR")" = "$DIR" ]; then
+    set -- --no-sandbox "$@"
+  fi
+  exec "$BIN" gui "$@"
 }
 
 if [ $# -eq 0 ]; then
