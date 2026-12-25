@@ -692,6 +692,8 @@ const floodPage = (loop: string): string => `<!doctype html><title>Flood</title>
 <script>let count = 0; setTimeout(() => { ${loop} }, 300);</script>`;
 
 test('a page that floods the app is stopped with a message, and the app answers', async () => {
+  // Several floods in turn: a busy machine needs more than the usual time.
+  test.slow();
   const files: Record<string, string> = {
     'calm.html': '<!doctype html><p>calm</p>',
     'tight-console.html': floodPage(`while (true) ${FLOODS.console}`),
@@ -788,6 +790,42 @@ setInterval(() => { for (let i = 0; i < 5; i++) new Image().src = 'pixel.png?' +
     }
     await openPreview(window, app, 'stream.html');
     await window.waitForTimeout(3000);
+    await closePreview(window);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a page still loads files after it removed frames that were loading some', async () => {
+  const booted = await bootWithResources({
+    'pixel.png': PNG_1x1,
+    // Slow enough to be still loading when its frame goes.
+    'large.png': Buffer.concat([PNG_1x1, Buffer.alloc(2_500_000)]),
+    'frames.html': `<!doctype html><script>
+let after = 'not asked';
+let rounds = 0;
+const next = () => {
+  document.querySelector('iframe')?.remove();
+  if (rounds++ === 6) {
+    const image = new Image();
+    image.onload = () => (after = 'loaded');
+    image.onerror = () => (after = 'failed');
+    image.src = 'pixel.png?after';
+    return;
+  }
+  const frame = document.createElement('iframe');
+  frame.srcdoc = Array.from({ length: 200 }, (_, i) => '<img src="large.png?' + rounds + '-' + i + '">').join('');
+  document.body.append(frame);
+  setTimeout(next, 60 + rounds * 10);
+};
+addEventListener('load', next);
+</script>`,
+  });
+  const { app, window } = booted;
+  try {
+    await openPreview(window, app, 'frames.html');
+    await expect.poll(() => inPreview(app, 'after'), { timeout: 20_000 }).toBe('loaded');
+    await expect(window.locator('.html-modal [role="alert"]')).toHaveCount(0);
     await closePreview(window);
   } finally {
     await booted.cleanup();

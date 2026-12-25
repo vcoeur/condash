@@ -1,18 +1,19 @@
 import type { Session, WebContents } from 'electron';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { createFloodCounter } from './flood-counter';
-import { createRequestQueue, type RequestQueue } from './request-queue';
+import { createJobLimiter } from './job-limiter';
 import { safeSend } from './safe-send';
 
 /** Far above what a busy page sends, far below what blocks the main process. */
 const MAX_EVENTS_PER_SECOND = 1000;
 
-/** A gallery asks for all its images at once: they wait, and all load. */
-const REQUEST_LIMITS = { running: 50, waiting: 5000 };
+/** Higher, because a gallery asks for all its images at once. */
+const MAX_FILE_REQUESTS_PER_SECOND = 2000;
 
 interface WebviewLoad {
   countEvent: () => void;
-  requests: RequestQueue;
+  countFileRequest: () => void;
+  stop: () => void;
 }
 
 const loads = new WeakMap<WebContents, WebviewLoad>();
@@ -32,7 +33,8 @@ export function limitWebviewLoad(webview: WebContents): void {
     safeSend(hostWebContents, EVENT_CHANNELS.previewStopped, id);
   };
   const countEvent = createFloodCounter(MAX_EVENTS_PER_SECOND, stop);
-  loads.set(webview, { countEvent, requests: createRequestQueue(REQUEST_LIMITS, stop) });
+  const countFileRequest = createFloodCounter(MAX_FILE_REQUESTS_PER_SECOND, stop);
+  loads.set(webview, { countEvent, countFileRequest, stop });
   webview.on('console-message', countEvent);
   webview.on('page-title-updated', countEvent);
   webview.on('page-favicon-updated', countEvent);
@@ -46,19 +48,50 @@ export function countWebviewCall(webview: WebContents): void {
   loads.get(webview)?.countEvent();
 }
 
+/** Who asked for an address, from the moment it asks until the handler takes it. */
+const askers = new Map<string, WebContents>();
+
 /**
- * Hold back the file requests of each webview, and let those of the app pass.
- * `protocol.handle` cannot do it: it does not know which page asks.
+ * Count the file requests of each webview, without delaying any, and note who
+ * asks: the protocol handler, which comes next, is not told.
  */
-export function limitWebviewRequests({ webRequest }: Session): void {
-  const filter = { urls: ['condash-file://*/*'] };
-  const requestsOf = (webContents?: WebContents): RequestQueue | undefined =>
-    webContents && loads.get(webContents)?.requests;
-  webRequest.onBeforeRequest(filter, ({ id, webContents }, answer) => {
-    const requests = requestsOf(webContents);
-    if (requests) requests.add(id, () => answer({}));
-    else answer({});
+export function watchFileRequests({ webRequest }: Session): void {
+  webRequest.onSendHeaders({ urls: ['condash-file://*/*'] }, ({ url, webContents }) => {
+    // None for a frame that is already gone.
+    if (!webContents) return;
+    askers.set(url, webContents);
+    loads.get(webContents)?.countFileRequest();
   });
-  webRequest.onCompleted(filter, ({ id, webContents }) => requestsOf(webContents)?.end(id));
-  webRequest.onErrorOccurred(filter, ({ id, webContents }) => requestsOf(webContents)?.end(id));
+}
+
+/** Few at a time: more load no faster, and delay the files of the app. */
+const FILE_REQUEST_LIMITS = { running: 8, waiting: 2000 };
+const limitForApp = createJobLimiter(FILE_REQUEST_LIMITS);
+const limitForPages = createJobLimiter(FILE_REQUEST_LIMITS);
+
+/**
+ * Answer a file request once few enough others are being answered. The app's own
+ * files do not wait behind those of a previewed page, and a page that asks faster
+ * than it is answered is ended.
+ *
+ * A place covers the work until the answer is ready, not the reading of its
+ * content, so a paused video holds none.
+ *
+ * @param url Address asked for.
+ * @param answer Does the work.
+ * @returns The answer, or `undefined` when too many wait or the page has ended.
+ */
+export async function limitFileRequest(
+  url: string,
+  answer: () => Promise<Response>,
+): Promise<Response | undefined> {
+  const asker = askers.get(url);
+  askers.delete(url);
+  const hasEnded = (): boolean => !!asker && (asker.isDestroyed() || asker.isCrashed());
+  if (hasEnded()) return undefined;
+  if (asker?.getType() === 'window') return limitForApp(answer);
+  const result = await limitForPages(async () => (hasEnded() ? undefined : answer()));
+  // Too many wait. A busy main process counts too few in a second to notice.
+  if (!result && asker && !hasEnded()) loads.get(asker)?.stop();
+  return result;
 }
