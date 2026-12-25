@@ -175,6 +175,15 @@
     border-color: var(--wf-accent);
     color: var(--wf-accent-fg);
   }
+  .html-note a.run:not(svg *) {
+    display: inline-block;
+    padding: 2px 12px;
+    border-radius: 6px;
+    background: var(--wf-accent);
+    color: var(--wf-accent-fg);
+    font-weight: 600;
+    text-decoration: none;
+  }
 
   .html-note figure {
     margin-inline: 0;
@@ -357,6 +366,10 @@
     }
     .html-note textarea {
       resize: none;
+    }
+    /* Nothing runs on paper. A picture inside the link stays. */
+    .html-note a.run:not(svg *, :has(img, svg)) {
+      display: none;
     }
     .html-note .table-box {
       overflow: visible;

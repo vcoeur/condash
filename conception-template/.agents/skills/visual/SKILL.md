@@ -174,7 +174,7 @@ the answers no longer fit.
 | File | Read it before |
 |---|---|
 | [`classes.md`](classes.md) | any note: classes, colours, questions, rules |
-| [`diagrams.md`](diagrams.md) | a diagram: inline SVG, or Mermaid |
+| [`diagrams.md`](diagrams.md) | a diagram: inline SVG, or Mermaid; an interactive part |
 | [`wireframe.md`](wireframe.md) | a screen or a part of one |
 | [`document-quality.md`](document-quality.md) | a `plan` or a `design` |
 | [`review.md`](review.md) | a `review` |

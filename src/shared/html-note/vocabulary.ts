@@ -158,6 +158,8 @@ export const NOTE_LIVE_CLASS = 'live';
 
 export const NOTE_QUESTION_CLASS = 'question';
 
+export const NOTE_RUN_CLASS = 'run';
+
 /** Class prefix naming the language of a code block, as in `language-ts`. */
 export const NOTE_CODE_LANGUAGE_PREFIX = 'language-';
 
@@ -196,6 +198,12 @@ export const NOTE_CLASSES: readonly NoteClass[] = [
     namespace: 'html',
     elements: ['pre'],
     description: 'Mermaid source, drawn as a diagram.',
+  },
+  {
+    name: NOTE_RUN_CLASS,
+    namespace: 'html',
+    elements: ['a'],
+    description: 'Link that opens an interactive part, drawn as a button. Exports leave it out.',
   },
   { name: 'box', namespace: 'svg', description: 'Shape with the card fill and a thin outline.' },
   { name: 'accent', namespace: 'svg', variantOf: 'box', description: 'Accent colour.' },

@@ -83,6 +83,19 @@ describe('buildNoteExport', () => {
     );
   });
 
+  it('leaves out the button of an interactive part, and keeps its picture', async () => {
+    const page = await pageOf(
+      '<figure><svg></svg><figcaption>Load. <a class="run" href="parts/load.html">Run</a></figcaption></figure>' +
+        '<a class="run" href="parts/load.html"><svg></svg></a>' +
+        '<a class="run" href="https://x.org/">Web</a>',
+    );
+    expect(page).toBe(
+      '<figure><svg></svg><figcaption>Load. </figcaption></figure>' +
+        '<span class="run"><svg></svg></span>' +
+        '<a class="run" href="https://x.org/">Web</a>',
+    );
+  });
+
   it('embeds images, and names no path for one that is missing', async () => {
     const asked: string[] = [];
     const page = await pageOf(
