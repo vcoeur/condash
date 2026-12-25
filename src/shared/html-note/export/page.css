@@ -31,6 +31,12 @@ body {
     color: var(--wf-muted);
   }
 
+  /* The steps of a README, as the app shows them. */
+  .html-note .task-list-item {
+    list-style: none;
+    margin-left: -1.2em;
+  }
+
   @media screen and (max-width: 640px) {
     .html-note {
       padding: 20px 16px 40px;

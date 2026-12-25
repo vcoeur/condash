@@ -11,7 +11,7 @@
     "build/*.cjs"
   ],
   "project": ["src/**/*.{ts,tsx}"],
-  "ignore": ["src/renderer/*.d.ts", "src/shared/html-note/export/assets.d.ts"],
+  "ignore": ["src/renderer/*.d.ts", "src/shared/*.d.ts", "src/shared/html-note/export/assets.d.ts"],
   "ignoreDependencies": ["electron-updater"],
   "ignoreExportsUsedInFile": true,
   "vite": {

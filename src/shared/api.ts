@@ -1,4 +1,5 @@
 import type { NoteImage } from './html-note/export/limits';
+import type { ProjectImage, ProjectSource } from './html-note/export/project-notes';
 import type { TaskDef, TaskListItem } from './tasks';
 import type {
   Agent,
@@ -620,6 +621,16 @@ export interface CondashApi {
    *  is none: no such image inside the conception, or an address of more than
    *  `room` characters. The size is checked before the file is read. */
   readNoteImage(path: string, room: number): Promise<NoteImage>;
+  /** The README and the notes of a project, read once, and the names of its
+   *  other files. `path` is its README. Nothing is read from `local/`. */
+  readProjectForExport(path: string): Promise<ProjectSource>;
+  /** An image of a project for its export. `path` is its README, and
+   *  `imagePath` starts at the conception. No image comes from a `local/`
+   *  folder, by its name or through a link; `room` is as in `readNoteImage`. */
+  readProjectImage(path: string, imagePath: string, room: number): Promise<ProjectImage>;
+  /** Save a project as one HTML file. `path`, its README, only seeds the save
+   *  dialog. Resolves to the saved path, or `null` when it is cancelled. */
+  exportProjectHtml(path: string, html: string): Promise<string | null>;
   /** Save an svg block's diagram as a standalone `.svg` file. `defaultPath`
    *  only seeds the save dialog (`<note-stem>-<block-id>.svg` beside the
    *  note) — never read or written itself; the write target is whatever the

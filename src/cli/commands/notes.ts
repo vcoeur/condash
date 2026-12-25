@@ -9,6 +9,10 @@ import { exec } from '../../main/exec';
 import type { NoteIssue, NoteLocalReference } from '../../shared/html-note/check';
 
 const NOTE_EXTENSION = '.note.html';
+export const NOT_UTF8: NoteIssue = {
+  severity: 'error',
+  message: 'not valid UTF-8: save the file in that encoding, or some characters are lost',
+};
 
 /** `condash notes`: check and export HTML visual notes, and print what they may use. */
 export async function runNotes(
@@ -51,7 +55,8 @@ function printHelp(verb: string | null): void {
       'with its images, fonts and code colours inside. The note path is absolute, or',
       'relative to the current directory or the conception root; the output path is',
       'relative to the current directory, and an existing file there is replaced.',
-      `The output cannot be a ${NOTE_EXTENSION} file, or a link to one.`,
+      'The output cannot be a note (.md, .mdx or .note.html), one of its images, or a',
+      'symbolic link to one of these.',
       '',
       'A note with errors is not exported, and exits 3 as "condash notes check" does.',
       'So does an export that would exceed 30 MB because its images are too heavy.',
@@ -76,7 +81,7 @@ function printHelp(verb: string | null): void {
   process.stdout.write(renderHelp(lines));
 }
 
-interface NoteReport {
+export interface NoteReport {
   path: string;
   title: string | null;
   kind: string | null;
@@ -111,7 +116,7 @@ async function runCheck(
     emit(ctx, { notes }, formatReports, [], { streamField: 'notes' });
     return;
   }
-  throw failure(ctx, exitCode, problems, notes);
+  throw noteFailure(ctx, exitCode, problems, notes);
 }
 
 function requireNoteName(target: string): void {
@@ -123,7 +128,7 @@ function requireNoteName(target: string): void {
  * One failure envelope for machines; for people, the reports come first because
  * an error message shows only the start of its details.
  */
-function failure(
+export function noteFailure(
   ctx: OutputContext,
   exitCode: ConstructorParameters<typeof CliError>[0],
   problems: string[],
@@ -151,33 +156,23 @@ async function runExport(
     throw new CliError(ExitCodes.USAGE, 'Usage: condash notes export <note> --output <file>');
   }
   requireNoteName(target);
-  const outputPath = resolve(output);
-  const { findExportTargetProblem } = await import('../../main/note-export-target');
-  let targetProblem = await findExportTargetProblem(outputPath);
-  // resolve() dropped the slash that says a folder is meant.
-  if (!targetProblem && (output.endsWith('/') || output.endsWith(sep))) {
-    targetProblem = { kind: 'no-folder', message: `no such folder: ${outputPath}` };
-  }
-  if (targetProblem) {
-    const exitCode = targetProblem.kind === 'no-folder' ? ExitCodes.NOT_FOUND : ExitCodes.USAGE;
-    throw new CliError(exitCode, `--output: ${targetProblem.message}`);
-  }
+  const outputPath = await requireExportTarget(output);
 
   const found = await findNote(target, conceptionPath);
   if ('problem' in found) throw new CliError(ExitCodes.NOT_FOUND, found.problem);
   const { errors, ...note } = await checkContent(found.path, found.content, conceptionPath);
   if (errors.length > 0) {
     const problem = `${errors.length} validation error(s)`;
-    throw failure(ctx, ExitCodes.VALIDATION, [problem], [{ ...note, errors }]);
+    throw noteFailure(ctx, ExitCodes.VALIDATION, [problem], [{ ...note, errors }]);
   }
 
   // The export code and its fonts load for this verb only.
   const { readNoteImage } = await import('../../main/note-image');
-  const { atomicWrite } = await import('../../main/atomic-write');
   const { buildNoteExport } = await import('../../shared/html-note/export/build');
   const { ExportTooHeavyError } = await import('../../shared/html-note/export/limits');
   const { pageFromSource } = await import('../../shared/html-note/export/from-source');
   const { localUrlPath } = await import('../../shared/html-note/policy');
+  const exportedFiles = [found.path];
   const { diagramLines, ...page } = pageFromSource(found.content.toString('utf8'));
   const warnings: NoteIssue[] = diagramLines.map((line) => ({
     severity: 'warning',
@@ -190,7 +185,9 @@ async function runExport(
     title: note.title || basename(found.path),
     loadImage: async (address, room) => {
       const path = localUrlPath(address);
-      const image = await readNoteImage(resolve(dirname(found.path), path), conceptionPath, room);
+      const imagePath = resolve(dirname(found.path), path);
+      exportedFiles.push(imagePath);
+      const image = await readNoteImage(imagePath, conceptionPath, room);
       const isMissing = 'problem' in image && image.problem === 'missing';
       const name = JSON.stringify(path);
       // The check has already warned about one that is missing or outside.
@@ -203,10 +200,8 @@ async function runExport(
     if (!(error instanceof ExportTooHeavyError)) throw error;
     throw new CliError(ExitCodes.VALIDATION, error.message);
   });
-  // Not in place: the target may be a hard link to a note.
-  await atomicWrite(outputPath, html).catch((error: Error) => {
-    throw new CliError(ExitCodes.RUNTIME, `cannot write ${outputPath}: ${error.message}`);
-  });
+  await requireExportTarget(output, exportedFiles);
+  await writeExport(outputPath, html);
   const report: ExportReport = {
     ...note,
     warnings: [...note.warnings, ...warnings],
@@ -214,6 +209,37 @@ async function runExport(
     bytes: Buffer.byteLength(html),
   };
   emit(ctx, report, formatExport);
+}
+
+/**
+ * The absolute path of `--output`, once it is known to be a place for an export.
+ *
+ * @param exportedFiles the files that the export was made from
+ */
+export async function requireExportTarget(
+  output: string,
+  exportedFiles: readonly string[] = [],
+): Promise<string> {
+  const outputPath = resolve(output);
+  const { findExportTargetProblem } = await import('../../main/note-export-target');
+  let targetProblem = await findExportTargetProblem(outputPath, exportedFiles);
+  // resolve() dropped the slash that says a folder is meant.
+  if (!targetProblem && (output.endsWith('/') || output.endsWith(sep))) {
+    targetProblem = { kind: 'no-folder', message: `no such folder: ${outputPath}` };
+  }
+  if (targetProblem) {
+    const exitCode = targetProblem.kind === 'no-folder' ? ExitCodes.NOT_FOUND : ExitCodes.USAGE;
+    throw new CliError(exitCode, `--output: ${targetProblem.message}`);
+  }
+  return outputPath;
+}
+
+export async function writeExport(outputPath: string, html: string): Promise<void> {
+  const { atomicWrite } = await import('../../main/atomic-write');
+  // Not in place: the target may be a hard link to a note.
+  await atomicWrite(outputPath, html).catch((error: Error) => {
+    throw new CliError(ExitCodes.RUNTIME, `cannot write ${outputPath}: ${error.message}`);
+  });
 }
 
 function formatExport({ output, bytes, warnings }: ExportReport): string {
@@ -246,12 +272,7 @@ async function checkContent(
   const { checkNote } = await import('../../shared/html-note/check');
   const { title, kind, issues, localReferences } = checkNote(content.toString('utf8'));
   const errors = issues.filter(({ severity }) => severity === 'error');
-  if (!isUtf8(content)) {
-    errors.unshift({
-      severity: 'error',
-      message: 'not valid UTF-8: save the file in that encoding, or some characters are lost',
-    });
-  }
+  if (!isUtf8(content)) errors.unshift(NOT_UTF8);
   const warnings = [
     ...issues.filter(({ severity }) => severity === 'warning'),
     ...(await localFileWarnings(path, localReferences, conceptionPath)),

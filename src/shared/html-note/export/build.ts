@@ -3,15 +3,16 @@
  * app and the CLI both prepare the page their own way, then build it here: no
  * DOM and no Node in this folder.
  */
-import { fontStyles, pageScript, pageScriptHash, pageStyles } from 'virtual:note-export-assets';
+import {
+  fontStyles,
+  noteStyles,
+  pageScript,
+  pageScriptHash,
+  tokenStyles,
+} from 'virtual:note-export-assets';
 import { cleanMarkup, type ExportedQuestion, type LoadImage } from './clean-markup';
+import { attribute, escapeHtml, styleElement, type NoteStyle } from './html';
 import { ExportTooHeavyError, MAX_EXPORT_CHARACTERS } from './limits';
-
-/** Rules that a note brings, with the `media` of their `<style>`. */
-export interface NoteStyle {
-  css: string;
-  media: string | null;
-}
 
 export interface NoteExport {
   /** File name of the note, without its folder. */
@@ -53,7 +54,9 @@ export async function buildNoteExport(
   note: NoteExport,
   maxCharacters = MAX_EXPORT_CHARACTERS,
 ): Promise<string> {
-  const { markup, lang, questions } = await cleanMarkup(note.markup, note.loadImage, maxCharacters);
+  const { markup, lang, questions } = await cleanMarkup(note.markup, note.loadImage, {
+    maxCharacters,
+  });
   const exported: ExportedNote = { file: note.file, title: note.title, questions };
   const html = [
     '<!DOCTYPE html>',
@@ -63,7 +66,7 @@ export async function buildNoteExport(
     `<meta http-equiv="Content-Security-Policy"${attribute('content', CONTENT_POLICY)}>`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${escapeHtml(note.title)}</title>`,
-    styleElement({ css: pageStyles, media: null }),
+    styleElement({ css: `${tokenStyles}\n${noteStyles}`, media: null }),
     ...note.ownStyles.map(styleElement),
     '</head>',
     '<body>',
@@ -77,21 +80,4 @@ export async function buildNoteExport(
   ].join('\n');
   if (html.length > maxCharacters) throw new ExportTooHeavyError();
   return html;
-}
-
-function styleElement({ css, media }: NoteStyle): string {
-  // A CSS escape: the browser reads the same rule, and the element goes on.
-  return `<style${attribute('media', media)}>${css.replace(/<\/(?=style)/gi, '<\\/')}</style>`;
-}
-
-function attribute(name: string, value: string | null): string {
-  return value === null ? '' : ` ${name}="${escapeHtml(value)}"`;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

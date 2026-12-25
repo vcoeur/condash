@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { categorise } from '../shared/file-category';
+import { categorise, isHtmlNote } from '../shared/file-category';
 
 export interface ProjectNote {
   /** Path from the item folder, such as `notes/01-design.md`. */
@@ -18,24 +18,27 @@ export interface ProjectNote {
  * @returns the notes by file name; none when the folder does not exist
  */
 export async function readProjectNotes(itemDir: string): Promise<ProjectNote[]> {
-  const notesDir = join(itemDir, 'notes');
-  let names: string[];
-  try {
-    names = await fs.readdir(notesDir);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw err;
-  }
   const notes: ProjectNote[] = [];
-  for (const name of names.sort()) {
-    const category = categorise(name);
-    if (!['markdown', 'mdx', 'html-note'].includes(category)) continue;
-    const isHtml = category === 'html-note';
-    const source = await fs.readFile(join(notesDir, name), 'utf8');
+  for (const name of await listNoteNames(itemDir)) {
+    const isHtml = isHtmlNote(name);
+    const source = await fs.readFile(join(itemDir, 'notes', name), 'utf8');
     const content = isHtml ? await visibleText(source) : source;
     notes.push({ relPath: `notes/${name}`, content, isHtml });
   }
   return notes;
+}
+
+/** File names of the notes placed directly in the `notes/` folder of an item, sorted. */
+export async function listNoteNames(itemDir: string): Promise<string[]> {
+  try {
+    const names = await fs.readdir(join(itemDir, 'notes'));
+    return names
+      .filter((name) => ['markdown', 'mdx', 'html-note'].includes(categorise(name)))
+      .sort();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
 }
 
 /** Its table of entities is large, so it loads with the first HTML note only. */

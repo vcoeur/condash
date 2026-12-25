@@ -1,4 +1,4 @@
-// What every exported note carries: its styles, its fonts and its one script, as
+// What every exported file carries: its styles, its fonts and its one script, as
 // strings. Vite, esbuild and Vitest serve them as one virtual module, so the app
 // and the CLI write the same file.
 
@@ -11,11 +11,14 @@ import { buildSync, transformSync } from 'esbuild';
 const MODULE_ID = 'virtual:note-export-assets';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const APP_CSS = resolve(root, 'src/renderer/styles.css');
-const PAGE_STYLES = [
-  'src/shared/html-note/export/tokens.css',
-  'src/renderer/html-note-modal-parts/note.css',
-  'src/shared/html-note/export/page.css',
-].map((path) => resolve(root, path));
+const STYLES = {
+  tokenStyles: ['src/shared/html-note/export/tokens.css'],
+  noteStyles: [
+    'src/renderer/html-note-modal-parts/note.css',
+    'src/shared/html-note/export/page.css',
+  ],
+  projectStyles: ['src/shared/html-note/export/project.css'],
+};
 const PAGE_SCRIPT = resolve(root, 'src/renderer/html-note-export/page-script.ts');
 
 /** The first browsers with light-dark(), which the colours need anyway. */
@@ -39,6 +42,10 @@ function readFonts() {
   return minifyCss(embedded.join('\n'));
 }
 
+function readStyles(paths) {
+  return paths.map((path) => minifyCss(readFileSync(resolve(root, path), 'utf8'))).join('\n');
+}
+
 function buildPageScript() {
   const { outputFiles } = buildSync({
     entryPoints: [PAGE_SCRIPT],
@@ -58,7 +65,7 @@ function buildPageScript() {
 function moduleSource() {
   const pageScript = buildPageScript();
   const assets = {
-    pageStyles: PAGE_STYLES.map((path) => minifyCss(readFileSync(path, 'utf8'))).join('\n'),
+    ...Object.fromEntries(Object.entries(STYLES).map(([name, paths]) => [name, readStyles(paths)])),
     fontStyles: readFonts(),
     pageScript,
     pageScriptHash: `sha256-${createHash('sha256').update(pageScript).digest('base64')}`,
@@ -75,7 +82,8 @@ export function viteNoteExportAssets() {
     resolveId: (id) => (id === MODULE_ID ? `\0${MODULE_ID}` : undefined),
     load(id) {
       if (id !== `\0${MODULE_ID}`) return undefined;
-      for (const path of [...PAGE_STYLES, PAGE_SCRIPT, APP_CSS]) this.addWatchFile(path);
+      const styles = Object.values(STYLES).flat();
+      for (const path of [...styles, PAGE_SCRIPT, APP_CSS]) this.addWatchFile(resolve(root, path));
       return moduleSource();
     },
   };

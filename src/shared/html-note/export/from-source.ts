@@ -16,7 +16,7 @@ import {
   type NoteElement,
 } from '../source';
 import { NOTE_CODE_LANGUAGE_PREFIX } from '../vocabulary';
-import type { NoteStyle } from './build';
+import type { NoteStyle } from './html';
 
 const MAX_COLOURED_CHARACTERS = 200_000;
 
