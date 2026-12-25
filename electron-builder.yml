@@ -78,6 +78,13 @@ linux:
   # running window's task-switcher entry show the generic Electron diamond.
   icon: build/icons
 
+# The desktop entry's arguments. The default, `--no-sandbox`, would reach the
+# launcher as a first argument other than `gui`, which it sends to the CLI: the
+# menu icon would open nothing. The launcher adds `--no-sandbox` itself.
+appImage:
+  executableArgs:
+    - gui
+
 # Override the stock deb postinst. The default template only sets SUID on
 # /opt/<app>/chrome-sandbox when `unshare --user true` fails — which on
 # Ubuntu 23.10+ is the wrong signal: the kernel feature is on (unshare

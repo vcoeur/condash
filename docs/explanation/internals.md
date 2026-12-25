@@ -274,7 +274,7 @@ Edits 2 and 3 are therefore **pty-only**. Open-with launchers (`src/main/launche
 
 **That is the whole scrub.** Interpreter-specific variables an AppImage runtime can leak — `PYTHONHOME`, `PYTHONPATH`, `PERLLIB`, `PERL5LIB`, `QT_PLUGIN_PATH`, `GSETTINGS_SCHEMA_DIR` — are **not** unset anywhere in the codebase. Two source comments still claim otherwise — `src/main/shell-env.ts`, which cites this very anchor, and `src/shared/shell-quote.ts`, where the choice of `-c` over `-lc` is justified as protecting a scrub that was never written. Where they and this page disagree, the grep wins. If a spawned `python3` inside the AppImage build ever reports `No module named 'encodings'`, that is a real open gap, not a defence already in place: the fix would be an extra scrub in `spawnPtyEnv`. Treat this paragraph as the known state, not as a to-do that has been done.
 
-The AppImage build *is* patched, but for an unrelated reason: `.github/workflows/_build.yml` rewrites the `exec "$BIN" …` lines in the repacked AppImage's `AppRun` to inject `--no-sandbox`, and verifies the patch landed by re-extracting the image. It touches no environment variable. See [Install](../get-started/index.md#install).
+The Linux launcher (`build/after-pack.cjs`) does treat the AppImage differently, but for an unrelated reason: it adds `--no-sandbox` when `APPDIR` is its own directory, because an AppImage cannot carry the SUID root helper of Chromium's sandbox. A `.deb` install started from inside another AppImage inherits that one's `APPDIR` and keeps its sandbox. The launcher scrubs no environment variable. See [Install](../get-started/index.md#install).
 
 ## The search index { #search-index }
 
@@ -510,7 +510,7 @@ The Tauri lineage (now at [vcoeur/condash-tauri](https://github.com/vcoeur/conda
 - **electron-builder.** Single tool for all four installer formats (.AppImage, .deb, .dmg, .exe), plus `latest*.yml` channel files for `electron-updater`. Tauri's bundler pipeline was three different paths — `linuxdeploy`, `hdiutil`, WiX.
 - **Maintenance.** A single-developer project pays a high cost for cross-language complexity. Keeping the entire stack in TypeScript halves the surface to keep current.
 
-The trade-off — install size + manual chrome-sandbox handling on AppImage — is documented in [Install](../get-started/index.md#install).
+The trade-off — install size + no Chromium sandbox in the AppImage — is documented in [Install](../get-started/index.md#install).
 
 ## Build pipeline
 

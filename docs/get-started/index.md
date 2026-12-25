@@ -79,6 +79,8 @@ chmod +x condash-*.AppImage
 ./condash-*.AppImage
 ```
 
+The AppImage runs without Chromium's sandbox, which needs a helper owned by root that an AppImage cannot carry. The `.deb` keeps the sandbox.
+
 If the window doesn't appear, install Electron's runtime deps:
 
 ```bash
