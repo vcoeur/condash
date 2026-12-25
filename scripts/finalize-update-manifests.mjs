@@ -5,8 +5,9 @@ import { lstat, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseDocument } from 'yaml';
 
-// Linux repacking is the only intentional post-builder mutation. Everything
-// else must already match; do not hide naming or packaging defects by guessing.
+// Only a Linux AppImage may differ from its manifest, for a build that repacks
+// it after electron-builder; _build.yml no longer does. Everything else must
+// already match; do not hide naming or packaging defects by guessing.
 async function finalize(directory, checkOnly) {
   const names = new Set(await readdir(directory));
   const manifests = [...names].filter((name) => /^latest.*\.yml$/.test(name)).sort();

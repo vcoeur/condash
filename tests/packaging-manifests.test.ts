@@ -18,6 +18,8 @@ const { Arch } = builderRequire('builder-util');
 const { computeSafeArtifactNameIfNeeded, PlatformPackager } = builderRequire(
   'app-builder-lib/out/platformPackager.js',
 );
+const { default: AppImageTarget } = builderRequire('app-builder-lib/out/targets/AppImageTarget.js');
+const { LinuxTargetHelper } = builderRequire('app-builder-lib/out/targets/LinuxTargetHelper.js');
 const script = join(root, 'scripts/finalize-update-manifests.mjs');
 const image = 'condash-1.2.3.AppImage';
 const deb = 'condash_1.2.3_amd64.deb';
@@ -280,7 +282,7 @@ describe('final installer manifest CLI', () => {
   });
 });
 
-type Step = { name?: string; run?: string };
+type Step = { name?: string; run?: string; uses?: string; with?: { packages?: string } };
 
 async function workflow(name: string) {
   return parse(await readFile(join(root, '.github/workflows', name), 'utf8'));
@@ -295,7 +297,7 @@ function defaultMatrix(jobs: ReturnType<typeof parse>): string[] {
 }
 
 describe('packaging configuration wiring', () => {
-  it('places exactly one unconditional validation after repacking and immediately before upload', async () => {
+  it('places exactly one unconditional validation after the launch check and immediately before upload', async () => {
     const workflow = parse(await readFile(join(root, '.github/workflows/_build.yml'), 'utf8'));
     const steps = workflow.jobs.build.steps;
     const matches = steps.filter((step: { run?: string }) =>
@@ -303,10 +305,47 @@ describe('packaging configuration wiring', () => {
     );
     expect(matches).toHaveLength(1);
     const index = steps.indexOf(matches[0]);
-    expect(steps[index - 1].name).toBe('Inject --no-sandbox into AppImage AppRun');
+    expect(steps[index - 1].name).toBe('Check that the AppImage launches');
     expect(steps[index + 1].uses).toBe('actions/upload-artifact@v6');
     expect(matches[0].if).toBeUndefined();
     expect(matches[0].run).toBe('node scripts/finalize-update-manifests.mjs release');
+  });
+
+  it('launches the built AppImage on every Linux leg before upload', async () => {
+    const { steps } = (await workflow('_build.yml')).jobs.build;
+    const position = (match: (step: Step) => boolean | undefined) => steps.findIndex(match);
+    const build = position((step) => step.run?.includes('npx electron-builder'));
+    const tools = position((step) => step.with?.packages?.includes('xvfb'));
+    const check = position((step) => step.run?.includes('check-appimage-launch.mjs'));
+    const upload = position((step) => step.uses?.startsWith('actions/upload-artifact@'));
+    expect(build).toBeGreaterThan(-1);
+    expect(tools).toBeGreaterThan(build);
+    expect(check).toBeGreaterThan(tools);
+    expect(upload).toBeGreaterThan(check);
+    for (const step of [steps[tools], steps[check]]) {
+      expect(step.if).toBe("runner.os == 'Linux'");
+      expect(step['continue-on-error']).toBeUndefined();
+    }
+    expect(steps[check].run).toBe(
+      'node scripts/check-appimage-launch.mjs release/condash-*.AppImage',
+    );
+  });
+
+  it('makes the AppImage menu entry open the window and leaves the deb entry alone', async () => {
+    const config = parse(await readFile(join(root, 'electron-builder.yml'), 'utf8'));
+    const packager = {
+      appInfo: { productName: 'condash', sanitizedProductName: 'condash', buildVersion: '1.2.3' },
+      executableName: 'condash',
+      platformSpecificBuildOptions: config.linux,
+      config,
+      fileAssociations: [],
+    };
+    const helper = new LinuxTargetHelper(packager);
+    helper.getDescription = () => 'condash';
+    const appImage = new AppImageTarget('appImage', packager, helper, directory);
+    expect(await appImage.desktopEntry.value).toMatch(/^Exec=AppRun gui %U$/m);
+    const debEntry = await helper.computeDesktopEntry({ ...config.linux, ...config.deb });
+    expect(debEntry).toMatch(/^Exec=\/opt\/condash\/condash %U$/m);
   });
 
   it('expands NSIS output through builder naming and emits that exact GitHub metadata target', async () => {
