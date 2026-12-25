@@ -118,6 +118,24 @@ export const NOTE_CSS_FUNCTIONS: readonly string[] = [
   ...['selector', 'style'],
 ];
 
+/** What a note's own rules may take from the theme. The syntax colours of code are left out. */
+export const NOTE_CSS_VARIABLES: Readonly<Record<string, string>> = {
+  '--wf-ink': 'Text.',
+  '--wf-muted': 'Secondary text, and arrows.',
+  '--wf-line': 'Borders.',
+  '--wf-paper': 'Page.',
+  '--wf-card': 'Surface on the page: a card, a bar, a box.',
+  '--wf-accent': 'What matters most.',
+  '--wf-accent-fg': 'Text on `--wf-accent`.',
+  '--wf-accent-soft': 'Light accent, behind normal text.',
+  '--wf-warn': 'Problem or danger.',
+  '--wf-ok': 'Success.',
+  '--wf-radius': 'Radius of corners.',
+  '--wf-font-text': 'Font of the text.',
+  '--wf-font-title': 'Font of the large headings.',
+  '--wf-font-code': 'Font of code.',
+};
+
 /** At-rules a note may use, without the `@`; any other one is refused. */
 export const NOTE_CSS_AT_RULES: readonly string[] = [
   ...['media', 'supports', 'container', 'layer', 'scope', 'starting-style'],

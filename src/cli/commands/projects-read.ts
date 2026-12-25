@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { toPosix } from '../../shared/path';
 import { findProjectReadmes } from '../../main/walk';
+import { readProjectNotes } from '../../main/project-notes';
 import { parseReadmeWithHeader } from '../../main/parse';
 import { parseReadmesWithDiskCache } from '../../main/parse-cache-disk';
 import { search as searchAll } from '../../main/search';
@@ -166,26 +167,10 @@ export async function readProject(
     extra: header.extra,
   };
   if (withNotes) {
-    const notesDir = join(candidate.itemDir, 'notes');
-    data.notes = await readNotesDir(notesDir);
+    const notes = await readProjectNotes(candidate.itemDir);
+    data.notes = notes.map(({ relPath, content }) => ({ relPath, content }));
   }
   emit(ctx, data, formatReadHuman);
-}
-
-async function readNotesDir(dir: string): Promise<{ relPath: string; content: string }[]> {
-  let entries: string[];
-  try {
-    entries = (await fs.readdir(dir)).filter((n) => n.endsWith('.md')).sort();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw err;
-  }
-  const out: { relPath: string; content: string }[] = [];
-  for (const name of entries) {
-    const content = await fs.readFile(join(dir, name), 'utf8');
-    out.push({ relPath: `notes/${name}`, content });
-  }
-  return out;
 }
 
 function formatReadHuman(data: Record<string, unknown>): string {

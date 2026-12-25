@@ -38,7 +38,7 @@ There is no prompt and no yes/no. Your customisations are never clobbered silent
 
 ## Path 1 — fork the shipped files
 
-The simplest extension: edit the file in place. Add a section to `SKILL.md`, change a step in `create.md`, override a default flag in `close.md`. The next `condash skills install` detects the drift and **refuses that file**, leaving your copy untouched and exiting non-zero. Two flags steer it from there:
+The simplest extension: edit the file in place. Add a section to `SKILL.md`, change a step in `create.md`, override a default flag in `close.md`. The next `condash skills install` detects the drift and **refuses that file**, leaving your copy untouched and exiting non-zero. Files that this skill no longer ships stay on disk as well, since your copy may still link to them; the first install without a refused file, or one with `--force`, deletes those you never edited. Two flags steer it from there:
 
 - **`--diff`** — print what upstream would have written, so you can merge by hand.
 - **`--force`** — overwrite your edit with the shipped version.
