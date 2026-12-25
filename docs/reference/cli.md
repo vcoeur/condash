@@ -115,7 +115,7 @@ Item lifecycle and reads.
 | Verb | What it does |
 |---|---|
 | `list` | List items, optionally filtered by `--status`, `--kind`, `--apps`, `--branch`, `--parent`, and sorted by `--sort` (`status` (default) \| `slug` \| `date`). `--parent <slug>` lists one plan's spin-off subprojects — the slug is resolved leniently, so a short form works |
-| `read <slug> [--with-notes]` | Read one item by slug or path. `--with-notes` also returns the contents of every `notes/*.md` |
+| `read <slug> [--with-notes]` | Read one item by slug or path. `--with-notes` also returns the contents of the notes: `.md` and `.mdx` as written, `.note.html` as its visible text |
 | `activity [--begin <YYYY-MM-DD>] [--end <YYYY-MM-DD>] [--format md]` | Generic project-tree activity over a date range (default: last 7 days): every `## Timeline` beat parsed into items + dated events + day/week/month/app indices. `--json` is the reusable data layer for digest tooling and dashboards; plain output is a one-look summary; `--format md` emits a no-frills markdown digest |
 | `resolve <slug>` | Resolve a slug to its absolute path |
 | `search <query>` | Full-text search across items, optional `--status` / `--kind` / `--limit` |
@@ -127,7 +127,7 @@ Item lifecycle and reads.
 | `index [--dry-run] [--rewrite-aggregated]` | Regenerate every `projects/**/index.md` from the on-disk tree; clear `projects/.index-dirty` |
 | `create --kind <k> --slug <s> --title "<t>" [--apps "<a>"] [flags]` | Create a new project / incident / document folder + README from the canonical template. `--apps` is optional (defaults to `[]` — the GUI create modal omits the field; a fresh tree with an empty registry gets a one-line stderr nudge pointing at `condash applications add`). `--status` accepts `now \| review \| later \| backlog` (default `now`); `done` is rejected — use `condash projects close` to flip status to done. `--date <YYYY-MM-DD>` overrides today (it picks both the `YYYY-MM/` bucket and the folder's date prefix), `--branch <name>` and `--base <ref>` seed the matching header fields, and `--parent <slug>` records the plan this item spins off from — the slug is resolved against the tree and stored in its canonical dated form, so a short form works and an unknown one exits 4 / 6. Incidents add `--severity` + `--severity-impact` + `--environment`. Every create also emits a **Prior art** block — the two most recent items sharing an app, and up to five `knowledge/` lines matching the title — so what the tree already knows arrives without anyone remembering to go and look for it (`priorArt` in the JSON envelope; omitted entirely when nothing matches) |
 | `rename <old-slug> <new-slug> [--dry-run]` | Rename an item: move `projects/<month>/<YYYY-MM-DD>-<old>/` to `…/<YYYY-MM-DD>-<new>/` (date prefix and month directory never change; gitignored content under the item moves along) and rewrite every inbound reference — `[[dated-slug]]` wikilinks (with `\|label`, `#anchor`, `/path`), `parent:` / `**Parent**:` header fields, and `projects/<month>/<slug>/` path text (relative links, backticked citations, `**Verified:**` stamps) — across `.md`/`.mdx`/`.note.html` files under `projects/`, `knowledge/` and `docs/`, generated `index.md` files excluded. The full dated slug is the match key on a slug boundary, so renaming `…-foo` never touches `…-foo-bar`; short-form wikilinks (`[[foo]]`) are deliberately **not** rewritten (substring collisions). Then regenerates the projects indexes. `--dry-run` prints every planned edit as `file:line old → new` plus the move and writes nothing |
-| `scan-promotions <slug>` | Walk a closed item's notes for "always / never / next time / use X" cues that suggest a knowledge promotion; print suggestions |
+| `scan-promotions <slug>` | Walk a closed item's notes for "always / never / next time / use X" cues that suggest a knowledge promotion; print suggestions. Reads `.md`, `.mdx` and the visible text of `.note.html` notes; `line` is `null` for the last, whose text has other lines than its source |
 | `check-knowledge <slug> [--record]` | Signal whether a `done` project still needs a knowledge-promotion check (read-only). `--record` remains the standalone recorder: after a real review it appends dated `Checked knowledge promotion` as the last timeline entry. `close --knowledge-checked` is the equivalent recorder when closing after that review. No mass/backfill writer: the marker is only ever written for a project that was actually reviewed |
 | `rewrite-headers [--dry-run]` | One-shot migration of legacy bold-prose headers to YAML frontmatter; idempotent (already-YAML files are no-ops). Skips any README whose body has unexpected content between the meta block and the first `##` heading |
 
@@ -363,25 +363,26 @@ condash no longer ships any top-level file — `.gitignore` was dropped after v4
 | Verb | What it does |
 |---|---|
 | `list` | Print every shipped skill, with install status |
-| `install [<skill\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/` and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force` |
+| `install [<skill\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/` and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force`. Deletes a file that a skill no longer ships, unless you edited it, or edited another file of that skill so that it is refused |
 | `status` | Per-skill install state (tracked, edited, missing on source) |
 | `validate [<skill>…]` | Lint shipped skills — each must have a `SKILL.md` carrying a `description` |
 
 A file that is already present and has never been tracked by condash — the state every conception is in the first time a file joins the shipped set — is reported as *left alone* and the install still exits 0; `--diff` compares it with the shipped copy and `--force` adopts it. A file condash *has* tracked and the user then edited is refused, which does fail the install until `--force` or a reconcile.
 
-Install flags: `--dest <path>` (retarget the install dir; default the resolved conception or cwd), `--force` (override refuse-on-edit), `--diff` (show a unified diff per refused item), `--dry-run` (report without writing), `--prune` (drop manifest entries whose shipped source has been removed — a whole skill or a single file the current layout no longer ships — and remove the leftover source directory of a dropped skill when every file in it still matches the hash condash recorded; a locally edited or hand-added file keeps the directory, reported with the reason. Harness views are left alone: they are rendered from these sources at launch, so retiring the source retires the view).
+Install flags: `--dest <path>` (retarget the install dir; default the resolved conception or cwd), `--force` (override refuse-on-edit), `--diff` (show a unified diff per refused item), `--dry-run` (report without writing), `--prune` (stop tracking what is no longer shipped — a whole skill, or a single file that you edited and that therefore stayed; with a skill name, only for that skill — and remove the leftover source directory of a dropped skill when every file in it still matches the hash condash recorded; a locally edited or hand-added file keeps the directory, reported with the reason. Harness views are left alone: they are rendered from these sources at launch, so retiring the source retires the view).
 
 Skill sources flow through one manifest at `.agents/.condash-skills.json` (v3 schema: `skills.<name>.source` per source file; a `files.<path>` namespace is retained only to reconcile legacy top-level entries such as a `.gitignore` shipped by condash ≤ 4.0.1), tracking the shipped version and SHA256 per file so a re-install can detect local edits. A per-skill entry left by an earlier schema (one with no `source` map) is re-seeded on read, so upgrading condash never crashes the install. `AGENTS.md` is deterministic (the marker is the boundary) and not manifest-tracked.
 
 ### `mdx`
 
-Visual-note MDX documents (`.mdx` notes authored by the `/visual` skill — see
-the [visual notes guide](../guides/plan-documents.md)).
+Older visual notes, written as MDX (`.mdx`). The format is frozen: these verbs keep
+working, and new notes are [HTML](#notes). See the
+[visual notes guide](../guides/plan-documents.md#older-notes-in-mdx).
 
 | Verb | Behaviour |
 |------|-----------|
 | `check <path>` | Validate a `.mdx` file (or a folder holding `plan.mdx`) against the block schemas the in-app viewer renders. Errors exit 3 (validation) with per-issue line numbers; unsupported `canvas.mdx` / `prototype.mdx` siblings warn |
-| `blocks` | Print the block-vocabulary reference generated from the registry — the same content the `/visual` skill ships as `blocks.md` (drift-tested) |
+| `blocks` | Print the block-vocabulary reference generated from the registry. The `/visual` skill sends an agent here to edit an old note |
 
 The parser, the zod schemas, the viewer, and this verb are one code path
 (`src/shared/plan-blocks/`), so a green `check` means the document parses and
@@ -398,14 +399,14 @@ the sanitizer). Nested svg blocks inside `tabs` get the same checks.
 
 ### `notes`
 
-HTML visual notes: files named `NN-slug.note.html`, written with plain elements,
-a few shared classes and inline SVG.
+Visual notes: files named `NN-slug.note.html`, written with plain elements, a few
+shared classes and inline SVG. The `/visual` skill writes them.
 
 | Verb | Behaviour |
 |------|-----------|
 | `check <path>...` | Check one or more `.note.html` files. A path is absolute, or relative to the current directory or the conception root. Errors exit 3 (validation), with line numbers; warnings alone exit 0. A path without a regular file, or a file that cannot be read, exits 4, and the other files are still reported |
 | `export <note> --output <file>` | Write a note as [one HTML file that works offline](../guides/plan-documents.md#export-a-note-as-one-html-file). The note path is read as in `check`; the output path is relative to the current directory. An existing file there is replaced in one step, never changed in place, so a file linked to it keeps its content. A `.note.html` file, a symbolic link to one, and a directory exit 2; a folder that does not exist exits 4. An export that would exceed 30 MB, because its images are too heavy, exits 3 and writes nothing. A note with errors is not exported, and exits 3 as in `check` |
-| `classes` | Print the reference of shared classes, allowed elements and allowed CSS, as Markdown |
+| `classes` | Print the reference of shared classes, allowed elements and allowed CSS, as Markdown. The `/visual` skill ships the same text as `classes.md` |
 
 `check` reports as errors:
 

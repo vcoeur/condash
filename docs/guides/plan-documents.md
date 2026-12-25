@@ -1,123 +1,39 @@
 ---
 title: Visual notes (plans, reviews, designs) · condash guide
-description: Visual notes as MDX documents or HTML files — the /visual skill, the four postures, the .mdx block dialect, .note.html files, the in-app viewers, and their checks.
+description: Visual notes as HTML files — the /visual skill, the four kinds, the in-app viewer, the check, the export to one file, and the frozen MDX format of older notes.
 ---
 
 # Visual notes (plans, reviews, designs)
 
-**When to read this.** You want a document that reads better than a wall of
-prose — wireframes, diagrams, data models, API contracts, annotated diffs —
+**When to read this.** You want a document that a picture explains better than a
+wall of prose — diagrams, comparisons, screens, questions to answer —
 reviewable inside condash, living as a plain file in the project item.
 
-A **visual note** is an `.mdx` file in a project item's notes
-(`notes/NN-<slug>.mdx`). It is MDX used as *data*, never as code: ordinary
-Markdown prose interleaved with typed blocks — capitalized tags whose props are
-static JSON literals. condash renders it in the in-app viewer and validates it
-with `condash mdx check`. Everything is local files; there is no hosted service.
-A visual note can also be [plain HTML](#html-visual-notes-notehtml).
+A **visual note** is an HTML file in a project item's notes
+(`notes/NN-<slug>.note.html`). condash shows it in its own viewer, saves the
+answers of the reader in the file, checks it with `condash notes check` and
+exports it as one file to send. Everything is local files; there is no hosted
+service.
 
-The condash-shipped **`/visual`** skill authors them all. One skill, one
-dialect; a frontmatter `kind` picks the posture and what the open questions
-ask:
+!!! warning "MDX notes are frozen"
+    Visual notes used to be `.mdx` files, and the `/visual` skill now writes
+    `.note.html` files only. Your `.mdx` notes keep opening, saving and exporting.
+    They get fixes for security and breakage, and no new features. There is
+    nothing to convert. See [Older notes in MDX](#older-notes-in-mdx).
 
-- **`design`** — approaches still being weighed; the form asks *directions*.
-- **`plan`** — the reviewable approval gate before code; the form asks *approval*.
-- **`review`** — the same dialect driven backwards from a worktree's diff, so a
-  reviewer scans the shape of a change before the raw diff; the form asks *feedback*.
-- **`note`** — the default when `kind` is omitted: a layout of blocks where prose
-  would be worse, with nothing to decide.
+The condash-shipped **`/visual`** skill writes them. The kind says what the note
+asks of its reader:
 
-## The dialect in 30 seconds
-
-```mdx
----
-title: Add session refresh
-kind: plan
----
-
-## Goal
-
-Refresh tokens without re-login.
-
-<DataModel id="sessions" entities={[{ id: "sessions", name: "sessions", fields: [
-  { name: "id", type: "uuid", pk: true },
-  { name: "refresh_at", type: "timestamptz", change: "added" },
-] }]} />
-
-<Diff id="d1" filename="src/auth.ts" language="ts" mode="split"
-  before={"const ttl = 3600;\n"} after={"const ttl = 900;\n"} />
-```
-
-- Frontmatter carries `title` and an optional `kind`
-  (`design` / `plan` / `review` / `note`, default `note`).
-- Prose between blocks is normal Markdown (wikilinks, mermaid fences, and
-  relative images all work exactly as in `.md` notes).
-- Block props are **static literals only** — no imports, no expressions, no
-  `${…}` interpolation. That is what lets condash render agent-authored
-  files with no code execution.
-- The full vocabulary (~20 block types) comes from `condash mdx blocks`
-  or the `/visual` skill's `blocks.md` — one generated document, drift-
-  tested against the registry the parser and viewer share.
-
-## Viewing
-
-Any `.mdx` file opens in the viewer — from an item's `## Deliverables`
-entry, the Resources pane, or an `.mdx` link inside a note. The viewer renders each
-block natively (split diffs, collapsible endpoints, JSON explorers, themed
-wireframes), shows parse/validation issues in a banner, renders an invalid
-block as a labeled placeholder instead of blanking the document, and carries
-a **Rendered / Source** toggle. Every top-level block fills the document the
-way a classic `.md` note does — no centred reading measure. Wireframe and
-diagram HTML is sanitized and themed through `--wf-*` tokens, so screens read
-correctly in light and dark.
-
-**Export as PDF** (head button, rendered mode) prints the document you see —
-form answers as ticked, mermaid re-rendered light, inline SVG kept as vector
-— through the same hidden-window `printToPDF` path as the markdown note
-viewer, to a path you pick (default `<note>.pdf` beside the note).
-
-**`svg` blocks** — hand-authored inline SVG diagrams — draw on a light card
-in both themes and open in a lightbox on click: Fit / 1:1, **Copy SVG**, and
-**Download .svg**, which saves a standalone file (xmlns, the block's CSS
-embedded, `--wf-*` tokens resolved) wherever you pick (default
-`<note>-<block-id>.svg` beside the note). The markup is sanitized with an
-SVG-only allow-list; `<style>`, `<script>`, `<foreignObject>`, `<use>` and
-the animation family are dropped, and `condash mdx check` warns on each
-before you open the viewer.
-
-Question-forms are answered in place, and the **document** saves as a whole:
-answer as many forms as you like, then save once with the head Save button or
-**Ctrl+S** — every pending answer is written back into the `.mdx` in a single
-pass. A dot next to the button marks unsaved answers, and closing the viewer
-with answers still pending offers Save / Discard / Cancel rather than dropping
-them.
-
-![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-light.png#only-light)
-![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-dark.png#only-dark)
-
-Canvas boards and prototypes (`canvas.mdx` / `prototype.mdx`) are not
-supported — flows are expressed as ordered wireframe blocks in the document.
-
-## Validating
-
-```bash
-condash mdx check <item>/notes/03-auth-plan     # folder holding plan.mdx
-condash mdx check path/to/file.mdx              # or a file directly
-```
-
-The check runs the **same parser and schemas the viewer renders**, so a green
-check means the document parses and matches the viewer — there is no separate
-lint to drift. It does not prove every block has visible content: `check`
-warns when a block would render blank (an unfolded diagram, an empty `code` or
-`diff`, a wireframe with no html), so read the warnings and open the document
-in the viewer once before hand-off. Errors exit 3 with line numbers; `kind` is
-optional and never warns.
+- **`design`** — the approach is still open; its questions ask for a *choice*.
+- **`plan`** — the approval gate before code; its questions ask for *approval*.
+- **`review`** — written from a worktree's diff, so that a reviewer sees the shape
+  of a change before the raw diff; its questions ask for *feedback*.
+- **`note`** — the default: a page with pictures, and nothing to decide.
 
 ## HTML visual notes (`.note.html`)
 
-A note can also be a plain HTML file whose name ends in `.note.html`
-(`notes/NN-<slug>.note.html`): ordinary elements, a few shared classes, and
-inline SVG for drawings. Any other `.html` file keeps its
+The name of the file ends in `.note.html`. It holds ordinary elements, a few
+shared classes, and inline SVG for drawings. Any other `.html` file keeps its
 [HTML preview](deliverables.md).
 
 ```html
@@ -256,11 +172,105 @@ paste one at a time.
 
 | Piece | Convention |
 |---|---|
-| File | `projects/…/<item>/notes/NN-<slug>.mdx` or `NN-<slug>.note.html` (supporting files in `notes/NN-<slug>/`) |
+| File | `projects/…/<item>/notes/NN-<slug>.note.html`; older ones end in `.mdx` (supporting files in `notes/NN-<slug>/`) |
 | README | indexed in `## Notes`; step lines say `— see note NN` |
 | Card | add a `## Deliverables` entry when the document is a designated output |
-| Kind | `design` / `plan` / `review` / `note` in frontmatter, or in `<meta name="condash-note">` (optional; default `note`) |
+| Kind | `design` / `plan` / `review` / `note` in `<meta name="condash-note">`, or in the frontmatter of an `.mdx` file (default `note`) |
 
 The review unit is the project item's **worktree branch** — potentially
 several app repos under `<worktrees_path>/<branch>/` — diffed against each
-repo's base; multi-repo reviews group blocks per `#handle`.
+repo's base; a review of several repos has one section for each `#handle`.
+
+## Older notes in MDX
+
+This format is frozen: write new notes as [HTML](#html-visual-notes-notehtml). What
+follows is for the notes that you already have.
+
+An MDX note is an `.mdx` file (`notes/NN-<slug>.mdx`) used as *data*, never as
+code: Markdown prose between typed blocks — capitalized tags whose props are
+static JSON literals.
+
+### The MDX format
+
+```mdx
+---
+title: Add session refresh
+kind: plan
+---
+
+## Goal
+
+Refresh tokens without re-login.
+
+<DataModel id="sessions" entities={[{ id: "sessions", name: "sessions", fields: [
+  { name: "id", type: "uuid", pk: true },
+  { name: "refresh_at", type: "timestamptz", change: "added" },
+] }]} />
+
+<Diff id="d1" filename="src/auth.ts" language="ts" mode="split"
+  before={"const ttl = 3600;\n"} after={"const ttl = 900;\n"} />
+```
+
+- Frontmatter carries `title` and an optional `kind`
+  (`design` / `plan` / `review` / `note`, default `note`).
+- Prose between blocks is normal Markdown (wikilinks, mermaid fences, and
+  relative images all work exactly as in `.md` notes).
+- Block props are **static literals only** — no imports, no expressions, no
+  `${…}` interpolation. That is what lets condash render agent-authored
+  files with no code execution.
+- `condash mdx blocks` prints the full vocabulary (~20 block types), from the
+  registry that the parser and the viewer share.
+
+### Viewing an MDX note
+
+Any `.mdx` file opens in the viewer — from an item's `## Deliverables`
+entry, the Resources pane, or an `.mdx` link inside a note. The viewer renders each
+block natively (split diffs, collapsible endpoints, JSON explorers, themed
+wireframes), shows parse/validation issues in a banner, renders an invalid
+block as a labeled placeholder instead of blanking the document, and carries
+a **Rendered / Source** toggle. Every top-level block fills the document the
+way a classic `.md` note does — no centred reading measure. Wireframe and
+diagram HTML is sanitized and themed through `--wf-*` tokens, so screens read
+correctly in light and dark.
+
+**Export as PDF** (head button, rendered mode) prints the document you see —
+form answers as ticked, mermaid re-rendered light, inline SVG kept as vector
+— through the same hidden-window `printToPDF` path as the markdown note
+viewer, to a path you pick (default `<note>.pdf` beside the note).
+
+**`svg` blocks** — hand-authored inline SVG diagrams — draw on a light card
+in both themes and open in a lightbox on click: Fit / 1:1, **Copy SVG**, and
+**Download .svg**, which saves a standalone file (xmlns, the block's CSS
+embedded, `--wf-*` tokens resolved) wherever you pick (default
+`<note>-<block-id>.svg` beside the note). The markup is sanitized with an
+SVG-only allow-list; `<style>`, `<script>`, `<foreignObject>`, `<use>` and
+the animation family are dropped, and `condash mdx check` warns on each
+before you open the viewer.
+
+Question-forms are answered in place, and the **document** saves as a whole:
+answer as many forms as you like, then save once with the head Save button or
+**Ctrl+S** — every pending answer is written back into the `.mdx` in a single
+pass. A dot next to the button marks unsaved answers, and closing the viewer
+with answers still pending offers Save / Discard / Cancel rather than dropping
+them.
+
+![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-light.png#only-light)
+![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-dark.png#only-dark)
+
+Canvas boards and prototypes (`canvas.mdx` / `prototype.mdx`) are not
+supported — flows are expressed as ordered wireframe blocks in the document.
+
+### Checking an MDX note
+
+```bash
+condash mdx check <item>/notes/03-auth-plan     # folder holding plan.mdx
+condash mdx check path/to/file.mdx              # or a file directly
+```
+
+The check runs the **same parser and schemas the viewer renders**, so a green
+check means the document parses and matches the viewer — there is no separate
+lint to drift. It does not prove every block has visible content: `check`
+warns when a block would render blank (an unfolded diagram, an empty `code` or
+`diff`, a wireframe with no html), so read the warnings and open the document
+in the viewer once before hand-off. Errors exit 3 with line numbers; `kind` is
+optional and never warns.

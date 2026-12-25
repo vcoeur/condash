@@ -71,7 +71,10 @@ The line is still on `4`, and by the scheme above that means nothing since 4.0.0
 | The RAM search index | Search stopped re-walking the tree per query. Logs stay on-disk-scanned. |
 | `parent:` / subprojects | Link a spin-off item to the plan it derives from — see [README format](../reference/readme-format.md#parent-subprojects). |
 | `#handle` app registry | Stable app identity across items and repos — see [Applications and handles](../guides/applications-and-handles.md). |
-| The `/visual` skill + `.mdx` notes | Visual plans, designs, and reviews — see [Visual notes](../guides/plan-documents.md). |
+| The `/visual` skill + visual notes | Visual plans, designs, and reviews, as `.note.html` files — see [Visual notes](../guides/plan-documents.md). |
+
+!!! warning "MDX visual notes are frozen"
+    Visual notes used to be `.mdx` files. New ones are HTML (`.note.html`), and the `/visual` skill writes only those. Your `.mdx` notes keep opening, saving and exporting, and you have nothing to convert. They get fixes for security and breakage, and no new features. Run `condash skills install` after the upgrade to get the new skill.
 
 ## Finding the latest
 
