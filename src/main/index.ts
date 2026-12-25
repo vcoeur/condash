@@ -1,11 +1,13 @@
-import { app, BrowserWindow, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, net, protocol, session, shell } from 'electron';
 import { spawnSync } from 'node:child_process';
 import { existsSync, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
+import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
 import { rebuildSearchIndex } from './search/index-cache';
@@ -160,11 +162,12 @@ if (forcedScale) {
 }
 
 // Register a custom scheme for serving local files (images embedded in note
-// markdown via relative paths). The renderer is loaded over file:// (prod) or
-// http:// (dev), neither of which can resolve cross-directory file:// images
-// under our CSP. The custom scheme is restricted to files inside the active
-// conception path and is the only way relative-path images surface in note
-// view. See `renderMarkdown` for the matching renderer-side rewrite.
+// markdown via relative paths, the HTML preview and its assets). The renderer
+// is loaded over file:// (prod) or http:// (dev), neither of which can resolve
+// cross-directory file:// images under our CSP. The custom scheme is restricted
+// to files inside the active conception path and is the only way relative-path
+// images surface in note view. See `renderMarkdown` for the matching
+// renderer-side rewrite.
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'condash-file',
@@ -203,6 +206,15 @@ if (isDev) {
   app.setPath('userData', devUserData);
 }
 
+// Give Chromium no network at all: the rule fails every host, IP addresses
+// included. A previewed page could otherwise leak text through DNS prefetch or
+// WebRTC over TCP, which no content policy stops. condash's own requests are
+// made by Node, which this does not touch.
+app.commandLine.appendSwitch(
+  'host-resolver-rules',
+  isDev ? 'MAP * ~NOTFOUND, EXCLUDE localhost' : 'MAP * ~NOTFOUND',
+);
+
 let mainWindow: BrowserWindow | null = null;
 
 // Cached conception path used by the note-asset protocol handler.
@@ -232,6 +244,10 @@ function isOwnWindowContents(contents: Electron.WebContents | null): boolean {
   return contents !== null && contents.getType() === 'window';
 }
 
+function isWebview(contents: Electron.WebContents | null): boolean {
+  return contents?.getType() === 'webview';
+}
+
 function updateWindowTitle(path: string | null): void {
   if (!mainWindow) return;
   mainWindow.setTitle(windowTitleFor(path));
@@ -249,8 +265,9 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // <webview> is used for the in-modal PDF viewer. The webview is sandboxed
-      // separately and only loads `file://` URLs we control.
+      // <webview> is used for the in-modal PDF viewer (`file://`) and HTML
+      // preview (`condash-file://`, whose pages are untrusted). Each webview is
+      // sandboxed separately.
       webviewTag: true,
     },
   });
@@ -305,42 +322,48 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
 }
 
 /**
- * Serve files referenced from note-view markdown (images via relative path)
- * over a `condash-file:///abs/path` URL. Sandboxed: the requested path must
- * resolve under the current conception path. The renderer rewrites relative
- * `<img src="…">` to this scheme; see `renderer/markdown.ts`.
+ * Serve files referenced from note-view markdown (images via relative path),
+ * and previewed HTML pages with their assets, over a `condash-file:///abs/path`
+ * URL. The requested path must resolve under the current conception path. The
+ * renderer rewrites relative `<img src="…">` to this scheme; see
+ * `renderer/markdown.ts`.
+ *
+ * Every answer is guarded, whatever its type: an SVG opened as a page can hold
+ * scripts too.
  */
 function registerNoteAssetProtocol(): void {
-  protocol.handle('condash-file', async (request) => {
-    const url = new URL(request.url);
-    // The renderer formats URLs as `condash-file:///<abs-path>` (triple
-    // slash, empty host). Chromium's URL parser for standard schemes can't
-    // hold an empty host though — it shifts the first path segment into the
-    // host slot, so what we get back is `condash-file://<seg0>/<seg1>/…`.
-    // Re-stitch host + pathname to recover the original absolute path. Both
-    // shapes are decoded individually to handle %-escaped segments uniformly,
-    // then joined with the leading `/` re-added by the pathname itself.
-    const host = decodeURIComponent(url.host);
-    const path = decodeURIComponent(url.pathname);
-    const requested = host ? `/${host}${path}` : path;
-    const root = cachedConceptionPath;
-    if (!root) return new Response('no conception path', { status: 403 });
-    // Reject `..` traversal at the URL layer before we touch the filesystem.
-    // realpath() alone could resolve a symlink that escapes the conception,
-    // so this also catches the `<conception>/foo → /etc` symlink case.
-    if (requested.split(/[/\\]/).some((seg) => seg === '..')) {
-      return new Response('forbidden', { status: 403 });
-    }
-    // Require the resolved path to live inside the conception tree. This
-    // blocks both absolute-path tricks (`condash-file:///etc/passwd`) and
-    // `..`-traversal attempts.
-    const resolved = await fsp.realpath(requested).catch(() => null);
-    const rootResolved = await fsp.realpath(root).catch(() => root);
-    if (!resolved || !isPathUnder(resolved, rootResolved)) {
-      return new Response('forbidden', { status: 403 });
-    }
-    return net.fetch(pathToFileURL(resolved).toString());
-  });
+  protocol.handle('condash-file', async (request) =>
+    guardAnswer(await answerNoteAssetRequest(request), request.url),
+  );
+}
+
+async function answerNoteAssetRequest(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  // The renderer formats URLs as `condash-file:///<abs-path>` (triple
+  // slash, empty host). Chromium's URL parser for standard schemes can't
+  // hold an empty host though — it shifts the first path segment into the
+  // host slot, so what we get back is `condash-file://<seg0>/<seg1>/…`.
+  // Re-stitch host + pathname to recover the original absolute path. Both
+  // shapes are decoded individually to handle %-escaped segments uniformly,
+  // then joined with the leading `/` re-added by the pathname itself.
+  const host = decodeURIComponent(url.host);
+  const path = decodeURIComponent(url.pathname);
+  const requested = host ? `/${host}${path}` : path;
+  const root = cachedConceptionPath;
+  if (!root) return new Response('no conception path', { status: 403 });
+  // Reject `..` traversal at the URL layer before we touch the filesystem.
+  if (requested.split(/[/\\]/).some((seg) => seg === '..')) {
+    return new Response('forbidden', { status: 403 });
+  }
+  // Require the resolved path to live inside the conception tree. This
+  // blocks absolute-path tricks (`condash-file:///etc/passwd`) and symbolic
+  // links that leave the conception.
+  const resolved = await fsp.realpath(requested).catch(() => null);
+  const rootResolved = await fsp.realpath(root).catch(() => root);
+  if (!resolved || !isPathUnder(resolved, rootResolved)) {
+    return new Response('forbidden', { status: 403 });
+  }
+  return net.fetch(pathToFileURL(resolved).toString());
 }
 
 // `child.startsWith(parent + sep)` test that handles both `/` and `\` so a
@@ -422,48 +445,79 @@ function registerIpc(): void {
   });
 }
 
+const requestExternalAddress = createExternalAddressGate<Electron.WebContents>({
+  confirm: confirmExternalAddress,
+  isGone: (webview) => webview.isDestroyed(),
+  open: (address) => shell.openExternal(address),
+});
+
+async function confirmExternalAddress(
+  address: string,
+  webview: Electron.WebContents,
+): Promise<{ accepted: boolean; block: boolean }> {
+  const window = BrowserWindow.fromWebContents(webview.hostWebContents);
+  if (!window) return { accepted: false, block: false };
+  const cancelButton = 0;
+  const openButton = 1;
+  const { response, checkboxChecked } = await dialog.showMessageBox(window, {
+    type: 'question',
+    title: 'Open address',
+    message: 'This document wants to open an address outside condash.',
+    detail: `${describeAddress(address)}\n\nThe address may contain text taken from the document.`,
+    buttons: ['Cancel', 'Open'],
+    defaultId: cancelButton,
+    cancelId: cancelButton,
+    noLink: true,
+    checkboxLabel: 'Block further requests from this page',
+  });
+  return { accepted: response === openButton, block: checkboxChecked };
+}
+
 /**
- * Defence-in-depth: clamp every newly-created `<webview>`'s preferences
- * to the same hardened defaults the main BrowserWindow uses, and re-apply
- * the navigate/window-open denials. A future widget that forgets to set
- * the right attributes won't open a Node-enabled, non-isolated child
- * process; an in-PDF link click can't navigate the webview off-domain.
- *
- * Runs at module top-level so it's wired before any window — and any
- * webview — is created.
+ * Give a new `<webview>` the same hardened defaults as the main window, so one
+ * written without the right attributes gets neither Node nor a shared context.
  */
-app.on('web-contents-created', (_event, contents) => {
-  if (contents.getType() !== 'webview') return;
-  // Mutating `webPreferences` post-creation is best-effort: Electron has
-  // already attached the preload, but flipping these fields off now still
-  // hardens any future load this contents serves.
-  contents.on('will-attach-webview', (_e, webPreferences) => {
-    webPreferences.contextIsolation = true;
-    webPreferences.nodeIntegration = false;
-    webPreferences.sandbox = true;
-    // No webview gets a preload script — ours don't use one, and a sneaked-in
-    // preload would run with elevated access inside the guest. Pin
-    // webSecurity on so a webview can't be created with same-origin checks
-    // disabled.
-    delete webPreferences.preload;
-    webPreferences.webSecurity = true;
-  });
-  contents.on('will-navigate', (event, url) => {
+function hardenWebviewPreferences(
+  _event: Electron.Event,
+  webPreferences: Electron.WebPreferences,
+): void {
+  webPreferences.contextIsolation = true;
+  webPreferences.nodeIntegration = false;
+  webPreferences.sandbox = true;
+  webPreferences.webSecurity = true;
+  // Ours use no preload, and it would run with elevated access in the guest.
+  delete webPreferences.preload;
+}
+
+/**
+ * Keep a webview on its document and off the network.
+ *
+ * A web address is never opened without asking: a script can change the page
+ * address by itself, or wait for any click, with stolen text in the address.
+ */
+function guardWebview(webview: Electron.WebContents): void {
+  // WebRTC ignores content policies. This stops its UDP traffic; the
+  // `host-resolver-rules` switch stops its TCP connections.
+  webview.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+  const requestAddress = (url: string): void =>
+    void requestExternalAddress(url, webview).catch((err) =>
+      console.error('[shell] opening an address from a webview failed', url, err),
+    );
+  webview.on('will-navigate', (event, url) => {
     event.preventDefault();
-    if (/^(https?|mailto):/i.test(url)) {
-      void shell
-        .openExternal(url)
-        .catch((err) => console.error('[shell] openExternal failed', url, err));
-    }
+    requestAddress(url);
   });
-  contents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) {
-      void shell
-        .openExternal(url)
-        .catch((err) => console.error('[shell] openExternal failed', url, err));
-    }
+  webview.setWindowOpenHandler(({ url }) => {
+    requestAddress(url);
     return { action: 'deny' };
   });
+}
+
+// At module top-level, so it is wired before any window or webview is created.
+app.on('web-contents-created', (_event, contents) => {
+  // Electron emits this on the contents that hosts the webview.
+  contents.on('will-attach-webview', hardenWebviewPreferences);
+  if (contents.getType() === 'webview') guardWebview(contents);
 });
 
 // Renderer-crash recovery. An OOM kill or a GPU/network-service cascade can
@@ -500,14 +554,17 @@ app.whenReady().then(async () => {
   instrumentIpcMain();
   registerIpc();
   registerNoteAssetProtocol();
-  // Mic permission for push-to-talk dictation. The handler intercepts ONLY
-  // `media` — granted to the app's own top-level window contents, denied to
-  // a <webview> guest (the PDF viewer), devtools, or any other contents.
-  // Every other permission class keeps the no-handler default (auto-approve):
-  // denying them here would be an unrequested behaviour change (it broke the
-  // clipboard read in the Resources pane, which relies on the default). The
-  // OS mic prompt fires only on first use, never at boot.
+  // A <webview> shows an untrusted document and gets no permission: clipboard,
+  // notifications and full screen included. `media`, for push-to-talk
+  // dictation, goes only to the app's own top-level window contents. Every
+  // other permission class keeps the no-handler default (auto-approve), which
+  // the app's own clipboard use relies on. The OS mic prompt fires only on
+  // first use, never at boot.
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (isWebview(webContents)) {
+      callback(false);
+      return;
+    }
     if (permission !== 'media') {
       callback(true);
       return;
@@ -515,10 +572,10 @@ app.whenReady().then(async () => {
     callback(isOwnWindowContents(webContents));
   });
   // The synchronous check variant Chromium consults before/alongside the
-  // request: same media-only scoping, audio capture only (the check carries a
-  // mediaType).
+  // request: same scoping, audio capture only (the check carries a mediaType).
   session.defaultSession.setPermissionCheckHandler(
     (webContents, permission, _requestingOrigin, details) => {
+      if (isWebview(webContents)) return false;
       if (permission !== 'media') return true;
       return details.mediaType === 'audio' && isOwnWindowContents(webContents);
     },
