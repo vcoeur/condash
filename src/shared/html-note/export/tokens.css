@@ -1,0 +1,33 @@
+/* Written by scripts/generate-note-export-tokens.mjs: do not edit. */
+:root {
+  color-scheme: light dark;
+  --wf-ink: light-dark(#201d19, #edeae3);
+  --wf-muted: light-dark(#6d685e, #a19a8e);
+  --wf-line: light-dark(#d2cec2, #403c35);
+  --wf-paper: light-dark(#ffffff, #1d1c19);
+  --wf-card: light-dark(#f2f0ea, #211f1c);
+  --wf-accent: light-dark(#7d6134, #c9a86f);
+  --wf-accent-fg: light-dark(#ffffff, #161514);
+  --wf-accent-soft: light-dark(#f1e9d9, #2c271e);
+  --wf-warn: light-dark(#b0433a, #d98070);
+  --wf-ok: light-dark(#2f7d4a, #58a06a);
+  --wf-radius: 6px;
+  --wf-font-text:
+    'Figtree Variable', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'Helvetica Neue', 'Liberation Sans', system-ui, sans-serif;
+  --wf-font-title: 'Cormorant', Georgia, 'Times New Roman', serif;
+  --wf-font-code:
+    ui-monospace, 'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', Menlo, Consolas, monospace;
+  --wf-code-keyword: light-dark(#cf222e, #ff7b72);
+  --wf-code-name: light-dark(#6f42c1, #d2a8ff);
+  --wf-code-value: light-dark(#005cc5, #79c0ff);
+  --wf-code-string: light-dark(#032f62, #a5d6ff);
+  --wf-code-symbol: light-dark(#a04100, #ffa657);
+  --wf-code-comment: light-dark(#636c76, #8b949e);
+  --wf-code-tag: light-dark(#1f7a35, #7ee787);
+}
+@media print {
+  :root {
+    color-scheme: light;
+  }
+}

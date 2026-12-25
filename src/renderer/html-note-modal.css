@@ -97,6 +97,70 @@
   color: var(--text-muted);
 }
 
+/* ---- Answers pasted from an exported note -------------------------------- */
+
+.html-note-paste {
+  width: var(--modal-w-md);
+}
+.html-note-paste-body {
+  min-height: 0;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: var(--text-sm);
+}
+.html-note-paste-body p {
+  margin: 0;
+}
+.html-note-paste-body textarea {
+  width: 100%;
+  height: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  resize: vertical;
+}
+.html-note-paste-problem {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.html-note-paste-list {
+  min-height: 0;
+  max-height: 55vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.html-note-paste-list li {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.html-note-paste-list dl {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+}
+.html-note-paste-list dt {
+  color: var(--text-muted);
+}
+.html-note-paste-list dd {
+  max-height: 30vh;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.html-note-paste-list .replaced {
+  color: var(--warn);
+}
+
 /* ---- One of its diagrams in full screen ---------------------------------- */
 
 /* Two classes each: the rules of the shared shell come later in the bundle. */

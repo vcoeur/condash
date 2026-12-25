@@ -30,7 +30,7 @@ vi.mock('electron', () => ({
     getVersion: () => '0.0.0-test',
     quit: vi.fn(),
   },
-  dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() },
+  dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn(), showMessageBox: vi.fn() },
   shell: {
     openPath: vi.fn(async () => ''),
     openExternal: vi.fn(async () => undefined),
@@ -236,6 +236,81 @@ describe('exportNotePdf', () => {
     await expect(
       handlers.exportNotePdf(webviewEvent, '/c/note.md', '<html></html>'),
     ).rejects.toThrow(/not an app window/);
+  });
+});
+
+describe('exportNoteHtml', () => {
+  const NOTE = '/c/01-a.note.html';
+
+  it('writes the file to the picked path, and reports the missing images', async () => {
+    const { dialog } = await import('electron');
+    const target = join(tmp, 'a.html');
+    (dialog.showSaveDialog as any).mockResolvedValue({ canceled: false, filePath: target });
+    (dialog.showMessageBox as any).mockResolvedValue({ response: 0 });
+    const result = await handlers.exportNoteHtml(trustedEvent, NOTE, '<html></html>', ['/c/b.png']);
+    expect(result).toBe(target);
+    expect(await fs.readFile(target, 'utf8')).toBe('<html></html>');
+    expect(dialog.showSaveDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultPath: '/c/01-a.html' }),
+    );
+    expect(dialog.showMessageBox).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.stringContaining('/c/b.png') }),
+    );
+  });
+
+  it('returns null when the dialog is cancelled', async () => {
+    const { dialog } = await import('electron');
+    (dialog.showSaveDialog as any).mockResolvedValue({ canceled: true });
+    expect(await handlers.exportNoteHtml(trustedEvent, NOTE, '<html></html>', [])).toBeNull();
+  });
+
+  it('never writes over a note, reached by its name or through a link', async () => {
+    const { dialog } = await import('electron');
+    const note = join(tmp, '01-a.note.html');
+    const link = join(tmp, 'link.html');
+    await fs.writeFile(note, 'note');
+    await fs.symlink(note, link);
+    for (const filePath of [note, link]) {
+      (dialog.showSaveDialog as any).mockResolvedValue({ canceled: false, filePath });
+      await expect(
+        handlers.exportNoteHtml(trustedEvent, NOTE, '<html></html>', []),
+      ).rejects.toThrow(/cannot replace a note/);
+    }
+    expect(await fs.readFile(note, 'utf8')).toBe('note');
+  });
+
+  it('replaces a hard link to a note, and leaves the note', async () => {
+    const { dialog } = await import('electron');
+    const note = join(tmp, '01-a.note.html');
+    const target = join(tmp, 'a.html');
+    await fs.writeFile(note, 'note');
+    await fs.link(note, target);
+    (dialog.showSaveDialog as any).mockResolvedValue({ canceled: false, filePath: target });
+    await handlers.exportNoteHtml(trustedEvent, NOTE, '<html></html>', []);
+    expect(await fs.readFile(note, 'utf8')).toBe('note');
+    expect(await fs.readFile(target, 'utf8')).toBe('<html></html>');
+  });
+
+  it('never gives an image that is too large, whatever room the renderer asks for', async () => {
+    const image = join(conception, 'large.png');
+    await fs.writeFile(image, '');
+    await fs.truncate(image, 23_000_000);
+    // Should the limit fail, the test must not read all of it.
+    const readFile = vi.spyOn(fs, 'readFile').mockResolvedValue('');
+    expect(await handlers.readNoteImage(trustedEvent, image, Number.MAX_SAFE_INTEGER)).toEqual({
+      problem: 'too-large',
+    });
+    readFile.mockRestore();
+    for (const room of [undefined, NaN, Infinity]) {
+      await expect(handlers.readNoteImage(trustedEvent, image, room)).rejects.toThrow('a number');
+    }
+  });
+
+  it('rejects malformed arguments and an untrusted sender', async () => {
+    await expect(handlers.exportNoteHtml(trustedEvent, NOTE, '', [])).rejects.toThrow();
+    await expect(handlers.exportNoteHtml(trustedEvent, NOTE, '<p>', 'x')).rejects.toThrow();
+    await expect(handlers.exportNoteHtml(webviewEvent, NOTE, '<p>', [])).rejects.toThrow();
+    await expect(handlers.readNoteImage(webviewEvent, '/c/a.png')).rejects.toThrow();
   });
 });
 

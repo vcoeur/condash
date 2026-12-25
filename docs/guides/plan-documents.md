@@ -184,6 +184,74 @@ only.
   they stand on screen.
 - **Search.** The visible text is [searched](search.md) like that of a Markdown note.
 
+### Export a note as one HTML file
+
+To send a note to someone without condash, open it and choose **Export as HTML**.
+[`condash notes export`](../reference/cli.md#notes) does the same from a terminal.
+The file holds its images and fonts, works offline, and follows the light or dark
+mode of the reader. It is complete with scripts off, prints on paper in light
+colours, and reads well on a phone.
+
+- **Answers.** The app exports the answers as they stand on screen, saved or not; the
+  command exports those in the file. A reader can answer in the exported file and
+  [send the answers back](#answering-an-exported-note).
+- **Drawings.** Click, tap or press **Enter** on one to see it in full screen. The
+  wheel, two fingers, **+** and **-** zoom, dragging and the arrow keys move, **0**
+  or **Fit** shows all of it, and **Esc** closes. The command line cannot draw
+  Mermaid diagrams: it leaves their source as text and warns about it.
+- **Links.** Links to the web, to mail and inside the note stay. A link to a file
+  of yours becomes plain text, and its path is not in the file.
+- **Images.** Each one is copied as it is, with what the camera or a program wrote
+  in it, such as a place. An image that is missing or outside the conception is
+  reported and left out. A file that would be larger than 30 MB is not written: a
+  message says that the images are too heavy. An image counts at each place that
+  shows it, a third larger than its own file.
+- **Print.** A closed `<details>` prints only its summary: open it first. A table
+  wider than the paper is cut at the edge.
+- **Errors.** The command refuses a note that `condash notes check` finds an error in.
+  The app exports it as it shows it, without the parts that are not allowed.
+
+The text of the note is exported as you wrote it, attributes such as `title` and
+`data-*` included: a path that you typed there stays.
+
+### Answering an exported note
+
+A reader of an exported note does not need condash. They tick options, type in the text
+fields and press **Copy my answers**, then paste the result into an email or a chat. The
+text starts with the questions and answers in plain words and ends with a few coded
+lines. Only those lines are read back, so they must stay; text around them, `>` quoting
+and wrapped lines do no harm. Only the answers that the reader changed travel back: an
+old export does not undo a newer answer to another question. Where the browser does not
+let a page copy, the text shows in a box to copy by hand.
+
+```text
+Answers to "Where a note renders" (01-rendering.note.html)
+
+Where should it render?
+  - In the app
+
+For condash, please keep these lines:
+condash-answers.1.0056be42.WyIwMS1yZW5kZXJpbmcubm90ZS5odG1sIiwiV
+2hlcmUgYSBub3RlIHJlbmRlcnMiLFtbIndoZXJlIixbImFwcCJdXV1d.end
+```
+
+The coded lines are neither encrypted nor signed: they show damage, not who wrote them.
+
+To bring the answers back:
+
+1. Open the note in condash and press **Paste answers** in its header.
+2. Paste the whole message and press **Check answers**. Nothing is saved yet: each
+   question is listed with the answer in the note and the pasted one. The list also says
+   when a pasted answer replaces one that you have not saved.
+3. Press **Save to the note**.
+
+Your unsaved answers to other questions stay on screen, still unsaved. The check compares
+the text with the file as it is on disk. It refuses everything when the file name, the
+title, a question or an option differs, or when the coded lines are damaged, and says
+what does not match. A renamed note, or one with a new title, therefore no longer takes
+answers from an older export. When a message holds several different sets of answers,
+paste one at a time.
+
 ## Where documents live
 
 | Piece | Convention |

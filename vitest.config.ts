@@ -1,5 +1,6 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
+import { viteNoteExportAssets } from './scripts/shared/note-export-assets.mjs';
 
 /**
  * The two test files that measure real event-loop timing. Their assertions
@@ -47,6 +48,7 @@ export const sharedResolve = {
 };
 
 export default defineConfig({
+  plugins: [viteNoteExportAssets()],
   test: {
     // src/**/*.test.ts are the CLI/unit suites; tests/**/*.test.ts hosts the
     // docs-drift guards (the Playwright specs in tests/ are *.spec.ts and are

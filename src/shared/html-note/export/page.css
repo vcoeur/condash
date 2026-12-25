@@ -1,0 +1,56 @@
+/* The page of an exported note, around what note.css says. The same layer, so
+   that a note's own rules win here too. */
+html {
+  background: var(--wf-paper);
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+}
+
+@layer condash {
+  /* Mermaid has fixed colours, so each diagram is there twice. Paper is light. */
+  @media screen and (prefers-color-scheme: dark) {
+    .html-note .condash-light-drawing {
+      display: none !important;
+    }
+  }
+  @media not screen, (prefers-color-scheme: light) {
+    .html-note .condash-dark-drawing {
+      display: none !important;
+    }
+  }
+
+  .html-note .condash-missing-image {
+    display: inline-block;
+    padding: 6px 12px;
+    border: 1px dashed var(--wf-line);
+    border-radius: var(--wf-radius);
+    font-size: 13px;
+    color: var(--wf-muted);
+  }
+
+  @media screen and (max-width: 640px) {
+    .html-note {
+      padding: 20px 16px 40px;
+    }
+    .html-note h1 {
+      font-size: 30px;
+    }
+    .html-note h2 {
+      font-size: 23px;
+      margin-top: 30px;
+    }
+    .html-note .lead {
+      font-size: 17px;
+    }
+  }
+
+  @media print {
+    .html-note {
+      print-color-adjust: exact;
+      -webkit-print-color-adjust: exact;
+    }
+  }
+}

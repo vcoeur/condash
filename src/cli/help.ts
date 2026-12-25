@@ -47,7 +47,8 @@ Daily:
   logs         days (default), list [<day>], read <sid|path>, tail (session logs)
   skills       list shipped artefacts; install [<name-or-path>...]; status; validate
   mdx          check <path> (validate a plan/review .mdx), blocks (vocabulary reference)
-  notes        check <path>... (HTML visual notes, .note.html), classes (reference)
+  notes        check <path>... (HTML visual notes, .note.html),
+               export <note> --output <file> (one offline HTML file), classes (reference)
   config       conception-path, path, list [--effective|--global],
                get <key> [--effective|--global], set <key> <value> [--global],
                migrate (legacy condash.json → .condash/settings.json)
