@@ -29,10 +29,10 @@ export interface RemoveOptions {
    */
   force?: boolean;
   /**
-   * Implies `force`. After git deregisters the worktree, if the directory
-   * still has files (typically rebuildable artifacts like `node_modules` or
-   * build output blocking git's own rm), `fs.rm` it recursively. The repo is
-   * then reported under `removed[]`.
+   * Implies `force`. When git fails to delete the directory (typically
+   * rebuildable artifacts like `node_modules` or build output) but drops its
+   * registry entry anyway, `fs.rm` what is left. The repo is then reported
+   * under `removed[]`.
    */
   forceRm?: boolean;
 }
@@ -212,14 +212,11 @@ export async function removeBranchWorktrees(
       result.removed.push({ repo: name, path: target });
     } catch (err) {
       const reason = `git worktree remove failed: ${err instanceof Error ? err.message : String(err)}`;
-      // Disambiguate: did git deregister the worktree before failing on the
-      // rm step (partial remove — disk dirty, registry clean), or did it
-      // refuse outright (genuinely protected)? `--force` removes the registry
-      // entry first, then tries to delete the dir; a failure on the second
-      // half leaves the registry-vs-disk inconsistency users hit. The
-      // pre-removal snapshot above already proved the target WAS a
-      // registered worktree on this branch, so the force-rm path below can
-      // only fire on that partial-remove state.
+      // Did git refuse outright (still registered), or start and fail? When
+      // it cannot delete a file it still drops the registry entry, with or
+      // without `--force`, so the directory can stay on disk unregistered.
+      // The snapshot above proved the target WAS a registered worktree on
+      // this branch, so the force-rm path below only fires on that state.
       const stillRegistered = await isStillRegistered(lookup.cwd, target);
       if (stillRegistered) {
         result.protected.push({ repo: name, reason });
@@ -325,8 +322,8 @@ async function chmodWritableRecursive(target: string): Promise<void> {
 /**
  * True if `git worktree list --porcelain` (run in `cwd`) still lists the
  * worktree at `target`. Used after a failed `git worktree remove` to tell
- * "git refused" (registry intact) from "git deregistered then failed on rm"
- * (partial remove).
+ * "git refused" (registry intact) from "git could not delete every file but
+ * dropped the entry" (partial remove).
  */
 async function isStillRegistered(cwd: string, target: string): Promise<boolean> {
   let stdout: string;
