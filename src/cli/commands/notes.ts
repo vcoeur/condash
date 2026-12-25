@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ParsedArgs } from '../parser';
-import { assertNoExtraFlags } from '../parser';
+import { assertNoExtraFlags, takeStringFlag } from '../parser';
 import { CliError, emit, ExitCodes, type OutputContext } from '../output';
 import { renderHelp, runNoun } from '../help';
 import { exec } from '../../main/exec';
@@ -10,7 +10,7 @@ import type { NoteIssue, NoteLocalReference } from '../../shared/html-note/check
 
 const NOTE_EXTENSION = '.note.html';
 
-/** `condash notes`: check HTML visual notes, and print what they may use. */
+/** `condash notes`: check and export HTML visual notes, and print what they may use. */
 export async function runNotes(
   verb: string | null,
   args: ParsedArgs,
@@ -24,6 +24,7 @@ export async function runNotes(
     args,
     {
       check: () => runCheck(args, ctx, conceptionPath),
+      export: () => runExport(args, ctx, conceptionPath),
       classes: () => runClasses(args, ctx),
     },
     printHelp,
@@ -42,6 +43,20 @@ function printHelp(verb: string | null): void {
       'Errors exit 3 (validation); warnings alone exit 0. A path without a file, or',
       'a file that cannot be read, exits 4 after the other files are checked.',
     );
+  } else if (verb === 'export') {
+    lines.push(
+      'Usage: condash notes export <note> --output <file>',
+      '',
+      `Write an HTML visual note (${NOTE_EXTENSION}) as one HTML file that works offline,`,
+      'with its images, fonts and code colours inside. The note path is absolute, or',
+      'relative to the current directory or the conception root; the output path is',
+      'relative to the current directory, and an existing file there is replaced.',
+      `The output cannot be a ${NOTE_EXTENSION} file, or a link to one.`,
+      '',
+      'A note with errors is not exported, and exits 3 as "condash notes check" does.',
+      'So does an export that would exceed 30 MB because its images are too heavy.',
+      'Mermaid diagrams stay as text, with a warning: export from the app to draw them.',
+    );
   } else if (verb === 'classes') {
     lines.push(
       'Usage: condash notes classes',
@@ -53,8 +68,9 @@ function printHelp(verb: string | null): void {
       'Usage: condash notes <verb>',
       '',
       'Verbs:',
-      '  check <path>...   Check HTML visual notes for errors and warnings.',
-      '  classes           Print the shared classes, allowed elements and allowed CSS.',
+      '  check <path>...                 Check HTML visual notes for errors and warnings.',
+      '  export <note> --output <file>   Write a note as one HTML file that works offline.',
+      '  classes                         Print the shared classes, allowed elements and CSS.',
     );
   }
   process.stdout.write(renderHelp(lines));
@@ -78,10 +94,7 @@ async function runCheck(
     throw new CliError(ExitCodes.USAGE, 'Usage: condash notes check <path>...');
   }
 
-  for (const target of args.positional) {
-    if (target.toLowerCase().endsWith(NOTE_EXTENSION)) continue;
-    throw new CliError(ExitCodes.USAGE, `expected a ${NOTE_EXTENSION} file (got ${target})`);
-  }
+  args.positional.forEach(requireNoteName);
 
   const notes: NoteReport[] = [];
   const problems: string[] = [];
@@ -98,11 +111,117 @@ async function runCheck(
     emit(ctx, { notes }, formatReports, [], { streamField: 'notes' });
     return;
   }
-  // One failure envelope for machines; for people, the reports come first
-  // because an error message shows only the start of its details.
+  throw failure(ctx, exitCode, problems, notes);
+}
+
+function requireNoteName(target: string): void {
+  if (target.toLowerCase().endsWith(NOTE_EXTENSION)) return;
+  throw new CliError(ExitCodes.USAGE, `expected a ${NOTE_EXTENSION} file (got ${target})`);
+}
+
+/**
+ * One failure envelope for machines; for people, the reports come first because
+ * an error message shows only the start of its details.
+ */
+function failure(
+  ctx: OutputContext,
+  exitCode: ConstructorParameters<typeof CliError>[0],
+  problems: string[],
+  notes: NoteReport[],
+): CliError {
   const isMachineOutput = ctx.json || ctx.ndjson;
   if (!isMachineOutput && notes.length > 0) process.stdout.write(formatReports({ notes }));
-  throw new CliError(exitCode, problems.join('; '), isMachineOutput ? { notes } : {});
+  return new CliError(exitCode, problems.join('; '), isMachineOutput ? { notes } : {});
+}
+
+interface ExportReport extends Omit<NoteReport, 'errors'> {
+  output: string;
+  bytes: number;
+}
+
+async function runExport(
+  args: ParsedArgs,
+  ctx: OutputContext,
+  conceptionPath: string,
+): Promise<void> {
+  const output = takeStringFlag(args, 'output');
+  assertNoExtraFlags(args);
+  const [target, ...others] = args.positional;
+  if (!target || others.length > 0 || !output) {
+    throw new CliError(ExitCodes.USAGE, 'Usage: condash notes export <note> --output <file>');
+  }
+  requireNoteName(target);
+  const outputPath = resolve(output);
+  const { findExportTargetProblem } = await import('../../main/note-export-target');
+  let targetProblem = await findExportTargetProblem(outputPath);
+  // resolve() dropped the slash that says a folder is meant.
+  if (!targetProblem && (output.endsWith('/') || output.endsWith(sep))) {
+    targetProblem = { kind: 'no-folder', message: `no such folder: ${outputPath}` };
+  }
+  if (targetProblem) {
+    const exitCode = targetProblem.kind === 'no-folder' ? ExitCodes.NOT_FOUND : ExitCodes.USAGE;
+    throw new CliError(exitCode, `--output: ${targetProblem.message}`);
+  }
+
+  const found = await findNote(target, conceptionPath);
+  if ('problem' in found) throw new CliError(ExitCodes.NOT_FOUND, found.problem);
+  const { errors, ...note } = await checkContent(found.path, found.content, conceptionPath);
+  if (errors.length > 0) {
+    const problem = `${errors.length} validation error(s)`;
+    throw failure(ctx, ExitCodes.VALIDATION, [problem], [{ ...note, errors }]);
+  }
+
+  // The export code and its fonts load for this verb only.
+  const { readNoteImage } = await import('../../main/note-image');
+  const { atomicWrite } = await import('../../main/atomic-write');
+  const { buildNoteExport } = await import('../../shared/html-note/export/build');
+  const { ExportTooHeavyError } = await import('../../shared/html-note/export/limits');
+  const { pageFromSource } = await import('../../shared/html-note/export/from-source');
+  const { localUrlPath } = await import('../../shared/html-note/policy');
+  const { diagramLines, ...page } = pageFromSource(found.content.toString('utf8'));
+  const warnings: NoteIssue[] = diagramLines.map((line) => ({
+    severity: 'warning',
+    message: 'Mermaid diagram left as text: export the note from the app to draw it',
+    line,
+  }));
+  const html = await buildNoteExport({
+    ...page,
+    file: basename(found.path),
+    title: note.title || basename(found.path),
+    loadImage: async (address, room) => {
+      const path = localUrlPath(address);
+      const image = await readNoteImage(resolve(dirname(found.path), path), conceptionPath, room);
+      const isMissing = 'problem' in image && image.problem === 'missing';
+      const name = JSON.stringify(path);
+      // The check has already warned about one that is missing or outside.
+      if (isMissing && !note.warnings.some(({ message }) => message.endsWith(name))) {
+        warnings.push({ severity: 'warning', message: `image not exported: ${name}` });
+      }
+      return image;
+    },
+  }).catch((error: unknown) => {
+    if (!(error instanceof ExportTooHeavyError)) throw error;
+    throw new CliError(ExitCodes.VALIDATION, error.message);
+  });
+  // Not in place: the target may be a hard link to a note.
+  await atomicWrite(outputPath, html).catch((error: Error) => {
+    throw new CliError(ExitCodes.RUNTIME, `cannot write ${outputPath}: ${error.message}`);
+  });
+  const report: ExportReport = {
+    ...note,
+    warnings: [...note.warnings, ...warnings],
+    output: outputPath,
+    bytes: Buffer.byteLength(html),
+  };
+  emit(ctx, report, formatExport);
+}
+
+function formatExport({ output, bytes, warnings }: ExportReport): string {
+  const lines = [
+    `OK ${output} (${Math.ceil(bytes / 1024)} KB)`,
+    ...warnings.map((issue) => formatIssue('warn ', issue)),
+  ];
+  return lines.join('\n') + '\n';
 }
 
 function formatReports({ notes }: { notes: NoteReport[] }): string {

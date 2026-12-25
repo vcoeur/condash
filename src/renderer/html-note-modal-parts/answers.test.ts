@@ -3,10 +3,12 @@ import type { NoteAnswer, NoteQuestion, NoteQuestionMode } from '@shared/html-no
 import {
   dismissLostAnswers,
   editAnswer,
+  finishPaste,
   finishSave,
   isAnythingUnsaved,
   noAnswers,
   reloadAnswers,
+  reviewPaste,
   unsavedAnswers,
   type AnswerState,
 } from './answers';
@@ -201,5 +203,97 @@ describe('lost answers', () => {
     const whole = reloadAnswers(partial, file(choice('parts', ['app', 'old'])));
     expect(whole.drafts).toEqual({ parts: ['app', 'old'] });
     expect(whole.lost).toEqual([]);
+  });
+});
+
+describe('pasted answers', () => {
+  const questions = [
+    question('where', 'single', ['app'], ['app', 'view']),
+    choice('parts', ['a', 'b', 'c'], ['a']),
+    text('why', 'speed'),
+  ];
+  const paste = (answers: Record<string, NoteAnswer>, state = answered(questions, {})) =>
+    reviewPaste(
+      state,
+      { file: 'n.note.html', title: 'A  note', saved: file(...questions) },
+      { file: 'n.note.html', title: 'A note', answers },
+    );
+
+  it('stand next to the saved answer and the unsaved one they replace', () => {
+    const state = answered(questions, { where: ['view'], parts: ['c'], why: 'typed' });
+    const review = paste({ where: ['view'], parts: ['c', 'b'], why: 'one\r\ntwo' }, state);
+    expect(review).toEqual({
+      ok: true,
+      pasted: [
+        { question: questions[0], answer: ['view'], unsaved: null },
+        { question: questions[1], answer: ['b', 'c'], unsaved: ['c'] },
+        { question: questions[2], answer: 'one\ntwo', unsaved: 'typed' },
+      ],
+    });
+  });
+
+  it.each<[string, Record<string, NoteAnswer>, string]>([
+    ['an unknown question', { why: 'x', gone: 'x' }, 'no question "gone"'],
+    ['a name that objects reserve', { constructor: 'x' }, 'no question "constructor"'],
+    ['an unknown option', { parts: ['a', 'z'] }, '"parts" does not take "z"'],
+    ['two answers for one', { where: ['app', 'view'] }, '"where" does not take "app, view"'],
+    ['more answers than options', { where: ['1', '2', '3'] }, 'does not take "1, 2, 3"'],
+    ['text for a choice', { where: 'app' }, 'does not take "app"'],
+    ['a choice for text', { why: ['app'] }, 'does not take "app"'],
+    ['nothing', {}, 'holds no answer'],
+  ])('are refused with %s', (_, answers, problem) => {
+    expect(paste(answers)).toEqual({ ok: false, problem: expect.stringContaining(problem) });
+  });
+
+  it('are refused when they belong to another file or title', () => {
+    const note = { file: 'n.note.html', title: null, saved: file(...questions) };
+    const state = answered(questions, {});
+    const review = (name: string, title: string) =>
+      reviewPaste(state, note, { file: name, title, answers: { why: 'x' } });
+    expect(review('n.note.html', 'n.note.html').ok).toBe(true);
+    expect(review('other.note.html', 'n.note.html')).toMatchObject({
+      problem: expect.stringContaining('for the file "other.note.html"'),
+    });
+    expect(review('n.note.html', 'Other')).toMatchObject({
+      problem: expect.stringContaining('titled "Other"'),
+    });
+  });
+
+  it('are saved without the other unsaved answers', () => {
+    const state = answered(questions, { parts: ['b'], why: 'typed' });
+    const review = paste({ why: 'pasted' }, state);
+    const read = file(...questions);
+    const written = file(questions[0], questions[1], text('why', 'pasted'));
+    const after = finishPaste(state, read, review.ok ? review.pasted : [], written);
+    expect(after.drafts.why).toBe('pasted');
+    expect(unsavedAnswers(after)).toEqual({ parts: ['b'] });
+  });
+
+  it('go into a file that changed, where the unsaved answers find their place again', () => {
+    const state = answered([...questions, text('old')], { old: 'typed', parts: ['b'] });
+    const changed = { source: 'changed', questions };
+    const review = reviewPaste(
+      state,
+      { file: 'n', title: 'n', saved: changed },
+      { file: 'n', title: 'n', answers: { parts: ['c'] } },
+    );
+    expect(review).toMatchObject({ pasted: [{ answer: ['c'], unsaved: ['b'] }] });
+    const written = { source: 'written', questions: [choice('parts', ['a', 'b', 'c'], ['c'])] };
+    const after = finishPaste(state, changed, review.ok ? review.pasted : [], written);
+    expect(unsavedAnswers(after)).toEqual({});
+    expect(lostParts(after)).toEqual([['old', 'typed']]);
+  });
+
+  it('work for a question with a name that objects reserve', () => {
+    const asked = file(text('__proto__'));
+    const state = finishSave(noAnswers, asked);
+    const review = reviewPaste(
+      state,
+      { file: 'n', title: 'n', saved: asked },
+      { file: 'n', title: 'n', answers: Object.fromEntries([['__proto__', 'x']]) },
+    );
+    expect(review).toMatchObject({ ok: true, pasted: [{ answer: 'x' }] });
+    const after = finishPaste(state, asked, review.ok ? review.pasted : [], asked);
+    expect(Object.entries(after.drafts)).toEqual([['__proto__', 'x']]);
   });
 });

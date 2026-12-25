@@ -188,6 +188,14 @@ export function classifyNoteUrl(value: string): NoteUrlKind {
   return EMBEDDED_BITMAP.test(url) ? 'image-data' : 'unsafe';
 }
 
+/**
+ * Whether the address holds an image itself. Wider than `image-data`: it is also
+ * true for the SVG images that condash embeds, which a note may not hold.
+ */
+export function isEmbeddedImage(value: string): boolean {
+  return /^data:image\//i.test(normaliseUrl(value));
+}
+
 /** File path of a `local` address: no query, no fragment, percent escapes decoded. */
 export function localUrlPath(value: string): string {
   const url = normaliseUrl(value);
