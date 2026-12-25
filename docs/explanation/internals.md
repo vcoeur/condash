@@ -245,6 +245,17 @@ Fitting a hydrated terminal to its host is made resilient three ways, because `F
 
 Output that arrives while a tab is mid-transition — its worker Terminal serialized away, its DOM Terminal not built yet — is parked in `transition-buffers.ts` and flushed to whichever side wins. A buffer is dropped **only when its bytes had somewhere to go**: the flush hands them to a sink that reports whether it took them, so a flush that finds no DOM Terminal (the mount bailed on its race guard, or its dynamic import threw) leaves them parked for the next one. A promote that consumed a replay and then failed to mount puts it **back at the front** (`restore`), ahead of anything parked since. Deleting first and writing through an optional chain silently lost pty output, and main keeps only a 64 KB tail — no amount of Refresh can bring those bytes back. Retention is bounded: a session whose mount never lands has nothing scheduled to flush it again, so each buffer is capped (oldest chunks evicted first) rather than growing for the app's lifetime. Because parked bytes now outlive their transition, the steady-state `onTermData` branches consult the buffer before writing directly — otherwise a fresh chunk jumps ahead of older parked ones.
 
+### 15. A previewed document is untrusted { #untrusted-previews }
+
+A previewed HTML file may run scripts, but it must not read conception files or send anything out. Four measures hold that, and each closes a way out the others leave open:
+
+- **Content policy.** Every `condash-file://` answer carries the policy of `src/main/condash-file-policy.ts`, refusals and SVG files included. The page gets an opaque origin and loads only local files.
+- **Question before the browser.** `will-navigate` and `window.open` in any webview, the PDF viewer included, go through the gate in `src/main/external-address.ts`. It asks with the full address, cancel is the default, only `http`, `https` and `mailto` can open, and a request made while a question is open is dropped.
+- **No Chromium network.** The `host-resolver-rules` switch in `src/main/index.ts` maps every host, IP addresses included, to "not found" (`localhost` stays reachable in dev, for Vite). Two things ignore the content policy: `<link rel="dns-prefetch">`, where the host name itself can carry text, and WebRTC over TCP.
+- **No WebRTC over UDP.** UDP does not pass through that switch, so each webview gets the `disable_non_proxied_udp` policy. Chromium 130 does not honour the `webrtc 'block'` directive.
+
+The network switch applies to the whole app. It costs nothing today because condash makes its own requests from Node (`fetch` in the main process), which the switch does not touch. A feature that needs the network through Chromium (`net.request`, a remote page in a window) would fail: move the request to Node rather than loosening the switch. Coverage: `tests/html-preview-guard.spec.ts`.
+
 ## Environment hygiene { #environment-hygiene }
 
 condash spawns subprocesses (terminals, runners, `force_stop` commands, open-with launchers). Every one of them starts from a **copy** of `process.env` — `process.env` itself is never mutated. How much is done to that copy depends on whether the child is a pty; either way the code is all in `src/main/shell-env.ts`:

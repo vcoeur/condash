@@ -57,7 +57,9 @@ The viewer is chosen by the item's type:
 
 Every in-app viewer's header carries a **⤷ Reveal in file manager** button alongside the **↗ Open in OS default** escape hatch.
 
-The HTML preview loads the file over the `condash-file://` scheme, so **relative** references inside it (`<img src="sibling.png">`, relative CSS/JS) resolve against the deliverable's own directory. Root-absolute paths (`/assets/…`) and remote assets may not load under the renderer's CSP — use **↗ Open externally** for those.
+The HTML preview loads the file over the `condash-file://` scheme, so **relative** references inside it (`<img src="sibling.png">`, relative CSS/JS) resolve against the deliverable's own directory. Root-absolute paths (`/assets/…`) and remote assets do not load — use **↗ Open externally** for those.
+
+A previewed page is treated as untrusted. Its inline and local scripts run, but they cannot read other conception files, contact any server, open frames or send forms. When a page, or a link in a PDF, wants to open a web or mail address, condash shows the full address and opens it only if you accept. The address can contain text a script took from the page, so refuse one you do not recognise. An address too long for the dialog shows its start, its end and the number of characters left out. **↗ Open externally** opens the file in your browser, where none of these limits apply.
 
 ## Filename convention
 
