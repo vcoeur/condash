@@ -236,7 +236,7 @@ const api: CondashApi = {
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.watcherStatus, handler);
   },
   onPreviewStopped: (callback) => {
-    const handler = (): void => callback();
+    const handler = (_event: unknown, webContentsId: number): void => callback(webContentsId);
     ipcRenderer.on(EVENT_CHANNELS.previewStopped, handler);
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.previewStopped, handler);
   },

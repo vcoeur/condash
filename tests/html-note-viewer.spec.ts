@@ -374,7 +374,8 @@ test('a Run link opens its interactive part over the note, and closing returns t
       <figure><svg viewBox="0 0 1000 120" role="img" aria-label="A curve that turns up">
         <path class="arrow" d="M20 100C600 95 900 80 980 10"/></svg>
       <figcaption>The wait for each load. <a class="run" href="load.html">Run</a></figcaption></figure>
-      <p><a href="../../${basename(outsideDir)}/part.html">outside</a> <a href="gone.html">gone</a></p>
+      <p><a href="../../${basename(outsideDir)}/part.html">outside</a> <a href="gone.html">gone</a>
+        <a class="run" href="https://example.com/">Web part</a></p>
       <div style="height: 1500px"></div></html>`,
   });
   const { app, window, conceptionDir } = booted;
@@ -432,9 +433,10 @@ test('a Run link opens its interactive part over the note, and closing returns t
     await expect(error).toContainText('does not exist');
     await expect(preview).toHaveCount(0);
 
-    // On paper the picture stays and the button goes.
+    // On paper the picture stays and the button goes, unless its address works there.
     await window.emulateMedia({ media: 'print' });
     await expect(run).toBeHidden();
+    await expect(modal.getByRole('link', { name: 'Web part' })).toBeVisible();
     await expect(modal.locator('figure svg')).toBeVisible();
     await window.emulateMedia({ media: null });
     expect(await readFile(join(conceptionDir, 'resources', 'run.note.html'), 'utf8')).toContain(

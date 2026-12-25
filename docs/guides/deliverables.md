@@ -66,7 +66,7 @@ When a link in a page or in a PDF leads to a web or mail address, or a script ch
 
 **Esc** closes the HTML preview, even after a click in the page, so a page never receives that key. After a click inside a PDF, use the close button: the PDF viewer keeps its keys.
 
-A page that sends too much to condash, such as thousands of console lines each second, would freeze the whole app. condash stops it and says so in its place. **Source** still shows its code, and **Rendered** starts it again.
+A page that asks too much of condash, such as thousands of console lines each second, can freeze the whole app. condash stops such a page in most cases, and says so in its place. **Source** still shows its code, and **Rendered** starts it again.
 
 **↗ Open externally** opens the file in your browser, where none of these limits apply.
 

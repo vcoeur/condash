@@ -367,8 +367,17 @@
     .html-note textarea {
       resize: none;
     }
-    /* Nothing runs on paper. A picture inside the link stays. */
-    .html-note a.run:not(svg *, :has(img, svg)) {
+    /* Nothing runs on paper. A picture inside the link stays, and so does a
+       link that works there: same rule as `cleanAddresses` of the export. */
+    .html-note
+      a.run[href]:not(
+        svg *,
+        :has(img, svg),
+        [href^='#'],
+        [href^='http:' i],
+        [href^='https:' i],
+        [href^='mailto:' i]
+      ) {
       display: none;
     }
     .html-note .table-box {

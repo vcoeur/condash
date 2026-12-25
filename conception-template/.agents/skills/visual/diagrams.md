@@ -7,7 +7,8 @@ screen is neither: see [`wireframe.md`](wireframe.md).
 
 A diagram shows how things relate: order, direction, boundaries, before and
 after. A list of facts is a list, and a comparison of options is a table. Say in
-one sentence what the figure proves: it is often the caption.
+one sentence what the figure proves: it is often the caption. If you need "and",
+draw two figures.
 
 ## Shape
 
