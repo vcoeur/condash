@@ -33,6 +33,7 @@ vi.mock('./effective-config', () => ({
 
 import {
   cleanRelDirPath,
+  locatePath,
   requirePathUnder,
   requirePathUnderWorkspace,
   requireReadableSkillPath,
@@ -213,5 +214,18 @@ describe('requireReadableSkillPath', () => {
     await expect(requireReadableSkillPath(join(skillsRoot, 'missing.md'))).rejects.toThrow(
       /does not resolve/,
     );
+  });
+});
+
+describe('locatePath', () => {
+  it('follows symbolic links before it answers', async () => {
+    symlinkSync(join(outside, 'secret.txt'), join(conception, 'link.txt'));
+    symlinkSync(conception, join(tmp, 'alias'));
+    const locate = (path: string) => locatePath(path, conception);
+    expect(await locate(join(conception, 'note.md'))).toBe('inside');
+    expect(await locate(join(conception, '..', 'outside', 'secret.txt'))).toBe('outside');
+    expect(await locate(join(conception, 'link.txt'))).toBe('outside');
+    expect(await locate(join(conception, 'gone.md'))).toBe('missing');
+    expect(await locatePath(join(conception, 'note.md'), join(tmp, 'alias'))).toBe('inside');
   });
 });

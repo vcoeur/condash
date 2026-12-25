@@ -1,4 +1,5 @@
 import type { Setter } from 'solid-js';
+import { isHtmlNote } from '@shared/file-category';
 import type { SkillNode, TreeRoot } from '@shared/types';
 import type { TreeAffordance, TreeViewMutationApi, TreeViewPromptApi } from '../panes/tree-view';
 import type { ResourcesViewActions } from '../panes/resources';
@@ -19,6 +20,7 @@ export interface UseTreeActionsDeps {
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
   setMdxPath: Setter<string | null>;
+  setHtmlNotePath: Setter<string | null>;
   setSettingsOpen: (open: boolean) => void;
   bridge: TerminalBridge;
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
@@ -89,13 +91,15 @@ export function useTreeActions(deps: UseTreeActionsDeps): UseTreeActions {
       setHtmlPath: deps.setHtmlPath,
       setImagePath: deps.setImagePath,
       setMdxPath: deps.setMdxPath,
+      setHtmlNotePath: deps.setHtmlNotePath,
       setModal: deps.setModal,
     });
 
   const handleOpenDeliverable = (path: string): void => openTarget(path);
 
   const handleOpenKnowledgeFile = (path: string, title?: string): void => {
-    deps.setModal({ path, title });
+    if (isHtmlNote(path)) deps.setHtmlNotePath(path);
+    else deps.setModal({ path, title });
   };
 
   const handleViewResource = (path: string, title: string): void => {
@@ -163,6 +167,7 @@ export function useTreeActions(deps: UseTreeActionsDeps): UseTreeActions {
     viewHtml: (path) => deps.setHtmlPath(path),
     viewImage: (path) => deps.setImagePath(path),
     viewMdx: (path) => deps.setMdxPath(path),
+    viewHtmlNote: (path) => deps.setHtmlNotePath(path),
     reveal: (path) => void window.condash.showInFolder(path),
     copyPath: (path) => {
       void navigator.clipboard

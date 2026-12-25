@@ -1,15 +1,30 @@
 /**
  * Finds what the checker needs in a piece of CSS: class selectors, addresses,
- * loading forms a note may not use, and fixed colours. It reads tokens rather
- * than matching text, because CSS escapes and comments can hide a `url(` or an
- * `@import` from a pattern.
+ * functions and at-rules a note may not use, and fixed colours. It reads tokens
+ * rather than matching text, because CSS escapes and comments can hide a `url(`
+ * or an `@import` from a pattern.
  */
-
-interface CssToken {
-  type: 'ident' | 'function' | 'at' | 'hash' | 'string' | 'url' | 'number' | 'delimiter';
-  value: string;
-  offset: number;
-}
+import {
+  isTokenAtKeyword,
+  isTokenBadURL,
+  isTokenCloseCurly,
+  isTokenCloseParen,
+  isTokenColon,
+  isTokenDelim,
+  isTokenEOF,
+  isTokenFunction,
+  isTokenHash,
+  isTokenIdent,
+  isTokenOpenCurly,
+  isTokenSemicolon,
+  isTokenString,
+  isTokenURL,
+  isTokenWhiteSpaceOrComment,
+  tokenize,
+  type CSSToken,
+} from '@csstools/css-tokenizer';
+import { isAllowedCssAtRule, isAllowedCssFunction } from './policy';
+import { NOTE_CSS_COLOUR_FUNCTIONS } from './vocabulary';
 
 interface CssFinding {
   text: string;
@@ -20,22 +35,20 @@ interface CssFinding {
 export interface CssScan {
   classNames: Set<string>;
   urls: CssFinding[];
-  /** `@import`, and functions that load a file from a plain string. */
+  /** Functions and at-rules outside the allowed lists: they could load a file. */
   forbiddenLoads: CssFinding[];
   fixedColours: CssFinding[];
 }
 
-const NAME_CHARACTER = /[-\w\u0080-\uffff]/;
-const NAME_START = /[a-z_\u0080-\uffff]/i;
-const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?/iy;
-const ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))/iy;
-const LINE_CONTINUATION = /\\(?:\r\n|[\r\n\f])/y;
+/**
+ * Characters that browsers (Chromium, Firefox and WebKit alike) take into a
+ * name, where the tokenizer follows the newer CSS specification and does not.
+ * Read apart, `\u00d7url(` would be a `url(` here and an unknown function
+ * there, and what follows could hide.
+ */
+const NAME_CHARACTERS_IN_BROWSERS =
+  /[\u0080-\u00b6\u00b8-\u00bf\u00d7\u00f7\u037e\u2000-\u200b\u200e-\u203e\u2041-\u206f\u2190-\u2bff\u2ff0-\u3000\ue000-\uf8ff\ufdd0-\ufdef\ufffe\uffff]/g;
 
-const STRING_LOADING_FUNCTIONS = new Set(['image-set', '-webkit-image-set', 'image', 'src']);
-
-const COLOUR_FUNCTIONS = new Set(
-  'rgb rgba hsl hsla hwb lab lch oklab oklch color device-cmyk'.split(' '),
-);
 const COLOUR_PROPERTY =
   /color|background|fill|stroke|border|outline|shadow|column-rule|text-decoration|^--/;
 const HEX_COLOUR = /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -66,165 +79,88 @@ export function scanCss(css: string): CssScan {
     forbiddenLoads: [],
     fixedColours: [],
   };
-  const tokens = tokenize(css);
-  let statement: CssToken[] = [];
+  const tokens = readTokens(css);
+  let statement: CSSToken[] = [];
   tokens.forEach((token, index) => {
-    collectLoads(token, tokens[index + 1], scan);
-    if (token.type !== 'delimiter' || !'{};'.includes(token.value)) {
+    collectLoads(tokens, index, scan);
+    // Text before a `{` is a selector; anything else is a declaration.
+    if (isTokenOpenCurly(token)) {
+      collectClassNames(statement, scan);
+    } else if (isTokenCloseCurly(token) || isTokenSemicolon(token) || isTokenEOF(token)) {
+      collectFixedColours(statement, scan);
+    } else {
       statement.push(token);
       return;
     }
-    // Text before a `{` is a selector; anything else is a declaration.
-    if (token.value === '{') collectClassNames(statement, scan);
-    else collectFixedColours(statement, scan);
     statement = [];
   });
-  collectFixedColours(statement, scan);
   return scan;
 }
 
-function collectLoads(token: CssToken, next: CssToken | undefined, scan: CssScan): void {
-  const name = token.value.toLowerCase();
-  if (token.type === 'url') {
-    scan.urls.push({ text: token.value, offset: token.offset });
-  } else if (token.type === 'function' && name === 'url' && next?.type === 'string') {
-    scan.urls.push({ text: next.value, offset: token.offset });
-  } else if (token.type === 'function' && STRING_LOADING_FUNCTIONS.has(name)) {
-    scan.forbiddenLoads.push({ text: `${name}()`, offset: token.offset });
-  } else if (token.type === 'at' && name === 'import') {
-    scan.forbiddenLoads.push({ text: '@import', offset: token.offset });
+/** One character replaces one character, so offsets still fit the original text. */
+function readTokens(css: string): CSSToken[] {
+  return tokenize({ css: css.replace(NAME_CHARACTERS_IN_BROWSERS, '\ufffd') }).filter(
+    (token) => !isTokenWhiteSpaceOrComment(token),
+  );
+}
+
+function collectLoads(tokens: CSSToken[], index: number, scan: CssScan): void {
+  const token = tokens[index];
+  const offset = token[2];
+  const refuse = (text: string): void => {
+    scan.forbiddenLoads.push({ text, offset });
+  };
+
+  if (isTokenURL(token)) {
+    scan.urls.push({ text: token[4].value, offset });
+  } else if (isTokenBadURL(token)) {
+    refuse('malformed url()');
+  } else if (isTokenAtKeyword(token)) {
+    const name = token[4].value.toLowerCase();
+    if (!isAllowedCssAtRule(name)) refuse(`@${name}`);
+  } else if (isTokenFunction(token)) {
+    const name = token[4].value.toLowerCase();
+    const argument = tokens[index + 1];
+    if (name === 'url') {
+      if (isTokenString(argument)) scan.urls.push({ text: argument[4].value, offset });
+      else refuse('malformed url()');
+    } else if (name === 'attr') {
+      // With a type, an attribute that nobody checked becomes live CSS.
+      const isPlain = isTokenIdent(argument) && isTokenCloseParen(tokens[index + 2]);
+      if (!isPlain) refuse('attr() with more than a name');
+    } else if (!isAllowedCssFunction(name)) {
+      refuse(`${name}()`);
+    }
   }
 }
 
-function collectClassNames(selector: CssToken[], scan: CssScan): void {
+function collectClassNames(selector: CSSToken[], scan: CssScan): void {
   selector.forEach((token, index) => {
     const next = selector[index + 1];
-    if (token.type === 'delimiter' && token.value === '.' && next?.type === 'ident') {
-      scan.classNames.add(next.value);
+    if (isTokenDelim(token) && token[4].value === '.' && isTokenIdent(next)) {
+      scan.classNames.add(next[4].value);
     }
   });
 }
 
-function collectFixedColours(declaration: CssToken[], scan: CssScan): void {
+function collectFixedColours(declaration: CSSToken[], scan: CssScan): void {
   const [property, colon, ...value] = declaration;
-  if (property?.type !== 'ident' || colon?.value !== ':') return;
-  const takesColourNames = COLOUR_PROPERTY.test(property.value.toLowerCase());
+  if (!isTokenIdent(property) || !isTokenColon(colon)) return;
+  const takesColourNames = COLOUR_PROPERTY.test(property[4].value.toLowerCase());
   value.forEach((token, index) => {
-    const name = token.value.toLowerCase();
-    const isRelativeColour = value[index + 1]?.value.toLowerCase() === 'from';
-    if (token.type === 'hash' && HEX_COLOUR.test(name)) {
-      scan.fixedColours.push({ text: `#${token.value}`, offset: token.offset });
-    } else if (token.type === 'function' && COLOUR_FUNCTIONS.has(name) && !isRelativeColour) {
-      scan.fixedColours.push({ text: `${name}()`, offset: token.offset });
-    } else if (token.type === 'ident' && takesColourNames && COLOUR_NAMES.has(name)) {
-      scan.fixedColours.push({ text: name, offset: token.offset });
+    const offset = token[2];
+    if (isTokenHash(token) && HEX_COLOUR.test(token[4].value)) {
+      scan.fixedColours.push({ text: `#${token[4].value}`, offset });
+    } else if (isTokenFunction(token)) {
+      const name = token[4].value.toLowerCase();
+      const next = value[index + 1];
+      const isRelativeColour = isTokenIdent(next) && next[4].value.toLowerCase() === 'from';
+      if (NOTE_CSS_COLOUR_FUNCTIONS.includes(name) && !isRelativeColour) {
+        scan.fixedColours.push({ text: `${name}()`, offset });
+      }
+    } else if (isTokenIdent(token) && takesColourNames) {
+      const name = token[4].value.toLowerCase();
+      if (COLOUR_NAMES.has(name)) scan.fixedColours.push({ text: name, offset });
     }
   });
-}
-
-/** Split CSS into tokens, dropping comments and whitespace (CSS Syntax Level 3). */
-function tokenize(css: string): CssToken[] {
-  const tokens: CssToken[] = [];
-  let position = 0;
-
-  const isNameStart = (at: number): boolean => {
-    if (css[at] === '\\') return isEscape(at);
-    if (css[at] !== '-') return NAME_START.test(css[at] ?? '');
-    return css[at + 1] === '-' || NAME_START.test(css[at + 1] ?? '') || isEscape(at + 1);
-  };
-
-  const isEscape = (at: number): boolean => {
-    ESCAPE.lastIndex = at;
-    return ESCAPE.test(css);
-  };
-
-  const readEscape = (): string => {
-    ESCAPE.lastIndex = position;
-    const match = ESCAPE.exec(css);
-    if (!match) {
-      position += 1;
-      return '';
-    }
-    position = ESCAPE.lastIndex;
-    if (match[1] === undefined) return match[2];
-    const codePoint = parseInt(match[1], 16);
-    return codePoint === 0 || codePoint > 0x10ffff ? '\ufffd' : String.fromCodePoint(codePoint);
-  };
-
-  const readName = (): string => {
-    let name = '';
-    while (position < css.length) {
-      if (NAME_CHARACTER.test(css[position])) name += css[position++];
-      else if (css[position] === '\\' && isEscape(position)) name += readEscape();
-      else break;
-    }
-    return name;
-  };
-
-  const readUnquotedUrl = (): string => {
-    let url = '';
-    while (position < css.length && css[position] !== ')') {
-      url += css[position] === '\\' ? readEscape() : css[position++];
-    }
-    position += 1;
-    return url.trim();
-  };
-
-  // An unescaped line break ends a string, so what follows it is live CSS.
-  const readString = (quote: string): string => {
-    let text = '';
-    position += 1;
-    while (position < css.length && !/[\r\n\f]/.test(css[position])) {
-      if (css[position] === quote) {
-        position += 1;
-        break;
-      }
-      LINE_CONTINUATION.lastIndex = position;
-      if (LINE_CONTINUATION.test(css)) position = LINE_CONTINUATION.lastIndex;
-      else text += css[position] === '\\' ? readEscape() : css[position++];
-    }
-    return text;
-  };
-
-  while (position < css.length) {
-    const offset = position;
-    const character = css[position];
-    const add = (type: CssToken['type'], value: string): void => {
-      tokens.push({ type, value, offset });
-    };
-    NUMBER.lastIndex = position;
-
-    if (css.startsWith('/*', position)) {
-      const end = css.indexOf('*/', position + 2);
-      position = end < 0 ? css.length : end + 2;
-    } else if (/\s/.test(character)) {
-      position += 1;
-    } else if (character === '"' || character === "'") {
-      add('string', readString(character));
-    } else if (NUMBER.test(css)) {
-      position = NUMBER.lastIndex;
-      if (isNameStart(position)) readName();
-      add('number', css.slice(offset, position));
-    } else if (character === '#') {
-      position += 1;
-      add('hash', readName());
-    } else if (character === '@' && isNameStart(position + 1)) {
-      position += 1;
-      add('at', readName());
-    } else if (isNameStart(position)) {
-      const name = readName();
-      if (css[position] !== '(') {
-        add('ident', name);
-        continue;
-      }
-      position += 1;
-      const isUnquotedUrl = name.toLowerCase() === 'url' && !/^\s*["']/.test(css.slice(position));
-      if (isUnquotedUrl) add('url', readUnquotedUrl());
-      else add('function', name);
-    } else {
-      position += 1;
-      add('delimiter', character);
-    }
-  }
-  return tokens;
 }

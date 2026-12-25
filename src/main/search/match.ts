@@ -15,6 +15,7 @@
  */
 import { promises as fs } from 'node:fs';
 import type { SearchHighlight, SearchHit, SearchTerm } from '../../shared/types';
+import { isHtmlNote } from '../../shared/file-category';
 import { splitContent } from '../logs-format';
 import { toLowerCaseSameLength } from './lowercase';
 import { buildRegions } from './regions';
@@ -47,7 +48,8 @@ export interface MatchOutput {
  *  stores these so a query never re-reads or re-lowercases the markdown tree. */
 export interface PreparedFile extends FileRef {
   mtimeMs: number;
-  /** Post-log-strip content — what snippets quote and titles derive from. */
+  /** The text matched: without the metadata of a log or the markup of an HTML
+   *  note. Snippets quote it and titles derive from it. */
   raw: string;
   lowerContent: string;
   lowerPath: string;
@@ -73,6 +75,9 @@ export async function prepareFile(ref: FileRef): Promise<PreparedFile | null> {
     // search for "exit" doesn't snippet-quote the JSON.
     if (ref.source === 'logs') {
       raw = splitContent(raw).text;
+    } else if (isHtmlNote(ref.path)) {
+      const { htmlNoteText } = await import('./html-note-text');
+      raw = htmlNoteText(raw);
     }
   } catch {
     return null;

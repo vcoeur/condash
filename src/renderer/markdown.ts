@@ -269,7 +269,9 @@ const HLJS_LANG_BY_EXT: Record<string, string> = {
   '.mdx': 'markdown',
 };
 
-let mermaidPromise: Promise<typeof import('mermaid').default> | null = null;
+type Mermaid = typeof import('mermaid').default;
+
+let mermaidPromise: Promise<Mermaid> | null = null;
 
 // Monotonic, DOM-safe id for each mermaid.render target (see runMermaidIn).
 let mermaidRenderSeq = 0;
@@ -291,14 +293,28 @@ function activeMermaidTheme(): 'default' | 'dark' {
   return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
 }
 
-async function getMermaid(): Promise<typeof import('mermaid').default> {
+/** Settings that a diagram may not change for itself: Mermaid's own list, then
+ *  its label filter and the settings that hold free CSS. */
+const DIAGRAM_SECURE_KEYS = [
+  ...['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering'],
+  ...['maxEdges', 'dompurifyConfig', 'themeCSS', 'fontFamily', 'altFontFamily'],
+];
+
+async function configureMermaid(mermaid: Mermaid, theme: 'default' | 'dark'): Promise<void> {
+  const { DIAGRAM_LABEL_CONFIG } = await import('./clean-diagram');
+  mermaid.initialize({
+    startOnLoad: false,
+    theme,
+    securityLevel: 'strict',
+    dompurifyConfig: DIAGRAM_LABEL_CONFIG,
+    secure: DIAGRAM_SECURE_KEYS,
+  });
+}
+
+async function getMermaid(): Promise<Mermaid> {
   if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then(({ default: mermaid }) => {
-      mermaid.initialize({
-        startOnLoad: false,
-        theme: activeMermaidTheme(),
-        securityLevel: 'strict',
-      });
+    mermaidPromise = import('mermaid').then(async ({ default: mermaid }) => {
+      await configureMermaid(mermaid, activeMermaidTheme());
       return mermaid;
     });
   }
@@ -352,22 +368,18 @@ export async function renderMermaidForExportIn(container: HTMLElement): Promise<
   resetMermaidBlocksIn(container);
   if (!container.querySelector('pre.mermaid')) return;
   const mermaid = await getMermaid();
-  mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+  await configureMermaid(mermaid, 'default');
   try {
     await renderMermaidBlocks(container, mermaid);
   } finally {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: activeMermaidTheme(),
-      securityLevel: 'strict',
-    });
+    await configureMermaid(mermaid, activeMermaidTheme());
   }
 }
 
 /** Put every already-rendered mermaid block under `container` back to its
  *  source so the next render pass (with a different theme) re-draws it. No-op
  *  for blocks never rendered, or rendered before the source was stashed. */
-function resetMermaidBlocksIn(container: HTMLElement): void {
+export function resetMermaidBlocksIn(container: HTMLElement): void {
   for (const block of container.querySelectorAll<HTMLElement>('pre.mermaid[data-processed]')) {
     const source = block.dataset.mermaidSource;
     if (source === undefined) continue;
@@ -376,10 +388,8 @@ function resetMermaidBlocksIn(container: HTMLElement): void {
   }
 }
 
-async function renderMermaidBlocks(
-  container: HTMLElement,
-  mermaid: Awaited<ReturnType<typeof getMermaid>>,
-): Promise<void> {
+async function renderMermaidBlocks(container: HTMLElement, mermaid: Mermaid): Promise<void> {
+  const { cleanDiagram, removeCostlyCopies } = await import('./clean-diagram');
   const blocks = container.querySelectorAll<HTMLElement>('pre.mermaid');
   for (const block of blocks) {
     // This effect re-runs on every html()/theme change; once a block has been
@@ -387,6 +397,7 @@ async function renderMermaidBlocks(
     if (block.dataset.processed) continue;
     const source = block.textContent ?? '';
     if (!source.trim()) continue;
+    const id = `condash-mermaid-${(mermaidRenderSeq += 1)}`;
     try {
       // Render via mermaid.render, not mermaid.run. run() measures each node
       // label inside `block` with getBoundingClientRect (screen space); the note
@@ -395,17 +406,21 @@ async function renderMermaidBlocks(
       // then clips once the animation settles to scale(1). render() measures in a
       // throwaway element on the untransformed <body>, so box widths are correct
       // regardless of any ancestor transform. See issue #319.
-      const id = `condash-mermaid-${(mermaidRenderSeq += 1)}`;
       const { svg, bindFunctions } = await mermaid.render(id, source);
       // The source is gone from the DOM once the SVG replaces it; keep it on
       // the element so an export can reset the block and re-render it light
       // (`resetMermaidBlocksIn`).
       block.dataset.mermaidSource = source;
-      block.innerHTML = svg;
+      block.replaceChildren(cleanDiagram(svg));
+      // A `<use>` of the note around it may point at something just drawn.
+      removeCostlyCopies(container);
       block.dataset.processed = 'true';
       bindFunctions?.(block);
     } catch (err) {
       console.error('[mermaid]', err);
+    } finally {
+      // Mermaid leaves what it had drawn on the page when it fails.
+      document.getElementById(`d${id}`)?.remove();
     }
   }
 }

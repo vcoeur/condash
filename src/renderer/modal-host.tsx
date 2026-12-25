@@ -6,11 +6,12 @@
 // (signal accessor, setter, handler, or sub-controller object) passed straight
 // through from App, so the modals render exactly when and how they did inline.
 
-import { createEffect, Show } from 'solid-js';
+import { createComputed, createEffect, createSignal, For, Show, type JSX } from 'solid-js';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { NoteModal } from './note-modal';
 import { PdfModal } from './pdf-modal';
 import { HtmlModal } from './html-modal';
+import { HtmlNoteModal } from './html-note-modal';
 import { MdxModal } from './mdx-modal';
 import { ImageModal } from './image-modal';
 import { HelpModal } from './help-modal';
@@ -74,6 +75,8 @@ export interface ModalHostProps {
   setImagePath: UseModals['setImagePath'];
   mdxPath: UseModals['mdxPath'];
   setMdxPath: UseModals['setMdxPath'];
+  htmlNotePath: UseModals['htmlNotePath'];
+  setHtmlNotePath: UseModals['setHtmlNotePath'];
   // --- Search modal ---
   searchModalOpen: UseModals['searchModalOpen'];
   setSearchModalOpen: UseModals['setSearchModalOpen'];
@@ -120,6 +123,9 @@ export interface ModalHostProps {
   toast: UseToast['toast'];
 }
 
+/** The windows that show a document, and open one another through its links. */
+type DocumentKind = 'markdown' | 'mdx' | 'htmlNote';
+
 /** Render every modal / overlay / toast App composes. Each block is mounted
  *  on its own `Show` (or always-on for the prompt) exactly as it was inline in
  *  App. */
@@ -152,6 +158,8 @@ export function ModalHost(props: ModalHostProps) {
     setImagePath,
     mdxPath,
     setMdxPath,
+    htmlNotePath,
+    setHtmlNotePath,
     searchModalOpen,
     setSearchModalOpen,
     showSessionLog,
@@ -193,8 +201,31 @@ export function ModalHost(props: ModalHostProps) {
     if (settingsOpen()) setSettingsSection(null);
   });
 
-  return (
-    <>
+  const [documentOrder, setDocumentOrder] = createSignal<readonly DocumentKind[]>([
+    'markdown',
+    'mdx',
+    'htmlNote',
+  ]);
+  const bringToTop = (kind: DocumentKind): void => {
+    setDocumentOrder((order) => [...order.filter((other) => other !== kind), kind]);
+  };
+  // Some are opened from elsewhere. Computed before the window is drawn: moving
+  // it afterwards would take its focus away.
+  createComputed(() => modal() && bringToTop('markdown'));
+  createComputed(() => mdxPath() && bringToTop('mdx'));
+  createComputed(() => htmlNotePath() && bringToTop('htmlNote'));
+  // The path may be the one already open, under the window with the link.
+  const openMdx = (path: string): void => {
+    bringToTop('mdx');
+    setMdxPath(path);
+  };
+  const openHtmlNote = (path: string): void => {
+    bringToTop('htmlNote');
+    setHtmlNotePath(path);
+  };
+
+  const documentWindows: Record<DocumentKind, () => JSX.Element> = {
+    markdown: () => (
       <Show when={modal()}>
         <NoteModal
           conceptionPath={conceptionPath()}
@@ -207,13 +238,55 @@ export function ModalHost(props: ModalHostProps) {
           onOpenMarkdown={(path) => router.navigateInModal({ path })}
           onBack={router.handleModalBack}
           onOpenPdf={(path) => setPdfPath(path)}
-          onOpenMdx={(path) => setMdxPath(path)}
+          onOpenMdx={openMdx}
+          onOpenHtmlNote={openHtmlNote}
           onOpenHelp={(doc) => setHelpDoc(doc)}
           onDirtyChange={setNoteDirty}
           dark={isDark()}
         />
       </Show>
+    ),
+    mdx: () => (
+      <Show when={mdxPath()}>
+        <MdxModal
+          path={mdxPath()!}
+          onClose={() => router.closeChildModal(() => setMdxPath(null))}
+          onOpenInEditor={handleOpenInEditor}
+          onReveal={(p) => void window.condash.showInFolder(p)}
+          onWikilink={handleWikilink}
+          onOpenMarkdown={(path) => setModal({ path, readOnly: true })}
+          onOpenPdf={(path) => setPdfPath(path)}
+          onOpenMdx={openMdx}
+          onOpenHtmlNote={openHtmlNote}
+        />
+      </Show>
+    ),
+    htmlNote: () => (
+      <Show when={htmlNotePath()}>
+        <HtmlNoteModal
+          path={htmlNotePath()!}
+          dark={isDark()}
+          onClose={() => router.closeChildModal(() => setHtmlNotePath(null))}
+          onOpenInEditor={handleOpenInEditor}
+          onReveal={(p) => void window.condash.showInFolder(p)}
+          onOpenMarkdown={(path) => {
+            setHtmlNotePath(null);
+            router.navigateInModal({ path, readOnly: true });
+          }}
+          onOpenImage={(path) => setImagePath(path)}
+          onOpenPdf={(path) => setPdfPath(path)}
+          onOpenMdx={(path) => {
+            setHtmlNotePath(null);
+            openMdx(path);
+          }}
+          onOpenHtmlNote={openHtmlNote}
+        />
+      </Show>
+    ),
+  };
 
+  return (
+    <>
       <Show when={helpDoc()}>
         <HelpModal doc={helpDoc()!} onClose={() => setHelpDoc(null)} />
       </Show>
@@ -227,6 +300,10 @@ export function ModalHost(props: ModalHostProps) {
       </Show>
 
       <PromptModal state={promptState()} onClose={() => setPromptState(null)} />
+
+      {/* The backdrops share one z-index, so the last window here is on top: the
+          documents in the order they were opened, then the files they open. */}
+      <For each={documentOrder()}>{(kind) => documentWindows[kind]()}</For>
 
       <Show when={pdfPath()}>
         <PdfModal
@@ -252,19 +329,6 @@ export function ModalHost(props: ModalHostProps) {
           onClose={() => router.closeChildModal(() => setImagePath(null))}
           onOpenInOs={handleOpenInEditor}
           onReveal={(p) => void window.condash.showInFolder(p)}
-        />
-      </Show>
-
-      <Show when={mdxPath()}>
-        <MdxModal
-          path={mdxPath()!}
-          onClose={() => router.closeChildModal(() => setMdxPath(null))}
-          onOpenInEditor={handleOpenInEditor}
-          onReveal={(p) => void window.condash.showInFolder(p)}
-          onWikilink={handleWikilink}
-          onOpenMarkdown={(path) => setModal({ path, readOnly: true })}
-          onOpenPdf={(path) => setPdfPath(path)}
-          onOpenMdx={(path) => setMdxPath(path)}
         />
       </Show>
 

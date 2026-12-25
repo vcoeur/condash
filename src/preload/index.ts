@@ -211,6 +211,7 @@ const api: CondashApi = {
   quitApp: () => ipcRenderer.invoke('quitApp'),
   getAppInfo: () => ipcRenderer.invoke('getAppInfo'),
   pdfToFileUrl: (path: string) => ipcRenderer.invoke('pdfToFileUrl', path),
+  locateInConception: (path: string) => ipcRenderer.invoke('locateInConception', path),
   onMenuCommand: (callback) => {
     const handler = (_: unknown, command: MenuCommand): void => callback(command);
     ipcRenderer.on(EVENT_CHANNELS.menuCommand, handler);

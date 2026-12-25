@@ -197,7 +197,8 @@ details[open] > summary .caret-icon svg {
   text-transform: uppercase;
 }
 .file-glyph[data-cat='markdown'],
-.file-glyph[data-cat='mdx'] {
+.file-glyph[data-cat='mdx'],
+.file-glyph[data-cat='html-note'] {
   --glyph-color: var(--accent);
 }
 .file-glyph[data-cat='pdf'] {

@@ -15,6 +15,7 @@ import {
   type NoteDocument,
   type NoteElement,
 } from './source';
+import { asciiLowerCase } from './policy';
 import { NOTE_QUESTION_CLASS } from './vocabulary';
 
 export type NoteQuestionMode = 'single' | 'multiple' | 'text';
@@ -56,6 +57,12 @@ interface SourceQuestion extends NoteQuestion {
   problems: QuestionProblem[];
 }
 
+/** The labels of one question, read once: reading them for each input takes quadratic time. */
+interface Labels {
+  texts: Map<NoteElement, string>;
+  textsByInputId: Map<string, string>;
+}
+
 interface SourceEdit {
   start: number;
   end: number;
@@ -74,6 +81,14 @@ export function extractQuestions(source: string): NoteQuestion[] {
     options: options.map(({ value, label }) => ({ value, label })),
     answer,
   }));
+}
+
+/**
+ * Whether bytes were lost when the file was read as UTF-8. Saving such a text
+ * would write the loss back, so an editor should refuse to.
+ */
+export function hasReplacementCharacter(source: string): boolean {
+  return source.includes('\ufffd');
 }
 
 /**
@@ -163,6 +178,7 @@ function isQuestion(element: NoteElement): boolean {
 function readQuestion(fieldset: NoteElement): SourceQuestion {
   const inputs: NoteElement[] = [];
   const textareas: NoteElement[] = [];
+  const labels: Labels = { texts: new Map(), textsByInputId: new Map() };
   let legend = '';
   walkNodes(fieldset, (node) => {
     if (!isElement(node) || !isHtmlElement(node)) return;
@@ -170,6 +186,7 @@ function readQuestion(fieldset: NoteElement): SourceQuestion {
     if (node.tagName === 'input') inputs.push(node);
     if (node.tagName === 'textarea') textareas.push(node);
     if (node.tagName === 'legend' && legend === '') legend = visibleText(node);
+    if (node.tagName === 'label') addLabel(labels, node);
   });
 
   const name = attributeValue(fieldset, 'name')?.trim() ?? '';
@@ -178,7 +195,7 @@ function readQuestion(fieldset: NoteElement): SourceQuestion {
     textareas.length > 0 ? 'text' : inputTypes.has('checkbox') ? 'multiple' : 'single';
   const options = inputs.map((input) => ({
     value: attributeValue(input, 'value') ?? '',
-    label: labelOf(input, fieldset),
+    label: labelOf(input, fieldset, labels),
     input,
   }));
 
@@ -199,7 +216,7 @@ function readQuestion(fieldset: NoteElement): SourceQuestion {
     }
   }
 
-  const checked = options.filter(({ input }) => attributeValue(input, 'checked') !== null);
+  const checked = options.filter(({ input }) => isChecked(input));
   const answer =
     mode === 'text'
       ? textContent(textareas[0])
@@ -230,26 +247,29 @@ function optionProblems(name: string, options: SourceOption[]): QuestionProblem[
 
 /** The type of an input as a browser reads it; `text` when it is missing. */
 export function inputType(input: NoteElement): string {
-  return attributeValue(input, 'type')?.toLowerCase() ?? 'text';
+  return asciiLowerCase(attributeValue(input, 'type') ?? 'text');
 }
 
 function isChoiceType(type: string): boolean {
   return type === 'radio' || type === 'checkbox';
 }
 
-function labelOf(input: NoteElement, fieldset: NoteElement): string {
+function addLabel(labels: Labels, label: NoteElement): void {
+  const text = visibleText(label);
+  labels.texts.set(label, text);
+  const inputId = attributeValue(label, 'for');
+  if (inputId !== null) labels.textsByInputId.set(inputId, text);
+}
+
+function labelOf(input: NoteElement, fieldset: NoteElement, labels: Labels): string {
   for (let node = input.parentNode; node !== null && node !== fieldset; ) {
     if (!isElement(node)) break;
-    if (node.tagName === 'label') return visibleText(node);
+    const text = labels.texts.get(node);
+    if (text !== undefined) return text;
     node = node.parentNode;
   }
   const id = attributeValue(input, 'id');
-  let label = '';
-  walkNodes(fieldset, (node) => {
-    if (id === null || !isElement(node) || node.tagName !== 'label') return;
-    if (attributeValue(node, 'for') === id) label = visibleText(node);
-  });
-  return label;
+  return (id !== null && labels.textsByInputId.get(id)) || '';
 }
 
 function visibleText(element: NoteElement): string {
@@ -258,14 +278,36 @@ function visibleText(element: NoteElement): string {
 
 function answerProblem(question: SourceQuestion, answer: NoteAnswer): string | null {
   if (question.mode === 'text') {
-    return typeof answer === 'string' ? null : 'expects text, not options';
+    if (typeof answer !== 'string') return 'expects text, not options';
+    if (answer.includes('\0')) {
+      return 'the text holds a NUL character, which a note cannot keep: remove it first';
+    }
+    // Half a surrogate pair is written to a file as U+FFFD too.
+    return /[\ufffd\p{Surrogate}]/u.test(answer)
+      ? 'the text holds the character "\ufffd", which stands for lost text: remove it first'
+      : null;
   }
   if (typeof answer === 'string') return 'expects options, not text';
   const known = new Set(question.options.map(({ value }) => value));
   const unknown = answer.filter((value) => !known.has(value));
   if (unknown.length > 0) return `unknown option ${unknown.map(quote).join(', ')}`;
   if (question.mode === 'single' && new Set(answer).size > 1) return 'takes one option only';
+  const malformed = question.options.find(
+    ({ value, input }) => answer.includes(value) !== isChecked(input) && hasStrayEquals(input),
+  );
+  if (malformed) {
+    return `option ${quote(malformed.value)} has a stray "=" in its <input>: remove it first`;
+  }
   return null;
+}
+
+function isChecked(input: NoteElement): boolean {
+  return attributeValue(input, 'checked') !== null;
+}
+
+/** In `<input =x>`, whatever a changed `checked` leaves before the `=x` takes it as its value. */
+function hasStrayEquals(input: NoteElement): boolean {
+  return input.attrs.some(({ name }) => name.startsWith('='));
 }
 
 function valuesInOrder(question: SourceQuestion, answer: string[]): string[] {
@@ -275,10 +317,9 @@ function valuesInOrder(question: SourceQuestion, answer: string[]): string[] {
 function choiceEdits(source: string, question: SourceQuestion, answer: string[]): SourceEdit[] {
   const edits: SourceEdit[] = [];
   for (const { value, input } of question.options) {
-    const isChecked = attributeValue(input, 'checked') !== null;
     const shouldBeChecked = answer.includes(value);
-    if (shouldBeChecked && !isChecked) edits.push(addChecked(input));
-    if (!shouldBeChecked && isChecked) edits.push(removeChecked(source, input));
+    if (shouldBeChecked && !isChecked(input)) edits.push(addChecked(input));
+    if (!shouldBeChecked && isChecked(input)) edits.push(removeChecked(source, input));
   }
   return edits;
 }
@@ -292,20 +333,34 @@ function addChecked(input: NoteElement): SourceEdit {
   return { start: position, end: position, text: ' checked' };
 }
 
+/** parse5 gives the position of the first `checked` only, so a repeated one takes another turn. */
 function removeChecked(source: string, input: NoteElement): SourceEdit {
-  const location = input.sourceCodeLocation!.attrs!.checked;
+  const start = input.sourceCodeLocation!.startOffset;
+  const end = tagEnd(input);
+  let tag = source.slice(start, end);
+  for (let next = withoutChecked(tag); next !== null; next = withoutChecked(tag)) tag = next;
+  return { start, end, text: tag };
+}
+
+/** The tag of an input without its first `checked`, or null when it has none. */
+function withoutChecked(tag: string): string | null {
+  let location: { startOffset: number; endOffset: number } | undefined;
+  walkNodes(parseNoteSource(tag), (node) => {
+    if (isElement(node)) location ??= node.sourceCodeLocation?.attrs?.checked;
+  });
+  if (!location) return null;
   let { startOffset: start, endOffset: end } = location;
   // parse5 ends the position at the name when another attribute touches the
   // closing quote, as in `checked="x"disabled`.
-  if (!source.slice(start, end).includes('=')) {
-    const value = /^\s*=\s*(?:"[^"]*"|'[^']*')/.exec(source.slice(end, tagEnd(input)));
+  if (!tag.slice(start, end).includes('=')) {
+    const value = /^[ \t\r\n\f]*=[ \t\r\n\f]*(?:"[^"]*"|'[^']*')/.exec(tag.slice(end));
     end += value?.[0].length ?? 0;
   }
   // The space before goes too, unless it is what separates the neighbours.
-  if (/[\s>]/.test(source[end])) {
-    while (/\s/.test(source[start - 1])) start -= 1;
+  if (/[ \t\r\n\f>]/.test(tag[end])) {
+    while (/[ \t\r\n\f]/.test(tag[start - 1])) start -= 1;
   }
-  return { start, end, text: '' };
+  return tag.slice(0, start) + tag.slice(end);
 }
 
 function tagEnd(element: NoteElement): number {

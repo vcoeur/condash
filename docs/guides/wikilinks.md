@@ -73,7 +73,7 @@ So a typo shows up on click, not on render. If you want a link you can trust at 
 - **README bodies** — anywhere in the free-text sections (Goal, Scope, Timeline, …) and inside step text.
 - **Note bodies** — every `.md` file under `<item>/notes/`.
 - **Knowledge-tree files** — any `.md` under `knowledge/`.
-- **Visual notes** — the prose between blocks in an `.mdx` file renders through the same pipeline, and clicks route the same way. See [Visual notes](plan-documents.md).
+- **Visual notes** — the prose between blocks in an `.mdx` file renders through the same pipeline, and clicks route the same way. See [Visual notes](plan-documents.md). An HTML visual note (`.note.html`) has no wikilinks: it uses ordinary links.
 - **Deliverable lines** — with the extra `|label` form noted above.
 
 Wikilinks do **not** work inside YAML/TOML config, inside filenames, or inside the `**Key**: value` header block of a README. They're a body-only feature.

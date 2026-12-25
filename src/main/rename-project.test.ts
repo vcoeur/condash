@@ -260,6 +260,19 @@ describe('renameProjectCore (driver)', () => {
     expect(note).toBe(`Self-reference [[${NEW}]].\n`);
   });
 
+  it('rewrites references in an HTML note, and leaves other HTML files alone', async () => {
+    await seedTree();
+    const topics = join(root, 'knowledge', 'topics');
+    const link = `<a href="../../projects/2026-10/${OLD}/README.md">plan</a>\n`;
+    await fs.writeFile(join(topics, '01-x.note.html'), link, 'utf8');
+    await fs.writeFile(join(topics, 'page.html'), link, 'utf8');
+
+    await renameProjectCore(root, OLD, 'renamed-one');
+
+    expect(await fs.readFile(join(topics, '01-x.note.html'), 'utf8')).toBe(link.replace(OLD, NEW));
+    expect(await fs.readFile(join(topics, 'page.html'), 'utf8')).toBe(link);
+  });
+
   it('changes nothing under --dry-run', async () => {
     await seedTree();
     const knowledgeBefore = await fs.readFile(join(root, 'knowledge', 'topics', 'ref.md'), 'utf8');

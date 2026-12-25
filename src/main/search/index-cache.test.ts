@@ -90,6 +90,30 @@ describe('search index-cache', () => {
     expect(hitPaths(dir, 'epsilonword', ALL)).toEqual([toPosix(added)]);
   });
 
+  it('finds the visible text of HTML notes, from the walk and from events', async () => {
+    const htmlNote = join(
+      dir,
+      'projects',
+      '2026-06',
+      '2026-06-03-foo',
+      'notes',
+      '03-look.note.html',
+    );
+    const page = '<title>Look</title><style>.iotarule {}</style><p class="kappaclass">';
+    await writeFile(htmlNote, `${page}iotaword</p>`);
+    await writeFile(join(dir, 'knowledge', 'plain.html'), '<p>iotaword</p>');
+    await rebuildSearchIndex(dir);
+    expect(hitPaths(dir, 'iotaword', ALL)).toEqual([toPosix(htmlNote)]);
+    expect(hitPaths(dir, 'iotarule', ALL)).toEqual([]);
+    expect(hitPaths(dir, 'kappaclass', ALL)).toEqual([]);
+
+    await writeFile(htmlNote, `${page}lambdaword</p>`);
+    await applyIndexFsEvent(dir, 'change', htmlNote);
+    expect(hitPaths(dir, 'iotaword', ALL)).toEqual([]);
+    const [found] = searchIndex(dir, parseQuery('lambdaword'), ALL) ?? [];
+    expect(found.hit.title).toBe('Look');
+  });
+
   it('incrementally reflects a change', async () => {
     await writeFile(readme, '# Foo\n\nzetaword body\n');
     await applyIndexFsEvent(dir, 'change', readme);

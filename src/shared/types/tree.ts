@@ -57,6 +57,7 @@ export interface KnowledgeNode {
 export type ResourceCategory =
   | 'markdown'
   | 'mdx'
+  | 'html-note'
   | 'pdf'
   | 'html'
   | 'text'

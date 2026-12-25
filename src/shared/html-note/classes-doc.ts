@@ -1,6 +1,8 @@
 import {
   NOTE_CLASSES,
   NOTE_CODE_LANGUAGE_PREFIX,
+  NOTE_CSS_AT_RULES,
+  NOTE_CSS_FUNCTIONS,
   NOTE_HTML_ELEMENTS,
   NOTE_META_NAME,
   NOTE_SVG_ELEMENTS,
@@ -24,6 +26,8 @@ Generated from the condash note vocabulary (\`condash notes classes\`) — do no
 <meta name="${NOTE_META_NAME}" content="design">
 <title>Title of the note</title>
 \`\`\`
+
+The \`charset\` line comes first, as here: only \`<head>\` may be added before it.
 
 ## Shared classes
 
@@ -59,13 +63,24 @@ Radio buttons repeat the name of the question.
 
 - No scripts, event handlers, frames or forms.
 - Images are files next to the note, or embedded bitmaps. Nothing is loaded from the web; ordinary links to it are fine.
-- A \`<style>\` may add rules for this note, with \`var(--wf-…)\` colours. It goes outside any SVG, loads no file and has no \`@import\`.
+- A \`<style>\` may add rules for this note, with \`var(--wf-…)\` colours. It goes outside any SVG and loads no file.
+- An SVG \`<use>\` points at an \`#id\` of the note that is not and does not hold another \`<use>\`.
 
 ## Allowed elements
 
 HTML: ${elementList(NOTE_HTML_ELEMENTS)}.
 
 SVG: ${elementList(NOTE_SVG_ELEMENTS)}.
+
+## Allowed CSS
+
+In a \`<style>\`, a \`style\` attribute and SVG attributes such as \`fill\`. Every property is
+allowed; any function or at-rule outside these lists is an error.
+
+Functions: ${codeList(NOTE_CSS_FUNCTIONS.map((name) => `${name}()`))}.
+\`url()\` takes \`#id\` or an embedded bitmap. \`attr()\` takes one attribute name, without a type or a fallback.
+
+At-rules: ${codeList(NOTE_CSS_AT_RULES.map((name) => `@${name}`))}.
 `;
 }
 
@@ -86,5 +101,9 @@ function appliesTo({ elements, variantOf }: NoteClass): string {
 }
 
 function elementList(elements: readonly string[]): string {
-  return elements.map((element) => `\`<${element}>\``).join(', ');
+  return codeList(elements.map((element) => `<${element}>`));
+}
+
+function codeList(items: readonly string[]): string {
+  return items.map((item) => `\`${item}\``).join(', ');
 }

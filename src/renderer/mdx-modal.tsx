@@ -55,6 +55,7 @@ export function MdxModal(props: {
   onOpenMarkdown: (path: string) => void;
   onOpenPdf: (path: string) => void;
   onOpenMdx: (path: string) => void;
+  onOpenHtmlNote: (path: string) => void;
 }) {
   const [mode, setMode] = createSignal<MdxMode>('rendered');
   const [issuesOpen, setIssuesOpen] = createSignal(false);
@@ -287,6 +288,7 @@ export function MdxModal(props: {
         onMarkdown: (path) => props.onOpenMarkdown(path),
         onPdf: (path) => props.onOpenPdf(path),
         onMdx: (path) => props.onOpenMdx(path),
+        onHtmlNote: (path) => props.onOpenHtmlNote(path),
         onOtherFile: (path) => props.onOpenInEditor(path),
       },
     );

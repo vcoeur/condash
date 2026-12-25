@@ -1,0 +1,475 @@
+import { test, expect, type Locator } from '@playwright/test';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+
+/**
+ * End-to-end for the HTML visual note viewer: the look in both themes, answers,
+ * links, the full-screen diagram and the PDF. What a hostile note can do is in
+ * `html-note-isolation.spec.ts`.
+ */
+
+const SHOTS = resolve(__dirname, 'screenshots-out', 'html-note-viewer');
+const SAMPLE = resolve(__dirname, 'fixtures', 'html-notes', 'sample.note.html');
+
+const FULL_NOTE = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="review">
+<title>Everything a note can hold</title>
+<style>.own { letter-spacing: 3px }</style>
+
+<h1 id="top">Everything a note can hold</h1>
+<p class="lead">With its <a href="#questions">questions</a>, <a target="_blank" href="other%20page.note.html">another
+  note</a>, <a href="read-me.md">a Markdown file</a> and <a href="https://example.com/">a web page</a>.</p>
+<p class="own">Own rule.</p>
+
+<pre><code class="language-ts">// Sizes in pixels
+export function area(width: number, name = 'box'): number {
+  return width * 2;
+}</code></pre>
+
+<h2>Flow</h2>
+<figure>
+  <pre class="mermaid" data-processed="true" data-mermaid-source="graph LR; Forged-->Source">graph LR; Draft-->Review; Review-->Done</pre>
+  <figcaption>Drawn by Mermaid</figcaption>
+</figure>
+<figure>
+  <svg class="light" viewBox="0 0 400 60" width="400"><rect width="120" height="40" x="10" y="10" fill="#cde"/><text x="20" y="35" fill="#123">Imported</text></svg>
+</figure>
+<p class="callout ok"><strong>Good:</strong> it holds.</p>
+
+<h2 id="questions">Questions</h2>
+<fieldset class="question" name="parts">
+  <legend>Which parts?</legend>
+  <label><input type="checkbox" value="viewer" checked> Viewer</label>
+  <label><input type="checkbox" value="export"> Export</label>
+</fieldset>
+<fieldset class="question" name="why">
+  <legend>Why?</legend>
+  <textarea></textarea>
+</fieldset>
+</html>
+`;
+
+async function openResource(booted: BootedApp, name: string): Promise<Locator> {
+  await booted.window
+    .locator('.resources-card', { hasText: name })
+    .locator('.resources-card-body')
+    .click();
+  const modal = booted.window.locator('.html-note-modal');
+  await expect(modal.locator('.html-note')).toBeVisible();
+  return modal;
+}
+
+async function bootWithNotes(notes: Record<string, string | Buffer>): Promise<BootedApp> {
+  const booted = await bootApp({
+    prepare: async (conceptionDir) => {
+      const resources = join(conceptionDir, 'resources');
+      await mkdir(resources, { recursive: true });
+      for (const [name, content] of Object.entries(notes)) {
+        await writeFile(join(resources, name), content);
+      }
+    },
+  });
+  await booted.window.setViewportSize({ width: 1280, height: 1290 });
+  await booted.window.emulateMedia({ colorScheme: 'light' });
+  await sendMenu(booted.app, 'show-resources');
+  await mkdir(SHOTS, { recursive: true });
+  return booted;
+}
+
+test('the sample reads well in both themes and saves an answer in one line', async () => {
+  const source = await readFile(SAMPLE, 'utf8');
+  const booted = await bootWithNotes({ 'sample.note.html': source });
+  const { window, conceptionDir } = booted;
+  try {
+    const modal = await openResource(booted, 'sample.note.html');
+    await expect(modal.locator('.html-note-kind')).toHaveText('design');
+    await expect(modal.locator('.modal-title')).toHaveText('Where a visual note renders');
+    await expect(modal.locator('.html-note-issues')).toHaveCount(0);
+
+    const option = modal.locator('input[value="app"]');
+    const save = modal.getByRole('button', { name: 'Save answers' });
+    await modal.screenshot({ path: join(SHOTS, 'sample-light.png') });
+    await expect(save).toBeDisabled();
+    await option.check();
+    await expect(save).toBeEnabled();
+
+    // The unsaved answer survives a change of theme and of view.
+    const paper = () =>
+      modal.locator('.html-note').evaluate((element) => getComputedStyle(element).backgroundColor);
+    const lightPaper = await paper();
+    await window.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(paper).not.toBe(lightPaper);
+    await modal.getByRole('tab', { name: 'Source' }).click();
+    await expect(modal.locator('.html-note-source .hljs')).toContainText('condash-note');
+    await expect(modal.locator('.html-note')).toBeHidden();
+    await modal.getByRole('tab', { name: 'Rendered' }).click();
+    await expect(option).toBeChecked();
+    await modal.screenshot({ path: join(SHOTS, 'sample-dark.png') });
+
+    // Leaving asks first, and Escape goes back to the note.
+    await window.keyboard.press('Escape');
+    await expect(modal.locator('.modal-confirm')).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+    await expect(option).toBeChecked();
+
+    await window.keyboard.press('Control+s');
+    await expect(modal.locator('.modal-saved')).toBeVisible();
+    await expect(save).toBeDisabled();
+    const saved = () => readFile(join(conceptionDir, 'resources', 'sample.note.html'), 'utf8');
+    const before = source.split('\n');
+    const after = (await saved()).split('\n');
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((line, index) => line !== before[index])).toEqual([
+      '  <label><input checked type="radio" name="where" value="app"> Inside the app page (recommended)</label>',
+    ]);
+
+    // A second save starts from what the first one wrote.
+    await modal.locator('input[value="view"]').check();
+    await window.keyboard.press('Escape');
+    await modal.locator('.modal-confirm').getByRole('button', { name: 'Save' }).click();
+    await expect(modal).toHaveCount(0);
+    expect((await saved()).match(/<input checked[^>]*>/g)).toEqual([
+      '<input checked type="radio" name="where" value="view">',
+    ]);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('code, Mermaid, links, full screen and PDF work inside a note', async () => {
+  const booted = await bootWithNotes({
+    'full.note.html': FULL_NOTE,
+    'other page.note.html':
+      '<!doctype html><meta charset="utf-8"><title>Other page</title><h1>The other page</h1>',
+    'read-me.md': '# Read me\n\nBack to [the note](full.note.html).\n',
+  });
+  const { app, window, conceptionDir } = booted;
+  try {
+    const modal = await openResource(booted, 'full.note.html');
+    await expect(modal.locator('.own')).toHaveCSS('letter-spacing', '3px');
+    await expect(modal.locator('code .hljs-keyword').first()).toHaveText('export');
+
+    const mermaid = modal.locator('pre.mermaid svg');
+    await expect(mermaid).toContainText('Review');
+    await expect(mermaid).not.toContainText('Forged');
+    await modal.screenshot({ path: join(SHOTS, 'full-light.png') });
+    const lightDrawing = await mermaid.getAttribute('id');
+    await window.emulateMedia({ colorScheme: 'dark' });
+    await expect(mermaid).not.toHaveAttribute('id', lightDrawing!);
+    await modal.screenshot({ path: join(SHOTS, 'full-dark.png') });
+
+    // Full screen from the keyboard: zoom at the pointer, drag, fit.
+    const drawing = modal.locator('svg.light');
+    await expect(drawing).toHaveAttribute('tabindex', '0');
+    await drawing.focus();
+    await window.keyboard.press('Enter');
+    const lightbox = window.locator('.html-note-lightbox');
+    await expect(lightbox.locator('svg.light')).toBeVisible();
+    await expect
+      .poll(() => lightbox.boundingBox())
+      .toEqual({ x: 0, y: 0, width: 1280, height: 1290 });
+    const canvas = lightbox.locator('.html-note-canvas');
+    const boxOf = async () => (await canvas.boundingBox())!;
+    const fitted = await boxOf();
+    const pointer = { x: fitted.x + 100, y: fitted.y + 50 };
+    await window.mouse.move(pointer.x, pointer.y);
+    await window.mouse.wheel(0, 300);
+    await expect.poll(async () => (await boxOf()).width).toBeLessThan(fitted.width);
+    const zoomed = await boxOf();
+    const ratio = zoomed.width / fitted.width;
+    expect(zoomed.x).toBeCloseTo(pointer.x - 100 * ratio, 0);
+    expect(zoomed.y).toBeCloseTo(pointer.y - 50 * ratio, 0);
+    await window.mouse.down();
+    await window.mouse.move(pointer.x + 60, pointer.y + 30);
+    await window.mouse.up();
+    const dragged = await boxOf();
+    expect(dragged.x - zoomed.x).toBeCloseTo(60, 0);
+    expect(dragged.y - zoomed.y).toBeCloseTo(30, 0);
+    await lightbox.getByRole('button', { name: 'Fit' }).click();
+    await expect.poll(async () => (await boxOf()).width).toBeCloseTo(fitted.width, 0);
+    await window.screenshot({ path: join(SHOTS, 'fullscreen-dark.png') });
+
+    // Its Escape leaves the note open, with the focus back on the drawing.
+    await window.keyboard.press('Escape');
+    await expect(lightbox).toHaveCount(0);
+    await expect(modal).toBeVisible();
+    await expect(drawing).toBeFocused();
+    await mermaid.click();
+    await expect(lightbox.locator('.modal-title')).toHaveText('Drawn by Mermaid');
+    await expect(lightbox.locator('pre.mermaid svg')).toContainText('Review');
+    await window.keyboard.press('Escape');
+
+    // Keys typed in an answer are not shortcuts of the app.
+    await modal.locator('textarea').fill('Because');
+    await modal.locator('textarea').press('?');
+    await expect(modal.locator('textarea')).toHaveValue('Because?');
+    await expect(window.locator('[aria-modal="true"]')).toHaveCount(1);
+    await modal.locator('input[value="export"]').check();
+
+    const target = join(conceptionDir, 'exported.pdf');
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, target);
+    await modal.getByRole('button', { name: 'Export as PDF' }).click();
+    await expect(modal.locator('.modal-saved[title="PDF exported"]')).toBeVisible({
+      timeout: 20000,
+    });
+    const pdf = await readFile(target);
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdf.length).toBeGreaterThan(5000);
+    await writeFile(join(SHOTS, 'full.pdf'), pdf);
+
+    // One save writes every answer.
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    const saved = () => readFile(join(conceptionDir, 'resources', 'full.note.html'), 'utf8');
+    await expect.poll(saved).toContain('<textarea>Because?</textarea>');
+    expect(await saved()).toContain('<input checked type="checkbox" value="export">');
+
+    // Links: a place in the note, a web page, Markdown, back, then another note.
+    const frame = modal.locator('.html-note-frame');
+    await window.setViewportSize({ width: 1280, height: 500 });
+    await frame.evaluate((element) => element.scrollTo(0, 0));
+    await modal.getByRole('link', { name: 'questions' }).click();
+    await expect.poll(() => frame.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = async (url: string) => {
+        (globalThis as { openedUrl?: string }).openedUrl = url;
+      };
+    });
+    await modal.getByRole('link', { name: 'a web page' }).click();
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as { openedUrl?: string }).openedUrl))
+      .toBe('https://example.com/');
+    await modal.getByRole('link', { name: 'a Markdown file' }).click();
+    await expect(modal).toHaveCount(0);
+    await window.locator('.note-modal').getByRole('link', { name: 'the note' }).click();
+    await modal.getByRole('link', { name: 'another note' }).click();
+    await expect(modal.locator('.modal-title')).toHaveText('Other page');
+    await expect(modal.locator('h1')).toHaveText('The other page');
+    await window.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+    await expect(window.locator('.note-modal')).toBeVisible();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('answers are not saved into a note that is not valid UTF-8', async () => {
+  const question =
+    '<meta charset="utf-8"><title>Odd bytes</title><blink>old</blink><fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset><p>caf';
+  const content = Buffer.concat([Buffer.from(question), Buffer.from([0xe9]), Buffer.from('</p>')]);
+  const booted = await bootWithNotes({ 'odd.note.html': content });
+  try {
+    const modal = await openResource(booted, 'odd.note.html');
+    await modal.locator('textarea').fill('answer');
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await expect(modal.locator('.modal-error')).toContainText('not valid UTF-8');
+    await modal.locator('.html-note-issues summary').click();
+    await expect(modal.locator('.html-note-issues li[data-severity="error"]')).toHaveCount(1);
+    await modal.getByRole('button', { name: 'Close' }).click();
+    await expect(modal.locator('.modal-confirm')).toContainText('1 answer is not saved');
+    await modal.screenshot({ path: join(SHOTS, 'issues-light.png') });
+    const saved = await readFile(join(booted.conceptionDir, 'resources', 'odd.note.html'));
+    expect(saved.equals(content)).toBe(true);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('links stay inside the conception and open the right viewer on top', async () => {
+  const outsideDir = await mkdtemp(join(tmpdir(), 'condash-test-outside-'));
+  await writeFile(join(outsideDir, 'secret.txt'), 'secret');
+  const climbing = join('..', '..', basename(outsideDir), 'secret.txt');
+  const booted = await bootWithNotes({
+    'picture.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+    'data.txt': 'data',
+    'links.note.html': `<!doctype html><meta charset="utf-8"><title>Links</title>
+      <a href="${climbing}">climbing</a> <a href="escape.txt">symbolic link</a>
+      <a href="gone.md">gone</a> <a href="data.txt">data file</a>
+      <a href="picture.svg">picture</a> <a href="links.note.html#end">my own end</a>
+      <a href="read-me.md">Markdown</a>
+      <fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset>
+      <div style="height: 3000px"></div><p id="end">End</p>`,
+    'read-me.md': '# Read me\n',
+    'start.mdx': '---\ntitle: Start\n---\n\nTo [the note](links.note.html).\n',
+  });
+  const { app, window, conceptionDir } = booted;
+  try {
+    await symlink(join(outsideDir, 'secret.txt'), join(conceptionDir, 'resources', 'escape.txt'));
+    const openedPaths = () =>
+      app.evaluate(() => (globalThis as { openedPaths?: string[] }).openedPaths);
+    await window
+      .locator('.resources-card', { hasText: 'start.mdx' })
+      .locator('.resources-card-body')
+      .click();
+    await window.locator('.mdx-modal').getByRole('link', { name: 'the note' }).click();
+    await app.evaluate(({ shell }) => {
+      const opened: string[] = [];
+      (globalThis as { openedPaths?: string[] }).openedPaths = opened;
+      shell.openPath = async (path: string) => {
+        opened.push(path);
+        return '';
+      };
+    });
+    const modal = window.locator('.html-note-modal');
+    const error = modal.locator('.modal-error');
+    const follow = (name: string) => modal.getByRole('link', { name, exact: true }).click();
+    await follow('climbing');
+    await expect(error).toContainText('outside the conception');
+    await follow('gone');
+    await expect(error).toContainText('does not exist');
+    await follow('symbolic link');
+    await expect(error).toContainText('outside the conception');
+    expect(await openedPaths()).toEqual([]);
+    await follow('data file');
+    await expect.poll(openedPaths).toEqual([join(conceptionDir, 'resources', 'data.txt')]);
+    await follow('picture');
+    const image = window.locator('.image-modal');
+    await expect(image).toBeVisible();
+    await image.getByRole('button', { name: 'Close' }).click();
+    await expect(image).toHaveCount(0);
+
+    // A link to the note itself scrolls, and leaves its answers alone.
+    await modal.locator('textarea').fill('typed');
+    await follow('my own end');
+    await expect(modal.locator('#end')).toBeInViewport();
+    await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+
+    // The Markdown file opens over the MDX window that the chain began with.
+    await follow('Markdown');
+    await modal.locator('.modal-confirm').getByRole('button', { name: 'Discard' }).click();
+    await expect(modal).toHaveCount(0);
+    const topmost = window.locator('[aria-modal="true"]').last();
+    await expect(window.locator('.mdx-modal')).toBeAttached();
+    await expect(topmost).toContainText('Read me');
+    await expect(
+      window.locator('.note-modal').getByRole('button', { name: /close/i }),
+    ).toBeVisible();
+    await window.locator('.note-modal h1').click({ trial: true });
+  } finally {
+    await booted.cleanup();
+    await rm(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('a note that changed on disk is reloaded with the unsaved answers', async () => {
+  const note = (questions: string) =>
+    `<!doctype html>\n<meta charset="utf-8">\n<title>Changing</title>\n${questions}`;
+  const why =
+    '<fieldset class="question" name="why"><legend>Why?</legend><textarea></textarea></fieldset>';
+  const old =
+    '<fieldset class="question" name="old"><legend>Old?</legend><textarea></textarea></fieldset>';
+  const parts =
+    '<fieldset class="question" name="parts"><legend>Parts?</legend><label><input type="checkbox" value="app"> App</label></fieldset>';
+  const booted = await bootWithNotes({ 'changing.note.html': note(why + old + parts) });
+  const file = join(booted.conceptionDir, 'resources', 'changing.note.html');
+  try {
+    const modal = await openResource(booted, 'changing.note.html');
+    await modal.locator('fieldset[name="why"] textarea').fill('Because');
+    await modal.locator('fieldset[name="old"] textarea').fill('Typed before');
+    await modal.locator('input[value="app"]').check();
+    const changed = note(`<p>New text</p>${parts}${why}`);
+    await writeFile(file, changed);
+
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
+    await expect(modal.locator('.html-note')).toContainText('New text');
+    await expect(modal.locator('fieldset[name="why"] textarea')).toHaveValue('Because');
+    await expect(modal.locator('input[value="app"]')).toBeChecked();
+    await expect(modal.locator('.html-note-lost')).toContainText('old: Typed before');
+    await modal.screenshot({ path: join(SHOTS, 'reloaded-light.png') });
+    expect(await readFile(file, 'utf8')).toBe(changed);
+
+    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await expect
+      .poll(() => readFile(file, 'utf8'))
+      .toBe(
+        changed
+          .replace('<textarea></textarea>', '<textarea>Because</textarea>')
+          .replace('<input type', '<input checked type'),
+      );
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a theme change in full screen, and wide content in a narrow window', async () => {
+  const cells = Array.from({ length: 12 }, (_, i) => `<td><code>a_long_name_${i}</code></td>`);
+  const booted = await bootWithNotes({
+    'wide.note.html': `<!doctype html><meta charset="utf-8"><title>Wide</title>
+      <figure><pre class="mermaid">sequenceDiagram
+        A->>B: hello
+        Note over A: a remark</pre></figure>
+      <table><tr>${cells.join('')}</tr></table>
+      <pre><code>${'long '.repeat(200)}</code></pre>`,
+  });
+  const { window } = booted;
+  try {
+    await window.setViewportSize({ width: 700, height: 900 });
+    const modal = await openResource(booted, 'wide.note.html');
+    const drawing = modal.locator('pre.mermaid svg');
+    await expect(drawing).toHaveAttribute('tabindex', '0');
+    const frame = modal.locator('.html-note-frame');
+    expect(await frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    const box = modal.locator('.table-box');
+    expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(100);
+    // Mermaid gives this class to a shape; the note itself has another one.
+    await expect(modal.locator('rect.note')).toHaveCSS('padding-top', '0px');
+    await modal.screenshot({ path: join(SHOTS, 'wide-light.png') });
+
+    await drawing.click();
+    const copy = window.locator('.html-note-lightbox pre.mermaid svg');
+    const colour = () =>
+      copy
+        .locator('.messageText')
+        .first()
+        .evaluate((e) => getComputedStyle(e).fill);
+    const lightColour = await colour();
+    await window.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(colour).not.toBe(lightColour);
+    await window.screenshot({ path: join(SHOTS, 'fullscreen-redrawn-dark.png') });
+    await window.keyboard.press('Escape');
+    await expect(drawing).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Save in the leave question says why it waits during a PDF export', async () => {
+  const booted = await bootWithNotes({
+    'busy.note.html': `<!doctype html><meta charset="utf-8"><title>Busy</title>
+      <fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset>`,
+  });
+  const { app, window } = booted;
+  try {
+    const modal = await openResource(booted, 'busy.note.html');
+    await modal.locator('textarea').fill('answer');
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = () =>
+        new Promise((done) => {
+          (globalThis as { closeDialog?: () => void }).closeDialog = () =>
+            done({ canceled: true, filePath: '' });
+        });
+    });
+    await modal.getByRole('button', { name: 'Export as PDF' }).click();
+    await expect.poll(() => app.evaluate(() => 'closeDialog' in globalThis)).toBe(true);
+    await modal.getByRole('button', { name: 'Close' }).click();
+    const save = modal.locator('.modal-confirm').getByRole('button', { name: 'Save' });
+    await save.click();
+    await expect(modal.locator('.modal-error')).toContainText('still running');
+    await app.evaluate(() => (globalThis as { closeDialog?: () => void }).closeDialog!());
+    await expect(modal.getByRole('button', { name: 'Save answers' })).toBeEnabled();
+    await save.click();
+    await expect(modal).toHaveCount(0);
+    expect(
+      await readFile(join(booted.conceptionDir, 'resources', 'busy.note.html'), 'utf8'),
+    ).toContain('<textarea>answer</textarea>');
+  } finally {
+    await booted.cleanup();
+  }
+});
