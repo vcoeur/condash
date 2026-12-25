@@ -446,6 +446,70 @@ test('a Run link opens its interactive part over the note, and closing returns t
   }
 });
 
+test('keys stay out of the note under a preview, and Escape in a part closes only the preview', async () => {
+  const part = (script: string) =>
+    `<!doctype html><meta charset="utf-8"><style>body { height: 90vh }</style><input id="field"><script>${script}</script>`;
+  const booted = await bootWithNotes({
+    'plain.html': part(''),
+    'blocking.html': part("addEventListener('keydown', (event) => event.preventDefault(), true);"),
+    // Later than the click, which Playwright expects the page to answer.
+    'hanging.html': part(
+      "addEventListener('click', () => setTimeout(() => { while (true); }, 100));",
+    ),
+    'keys.note.html': `<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="condash-note" content="note"><title>Keys</title><h1>Keys</h1>
+      <fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset>
+      <p><a class="run" href="plain.html">plain</a> <a class="run" href="blocking.html">blocking</a>
+      <a class="run" href="hanging.html">hanging</a></p></html>`,
+  });
+  const { app, window } = booted;
+  try {
+    const modal = await openResource(booted, 'keys.note.html');
+    const preview = window.locator('.html-modal');
+    const answer = modal.locator('textarea');
+    const focusedText = () =>
+      window.evaluate(() => {
+        let focused = document.activeElement;
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        return focused?.textContent;
+      });
+    await answer.fill('typed');
+    for (const name of ['plain', 'blocking', 'hanging']) {
+      await answer.focus();
+      await modal.getByRole('link', { name }).click();
+      await expect(preview.locator('.html-webview')).toBeVisible();
+      await expect(preview.getByRole('button', { name: 'Close' })).toBeFocused();
+      await window.keyboard.type('stray');
+      await expect(answer).toHaveValue('typed');
+
+      await expect
+        .poll(() =>
+          app.evaluate(({ webContents }) => {
+            const page = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+            return !!page && !page.isLoading();
+          }),
+        )
+        .toBe(true);
+      await preview.locator('.html-webview').click();
+      await expect
+        .poll(() => window.evaluate(() => document.activeElement?.localName))
+        .toBe('webview');
+      if (name === 'hanging') await window.waitForTimeout(500);
+      await app.evaluate(({ webContents }) => {
+        const page = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+        page?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      });
+      await expect(preview).toHaveCount(0);
+      await expect(modal).toBeVisible();
+      await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+      await expect(answer).toHaveValue('typed');
+      await expect.poll(focusedText).toBe(name);
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a note that changed on disk is reloaded with the unsaved answers', async () => {
   const note = (questions: string) =>
     `<!doctype html>\n<meta charset="utf-8">\n<title>Changing</title>\n${questions}`;

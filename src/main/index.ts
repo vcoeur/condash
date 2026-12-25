@@ -8,8 +8,10 @@ import { pathToFileURL } from 'node:url';
 import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
+import { createFloodCounter } from './flood-counter';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
+import { safeSend } from './safe-send';
 import { rebuildSearchIndex } from './search/index-cache';
 import { scheduleBootSearchKick, type BootSearchKickHandle } from './boot-search-kick';
 import { setScheduledConception } from './task-scheduler';
@@ -48,6 +50,7 @@ import { registerDashboardIpc } from './ipc/dashboard';
 import { registerAutoSyncIpc } from './ipc/auto-sync';
 import { registerVoiceIpc } from './ipc/voice';
 import { instrumentIpcMain } from './ipc/instrument';
+import { EVENT_CHANNELS } from '../shared/ipc-channels';
 
 // Unified-binary dispatch (v2.24.0). The Linux bash wrapper at
 // build/after-pack.cjs already routes CLI invocations to plain-Node mode
@@ -489,6 +492,42 @@ function hardenWebviewPreferences(
   delete webPreferences.preload;
 }
 
+/** Far above what a busy page sends, far below what blocks the main process. */
+const MAX_WEBVIEW_EVENTS_PER_SECOND = 1000;
+
+/**
+ * End a page that floods the main process: each of these events is handled
+ * here, so enough of them freeze the whole app.
+ */
+function stopFloodingWebview(webview: Electron.WebContents): void {
+  const countEvent = createFloodCounter(MAX_WEBVIEW_EVENTS_PER_SECOND, () => {
+    const host = webview.hostWebContents;
+    webview.forcefullyCrashRenderer();
+    safeSend(host, EVENT_CHANNELS.previewStopped, undefined);
+  });
+  webview.on('console-message', countEvent);
+  webview.on('page-title-updated', countEvent);
+  webview.on('page-favicon-updated', countEvent);
+  webview.on('did-change-theme-color', countEvent);
+  webview.on('did-navigate-in-page', countEvent);
+  webview.on('will-navigate', countEvent);
+}
+
+/**
+ * Take Escape before the page, which may block keys or hang, and press it in the
+ * app, which closes its top dialog. The PDF viewer keeps its keys: it runs in
+ * contents of its own, inside the webview, that do not emit this event.
+ */
+function takeEscapeFromWebview(webview: Electron.WebContents): void {
+  webview.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
+    event.preventDefault();
+    const host = webview.hostWebContents;
+    host.focus();
+    host.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  });
+}
+
 /**
  * Keep a webview on its document and off the network.
  *
@@ -511,6 +550,8 @@ function guardWebview(webview: Electron.WebContents): void {
     requestAddress(url);
     return { action: 'deny' };
   });
+  stopFloodingWebview(webview);
+  takeEscapeFromWebview(webview);
 }
 
 // At module top-level, so it is wired before any window or webview is created.

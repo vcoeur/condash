@@ -643,6 +643,9 @@ export interface CondashApi {
    * stderr-only. Returns an unsubscribe.
    */
   onWatcherStatus(callback: (message: WatcherStatusMessage) => void): () => void;
+  /** The page in the HTML preview was ended because it sent too much. Returns
+   *  an unsubscribe. */
+  onPreviewStopped(callback: () => void): () => void;
 }
 
 /** A file-watcher status notice surfaced to the user (W3). */
