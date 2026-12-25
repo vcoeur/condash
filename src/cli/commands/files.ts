@@ -3,11 +3,11 @@
  *
  * Two kinds of conception-root files are handled here:
  *
- *   - **Region-delimited files** (`SHIPPED_FILES`) — each ships the body of one
- *     heading-delimited region; the surrounding text is user-owned and never
- *     touched. `SHIPPED_FILES` is currently empty (condash no longer ships
- *     `.gitignore`); the machinery is kept for future files. Hash-based
- *     safe-update model matching the agent-skill source files:
+ *   - **Shipped files** (`SHIPPED_FILES`) — either whole files (`wholeFile`,
+ *     which the one current entry uses) or the body of one heading-delimited
+ *     region, whose surrounding text is user-owned and never touched. Both use
+ *     the hash-based safe-update model of the agent-skill source files. For a
+ *     region (`installWholeShippedFile` documents the whole-file variant):
  *
  *       - region matches manifest → unchanged → safe to push the new shipped region.
  *       - region differs from manifest → user edited → refuse without --force.
@@ -81,12 +81,11 @@ export interface ShippedFile {
 }
 
 /**
- * Hardcoded list of top-level files condash ships partially. Currently empty:
- * condash ships only the agent-skill sources and the `AGENTS.md` marker
- * region. Adding one back is a one-line append here plus a new entry in
- * `conception-template/`. The region-merge machinery below is retained for
- * that, and to reconcile legacy manifest `files` entries (e.g. a `.gitignore`
- * shipped by condash ≤ 4.0.1) via the source-missing / `--prune` path.
+ * Files condash ships besides the agent-skill sources and the `AGENTS.md`
+ * marker region. Adding one takes an entry here plus its source in
+ * `conception-template/`. No current entry uses the region-merge lane. A
+ * manifest `files` entry absent from this list (e.g. a `.gitignore` shipped by
+ * condash ≤ 4.0.1) is reported source-missing and cleared by `--prune`.
  *
  * A file whose on-disk destination name would be filtered out of the packaged
  * asar (electron-builder drops bare dotfiles like `.gitignore`) ships under an

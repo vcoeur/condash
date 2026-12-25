@@ -1,5 +1,5 @@
 /**
- * Heading-delimited region helpers for top-level files (AGENTS.md, .gitignore).
+ * Heading-delimited region helpers for top-level files.
  *
  * A region is the body of a markdown H2 (or gitignore-style `#`) section,
  * identified by its heading text. `extractRegion` returns the body between
