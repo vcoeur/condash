@@ -5,13 +5,13 @@
  * artefacts:
  *   - **Agent skills** under `<dest>/.agents/skills/<name>/` — full files,
  *     hash-tracked per relPath.
- *   - **Top-level files** at the conception root (e.g. AGENTS.md, .gitignore)
- *     — heading-delimited regions, hash-tracked per file by region body.
+ *   - **Shipped files** (`SHIPPED_FILES` in `files.ts`) — whole files or
+ *     heading-delimited regions, hash-tracked per file by the shipped content.
  *
  * The CLI writes one manifest on each install:
  *   - `<dest>/.agents/.condash-skills.json` — source refuse-on-edit. Tracks
- *     each shipped source file under `.agents/skills/`. Used by the
- *     skills walker to flag local edits before re-installing.
+ *     each skill source and each shipped file, to flag local edits before
+ *     re-installing.
  *
  * condash no longer compiles SKILL.md into per-harness output dirs; the
  * harness launcher renders skills per agent at run time. `readManifest`
@@ -49,10 +49,11 @@ export interface ManifestSkillEntry {
 }
 
 /**
- * Top-level file manifest entry (heading-delimited region).
+ * Shipped-file manifest entry.
  *
- * Tracks the hash of the **region body** — everything between the
- * `## <region>` heading line (exclusive) and the next sibling heading
+ * For a whole-file entry, `region` is only a label and the hash covers the
+ * file. Otherwise it tracks the hash of the **region body** — everything
+ * between the `## <region>` heading line (exclusive) and the next sibling heading
  * (exclusive) or end-of-file. The surrounding file content is user-owned
  * and never touched.
  */
@@ -61,7 +62,7 @@ export interface ManifestRegionEntry {
    *  Older manifests may carry the legacy marker namespace (`"condash:general"`);
    *  the v1 → v2 migration moves it to `"General"` (the heading text). */
   region: string;
-  /** SHA256 of the region body. */
+  /** SHA256 of the region body, or of the whole file. */
   sha256: string;
   /** condash version that shipped this region. */
   shippedVersion: string;
@@ -72,7 +73,7 @@ export interface Manifest {
   skills: Record<string, ManifestSkillEntry>;
   /**
    * Optional — older manifests don't have it. Keyed by file path relative
-   * to dest (e.g. `"AGENTS.md"`, `".gitignore"`).
+   * to dest (e.g. `".claude/hooks/knowledge-retrieve-reminder.sh"`).
    *
    * Renamed from `templates` in v3. The migration in `readManifest`
    * carries v2 `templates` entries forward as `files` unchanged.

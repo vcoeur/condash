@@ -34,7 +34,7 @@ The CLI owns the multi-app derivation, the protected-set logic, and the per-repo
 
    **Base ref.** The CLI reads `base` from every item declaring `<branch>` and uses it as the start point for new branches. All declaring items must agree on the base (the call fails with the disagreeing slugs otherwise). `--base <ref>` overrides the README field for one-shot setups. When no item declares `base` and `--base` isn't passed, new branches are created off the repo's default tip.
 
-   **Fetch before setup.** The base is the **local** tip, which may trail `origin`. Before running setup, `git -C <workspace_path>/<repo> fetch origin` and fast-forward local `main` for each declaring repo — otherwise the branch starts from a stale base and you may re-implement or conflict with already-merged work, surfacing only at PR time.
+   **Fetch before setup.** Setup never fetches. With no declared base, a new branch starts from `origin/HEAD` as the clone last saw it, or from local `main` / `master` when `origin/HEAD` is unset (and from the main checkout's `HEAD` when neither exists); with a declared base, it starts from that ref as it stands in the clone. Before running setup, `git -C <workspace_path>/<repo> fetch origin` for each declaring repo. If the base is a local branch (a declared `develop`, or the `main` / `master` fallback), fast-forward that branch too; an `origin/…` base needs only the fetch. Without this, the branch starts from a stale base and you may re-implement or conflict with already-merged work, surfacing only at PR time.
 
    The CLI:
    - reads `apps` from every item declaring `<branch>` and unions the top-level repos,
