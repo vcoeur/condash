@@ -10,7 +10,12 @@ import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
-import { countWebviewCall, limitWebviewLoad, limitWebviewRequests } from './webview-load';
+import {
+  countWebviewCall,
+  limitFileRequest,
+  limitWebviewLoad,
+  watchFileRequests,
+} from './webview-load';
 import { rebuildSearchIndex } from './search/index-cache';
 import { scheduleBootSearchKick, type BootSearchKickHandle } from './boot-search-kick';
 import { setScheduledConception } from './task-scheduler';
@@ -333,9 +338,10 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
  * scripts too.
  */
 function registerNoteAssetProtocol(): void {
-  protocol.handle('condash-file', async (request) =>
-    guardAnswer(await answerNoteAssetRequest(request), request.url),
-  );
+  protocol.handle('condash-file', async (request) => {
+    const answer = await limitFileRequest(request.url, () => answerNoteAssetRequest(request));
+    return answer ? guardAnswer(answer, request.url) : Response.error();
+  });
 }
 
 async function answerNoteAssetRequest(request: Request): Promise<Response> {
@@ -572,7 +578,7 @@ app.whenReady().then(async () => {
   instrumentIpcMain();
   registerIpc();
   registerNoteAssetProtocol();
-  limitWebviewRequests(session.defaultSession);
+  watchFileRequests(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
   // notifications and full screen included. `media`, for push-to-talk
   // dictation, goes only to the app's own top-level window contents. Every
