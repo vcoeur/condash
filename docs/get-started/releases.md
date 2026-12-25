@@ -55,7 +55,7 @@ condash's history spans three implementations and four major lines. Only the Ele
 - `condash project build` — removed.
 - `condash skills install --user` — removed (condash no longer writes `~/.claude/skills/` or `~/.kimi/skills/`).
 
-What `condash skills install` does now is just two things: ship your `.agents/skills/<name>/` sources **verbatim**, and maintain condash's marker region inside `AGENTS.md`. Rendering `AGENTS.md` into per-agent views (`.claude/CLAUDE.md`, `.kimi/AGENTS.md`, …) is now the job of your harness launcher, not condash — those files are produced at launch and are never written to disk by condash. If you have leftover `.agents/agents/` or a condash-written `opencode.json`, they are simply inert; delete them at your convenience.
+What `condash skills install` does now is three things: ship the `.agents/skills/<name>/` sources **verbatim**, maintain condash's marker region inside `AGENTS.md`, and ship one hook script, `.claude/hooks/knowledge-retrieve-reminder.sh`. Rendering `AGENTS.md` into per-agent views (`.claude/CLAUDE.md`, `.kimi/AGENTS.md`, …) is now the job of your harness launcher, not condash — those files are produced at launch and are never written to disk by condash. If you have leftover `.agents/agents/` or a condash-written `opencode.json`, they are simply inert; delete them at your convenience.
 
 Agent launchers also changed shape in this line: they are now a flat `{ id, label, command }` list under the `agents` config key, edited in the **[Settings modal](../guides/settings-modal.md)** — see **[Agent CLIs and model providers](../guides/agent-clis-and-models.md)**.
 

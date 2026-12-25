@@ -74,9 +74,9 @@ beforeEach(async () => {
   await git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
 
   // Worktree on the test branch with rebuildable artifacts that block git's
-  // own rm: a read-only file inside `node_modules/`. With `--force`, git
-  // deregisters first then fails on the chmod-restricted unlink — exactly
-  // the partial-removed state issue #124 reports.
+  // own rm: a file inside a read-only `node_modules/`. With `--force`, git
+  // fails on that unlink and still drops the registry entry — exactly the
+  // partial-removed state issue #124 reports.
   const target = join(worktreesRoot, branch, 'demo');
   await git(repo, 'worktree', 'add', '-q', target, '-b', branch);
   mkdirSync(join(target, 'node_modules'));

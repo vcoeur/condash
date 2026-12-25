@@ -1,7 +1,7 @@
 /**
  * Install tests for the top-level branch of `condash skills install`:
  * the `AGENTS.md` marker-region writer, verbatim skill placement (no compile),
- * the now-empty top-level files lane (condash no longer ships `.gitignore`),
+ * the shipped-files lane (one whole file, the knowledge-retrieve hook),
  * and the v2 → v3 manifest namespace rename (`templates` → `files`).
  */
 import { promises as fs } from 'node:fs';
