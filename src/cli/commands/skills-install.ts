@@ -6,6 +6,8 @@
  *   1. **Ship the skill sources** under `<dest>/.agents/skills/<name>/` —
  *      `SKILL.md` (+ optional task `.md` files and an optional
  *      `SKILL.<harness>.md` overlay), copied verbatim with refuse-on-edit.
+ *      A file that a skill no longer ships is deleted unless the user changed it,
+ *      or a file still shipped was refused, since it may link to the old one.
  *      condash no longer compiles them to per-harness dirs; the harness
  *      launcher renders them per agent at run time.
  *   2. **Maintain the `AGENTS.md` marker region** — regenerate the head (line 1
@@ -48,6 +50,7 @@ import {
   type ShippedSkill,
 } from './skills-shipped';
 import { pruneSourceMissingSkillEntries } from './skills-manifest';
+import { locatePath } from '../../main/path-bounds';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
@@ -59,7 +62,10 @@ export interface InstallReport {
   unchanged: { skill: string; relPath: string }[];
   refused: { skill: string; relPath: string; reason: string }[];
   forced: { skill: string; relPath: string }[];
-  sourceMissing: { skill: string; relPath: string; shippedVersion: string }[];
+  /** Files that a skill no longer ships, deleted because they were unchanged. */
+  removed: { skill: string; relPath: string }[];
+  /** `heldBack`: unchanged, and deleted once no file of its skill is refused. */
+  sourceMissing: { skill: string; relPath: string; shippedVersion: string; heldBack?: true }[];
   files: {
     copied: { path: string; region: string }[];
     updated: { path: string; region: string }[];
@@ -150,6 +156,7 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     unchanged: [],
     refused: [],
     forced: [],
+    removed: [],
     sourceMissing: [],
     files: {
       copied: [],
@@ -163,6 +170,8 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     agentsMd: null,
     diffs: showDiff ? [] : undefined,
   };
+
+  const heldBack = new Set<string>();
 
   // Pass 1: install skill sources with refuse-on-edit, placing the source
   // layout verbatim (SKILL.md + tasks + SKILL.<harness>.md). No compile.
@@ -242,6 +251,25 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
         });
       }
     }
+
+    const hasRefusedFile = report.refused.some((file) => file.skill === skill.name);
+    for (const relPath of Object.keys(skillManifest.source)) {
+      if (skill.files.includes(relPath)) continue;
+      const recordedHash = skillManifest.source[relPath].sha256;
+      const state = await retireSkillFile(
+        join(sourceRoot, skill.name),
+        relPath,
+        recordedHash,
+        dryRun || hasRefusedFile,
+      );
+      if (state === 'kept') continue;
+      if (state === 'removed' && hasRefusedFile) {
+        heldBack.add(`${skill.name}/${relPath}`);
+        continue;
+      }
+      delete skillManifest.source[relPath];
+      if (state === 'removed') report.removed.push({ skill: skill.name, relPath });
+    }
   }
 
   // Pass 2: install the shipped files (`SHIPPED_FILES`).
@@ -263,41 +291,44 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
   }
 
   // --prune: drop manifest entries whose shipped source is gone, and remove
-  // the leftover source directory of any skill that went with them.
+  // the leftover source directory of any skill that went with them. What was not
+  // selected keeps its entries: a later run needs them to delete its old files.
   if (prune) {
     const { entries: prunedSkills, removedSkills } = pruneSourceMissingSkillEntries(
       manifest,
       shipped,
+      (skill, relPath) =>
+        (!requested || requested.includes(skill)) && !heldBack.has(`${skill}/${relPath}`),
     );
-    const prunedFiles = pruneSourceMissingFileEntries(manifest);
+    const prunedFiles = requested ? [] : pruneSourceMissingFileEntries(manifest);
     const dirs: { skill: string; path: string; removed: boolean; reason?: string }[] = [];
     for (const name of removedSkills) {
       dirs.push(await removeRetiredSkillDir(sourceRoot, name, recordedHashes[name] ?? {}, dryRun));
     }
     report.pruned = { skills: prunedSkills, files: prunedFiles, dirs };
-  } else {
-    // Even without --prune, surface source-missing entries so the user knows
-    // to clean up.
-    const shippedByName = new Map(shipped.map((s) => [s.name, s]));
-    for (const [name, entry] of Object.entries(manifest.skills)) {
-      const ship = shippedByName.get(name);
-      for (const [relPath, fileEntry] of Object.entries(entry.source)) {
-        // Both ghost shapes: the whole skill is gone, or this one file is.
-        if (ship?.files.includes(relPath)) continue;
-        report.sourceMissing.push({
-          skill: name,
-          relPath,
-          shippedVersion: fileEntry.shippedVersion,
-        });
-      }
-    }
-    for (const row of sourceMissingFileRows(manifest)) {
-      report.files.sourceMissing.push({
-        path: row.path,
-        region: row.region,
-        shippedVersion: row.shippedVersion ?? 'unknown',
+  }
+
+  // Surface the source-missing entries that remain, so the user knows to clean up.
+  const shippedByName = new Map(shipped.map((s) => [s.name, s]));
+  for (const [name, entry] of Object.entries(manifest.skills)) {
+    const ship = shippedByName.get(name);
+    for (const [relPath, fileEntry] of Object.entries(entry.source)) {
+      // Both ghost shapes: the whole skill is gone, or this one file is.
+      if (ship?.files.includes(relPath)) continue;
+      report.sourceMissing.push({
+        skill: name,
+        relPath,
+        shippedVersion: fileEntry.shippedVersion,
+        ...(heldBack.has(`${name}/${relPath}`) ? { heldBack: true as const } : {}),
       });
     }
+  }
+  for (const row of sourceMissingFileRows(manifest)) {
+    report.files.sourceMissing.push({
+      path: row.path,
+      region: row.region,
+      shippedVersion: row.shippedVersion ?? 'unknown',
+    });
   }
 
   if (!dryRun) await writeManifest(dest, manifest);
@@ -318,6 +349,34 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
       { refused },
     );
   }
+}
+
+/**
+ * Delete a file that a skill used to ship, so that an agent does not go on
+ * reading it. One that the user changed has no other copy: it stays.
+ *
+ * @param skillDir Absolute `<dest>/.agents/skills/<name>` path.
+ * @param relPath Path under `skillDir`, as the manifest records it.
+ * @param recordedHash sha256 of the content condash installed.
+ * @param dryRun Report the decision without deleting anything.
+ * @returns What became of the file: `kept` also for anything that is not a
+ *   regular file inside the folder of the skill.
+ */
+async function retireSkillFile(
+  skillDir: string,
+  relPath: string,
+  recordedHash: string,
+  dryRun: boolean,
+): Promise<'removed' | 'kept' | 'absent'> {
+  const path = join(skillDir, relPath);
+  // Anyone can edit the manifest, or put a linked folder in a skill: neither may
+  // lead to a deletion elsewhere.
+  const location = await locatePath(path, skillDir);
+  if (location === 'missing') return 'absent';
+  if (location === 'outside' || !(await fs.lstat(path)).isFile()) return 'kept';
+  if (sha256(await fs.readFile(path)) !== recordedHash) return 'kept';
+  if (!dryRun) await fs.rm(path);
+  return 'removed';
 }
 
 /**
@@ -424,6 +483,10 @@ function formatInstallHuman(report: InstallReport): string {
     lines.push(`Sources updated (${report.updated.length}):`);
     for (const f of report.updated) lines.push(`  ↻ ${f.skill}/${f.relPath}`);
   }
+  if (report.removed.length > 0) {
+    lines.push(`Sources removed, no longer shipped (${report.removed.length}):`);
+    for (const f of report.removed) lines.push(`  − ${f.skill}/${f.relPath}`);
+  }
   if (report.unchanged.length > 0) {
     lines.push(`Sources unchanged: ${report.unchanged.length}`);
   }
@@ -467,10 +530,22 @@ function formatInstallHuman(report: InstallReport): string {
   if (report.agentsMd && report.agentsMd.state !== 'unchanged') {
     lines.push(`AGENTS.md (${report.agentsMd.state}): ${report.agentsMd.path}`);
   }
-  if (report.sourceMissing.length > 0 || report.files.sourceMissing.length > 0) {
-    const total = report.sourceMissing.length + report.files.sourceMissing.length;
-    lines.push(`Source-missing (${total}, run with --prune to drop from manifest):`);
-    for (const f of report.sourceMissing) {
+  const waiting = report.sourceMissing.filter((f) => f.heldBack);
+  if (waiting.length > 0) {
+    lines.push(
+      `No longer shipped, left on disk because a file of the same skill was refused (${waiting.length}):`,
+    );
+    for (const f of waiting) {
+      lines.push(`  ⊘ ${f.skill}/${f.relPath}  (last shipped ${f.shippedVersion})`);
+    }
+  }
+  const untrackable = report.sourceMissing.filter((f) => !f.heldBack);
+  if (untrackable.length > 0 || report.files.sourceMissing.length > 0) {
+    const total = untrackable.length + report.files.sourceMissing.length;
+    lines.push(
+      `No longer shipped, left on disk (${total}, run with --prune to stop tracking them):`,
+    );
+    for (const f of untrackable) {
       lines.push(`  ⊘ ${f.skill}/${f.relPath}  (last shipped ${f.shippedVersion})`);
     }
     for (const f of report.files.sourceMissing) {

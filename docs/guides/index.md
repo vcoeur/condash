@@ -37,7 +37,7 @@ Each button sits next to what it opens: **Projects** at the start of the top bar
 - **[Search](search.md)** — full-text across every README, note, knowledge file, resource, and skill. Read the ranking; read the snippets.
 - **[Link items with wikilinks](wikilinks.md)** — `[[other-item]]` resolves across the tree.
 - **[Deliverables and PDFs](deliverables.md)** — the `## Deliverables` syntax, the in-app viewers, and Export as PDF.
-- **[Visual notes (plans, reviews, designs)](plan-documents.md)** — `.mdx` documents of typed blocks, `.note.html` files, and their checks.
+- **[Visual notes (plans, reviews, designs)](plan-documents.md)** — HTML pages with diagrams, screens and questions (`.note.html`), their check and their export; and older `.mdx` notes.
 - **[Troubleshooting](troubleshooting.md)** — Wayland blur, dirty caches, killed tabs, app won't launch.
 
 **Extending**

@@ -50,7 +50,7 @@ The viewer is chosen by the item's type:
 | `.pdf` | the in-app PDF viewer modal |
 | `.html` / `.htm` (but not `.note.html`) | the in-app HTML preview (sandboxed `condash-file://` webview), with a **Rendered / Source** header toggle |
 | `.md` / `.markdown` | the in-app note modal, read-only |
-| `.mdx` | the in-app visual-note viewer — typed blocks (wireframes, diffs, data models, …) with a **Rendered / Source** toggle; see the [visual notes guide](plan-documents.md) |
+| `.mdx` | the in-app visual-note viewer — typed blocks (wireframes, diffs, data models, …) with a **Rendered / Source** toggle; an [older format](plan-documents.md#older-notes-in-mdx) of visual notes |
 | `.note.html` | the in-app viewer of HTML visual notes, with a **Rendered / Source** toggle, saved answers and full-screen drawings; see the [visual notes guide](plan-documents.md#html-visual-notes-notehtml) |
 | images (`.png` / `.jpg` / `.svg` / …) | the in-app image viewer, fit-to-window |
 | text / source code (`.txt` / `.json` / `.css` / `.js` / …) | the in-app note modal, read-only, syntax-highlighted |

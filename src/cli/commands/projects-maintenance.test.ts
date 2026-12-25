@@ -98,6 +98,51 @@ describe('scanPromotionsCommand', () => {
     expect(data.candidates[0].match.toLowerCase()).toMatch(/always/);
   });
 
+  it('reads visual notes: MDX by line, HTML by paragraph', async () => {
+    await writeProjectReadme(conceptionPath, 'alpha', {
+      date: '2026-05-01',
+      kind: 'project',
+      status: 'now',
+      title: 'Alpha',
+    });
+    const notesDir = join(conceptionPath, 'projects', '2026-05', '2026-05-01-alpha', 'notes');
+    await fs.mkdir(notesDir, { recursive: true });
+    await fs.writeFile(join(notesDir, '01-old.mdx'), '# Old\n\nNever skip the check.\n', 'utf8');
+    await fs.writeFile(
+      join(notesDir, '02-new.note.html'),
+      '<title>New</title>\n<!-- never seen -->\n<p>First.</p>\n<p>Backups <b>must</b>\nbe tested.</p>\n' +
+        // Stamped as projects/close.md says, so that the next review skips it.
+        '<p>Restores must be too. <strong>Transferred:</strong> 2026-05-02 → knowledge/backups.md</p>',
+      'utf8',
+    );
+    const run = (ctx: ReturnType<typeof jsonCtx>): ReturnType<typeof captureStdout> =>
+      captureStdout(() =>
+        scanPromotionsCommand(
+          { noun: 'projects', verb: 'scan-promotions', positional: ['alpha'], flags: {} },
+          ctx,
+          conceptionPath,
+        ),
+      );
+    const { stdout } = await run(jsonCtx());
+    expect(parseJsonEnvelope<{ candidates: unknown }>(stdout).data!.candidates).toEqual([
+      { relPath: 'notes/01-old.mdx', line: 3, paragraph: 'Never skip the check.', match: 'Never' },
+      {
+        relPath: 'notes/02-new.note.html',
+        line: null,
+        paragraph: 'Backups must be tested.',
+        match: 'must',
+      },
+      {
+        relPath: 'notes/02-new.note.html',
+        line: null,
+        paragraph: 'Restores must be too. Transferred: 2026-05-02 → knowledge/backups.md',
+        match: 'must',
+      },
+    ]);
+    const { stdout: text } = await run({ ...jsonCtx(), json: false });
+    expect(text).toContain('notes/02-new.note.html  [must]');
+  });
+
   it('returns an empty candidate list when notes/ is missing', async () => {
     await writeProjectReadme(conceptionPath, 'alpha', {
       date: '2026-05-01',

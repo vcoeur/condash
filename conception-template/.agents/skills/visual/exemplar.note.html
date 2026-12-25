@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="plan">
+<title>Send each loan reminder once</title>
+<style>
+  .screen { max-width: 680px; border: 1px solid var(--wf-line); border-radius: 10px; overflow: hidden; }
+  .screen .bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--wf-line); background: var(--wf-card); }
+  .screen .push { margin-left: auto; }
+  .screen .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--wf-line); }
+  .screen .row:last-child { border-bottom: none; }
+  .screen .quiet { display: block; color: var(--wf-muted); font-size: 13px; }
+  .screen .button { padding: 5px 12px; border: 1px solid var(--wf-line); border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+</style>
+
+<h1>Send each loan reminder once</h1>
+<p class="lead">
+  When the reminder job is restarted, some readers get the same email twice.
+  We will write each reminder down before we send it, so the next run skips it.
+  The work is one new table and one changed file.
+</p>
+
+<h2>A restart sends the same reminders again</h2>
+<p>
+  <code>jobs/send_reminders.py</code> reads the loans that end tomorrow and sends one email
+  for each. It keeps no trace of what it sent. If it stops in the middle, the next run
+  starts again from the first loan.
+</p>
+<figure>
+  <svg viewBox="0 0 1000 200" role="img" aria-label="Run 1 sends to Ana and Bo, then stops. Run 2 sends to Ana and Bo a second time, then to Cem and Dee.">
+    <defs>
+      <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+        <path class="head" d="M0 0L10 3.5L0 7z"/>
+      </marker>
+    </defs>
+
+    <text class="title" x="0" y="46">Run 1, 08:00</text>
+    <text class="sub" x="0" y="66">the server restarts</text>
+    <rect class="box" x="170" y="20" width="160" height="60" rx="10"/>
+    <text class="title" x="250" y="46" text-anchor="middle">Ana</text>
+    <text class="sub" x="250" y="65" text-anchor="middle">sent</text>
+    <path class="arrow" d="M330 50H388" marker-end="url(#arrow)"/>
+    <rect class="box" x="390" y="20" width="160" height="60" rx="10"/>
+    <text class="title" x="470" y="46" text-anchor="middle">Bo</text>
+    <text class="sub" x="470" y="65" text-anchor="middle">sent</text>
+    <rect class="box dashed" x="610" y="20" width="160" height="60" rx="10"/>
+    <text class="sub" x="690" y="54" text-anchor="middle">Cem: not reached</text>
+    <rect class="box dashed" x="830" y="20" width="160" height="60" rx="10"/>
+    <text class="sub" x="910" y="54" text-anchor="middle">Dee: not reached</text>
+
+    <text class="title" x="0" y="146">Run 2, 08:15</text>
+    <text class="sub" x="0" y="166">starts from the top</text>
+    <rect class="box accent" x="170" y="120" width="160" height="60" rx="10"/>
+    <text class="title" x="250" y="146" text-anchor="middle">Ana</text>
+    <text class="sub" x="250" y="165" text-anchor="middle">sent again</text>
+    <path class="arrow" d="M330 150H388" marker-end="url(#arrow)"/>
+    <rect class="box accent" x="390" y="120" width="160" height="60" rx="10"/>
+    <text class="title" x="470" y="146" text-anchor="middle">Bo</text>
+    <text class="sub" x="470" y="165" text-anchor="middle">sent again</text>
+    <path class="arrow" d="M550 150H608" marker-end="url(#arrow)"/>
+    <rect class="box" x="610" y="120" width="160" height="60" rx="10"/>
+    <text class="title" x="690" y="146" text-anchor="middle">Cem</text>
+    <text class="sub" x="690" y="165" text-anchor="middle">sent</text>
+    <path class="arrow" d="M770 150H828" marker-end="url(#arrow)"/>
+    <rect class="box" x="830" y="120" width="160" height="60" rx="10"/>
+    <text class="title" x="910" y="146" text-anchor="middle">Dee</text>
+    <text class="sub" x="910" y="165" text-anchor="middle">sent</text>
+  </svg>
+  <figcaption>The two highlighted emails are the bug.</figcaption>
+</figure>
+
+<h2>Write the reminder down, then send it</h2>
+<p>
+  A new table holds one row for each loan and end date. The job adds the row first. If the
+  row is already there, another run took care of this loan, and the job goes to the next one.
+</p>
+<figure>
+  <svg viewBox="0 0 1000 220" role="img" aria-label="For each loan, the job adds a row, sends the email and sets the time. When the row exists, it skips the loan.">
+    <rect class="box" x="10" y="20" width="200" height="70" rx="10"/>
+    <text class="title" x="110" y="51" text-anchor="middle">Loan ends tomorrow</text>
+    <text class="sub" x="110" y="71" text-anchor="middle">from loans, as today</text>
+    <path class="arrow" d="M210 55H268" marker-end="url(#arrow)"/>
+    <rect class="box accent" x="270" y="20" width="200" height="70" rx="10"/>
+    <text class="title" x="370" y="51" text-anchor="middle">Add the row</text>
+    <text class="sub" x="370" y="71" text-anchor="middle">new: loan_reminders</text>
+    <path class="arrow" d="M470 55H528" marker-end="url(#arrow)"/>
+    <rect class="box" x="530" y="20" width="200" height="70" rx="10"/>
+    <text class="title" x="630" y="51" text-anchor="middle">Send the email</text>
+    <text class="sub" x="630" y="71" text-anchor="middle">mail.py, not changed</text>
+    <path class="arrow" d="M730 55H788" marker-end="url(#arrow)"/>
+    <rect class="box" x="790" y="20" width="200" height="70" rx="10"/>
+    <text class="title" x="890" y="51" text-anchor="middle">Set sent_at</text>
+    <text class="sub" x="890" y="71" text-anchor="middle">on the same row</text>
+
+    <path class="arrow" d="M370 90V148" marker-end="url(#arrow)"/>
+    <text class="sub" x="386" y="124">the row exists</text>
+    <rect class="box" x="270" y="150" width="200" height="50" rx="10"/>
+    <text class="title" x="370" y="180" text-anchor="middle">Skip this loan</text>
+  </svg>
+  <figcaption>The database refuses a second row, so two runs at the same time are safe too.</figcaption>
+</figure>
+<pre><code class="language-sql">CREATE TABLE loan_reminders (
+  loan_id  integer NOT NULL REFERENCES loans (id),
+  end_date date    NOT NULL,
+  sent_at  timestamptz,              -- empty until the email has left
+  PRIMARY KEY (loan_id, end_date)    -- a renewed loan gets a new reminder
+);</code></pre>
+
+<h2>An email that fails is not sent again on its own</h2>
+<p>
+  If the mail server refuses an email, the row stays with an empty <code>sent_at</code>.
+  Something has to happen then. This is the one open decision.
+</p>
+<table>
+  <thead>
+    <tr><th>Option</th><th>What the reader sees</th><th>Cost</th></tr>
+  </thead>
+  <tbody>
+    <tr class="pick">
+      <th>Show it to the staff</th>
+      <td>Nothing, until someone presses “Send again”.</td>
+      <td>One list on a page that exists. About five emails a month.</td>
+    </tr>
+    <tr>
+      <th>Try again each hour</th>
+      <td>The email, a little late. Twice, if the first one had left after all.</td>
+      <td>A counter, a limit and a second job.</td>
+    </tr>
+  </tbody>
+</table>
+<figure>
+  <div class="screen">
+    <div class="bar"><strong>Reminders</strong> <span class="pill">2 not sent</span> <span class="quiet push">Friday 9 May</span></div>
+    <div class="row">
+      <div><strong>Ana Ruiz</strong> <span class="quiet">“The Winter Garden”, ends tomorrow. Mailbox full.</span></div>
+      <span class="button">Send again</span>
+    </div>
+    <div class="row">
+      <div><strong>Cem Aydin</strong> <span class="quiet">“Bread at Home”, ends tomorrow. Server not reached.</span></div>
+      <span class="button">Send again</span>
+    </div>
+  </div>
+  <figcaption>The first option: a new list at the top of the staff page, with example loans.</figcaption>
+</figure>
+<fieldset class="question" name="failed-email">
+  <legend>What should happen when an email fails?</legend>
+  <label><input type="radio" name="failed-email" value="staff"> Show it to the staff (recommended: few cases, and no email is sent twice)</label>
+  <label><input type="radio" name="failed-email" value="hourly"> Try again each hour</label>
+</fieldset>
+
+<h2>Steps</h2>
+<ol>
+  <li>Add the table in <code>migrations/014_loan_reminders.sql</code>.</li>
+  <li>Change the loop in <code>jobs/send_reminders.py</code>: add the row, send, set <code>sent_at</code>.</li>
+  <li>Add the list to <code>pages/staff.py</code>, if the first option is chosen.</li>
+  <li>Test it: stop the job after two emails, start it again, and count the emails for each reader. Each one must have exactly one.</li>
+</ol>
+<p>Not in this work: reminders by text message, and the wording of the email.</p>
+<p class="callout risk">
+  <strong>What can still go wrong:</strong> if the server stops between the new row and the
+  email, that reader gets no reminder. The staff list shows this case too.
+</p>
+
+<fieldset class="question" name="approval">
+  <legend>Can the work start?</legend>
+  <label><input type="radio" name="approval" value="yes"> Yes, as written</label>
+  <label><input type="radio" name="approval" value="changes"> Yes, with the changes below</label>
+  <label><input type="radio" name="approval" value="no"> No, let us talk first</label>
+</fieldset>
+<fieldset class="question" name="comments">
+  <legend>Changes or comments</legend>
+  <textarea rows="3"></textarea>
+</fieldset>
+</html>
