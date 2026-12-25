@@ -1,7 +1,7 @@
 /**
  * `condash skills install` (repo scope).
  *
- * condash does exactly two things with agent config in a conception:
+ * condash does three things with agent config in a conception:
  *
  *   1. **Ship the skill sources** under `<dest>/.agents/skills/<name>/` —
  *      `SKILL.md` (+ optional task `.md` files and an optional
@@ -12,12 +12,12 @@
  *      launcher renders them per agent at run time.
  *   2. **Maintain the `AGENTS.md` marker region** — regenerate the head (line 1
  *      through `<!-- end condash agents -->`), preserve the user-owned tail.
+ *   3. **Ship the files in `SHIPPED_FILES`** — one whole file, the
+ *      `.claude/hooks/knowledge-retrieve-reminder.sh` hook.
  *
- * No top-level files ship today (condash dropped `.gitignore` after v4.0.1);
- * the region-delimited files lane (`SHIPPED_FILES`) stays wired but empty.
- * Skill sources flow through one manifest (`.agents/.condash-skills.json`)
- * with refuse-on-edit; `AGENTS.md` is deterministic (marker boundary) and not
- * manifest-tracked.
+ * Skill sources and shipped files flow through one manifest
+ * (`.agents/.condash-skills.json`) with refuse-on-edit; `AGENTS.md` is
+ * deterministic (marker boundary) and not manifest-tracked.
  */
 
 import { CliError, ExitCodes, emit, type OutputContext } from '../output';
@@ -272,7 +272,7 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     }
   }
 
-  // Pass 2: install the region-delimited top-level files (`.gitignore`).
+  // Pass 2: install the shipped files (`SHIPPED_FILES`).
   for (const file of selectedFiles) {
     const outcome = await installShippedFile(file, {
       dest,
