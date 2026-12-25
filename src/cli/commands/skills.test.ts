@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runSkills } from './skills';
 import { MANIFEST_RELPATH, readManifest } from './install-shared';
 import type { OutputContext } from '../output';
+import { captureStdout } from './test-helpers';
 
 const TEMPLATE_ROOT = resolve(__dirname, '..', '..', '..', 'conception-template');
 
@@ -28,21 +29,25 @@ function ctx(): OutputContext {
   return { json: true, ndjson: false, quiet: true, noColor: true };
 }
 
-async function install(extra: { force?: boolean; prune?: boolean } = {}): Promise<void> {
+async function install(
+  extra: { force?: boolean; prune?: boolean; dryRun?: boolean; skills?: string[] } = {},
+  output: OutputContext = ctx(),
+): Promise<void> {
   process.env.CONDASH_TEMPLATE_ROOT = TEMPLATE_ROOT;
   await runSkills(
     'install',
     {
       noun: 'skills',
       verb: 'install',
-      positional: [],
+      positional: extra.skills ?? [],
       flags: {
         dest,
         ...(extra.force ? { force: true } : {}),
         ...(extra.prune ? { prune: true } : {}),
+        ...(extra.dryRun ? { 'dry-run': true } : {}),
       },
     },
-    ctx(),
+    output,
   );
 }
 
@@ -202,6 +207,130 @@ describe('condash skills install (verbatim placement)', () => {
     const ghost = rows.find((r) => r.skill === 'knowledge' && r.file === 'body.md');
     expect(ghost?.state).toBe('source-missing');
     expect(rows.filter((r) => r.state === 'missing')).toEqual([]);
+  });
+
+  /** Turn the install into one of an older condash, whose `visual` skill had these files. */
+  async function seedOlderVisualSkill(files: Record<string, string>): Promise<void> {
+    const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
+    const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as {
+      skills: Record<string, { source: Record<string, unknown> }>;
+    };
+    for (const [name, content] of Object.entries(files)) {
+      await fs.writeFile(join(dest, '.agents/skills/visual', name), content, 'utf8');
+      manifest.skills.visual.source[name] = {
+        sha256: createHash('sha256').update(content).digest('hex'),
+        shippedVersion: '4.100.0',
+      };
+    }
+    await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+  }
+
+  it('upgrades a skill: replaces changed files and deletes the ones no longer shipped', async () => {
+    await install();
+    const skillDir = join(dest, '.agents/skills/visual');
+    const shippedSkill = await fs.readFile(join(skillDir, 'SKILL.md'), 'utf8');
+    await seedOlderVisualSkill({
+      'SKILL.md': '# older text\n',
+      'blocks.md': '# blocks\n',
+      'svg.md': '# svg\n',
+    });
+    await fs.rm(join(skillDir, 'classes.md'));
+    await fs.writeFile(join(skillDir, 'ours.md'), 'written by the team\n', 'utf8');
+
+    await install();
+
+    expect(await fs.readFile(join(skillDir, 'SKILL.md'), 'utf8')).toBe(shippedSkill);
+    const names = await fs.readdir(skillDir);
+    expect(names).toContain('classes.md');
+    expect(names).toContain('ours.md');
+    expect(names).not.toContain('blocks.md');
+    expect(names).not.toContain('svg.md');
+    const rows = (await statusRows()).filter((row) => row.skill === 'visual');
+    expect(rows.filter((row) => row.state !== 'unchanged')).toEqual([]);
+  });
+
+  it('keeps a file that is no longer shipped when the user changed it, even with --force', async () => {
+    await install();
+    await seedOlderVisualSkill({ 'blocks.md': '# blocks\n' });
+    const edited = join(dest, '.agents/skills/visual/blocks.md');
+    await fs.writeFile(edited, '# blocks, with our notes\n', 'utf8');
+
+    for (const flags of [{}, { force: true }]) {
+      await install(flags);
+      expect(await fs.readFile(edited, 'utf8')).toContain('our notes');
+      expect(await statusRows()).toContainEqual(
+        expect.objectContaining({ file: 'blocks.md', state: 'source-missing' }),
+      );
+    }
+    await install({ prune: true });
+    expect(await fs.readFile(edited, 'utf8')).toContain('our notes');
+    expect(await statusRows()).not.toContainEqual(expect.objectContaining({ file: 'blocks.md' }));
+  });
+
+  it('deletes nothing with --dry-run, and nothing outside the folder of the skill', async () => {
+    await install();
+    await seedOlderVisualSkill({ 'blocks.md': '# blocks\n', '../../mine.md': 'mine\n' });
+    await install({ dryRun: true });
+    await expect(fs.access(join(dest, '.agents/skills/visual/blocks.md'))).resolves.toBeUndefined();
+    await install();
+    await expect(fs.access(join(dest, '.agents/mine.md'))).resolves.toBeUndefined();
+  });
+
+  it.each([{}, { prune: true }])(
+    'keeps the dropped files of a skill while one of its files is refused: %o',
+    async (flags) => {
+      await install();
+      await seedOlderVisualSkill({ 'blocks.md': '# blocks\n' });
+      const skill = join(dest, '.agents/skills/visual/SKILL.md');
+      const dropped = join(dest, '.agents/skills/visual/blocks.md');
+      await fs.writeFile(skill, 'Our text, which links to [blocks](blocks.md).\n', 'utf8');
+
+      const { stdout, threw } = await captureStdout(() =>
+        install(flags, { ...ctx(), json: false, quiet: false }),
+      );
+      expect((threw as Error).message).toMatch(/1 item\(s\) refused/);
+      expect(stdout).toMatch(/left on disk because .* was refused \(1\):\n.*visual\/blocks\.md/);
+      expect(stdout).not.toContain('Sources removed');
+      expect(await fs.readFile(dropped, 'utf8')).toBe('# blocks\n');
+
+      await install({ force: true });
+      await expect(fs.access(dropped)).rejects.toThrow();
+    },
+  );
+
+  it.each(['old', ''])('keeps a dropped path that is a directory: "%s"', async (relPath) => {
+    await install();
+    await seedGhostEntry('visual', relPath);
+    const directory = join(dest, '.agents/skills/visual', relPath);
+    await fs.mkdir(directory, { recursive: true });
+    await install();
+    expect((await fs.stat(directory)).isDirectory()).toBe(true);
+    expect(await statusRows()).toContainEqual(
+      expect.objectContaining({ file: relPath, state: 'source-missing' }),
+    );
+  });
+
+  it('deletes nothing through a linked folder that leads outside the skill', async () => {
+    await install();
+    const outside = join(dest, 'shared');
+    await fs.mkdir(outside);
+    await fs.symlink(outside, join(dest, '.agents/skills/visual/linked'));
+    await seedOlderVisualSkill({ 'linked/ours.md': 'ours\n' });
+    await install();
+    expect(await fs.readFile(join(outside, 'ours.md'), 'utf8')).toBe('ours\n');
+  });
+
+  it('--prune with a skill name leaves the entries of the other skills', async () => {
+    await install();
+    await seedOlderVisualSkill({ 'blocks.md': '# blocks\n' });
+    await seedGhostEntry('retired', 'SKILL.md');
+    await install({ skills: ['pr'], prune: true });
+    const { skills } = (await readManifest(dest))!;
+    expect(skills.visual.source['blocks.md']).toBeTruthy();
+    expect(skills.retired).toBeTruthy();
+
+    await install();
+    await expect(fs.access(join(dest, '.agents/skills/visual/blocks.md'))).rejects.toThrow();
   });
 
   it('--prune drops a stale per-file entry under a still-shipped skill', async () => {

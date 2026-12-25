@@ -33,10 +33,12 @@ describe('CLI conception resolution', () => {
     await fs.writeFile(configPath, '{}');
     return path;
   }
-  async function refuses(flag: string | undefined, source: string) {
+  const NO_CONFIG = 'no recognised config file';
+  const NO_PROJECTS = 'it has a config file, but no projects/ folder';
+  async function refuses(flag: string | undefined, source: string, problem = NO_CONFIG) {
     await expect(resolveConception(flag)).rejects.toMatchObject({
       exitCode: 5,
-      details: { triedSources: [`${source} (no recognised config file)`] },
+      details: { triedSources: [`${source} (${problem})`] },
     });
   }
   it('refuses an invalid flag despite every valid lower source', async () => {
@@ -76,7 +78,27 @@ describe('CLI conception resolution', () => {
     await fs.mkdir(join(noConfig, 'projects'), { recursive: true });
     const noProjects = await tree('no-projects');
     await fs.rm(join(noProjects, 'projects'), { recursive: true });
-    for (const path of [file, noConfig, noProjects]) await refuses(path, `--conception ${path}`);
+    for (const path of [file, noConfig]) await refuses(path, `--conception ${path}`);
+    await refuses(noProjects, `--conception ${noProjects}`, NO_PROJECTS);
+    vi.stubEnv('CONDASH_CONCEPTION_PATH', noProjects);
+    await refuses(undefined, `$CONDASH_CONCEPTION_PATH=${noProjects}`, NO_PROJECTS);
+  });
+  it('names the missing projects folder for each source that it only tries', async () => {
+    const noProjects = await tree('no-projects');
+    await fs.rm(join(noProjects, 'projects'), { recursive: true });
+    const nested = join(noProjects, 'src');
+    vi.stubEnv('CLAUDE_PROJECT_DIR', noProjects);
+    vi.mocked(process.cwd).mockReturnValue(nested);
+    settings.lastConceptionPath = noProjects;
+    await expect(resolveConception(undefined)).rejects.toMatchObject({
+      details: {
+        triedSources: [
+          `$CLAUDE_PROJECT_DIR=${noProjects} (${NO_PROJECTS})`,
+          `cwd-walk from ${nested} (${noProjects}: ${NO_PROJECTS})`,
+          `settings.lastConceptionPath=${noProjects} (${NO_PROJECTS})`,
+        ],
+      },
+    });
   });
   it('keeps advisory skill, cwd walk, and settings fallback', async () => {
     expect((await resolveConception(undefined)).source).toBe('CLAUDE_PROJECT_DIR');

@@ -18,7 +18,7 @@ Trigger: `/projects close <slug>`.
 
 4. **Knowledge promotion review.** Editorial step — the agent reads, the CLI is a backstop.
 
-   a. **Read the README and every `notes/*.md` or `notes/*.mdx` body** returned by step 2's `read --with-notes`, and apply the three-yes durability test to each candidate paragraph — canonically defined in the `/knowledge` skill's `promotion.md`, summarised here only to keep the sequence readable:
+   a. **Read the README and every note body (`.md`, `.mdx`, `.note.html`)** returned by step 2's `read --with-notes` (an HTML note comes back as its visible text), and apply the three-yes durability test to each candidate paragraph — canonically defined in the `/knowledge` skill's `promotion.md`, summarised here only to keep the sequence readable:
 
       1. Holds beyond this task? (Not specific to the in-flight work.)
       2. Applies to more than one app, or to the ecosystem?
@@ -32,11 +32,11 @@ Trigger: `/projects close <slug>`.
       condash projects scan-promotions <slug> --json
       ```
 
-      Grep-walks `notes/*.md` and `notes/*.mdx` for `always|never|must|convention|rule|pattern|whenever|all (apps|sites|projects)` and returns `data.candidates[]` with `relPath`, `line`, `match`, and the surrounding `paragraph`. Re-apply the three-question test on anything new. Skip paragraphs already carrying a `**Transferred:**` stamp.
+      Grep-walks `notes/*.md`, `notes/*.mdx` and the visible text of `notes/*.note.html` for `always|never|must|convention|rule|pattern|whenever|all (apps|sites|projects)` and returns `data.candidates[]` with `relPath`, `line`, `match`, and the surrounding `paragraph`. `line` is `null` for an HTML note: find the paragraph by its text. Re-apply the three-question test on anything new. Skip paragraphs already carrying a `**Transferred:**` stamp (in an HTML note, `Transferred:` in the same `paragraph`).
 
    c. **Present surviving candidates** (yours + new) as a numbered list with `<file>:<line>`, the exact paragraph, and the proposed `knowledge/` location (bucket-picking rubric in `knowledge/SKILL.md`). Per row: *"Promote to `knowledge/<path>`? (y / n / edit-first)"*.
 
-   - **y** → `/knowledge update`, then stamp the origin paragraph with `**Transferred:** YYYY-MM-DD → <knowledge-path>`.
+   - **y** → `/knowledge update`, then stamp the origin paragraph with `**Transferred:** YYYY-MM-DD → <knowledge-path>` (in an HTML note, `<strong>Transferred:</strong> YYYY-MM-DD → <knowledge-path>` at the end of the same `<p>`, before `</p>`: a stamp in a paragraph of its own is not seen by the scan).
    - **edit-first** → refine wording or target, re-present, re-ask.
    - **n** → skip.
 

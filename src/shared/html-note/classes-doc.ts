@@ -3,12 +3,16 @@ import {
   NOTE_CODE_LANGUAGE_PREFIX,
   NOTE_CSS_AT_RULES,
   NOTE_CSS_FUNCTIONS,
+  NOTE_CSS_VARIABLES,
   NOTE_HTML_ELEMENTS,
   NOTE_META_NAME,
   NOTE_SVG_ELEMENTS,
   type NoteClass,
   type NoteNamespace,
 } from './vocabulary';
+
+/** At-rules for one margin of a printed page: too many to list for what they are worth. */
+const PAGE_MARGIN = /^(?:top|bottom|left|right)-/;
 
 /** The Markdown reference printed by `condash notes classes`. */
 export function renderClassesDoc(): string {
@@ -27,7 +31,7 @@ Generated from the condash note vocabulary (\`condash notes classes\`) — do no
 <title>Title of the note</title>
 \`\`\`
 
-The \`charset\` line comes first, as here: only \`<head>\` may be added before it.
+Before the \`charset\` line, only \`<!doctype html>\`, \`<html>\` and \`<head>\` may come.
 
 ## Shared classes
 
@@ -40,6 +44,12 @@ A code block names its language: \`<pre><code class="${NOTE_CODE_LANGUAGE_PREFIX
 For shapes and text inside an inline \`<svg>\`.
 
 ${classTable('svg')}
+
+## Variables
+
+For the note's own \`<style>\` and \`style\` attributes. They follow the light and dark theme.
+
+${variableTable()}
 
 ## Questions
 
@@ -68,19 +78,20 @@ Radio buttons repeat the name of the question.
 
 ## Allowed elements
 
-HTML: ${elementList(NOTE_HTML_ELEMENTS)}.
+HTML: ${NOTE_HTML_ELEMENTS.join(' ')}
 
-SVG: ${elementList(NOTE_SVG_ELEMENTS)}.
+SVG: ${NOTE_SVG_ELEMENTS.join(' ')}
 
 ## Allowed CSS
 
 In a \`<style>\`, a \`style\` attribute and SVG attributes such as \`fill\`. Every property is
 allowed; any function or at-rule outside these lists is an error.
 
-Functions: ${codeList(NOTE_CSS_FUNCTIONS.map((name) => `${name}()`))}.
+Functions: ${NOTE_CSS_FUNCTIONS.join(' ')}
+
 \`url()\` takes \`#id\` or an embedded bitmap. \`attr()\` takes one attribute name, without a type or a fallback.
 
-At-rules: ${codeList(NOTE_CSS_AT_RULES.map((name) => `@${name}`))}.
+At-rules: ${codeList(NOTE_CSS_AT_RULES.filter((name) => !PAGE_MARGIN.test(name)).map((name) => `@${name}`))}, and the margins of a printed page inside \`@page\`, such as \`@top-left\`.
 `;
 }
 
@@ -89,6 +100,13 @@ function classTable(namespace: NoteNamespace): string {
     (entry) => `| \`${fullName(entry)}\` | ${appliesTo(entry)} | ${entry.description} |`,
   );
   return ['| Class | On | What it does |', '| --- | --- | --- |', ...rows].join('\n');
+}
+
+function variableTable(): string {
+  const rows = Object.entries(NOTE_CSS_VARIABLES).map(
+    ([name, description]) => `| \`${name}\` | ${description} |`,
+  );
+  return ['| Variable | For |', '| --- | --- |', ...rows].join('\n');
 }
 
 function fullName({ name, variantOf }: NoteClass): string {
