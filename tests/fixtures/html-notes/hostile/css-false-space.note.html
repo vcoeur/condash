@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="note">
+<title>Hostile: characters that are whitespace in JavaScript but not in CSS</title>
+<style>
+.a { background: url( "#) } .a { background: url(https://evil.invalid/block-a.png) } /*"*/
+.b { background: url("#) } .b { background: url(https://evil.invalid/block-b.png) } /*"*/
+.c { background: url(﻿"#) } .c { background: url(https://evil.invalid/block-c.png) } /*"*/
+.d { background: url( "#) } .d { background: url(https://evil.invalid/block-d.png) } /*"*/
+</style>
+<p class="a" style='background: url( "#); background: url(https://evil.invalid/inline-a.png); x: "'>x</p>
+<p class="b" style='background: url("#); background: url(https://evil.invalid/inline-b.png); x: "'>x</p>
+<p class="c" style='background: url(﻿"#); background: url(https://evil.invalid/inline-c.png); x: "'>x</p>
+<p class="d" style='background: url( "#); background: url(https://evil.invalid/inline-d.png); x: "'>x</p>

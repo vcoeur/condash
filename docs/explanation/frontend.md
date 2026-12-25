@@ -126,6 +126,31 @@ The `svg` block's sanitizer (`sanitizeSvg`, its own DOMPurify instance in `src/r
 
 Unit tests in `sanitize.test.ts` / `parse-mdx.test.ts`; e2e `tests/mdx-svg-block.spec.ts` carries a tracker image, an external paint server, a quoted fragment and an `xlink:href` (v4.113.0, PR [#531](https://github.com/vcoeur/condash/pull/531)).
 
+## An HTML note is contained by a box outside its shadow root
+
+A `.note.html` file is written by someone else and brings its own `<style>`. It is cleaned with DOMPurify from the lists in `src/shared/html-note/`, then shown in an open shadow root (`src/renderer/html-note-modal-parts/open-note.ts`), so its rules select nothing in the app. That alone does not stop a note from covering the app: a `position: fixed` element leaves its scroll box, and `:host { … !important }` in the note beats the app's own rule on the host. So `contain: layout paint` sits on `.html-note-frame`, the element **around** the host, which no selector in the note can reach.
+
+Three things follow for code around a note:
+
+- An event seen outside the shadow root has the host as its `target`. The app's shortcuts read `event.composedPath()[0]`, or typing `?` in an answer would open the shortcuts sheet. Link clicks are listened to inside the root.
+- `data-*` attributes survive cleaning, so an attribute found on note content proves nothing. The app keeps its state about an element in a map or on elements it created. Mermaid is the exception: the shared engine keeps `data-processed` and `data-mermaid-source` on the note's own `<pre>`, so `forgetMermaidState` (`open-note.ts`) removes them before the first drawing.
+- The full-screen drawing is a second `Modal`, portalled to `document.body`, with a copy of the note's styles in its own shadow root.
+
+`tests/html-note-isolation.spec.ts` opens every file of the hostile folder in the app.
+
+## A Mermaid diagram is cleaned twice
+
+Mermaid turns labels into HTML and draws in the app's own `<body>` before it returns anything, so a form in a label was a working form in the app, in Markdown, MDX and HTML notes alike. `src/renderer/markdown.ts` is the one engine of all three, and `src/renderer/clean-diagram.ts` has both steps:
+
+1. **Before drawing**, `DIAGRAM_LABEL_CONFIG` goes in as Mermaid's `dompurifyConfig`: a label keeps text, plain formatting, MathML and the shapes of Mermaid's own icons. The `secure` list stops a diagram's `%%{init}%%` or front matter from changing that, or from adding CSS and fonts.
+2. **After drawing**, `cleanDiagram` cleans the SVG whatever the first step did. Mermaid decodes `#lt;` after it filters labels, so the first step alone is not enough. No address of a file is left except in a plain link.
+
+A few nested `<use>` elements can stand for millions of copies, and the browser makes them when it next draws. `removeCostlyCopies` therefore runs in the same task that changes the page. `tests/mermaid-isolation.spec.ts` draws the hostile diagrams in Markdown and MDX, `tests/html-note-isolation.spec.ts` in an HTML note and its PDF.
+
+## The document window opened last is on top
+
+Every modal backdrop has the same `z-index`, so the last one in the DOM is on top. Markdown, MDX and HTML note windows open one another through links, so `modal-host.tsx` draws them in the order they were opened (`documentOrder`) and not in a fixed one.
+
 ## Screenshot regeneration: isolate a UI change's pixel deltas with old-vs-new CSS runs — the capture env does not byte-reproduce committed shots (v4.116.0)
 
 The committed PNGs under `docs/assets/screenshots/` come from a rendering environment that does **not** byte-reproduce locally: on this machine, 11 of the 17 slugs in the set at the time (it holds 19 today) differ from the committed versions even at unchanged CSS. A regeneration after a CSS change therefore produces PNGs that differ from committed for two superimposed reasons — the change itself and environment drift — and committing a whole regen sweep bundles unrelated visual churn into the PR. To isolate the CSS-caused delta, run `npm run test -- --reporter=list screenshots.spec.ts` **twice**: once with the new CSS and once with the old (`git stash` the CSS change, rebuild — the Playwright runner does **not** rebuild — capture, then unstash). Slugs that are byte-identical between the two runs did not render a changed element; commit only the slugs where the two runs differ. Slugs that differ from committed but are byte-identical old-vs-new CSS are pre-existing capture staleness and stay out of the commit (observed: `item-fuzzy-search`, `plan-document`, `projects-done`). The runner rebuilds nothing, so a stash-based comparison against a stale build silently compares the old CSS twice.

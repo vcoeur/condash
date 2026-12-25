@@ -404,7 +404,7 @@ export async function exerciseTriggerOwnership(
       altKey: false,
       metaKey: false,
       repeat,
-      target: null,
+      composedPath: () => [],
       preventDefault: () => prevented++,
       stopPropagation: () => stopped++,
     } as unknown as KeyboardEvent;
@@ -784,7 +784,7 @@ export async function exerciseVoiceLifecycle(
             shiftKey: held,
             altKey: false,
             metaKey: false,
-            target: null,
+            composedPath: () => [],
             preventDefault() {},
             stopPropagation() {},
           } as unknown as KeyboardEvent),

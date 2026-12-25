@@ -8,8 +8,8 @@ export type NoteNamespace = 'html' | 'svg';
 
 export const NOTE_HTML_ELEMENTS: readonly string[] = [
   ...['html', 'head', 'body', 'meta', 'title', 'style'],
-  ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'blockquote'],
-  ...['div', 'span', 'section', 'article', 'aside', 'main', 'header', 'footer'],
+  ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'wbr', 'hr', 'blockquote'],
+  ...['div', 'span', 'section', 'article', 'aside', 'main', 'nav', 'header', 'footer', 'address'],
   ...['figure', 'figcaption', 'img', 'a', 'ul', 'ol', 'li', 'dl', 'dt', 'dd'],
   ...['table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td'],
   ...['pre', 'code', 'kbd', 'samp', 'var', 'strong', 'b', 'em', 'i', 's', 'u'],
@@ -29,18 +29,20 @@ export const NOTE_SVG_ELEMENTS: readonly string[] = [
   ...['linearGradient', 'radialGradient', 'stop', 'pattern', 'clipPath', 'mask'],
 ];
 
-/** Allowed on every element, next to anything starting with `aria-`. */
+/** Allowed on every element, next to anything starting with `aria-` or `data-`. */
 export const NOTE_GLOBAL_ATTRIBUTES: readonly string[] = [
   ...['id', 'class', 'style', 'title', 'lang', 'dir', 'role'],
 ];
 
 export const NOTE_ARIA_ATTRIBUTE_PREFIX = 'aria-';
+export const NOTE_DATA_ATTRIBUTE_PREFIX = 'data-';
 
 /** Allowed on the named HTML element only, on top of the global ones. */
 export const NOTE_HTML_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   meta: ['charset', 'name', 'content'],
-  a: ['href'],
-  img: ['src', 'alt', 'width', 'height'],
+  style: ['media'],
+  a: ['href', 'target', 'rel'],
+  img: ['src', 'alt', 'width', 'height', 'loading'],
   ol: ['start', 'reversed', 'type'],
   li: ['value'],
   colgroup: ['span'],
@@ -62,7 +64,8 @@ export const NOTE_SVG_ATTRIBUTES: readonly string[] = [
   ...['xmlns', 'xmlns:xlink', 'xml:space', 'version', 'viewBox', 'preserveAspectRatio'],
   ...['x', 'y', 'width', 'height', 'dx', 'dy', 'rotate', 'transform'],
   ...['cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'x1', 'y1', 'x2', 'y2', 'd', 'points', 'pathLength'],
-  ...['href', 'xlink:href', 'offset', 'textLength', 'lengthAdjust', 'startOffset'],
+  ...['href', 'xlink:href', 'target', 'rel', 'focusable'],
+  ...['offset', 'textLength', 'lengthAdjust', 'startOffset'],
   ...['markerUnits', 'markerWidth', 'markerHeight', 'refX', 'refY', 'orient'],
   ...['gradientUnits', 'gradientTransform', 'spreadMethod', 'clipPathUnits'],
   ...['patternUnits', 'patternContentUnits', 'patternTransform', 'maskUnits', 'maskContentUnits'],
@@ -74,15 +77,63 @@ export const NOTE_SVG_STYLE_ATTRIBUTES: readonly string[] = [
   ...['stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap'],
   ...['stroke-linejoin', 'stroke-miterlimit', 'stroke-opacity', 'vector-effect', 'paint-order'],
   ...['clip-path', 'clip-rule', 'mask', 'marker-start', 'marker-mid', 'marker-end'],
-  ...['font-family', 'font-size', 'font-style', 'font-weight', 'letter-spacing', 'word-spacing'],
+  ...['font-family', 'font-size', 'font-style', 'font-variant', 'font-weight'],
+  ...['letter-spacing', 'word-spacing'],
   ...['text-anchor', 'text-decoration', 'dominant-baseline', 'alignment-baseline'],
-  ...['baseline-shift', 'writing-mode', 'display', 'visibility', 'overflow'],
+  ...['baseline-shift', 'writing-mode', 'display', 'visibility', 'overflow', 'shape-rendering'],
+];
+
+/** Functions that write a colour out, as opposed to deriving it from the theme. */
+export const NOTE_CSS_COLOUR_FUNCTIONS: readonly string[] = [
+  ...['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'device-cmyk'],
+];
+
+/**
+ * CSS functions a note may use; any other one is refused, because new ways to
+ * load a file keep being added to CSS. `url` takes `#id` or an embedded bitmap
+ * only, and `attr` one attribute name only.
+ */
+export const NOTE_CSS_FUNCTIONS: readonly string[] = [
+  ...['url', 'attr', 'var'],
+  ...['calc', 'min', 'max', 'clamp', 'round', 'mod', 'rem', 'abs', 'sign'],
+  ...['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'pow', 'sqrt', 'hypot', 'log', 'exp'],
+  ...NOTE_CSS_COLOUR_FUNCTIONS,
+  ...['color-mix', 'light-dark'],
+  ...['linear-gradient', 'radial-gradient', 'conic-gradient'],
+  ...['repeating-linear-gradient', 'repeating-radial-gradient', 'repeating-conic-gradient'],
+  ...['matrix', 'matrix3d', 'perspective', 'skew', 'skewX', 'skewY'],
+  ...['translate', 'translateX', 'translateY', 'translateZ', 'translate3d'],
+  ...['scale', 'scaleX', 'scaleY', 'scaleZ', 'scale3d'],
+  ...['rotate', 'rotateX', 'rotateY', 'rotateZ', 'rotate3d'],
+  ...['blur', 'brightness', 'contrast', 'drop-shadow', 'grayscale', 'hue-rotate', 'invert'],
+  ...['opacity', 'saturate', 'sepia'],
+  ...['cubic-bezier', 'steps', 'linear'],
+  ...['repeat', 'minmax', 'fit-content'],
+  ...['counter', 'counters'],
+  ...['env', 'scroll', 'view'],
+  ...['circle', 'ellipse', 'inset', 'rect', 'xywh', 'polygon', 'path', 'shape'],
+  // In selectors, and in the conditions of @supports and @container.
+  ...['is', 'where', 'not', 'has', 'lang', 'dir'],
+  ...['nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type'],
+  ...['selector', 'style'],
+];
+
+/** At-rules a note may use, without the `@`; any other one is refused. */
+export const NOTE_CSS_AT_RULES: readonly string[] = [
+  ...['media', 'supports', 'container', 'layer', 'scope', 'starting-style'],
+  ...['keyframes', 'counter-style', 'property'],
+  // The margins of a printed page, inside @page.
+  ...['page', 'top-left-corner', 'top-left', 'top-center', 'top-right', 'top-right-corner'],
+  ...['bottom-left-corner', 'bottom-left', 'bottom-center', 'bottom-right', 'bottom-right-corner'],
+  ...['left-top', 'left-middle', 'left-bottom', 'right-top', 'right-middle', 'right-bottom'],
 ];
 
 export const NOTE_INPUT_TYPES: readonly string[] = ['radio', 'checkbox'];
 
 /** `<meta name>` that marks the file as a note; its content is the kind. */
 export const NOTE_META_NAME = 'condash-note';
+
+export const NOTE_META_NAMES: readonly string[] = [NOTE_META_NAME, 'viewport'];
 
 /** `<template class="live">` is kept for live parts, which do not exist yet. */
 export const NOTE_LIVE_CLASS = 'live';

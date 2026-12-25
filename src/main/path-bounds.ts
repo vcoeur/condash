@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { isAbsolute, normalize, sep } from 'node:path';
+import type { PathLocation } from '../shared/types';
 import { readSettings } from './settings';
 import { getEffectiveConceptionConfig } from './effective-config';
 import { walkRepos, type ConfigShape } from './config-walk';
@@ -103,6 +104,16 @@ async function resolveUnderAnyRoot(
  */
 export async function requirePathUnder(path: string, root: string): Promise<string> {
   return resolveUnderAnyRoot(path, [root], 'path is outside the conception tree');
+}
+
+/**
+ * Where `path` leads, symbolic links followed: inside `root`, outside of it, or
+ * nowhere. For a caller that explains a refusal instead of throwing.
+ */
+export async function locatePath(path: string, root: string): Promise<PathLocation> {
+  const [real, rootReal] = await Promise.all([realpathOrNull(path), realpathOrNull(root)]);
+  if (real === null) return 'missing';
+  return rootReal !== null && isRealpathUnder(real, rootReal) ? 'inside' : 'outside';
 }
 
 /**

@@ -39,6 +39,8 @@ export interface UseModals {
   setImagePath: Setter<string | null>;
   mdxPath: () => string | null;
   setMdxPath: Setter<string | null>;
+  htmlNotePath: () => string | null;
+  setHtmlNotePath: Setter<string | null>;
   /** The single active-overlay signal backing the boolean accessors below. */
   activeModal: () => ActiveModal;
   setActiveModal: (next: ActiveModal) => void;
@@ -60,7 +62,7 @@ export interface UseModals {
   /** A working pane reports its own dialogs here (editor, log viewer). */
   setPaneDialogOpen: Setter<boolean>;
   /** True while a modal that should take over the terminal's vertical space is
-   *  open — the note/doc viewers (note, pdf, html, image, mdx) and the
+   *  open — the note/doc viewers (note, pdf, html, image, mdx, HTML note) and the
    *  full-screen singleton overlays (search, settings, new-project, about,
    *  shortcuts, help), or a dialog a working pane opened. A pane or a project
    *  alone never counts. Excludes the transient confirm dialogs: the
@@ -112,6 +114,7 @@ export function useModals(): UseModals {
   const [htmlPath, setHtmlPath] = createSignal<string | null>(null);
   const [imagePath, setImagePath] = createSignal<string | null>(null);
   const [mdxPath, setMdxPath] = createSignal<string | null>(null);
+  const [htmlNotePath, setHtmlNotePath] = createSignal<string | null>(null);
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
   const [focusReturnTarget, setFocusReturnTarget] = createSignal<HTMLElement | null>(null);
   const [focusReturnPending, setFocusReturnPending] = createSignal(false);
@@ -199,6 +202,7 @@ export function useModals(): UseModals {
       htmlPath() !== null ||
       imagePath() !== null ||
       mdxPath() !== null ||
+      htmlNotePath() !== null ||
       paneDialogOpen()
     ) {
       return true;
@@ -227,6 +231,8 @@ export function useModals(): UseModals {
     setImagePath,
     mdxPath,
     setMdxPath,
+    htmlNotePath,
+    setHtmlNotePath,
     activeModal,
     setActiveModal,
     focusReturnTarget,

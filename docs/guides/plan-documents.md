@@ -1,6 +1,6 @@
 ---
 title: Visual notes (plans, reviews, designs) · condash guide
-description: Visual-note MDX documents — the /visual skill, the four postures, the .mdx block dialect, the in-app viewer, and condash mdx check.
+description: Visual notes as MDX documents or HTML files — the /visual skill, the four postures, the .mdx block dialect, .note.html files, the in-app viewers, and their checks.
 ---
 
 # Visual notes (plans, reviews, designs)
@@ -14,6 +14,7 @@ A **visual note** is an `.mdx` file in a project item's notes
 Markdown prose interleaved with typed blocks — capitalized tags whose props are
 static JSON literals. condash renders it in the in-app viewer and validates it
 with `condash mdx check`. Everything is local files; there is no hosted service.
+A visual note can also be [plain HTML](#html-visual-notes-notehtml).
 
 The condash-shipped **`/visual`** skill authors them all. One skill, one
 dialect; a frontmatter `kind` picks the posture and what the open questions
@@ -112,14 +113,81 @@ warns when a block would render blank (an unfolded diagram, an empty `code` or
 in the viewer once before hand-off. Errors exit 3 with line numbers; `kind` is
 optional and never warns.
 
+## HTML visual notes (`.note.html`)
+
+A note can also be a plain HTML file whose name ends in `.note.html`
+(`notes/NN-<slug>.note.html`): ordinary elements, a few shared classes, and
+inline SVG for drawings. Any other `.html` file keeps its
+[HTML preview](deliverables.md).
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="design">
+<title>Where a note renders</title>
+
+<h1>Where a note renders</h1>
+<p class="lead">One file on disk, two places to read it.</p>
+<div class="cols">
+  <div class="card"><h3>Kept</h3><p>Plain elements.</p></div>
+  <div class="card"><h3>Dropped</h3><p>Scripts.</p></div>
+</div>
+<fieldset class="question" name="where">
+  <legend>Where should it render?</legend>
+  <label><input type="radio" name="where" value="app"> In the app</label>
+  <label><input type="radio" name="where" value="view"> In its own view</label>
+</fieldset>
+</html>
+```
+
+`condash notes classes` prints the shared classes and the allowed elements, and
+[`condash notes check`](../reference/cli.md#notes) checks a file. The viewer
+shows in a banner what that check finds in the content; an image or a linked file
+that is missing, and a file that is not valid UTF-8, are reported by the command
+only.
+
+- **Style.** The note follows the app's theme. Its own `<style>` rules win over
+  the shared stylesheet, use the `--wf-*` colours to suit both themes, and never
+  reach the rest of the app. A wide table, code block or drawing scrolls in its own
+  box.
+- **Safety.** What the format does not allow is removed before the note is shown:
+  scripts, event handlers, frames, forms and anything loaded from the web. A Mermaid
+  diagram is cleaned as well: its labels hold text and plain formatting, and it cannot
+  bring its own CSS or fonts. A note with more than 256 elements nested in one another,
+  or more than 50,000 in all, is not shown.
+  These limits stop accidents and simple traps, not every one: a note built on purpose
+  can still freeze condash when you open it, or use a lot of memory. Open notes only
+  from people you trust.
+- **Drawings.** Click an inline SVG or a Mermaid diagram (`<pre class="mermaid">`),
+  or press **Enter** on it, to see it in full screen: the wheel zooms at the
+  pointer, dragging moves it, **Fit** shows all of it and **Esc** goes back to the
+  note. A drawing with fixed colours takes `class="light"`, which keeps it on a
+  white card in the dark theme.
+- **Images.** A relative `src` is read from the note's folder. It must stay inside
+  the conception.
+- **Answers.** Save all of them at once with the Save button or **Ctrl+S**. Only
+  the answers change in the file; the rest stays as it was written. Closing the
+  viewer, or following a link out of the note, asks first when answers are not
+  saved. If the file has changed on disk in the meantime, nothing is written:
+  **Reload and keep my answers** shows the new text with your answers in it, and lists
+  those whose question is gone. Save again to write them.
+- **Links.** A link to another note, a PDF or an image opens in its viewer, a web
+  link in the browser, and `#id` scrolls to that place. Any other file opens in its
+  default program. A file outside the conception is not opened, and a message says so.
+  There are no `[[wikilinks]]` in HTML notes: write an ordinary link.
+- **PDF.** **Export as PDF** prints the note in the light theme with the answers as
+  they stand on screen.
+- **Search.** The visible text is [searched](search.md) like that of a Markdown note.
+
 ## Where documents live
 
 | Piece | Convention |
 |---|---|
-| File | `projects/…/<item>/notes/NN-<slug>.mdx` (supporting files in `notes/NN-<slug>/`) |
+| File | `projects/…/<item>/notes/NN-<slug>.mdx` or `NN-<slug>.note.html` (supporting files in `notes/NN-<slug>/`) |
 | README | indexed in `## Notes`; step lines say `— see note NN` |
 | Card | add a `## Deliverables` entry when the document is a designated output |
-| Kind | `design` / `plan` / `review` / `note` in frontmatter (optional; default `note`) |
+| Kind | `design` / `plan` / `review` / `note` in frontmatter, or in `<meta name="condash-note">` (optional; default `note`) |
 
 The review unit is the project item's **worktree branch** — potentially
 several app repos under `<worktrees_path>/<branch>/` — diffed against each

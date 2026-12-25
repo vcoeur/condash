@@ -70,3 +70,6 @@ export type UiFontWeight = (typeof UI_FONT_WEIGHTS)[number];
  *  in `use-ui-fonts`. */
 export const UI_FONT_SIZES = ['default', 'xs', 'sm', 'lg', 'xl'] as const;
 export type UiFontSize = (typeof UI_FONT_SIZES)[number];
+
+/** Where a path leads, seen from a folder. */
+export type PathLocation = 'inside' | 'outside' | 'missing';

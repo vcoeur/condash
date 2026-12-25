@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { isHtmlNote } from '../../shared/file-category';
 
 // Dot-prefixed segments *below* the knowledge root are excluded. Tested
 // against the path relative to the knowledge root — never the absolute path,
@@ -33,7 +34,7 @@ export interface ProjectFile {
 }
 
 /**
- * Walk every `.md` file under each `projects/<month>/<slug>/` directory and
+ * Walk every searchable note under each `projects/<month>/<slug>/` directory and
  * tag it with its owning project. The README and any `notes/**.md` are both
  * surfaced — the matcher then groups them in the renderer.
  */
@@ -44,7 +45,7 @@ export async function collectProjectFiles(projectsRoot: string): Promise<Project
     const items = await readSubdirs(join(projectsRoot, month));
     for (const item of items) {
       const projectDir = join(projectsRoot, month, item);
-      await walkMarkdown(projectDir, (file) => {
+      await walkPredicate(projectDir, isSearchableNote, (file) => {
         out.push({ path: file, projectPath: projectDir });
       });
     }
@@ -52,10 +53,10 @@ export async function collectProjectFiles(projectsRoot: string): Promise<Project
   return out;
 }
 
-/** Walk every `.md` file under `<conception>/knowledge/`. */
+/** Walk every searchable note under `<conception>/knowledge/`. */
 export async function collectKnowledgeFiles(knowledgeRoot: string): Promise<string[]> {
   const out: string[] = [];
-  await walkMarkdown(knowledgeRoot, (file) => {
+  await walkPredicate(knowledgeRoot, isSearchableNote, (file) => {
     if (knowledgeIgnored(knowledgeRoot, file)) return;
     out.push(file);
   });
@@ -91,14 +92,14 @@ export async function collectKnowledgeIndexFiles(knowledgeRoot: string): Promise
 }
 
 /**
- * Walk every `.md` and `.txt` file under the configured resources root.
+ * Walk every text file and HTML note under the configured resources root.
  * The resources tree may contain dotfiles inside subdirectories; we still
  * skip dot-prefixed segments below the root for the same noise-reduction
  * reasons knowledge does.
  */
 export async function collectResourceFiles(resourcesRoot: string): Promise<string[]> {
   const out: string[] = [];
-  await walkExtensions(resourcesRoot, RESOURCE_EXTS, (file) => out.push(file));
+  await walkPredicate(resourcesRoot, isSearchableResource, (file) => out.push(file));
   return out;
 }
 
@@ -129,10 +130,19 @@ export async function collectLogFiles(logsRoot: string): Promise<string[]> {
   return out;
 }
 
-// Shared with the index classifier (`index-cache.ts`) — single source of
-// truth for "what counts as a resource file" on both the walk and the
-// incremental-event path.
-export const RESOURCE_EXTS: ReadonlySet<string> = new Set(['.md', '.markdown', '.txt']);
+// The index classifier (`index-cache.ts`) asks the same two questions, so the
+// walk and the incremental events agree on what is searchable.
+
+/** Whether search reads this file of a project or of `knowledge/`. */
+export function isSearchableNote(name: string): boolean {
+  return name.toLowerCase().endsWith('.md') || isHtmlNote(name);
+}
+
+/** Whether search reads this file of the resources tree. */
+export function isSearchableResource(name: string): boolean {
+  return /\.(md|markdown|txt)$/i.test(name) || isHtmlNote(name);
+}
+
 const SKILL_EXTS = new Set(['.md']);
 
 /** True when `file` carries a dot-prefixed segment below `knowledgeRoot`. */

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="note">
+<title>Hostile: attr() with a type turns an attribute into live CSS</title>
+<style>
+.a { background: attr(data-u type(<image>)) }
+.b { --image: ATTR(data-u type(*)); background: var(--image) }
+.c { background: at\74r(data-u type(*)) }
+</style>
+<p class="a" data-u="url(https://evil.invalid/a.png)">x</p>
+<p class="b" data-u="url(https://evil.invalid/b.png)">x</p>
+<p class="c" data-u='image-set("https://evil.invalid/c.png" 1x)'>x</p>
+<p style="background: attr(data-u type(*))" data-u="url(https://evil.invalid/d.png)">x</p>
+<p style="--image: attr(data-u type(*)); background: var(--image)" data-u="url(https://evil.invalid/e.png)">x</p>
+<p style="background: attr(data-u type(*))" data-u='image-set("https://evil.invalid/f.png" 1x)'>x</p>

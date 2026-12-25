@@ -12,10 +12,13 @@
       media-src 'data:' serves the voice readback: main synthesizes the MP3
       (the provider call never happens in the renderer) and the pane plays it
       as a data: URL. Audio playback only — script/connect stay closed.
+
+      form-action 'none': the app submits no form, and default-src does not
+      cover one that a note would bring in.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws://localhost:5600; img-src 'self' data: condash-file:; media-src 'self' data:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws://localhost:5600; img-src 'self' data: condash-file:; media-src 'self' data:; form-action 'none'"
     />
     <title>condash</title>
   </head>

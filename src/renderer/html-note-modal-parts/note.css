@@ -1,0 +1,374 @@
+/* The look of an HTML visual note, wherever it is shown. It relies on nothing
+   from the app but the --wf-* names. In a layer, so that any rule in a note's own
+   <style> wins. */
+@layer condash {
+  .html-note {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 32px 40px 64px;
+    font: 15px/1.6 var(--wf-font-text);
+    color: var(--wf-ink);
+    background: var(--wf-paper);
+    overflow-wrap: break-word;
+  }
+  .html-note > * {
+    margin-block: 0 18px;
+  }
+  .html-note > :is(p, ul, ol, dl, blockquote) {
+    max-width: 74ch;
+  }
+
+  .html-note :is(h1, h2, h3, h4, h5, h6) {
+    line-height: 1.3;
+    font-weight: 650;
+  }
+  .html-note :is(h1, h2) {
+    font-family: var(--wf-font-title);
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  .html-note h1 {
+    font-size: 38px;
+    margin-bottom: 10px;
+  }
+  .html-note h2 {
+    font-size: 27px;
+    margin-top: 40px;
+    padding-top: 14px;
+    border-top: 1px solid var(--wf-line);
+  }
+  .html-note h3 {
+    font-size: 16px;
+    margin: 0 0 6px;
+  }
+  .html-note > h3 {
+    margin-top: 26px;
+  }
+  .html-note :is(h4, h5, h6) {
+    font-size: 14px;
+    margin: 0 0 6px;
+  }
+  .html-note .lead {
+    font-size: 18px;
+    color: var(--wf-muted);
+  }
+  .html-note a {
+    color: var(--wf-accent);
+  }
+  .html-note blockquote {
+    margin-inline: 0;
+    padding-left: 16px;
+    border-left: 3px solid var(--wf-line);
+    color: var(--wf-muted);
+  }
+  .html-note hr {
+    border: none;
+    border-top: 1px solid var(--wf-line);
+    margin-block: 28px;
+  }
+  .html-note mark {
+    background: var(--wf-accent-soft);
+    color: inherit;
+  }
+  .html-note dt {
+    font-weight: 650;
+  }
+
+  /* Mermaid measures its labels without these rules. */
+  .html-note :is(code, kbd, samp):where(:not(.mermaid *)) {
+    font: 0.88em var(--wf-font-code);
+    background: var(--wf-card);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .html-note pre {
+    font: 13px/1.55 var(--wf-font-code);
+    background: var(--wf-card);
+    padding: 14px 16px;
+    border-radius: var(--wf-radius);
+    overflow: auto;
+  }
+  .html-note pre code {
+    background: none;
+    padding: 0;
+    font: inherit;
+  }
+  .html-note pre.mermaid {
+    background: none;
+    padding: 0;
+    text-align: center;
+  }
+
+  .html-note .callout {
+    padding: 12px 16px;
+    border-left: 3px solid var(--wf-accent);
+    border-radius: 0 var(--wf-radius) var(--wf-radius) 0;
+    background: var(--wf-accent-soft);
+  }
+  .html-note .callout.risk {
+    border-color: var(--wf-warn);
+    background: color-mix(in srgb, var(--wf-warn) 10%, var(--wf-paper));
+  }
+  .html-note .callout.ok {
+    border-color: var(--wf-ok);
+    background: color-mix(in srgb, var(--wf-ok) 10%, var(--wf-paper));
+  }
+
+  .html-note .table-box {
+    overflow-x: auto;
+  }
+  .html-note table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .html-note caption {
+    text-align: left;
+    padding-bottom: 6px;
+    font-size: 13px;
+    color: var(--wf-muted);
+  }
+  .html-note :is(th, td) {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--wf-line);
+  }
+  .html-note thead th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wf-muted);
+  }
+  .html-note tr.pick {
+    background: var(--wf-accent-soft);
+  }
+
+  .html-note .cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 18px;
+  }
+  .html-note .cols > * {
+    min-width: 0;
+  }
+  .html-note .card {
+    padding: 16px;
+    border: 1px solid var(--wf-line);
+    border-radius: 10px;
+    background: var(--wf-card);
+  }
+  .html-note :is(.card, .callout) > :last-child {
+    margin-bottom: 0;
+  }
+  .html-note .pill {
+    display: inline-block;
+    padding: 1px 9px;
+    border: 1px solid var(--wf-line);
+    border-radius: 99px;
+    font-family: var(--wf-font-text);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--wf-muted);
+  }
+  .html-note .pill.accent {
+    background: var(--wf-accent);
+    border-color: var(--wf-accent);
+    color: var(--wf-accent-fg);
+  }
+
+  .html-note figure {
+    margin-inline: 0;
+  }
+  .html-note figcaption {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--wf-muted);
+  }
+  .html-note img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* A drawing carries geometry and no colours. Text and default paint are set on
+     the <svg> and inherited, so that an attribute on a shape still wins. */
+  .html-note svg:not(.mermaid svg) {
+    max-width: 100%;
+    font-family: var(--wf-font-text);
+  }
+  .html-note svg:not(.mermaid svg, svg svg, [font-size]) {
+    font-size: 14px;
+  }
+  .html-note svg:not(.mermaid svg, svg svg, .light, [fill]) {
+    fill: var(--wf-ink);
+  }
+  .html-note figure svg:not(.mermaid svg, svg svg) {
+    display: block;
+    height: auto;
+  }
+  .html-note figure svg:not(.mermaid svg, svg svg, [width]) {
+    width: 100%;
+  }
+  .html-note svg.light {
+    --wf-ink: #201d19;
+    --wf-muted: #6d685e;
+    --wf-line: #d2cec2;
+    --wf-paper: #fff;
+    --wf-card: #f2f0ea;
+    --wf-accent: #7d6134;
+    --wf-accent-fg: #fff;
+    --wf-accent-soft: #f1e9d9;
+    --wf-warn: #b0433a;
+    --wf-ok: #2f7d4a;
+    box-sizing: border-box;
+    padding: 12px;
+    border-radius: var(--wf-radius);
+    color: var(--wf-ink);
+    background: #fff;
+    color-scheme: light;
+  }
+  .html-note svg:not(.mermaid svg) {
+    .box {
+      fill: var(--wf-card);
+      stroke: var(--wf-line);
+      stroke-width: 1.5;
+    }
+    .box.accent {
+      fill: var(--wf-accent-soft);
+      stroke: var(--wf-accent);
+    }
+    .box.dashed {
+      fill: none;
+      stroke-dasharray: 5 4;
+    }
+    .title {
+      font-weight: 650;
+    }
+    .sub {
+      font-size: 12px;
+      fill: var(--wf-muted);
+    }
+    .arrow {
+      fill: none;
+      stroke: var(--wf-muted);
+      stroke-width: 1.5;
+    }
+    .head {
+      fill: var(--wf-muted);
+    }
+  }
+  /* The viewer opens these in full screen. */
+  .html-note svg[tabindex] {
+    cursor: zoom-in;
+  }
+  .html-note :is(svg[tabindex], a, input, textarea, summary):focus-visible {
+    outline: 2px solid var(--wf-accent);
+    outline-offset: 2px;
+  }
+
+  .html-note fieldset {
+    min-width: 0;
+    margin-inline: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--wf-line);
+    border-radius: 10px;
+  }
+  .html-note legend {
+    padding: 0 6px;
+    font-weight: 650;
+  }
+  .html-note .question label:has(input) {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 6px;
+  }
+  .html-note .question label:has(:checked) {
+    background: var(--wf-accent-soft);
+  }
+  .html-note input {
+    accent-color: var(--wf-accent);
+  }
+  .html-note textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 5lh;
+    padding: 8px 10px;
+    border: 1px solid var(--wf-line);
+    border-radius: 6px;
+    font: inherit;
+    color: inherit;
+    background: var(--wf-paper);
+    /* Grows with its text, which paper could not scroll. */
+    field-sizing: content;
+    resize: vertical;
+  }
+
+  /* Classes that highlight.js gives to parts of code. */
+  .html-note .hljs-subst {
+    color: var(--wf-ink);
+  }
+  .html-note :is(.hljs-doctag, .hljs-keyword, .hljs-type, .hljs-template-tag, .hljs-deletion) {
+    color: var(--wf-code-keyword);
+  }
+  .html-note .hljs-title {
+    color: var(--wf-code-name);
+  }
+  .html-note
+    :is(
+      .hljs-attr,
+      .hljs-attribute,
+      .hljs-literal,
+      .hljs-meta,
+      .hljs-number,
+      .hljs-operator,
+      .hljs-variable,
+      .hljs-section,
+      .hljs-selector-attr,
+      .hljs-selector-class,
+      .hljs-selector-id
+    ) {
+    color: var(--wf-code-value);
+  }
+  .html-note :is(.hljs-regexp, .hljs-string) {
+    color: var(--wf-code-string);
+  }
+  .html-note :is(.hljs-built_in, .hljs-symbol, .hljs-bullet) {
+    color: var(--wf-code-symbol);
+  }
+  .html-note :is(.hljs-comment, .hljs-code, .hljs-formula) {
+    color: var(--wf-code-comment);
+  }
+  .html-note
+    :is(.hljs-name, .hljs-quote, .hljs-selector-tag, .hljs-selector-pseudo, .hljs-addition) {
+    color: var(--wf-code-tag);
+  }
+  .html-note .hljs-emphasis {
+    font-style: italic;
+  }
+  .html-note .hljs-strong {
+    font-weight: 650;
+  }
+
+  @media print {
+    .html-note {
+      max-width: none;
+      /* A border on the very edge of the page is cut off. */
+      padding: 0 1px;
+    }
+    .html-note textarea {
+      resize: none;
+    }
+    .html-note .table-box {
+      overflow: visible;
+    }
+    .html-note pre {
+      white-space: pre-wrap;
+    }
+    .html-note :is(figure, .card, .callout, tr, fieldset, pre) {
+      break-inside: avoid;
+    }
+    .html-note :is(h1, h2, h3, h4) {
+      break-after: avoid;
+    }
+  }
+}

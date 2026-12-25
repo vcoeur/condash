@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkNote } from './check';
-import { applyAnswers, extractQuestions, type NoteAnswer } from './questions';
+import {
+  applyAnswers,
+  extractQuestions,
+  hasReplacementCharacter,
+  type NoteAnswer,
+} from './questions';
 
 const SAMPLE = readFileSync(
   resolve(__dirname, '../../../tests/fixtures/html-notes/sample.note.html'),
@@ -70,6 +75,51 @@ describe('extractQuestions', () => {
     ]);
   });
 
+  it('keeps the inputs of a nested question out of the outer one', () => {
+    const inner =
+      '<fieldset class="question" name="inner"><input type="checkbox" value="b"></fieldset>';
+    const outer = `<fieldset class="question" name="outer"><input type="checkbox" value="a">${inner}</fieldset>`;
+    const values = extractQuestions(outer).map(({ name, options }) => [
+      name,
+      ...options.map(({ value }) => value),
+    ]);
+    expect(values).toEqual([
+      ['outer', 'a'],
+      ['inner', 'b'],
+    ]);
+  });
+
+  it('takes the last checked radio, as a browser does', () => {
+    const option = (value: string): string =>
+      `<input type="radio" name="q" value="${value}" checked>`;
+    const source = `<fieldset class="question" name="q">${option('a')}${option('b')}</fieldset>`;
+    expect(answersOf(source)).toEqual({ q: ['b'] });
+  });
+
+  it('reads the type of an input as the checker does', () => {
+    const source = (type: string): string =>
+      `<fieldset class="question" name="q"><input type="${type}" value="a"></fieldset>`;
+    expect(extractQuestions(source('CHECKBOX'))).toHaveLength(1);
+    expect(extractQuestions(source('chec\u212abox'))).toEqual([]);
+  });
+
+  it('finds the label of each of many options in linear time', () => {
+    const count = 10_000;
+    const inputs = Array.from(
+      { length: count },
+      (_, i) => `<input type="checkbox" value="${i}" id="i${i}">`,
+    );
+    const labels = Array.from({ length: count }, (_, i) => `<label for="i${i}">L${i}</label>`);
+    const question = (content: string): string =>
+      `<fieldset class="question" name="q">${content}</fieldset>`;
+    const started = performance.now();
+    const [apart] = extractQuestions(question(inputs.join('') + labels.join('')));
+    expect(apart.options.at(-1)).toEqual({ value: '9999', label: 'L9999' });
+    const [shared] = extractQuestions(question(`<label>${inputs.join('x')}</label>`));
+    expect(shared.options.at(-1)?.label).toHaveLength(count - 1);
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
   it('leaves out a question that cannot be saved', () => {
     const twice = '<fieldset class="question" name="q"><textarea></textarea></fieldset>'.repeat(2);
     expect(extractQuestions(twice)).toEqual([]);
@@ -114,6 +164,12 @@ describe('applyAnswers', () => {
       ['<input type="checkbox" checked="x"value="a">', '<input type="checkbox" value="a">'],
       ['<input/checked/type=checkbox value=a>', '<input//type=checkbox value=a>'],
       ['<input checked type=checkbox value=a>', '<input type=checkbox value=a>'],
+      [
+        '<input type=checkbox checked value=a CHECKED="x" checked>',
+        '<input type=checkbox value=a>',
+      ],
+      // A no-break space is part of a name in HTML, not a separator.
+      ['<input type=checkbox value=a checked="x"\u00a0b>', '<input type=checkbox value=a \u00a0b>'],
     ];
     for (const [before, after] of cases) {
       expect(save(question(before), { q: [] })).toBe(question(after));
@@ -180,9 +236,49 @@ describe('applyAnswers', () => {
     expect(applyAnswers(NOTE, { comments: ['red'] }).ok).toBe(false);
   });
 
-  it('refuses markup that its edits cannot handle', () => {
+  it('refuses to add an answer next to a stray "="', () => {
     const source =
-      '<fieldset class="question" name="q"><input type=checkbox value=a checked checked></fieldset>';
-    expect(applyAnswers(source, { q: [] }).ok).toBe(false);
+      '<fieldset class="question" name="q"><input =x type=checkbox value=a><input type=checkbox value=b></fieldset>';
+    expect(applyAnswers(source, { q: ['a'] })).toEqual({
+      ok: false,
+      errors: [expect.stringContaining('stray "="')],
+    });
+    expect(applyAnswers(source, { q: ['b'] }).ok).toBe(true);
+  });
+
+  it('refuses to clear an answer next to a stray "="', () => {
+    // Without its `checked`, `title =x` would become a title.
+    const source =
+      '<fieldset class="question" name="q"><input type=checkbox value=a title checked="" =x></fieldset>';
+    expect(applyAnswers(source, { q: [] })).toEqual({
+      ok: false,
+      errors: [expect.stringContaining('stray "="')],
+    });
+    expect(applyAnswers(source, { q: ['a'] })).toEqual({ ok: true, source });
+  });
+
+  it('refuses the character that stands for lost text, which would block later saves', () => {
+    for (const comments of ['a\ufffdb', 'a\ud83c', '\udfa8b']) {
+      expect(applyAnswers(NOTE, { comments })).toEqual({
+        ok: false,
+        errors: [expect.stringContaining('stands for lost text')],
+      });
+    }
+    expect(applyAnswers(NOTE, { comments: '\ud83c\udfa8' }).ok).toBe(true);
+  });
+
+  it('names the NUL character that a note cannot keep', () => {
+    expect(applyAnswers(NOTE, { comments: 'a\0b' })).toEqual({
+      ok: false,
+      errors: [expect.stringContaining('holds a NUL character')],
+    });
+  });
+});
+
+describe('hasReplacementCharacter', () => {
+  it('finds text that was not UTF-8', () => {
+    const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    expect(hasReplacementCharacter(latin1.toString('utf8'))).toBe(true);
+    expect(hasReplacementCharacter(NOTE)).toBe(false);
   });
 });

@@ -59,8 +59,9 @@ export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
       event.stopPropagation();
       return;
     }
-    const target = event.target as HTMLElement | null;
-    const insideEditable = !!target?.closest(
+    // Outside a shadow root, `target` is its host: only the path names the field.
+    const target = (event.composedPath()[0] ?? null) as Partial<Element> | null;
+    const insideEditable = !!target?.closest?.(
       '.xterm-host, input, textarea, .cm-editor, [contenteditable=true]',
     );
 

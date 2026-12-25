@@ -12,6 +12,7 @@
 // list.
 
 import { join } from 'node:path';
+import { isHtmlNote } from '../shared/file-category';
 import { toPosix } from '../shared/path';
 import { conceptionConfigCandidates } from './condash-dir';
 import type { TreeEvent } from '../shared/types';
@@ -150,8 +151,11 @@ export function classify(
     return { kind: 'ignore' };
   }
 
-  // Knowledge: any `.md` under knowledge/.
-  if (pathP.startsWith(paths.knowledgePrefix) && pathP.toLowerCase().endsWith('.md')) {
+  // Knowledge: what search indexes there, `.md` files and HTML notes.
+  if (
+    pathP.startsWith(paths.knowledgePrefix) &&
+    (pathP.toLowerCase().endsWith('.md') || isHtmlNote(pathP))
+  ) {
     return { kind: 'knowledge', op, path };
   }
 

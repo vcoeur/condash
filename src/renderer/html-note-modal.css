@@ -1,0 +1,136 @@
+/* ---- HTML visual note viewer --------------------------------------------- */
+
+.html-note-modal {
+  width: var(--modal-w-lg);
+  height: 100%;
+}
+
+.html-note-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Holds the note's shadow root. The containment keeps what a note positions, even
+   as `fixed`, inside this box; a rule in the note cannot undo it from there. */
+.html-note-frame {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  contain: layout paint;
+  background: var(--wf-paper);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.html-note-frame[hidden] {
+  display: none;
+}
+
+.html-note-lost ul {
+  max-height: 30vh;
+  margin: 4px 0 8px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.html-note-source {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+
+/* What the note is: a design, a plan, a review or a plain note. */
+.html-note-kind {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.html-note-kind[data-kind='design'] {
+  border-color: var(--col-soon);
+  color: var(--col-soon);
+}
+.html-note-kind[data-kind='plan'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.html-note-kind[data-kind='review'] {
+  border-color: var(--col-review);
+  color: var(--col-review);
+}
+
+.html-note-issues {
+  flex-shrink: 0;
+  margin: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  font-size: var(--text-xs);
+}
+.html-note-issues[data-severity='error'] {
+  border-color: var(--danger);
+}
+.html-note-issues summary {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.html-note-issues ul {
+  max-height: 30vh;
+  margin: 0;
+  padding: 0 12px 10px;
+  overflow: auto;
+  list-style: none;
+}
+.html-note-issues li {
+  padding: 2px 0;
+}
+.html-note-issues li[data-severity='error'] {
+  color: var(--danger);
+}
+.html-note-issue-line {
+  margin-right: 6px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+/* ---- One of its diagrams in full screen ---------------------------------- */
+
+/* Two classes each: the rules of the shared shell come later in the bundle. */
+.modal-backdrop.html-note-lightbox-backdrop {
+  bottom: 0;
+  padding: 0;
+}
+.modal.html-note-lightbox {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+.html-note-lightbox .modal-title {
+  flex: 1;
+  max-width: none;
+}
+.html-note-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout paint;
+  background: var(--wf-paper);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.html-note-stage:active {
+  cursor: grabbing;
+}
+.html-note-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}

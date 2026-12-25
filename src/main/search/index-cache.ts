@@ -25,7 +25,8 @@ import {
   collectProjectFiles,
   collectResourceFiles,
   collectSkillFiles,
-  RESOURCE_EXTS,
+  isSearchableNote,
+  isSearchableResource,
   SKIP_DIR_NAMES,
 } from './walk';
 
@@ -377,13 +378,10 @@ function classifyIndexedPath(
   posixPath: string,
 ): { source: IndexedSource; projectPath?: string } | null {
   const cp = toPosix(conceptionPath);
-  const lower = posixPath.toLowerCase();
-  const dot = lower.lastIndexOf('.');
-  const ext = dot >= 0 ? lower.slice(dot) : '';
   const { resources, skills } = resolveConceptionPaths();
 
   const projRoot = `${cp}/projects`;
-  if (posixPath.startsWith(`${projRoot}/`) && ext === '.md') {
+  if (posixPath.startsWith(`${projRoot}/`) && isSearchableNote(posixPath)) {
     const rel = posixPath.slice(projRoot.length + 1).split('/');
     // The build walker only collects files *inside* an item dir
     // (`projects/<month>/<item>/…`), so a month-level loose file
@@ -395,19 +393,19 @@ function classifyIndexedPath(
   }
 
   const knowRoot = `${cp}/knowledge`;
-  if (posixPath.startsWith(`${knowRoot}/`) && ext === '.md') {
+  if (posixPath.startsWith(`${knowRoot}/`) && isSearchableNote(posixPath)) {
     if (!segmentsClean(posixPath.slice(knowRoot.length + 1).split('/'))) return null;
     return { source: 'knowledge' };
   }
 
   const resRoot = toPosix(join(cp, resources));
-  if (posixPath.startsWith(`${resRoot}/`) && RESOURCE_EXTS.has(ext)) {
+  if (posixPath.startsWith(`${resRoot}/`) && isSearchableResource(posixPath)) {
     if (!segmentsClean(posixPath.slice(resRoot.length + 1).split('/'))) return null;
     return { source: 'resources' };
   }
 
   const skillRoot = toPosix(join(cp, skills));
-  if (posixPath.startsWith(`${skillRoot}/`) && ext === '.md') {
+  if (posixPath.startsWith(`${skillRoot}/`) && posixPath.toLowerCase().endsWith('.md')) {
     if (!segmentsClean(posixPath.slice(skillRoot.length + 1).split('/'))) return null;
     return { source: 'skills' };
   }

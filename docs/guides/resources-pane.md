@@ -29,8 +29,9 @@ Each card carries a coloured glyph for its file type:
 |-------|---------------------------------------|
 | `MD`  | `.md`, `.markdown`                    |
 | `MDX` | `.mdx` — [visual notes](plan-documents.md) |
+| `NOTE` | `.note.html` — [HTML visual notes](plan-documents.md#html-visual-notes-notehtml) |
 | `PDF` | `.pdf`                                |
-| `WEB` | `.html`, `.htm`                       |
+| `WEB` | Any other `.html`, `.htm`             |
 | `TXT` | Source code, JSON, YAML, plain text   |
 | `IMG` | Images (raster + SVG)                 |
 | `AUD` | Audio                                 |
@@ -49,6 +50,7 @@ A button row at the bottom of each card exposes:
     - PDF → the PDF viewer modal.
     - HTML → the HTML viewer modal, rendered, with a **Rendered / Source** toggle in the header.
     - `.mdx` → the **visual-note block viewer** — typed blocks (wireframes, diffs, data models, …) with the same Rendered / Source toggle. See [Visual notes](plan-documents.md).
+    - `.note.html` → the **HTML visual note viewer**, with the same toggle. See [HTML visual notes](plan-documents.md#html-visual-notes-notehtml).
     - Image (raster or SVG) → the image viewer modal, fit-to-window.
     - Audio, video, archives and binaries have no in-app viewer — the button is hidden and the card opens them in the OS default app instead.
 - **open** — opens the file via your `open_with.main_ide` slot. That is a **personal, global-only** setting: it lives in the per-machine `settings.json`, never in a conception's `.condash/settings.json`. If nothing happens, the slot is probably unconfigured — see [Repositories and open-with launchers](repositories-and-open-with.md#the-three-open_with-slots).
