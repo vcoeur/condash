@@ -57,9 +57,13 @@ The viewer is chosen by the item's type:
 
 Every in-app viewer's header carries a **⤷ Reveal in file manager** button alongside the **↗ Open in OS default** escape hatch.
 
-The HTML preview loads the file over the `condash-file://` scheme, so **relative** references inside it (`<img src="sibling.png">`, relative CSS/JS) resolve against the deliverable's own directory. Root-absolute paths (`/assets/…`) and remote assets do not load — use **↗ Open externally** for those.
+The HTML preview loads the file over the `condash-file://` scheme, so **relative** references inside it (`<img src="sibling.png">`, relative CSS/JS) resolve against the deliverable's own directory. Only files in the page's own folder and below load. Files of other folders (`../images/logo.png`), root-absolute paths (`/assets/…`) and remote assets do not — use **↗ Open externally** for those.
 
-A previewed page is treated as untrusted. Its inline and local scripts run, but they cannot read other conception files, contact any server, open frames or send forms. When a page, or a link in a PDF, wants to open a web or mail address, condash shows the full address and opens it only if you accept. The address can contain text a script took from the page, so refuse one you do not recognise. An address too long for the dialog shows its start, its end and the number of characters left out. **↗ Open externally** opens the file in your browser, where none of these limits apply.
+A previewed page is treated as untrusted. Its inline and local scripts run, but they cannot contact any server, open frames, send forms, read the clipboard, show notifications or go full screen. They cannot read files outside the page's folder, unless that folder contains a symbolic link to another place in the conception. Inside that folder and below, they can read images, stylesheets and `.js` files, so keep a page you do not trust in a folder of its own. Storage (`localStorage`, cookies) is not available: a page that uses it without handling the error can lose the feature that depends on it. After you click in a page, it can replace the clipboard's content, as in a browser.
+
+When a link in a page or in a PDF leads to a web or mail address, or a script changes the page's address to one, condash shows the site or the recipients, then the full address, and opens it only if you accept. The address can contain text a script took from the page, so refuse one you do not recognise. A text too long for the dialog shows its start, its end and the number of characters left out. An address with a user name or password (`https://name@site/`) never opens, because that part can pass for the site. If a page keeps asking, tick **Block further requests from this page**: it can ask nothing more until you open the preview again or switch between **Rendered** and **Source**. A link meant for a new tab or window (`target="_blank"`) does nothing in the preview.
+
+**↗ Open externally** opens the file in your browser, where none of these limits apply.
 
 ## Filename convention
 

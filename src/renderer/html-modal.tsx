@@ -12,10 +12,10 @@ type HtmlMode = 'rendered' | 'source';
  *     conception-sandboxed `condash-file://` protocol, so relative references
  *     (`<img src="sibling.jpg">`, relative CSS/JS) resolve against the file's
  *     own directory. The page is untrusted: main answers with a content policy
- *     under which its scripts run but can neither read conception files nor
- *     reach the network, so remote assets do not load. Root-absolute
- *     (`/assets/…`) paths do not resolve. The open-in-OS button is the fallback
- *     for both.
+ *     under which its scripts run without network, and it loads files only from
+ *     its own folder and below. Remote assets, files of other folders
+ *     (`../shared/logo.png`) and root-absolute (`/assets/…`) paths do not load;
+ *     the open-in-OS button is the fallback.
  *   - Source — the raw markup, syntax-highlighted (read via `readNote`, which
  *     is conception-bounded like every file the tree surfaces).
  *
@@ -99,8 +99,8 @@ export function HtmlModal(props: {
           fallback={<div class="html-source md-rendered raw-code" innerHTML={sourceHtml() ?? ''} />}
         >
           {/* Hardened webview: Node off, context isolated, OS-sandboxed. The
-                defence-in-depth `web-contents-created` handler in main/index.ts
-                re-applies these if the attribute is ever dropped.
+                `will-attach-webview` handler in main/index.ts re-applies these
+                if the attribute is ever dropped.
 
                 Deliberately NO `partition` — same lesson as the PDF viewer
                 (3.19.4): a custom partition runs in a non-default session.
