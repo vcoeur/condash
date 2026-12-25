@@ -25,13 +25,15 @@ Four Markdown sources are held in an in-memory index, plus terminal logs which a
 
 | Source | What's walked | Extensions |
 |---|---|---|
-| **Projects** | Every file under `projects/<month>/<item>/`, at any depth — the README, everything in `notes/`, and anything else you put there | `.md` |
-| **Knowledge** | Everything under `knowledge/`, at any depth | `.md` |
-| **Resources** | Everything under `resources/` | `.md`, `.markdown`, `.txt` |
+| **Projects** | Every file under `projects/<month>/<item>/`, at any depth — the README, everything in `notes/`, and anything else you put there | `.md`, `.note.html` |
+| **Knowledge** | Everything under `knowledge/`, at any depth | `.md`, `.note.html` |
+| **Resources** | Everything under `resources/` | `.md`, `.markdown`, `.txt`, `.note.html` |
 | **Skills** | Everything under `.agents/skills/` | `.md` |
 | **Logs** | Saved session transcripts under `.condash/logs/` — **only** with the Logs filter picked | `.txt` |
 
 For each file, the **path** is indexed alongside the content, so you can find a note by its filename even when the body doesn't match.
+
+An [HTML visual note](plan-documents.md#html-visual-notes-notehtml) is indexed by its title and the text a reader sees, without its tags, styles and comments. One that the viewer refuses to show is indexed too. The text of a note with malformed HTML may differ a little from what the viewer shows. Other `.html` files and `.mdx` notes are not indexed.
 
 There is no file-size cap: every file matching those extensions is indexed in full.
 

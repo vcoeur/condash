@@ -13,7 +13,7 @@ import {
 import { resolveConceptionConfigPath } from '../effective-config';
 import { assertInitTargetAllowed, detectConceptionState, initConception } from '../conception-init';
 import { htmlToPdf } from '../export-pdf';
-import { requirePathUnder, requirePathUnderWorkspace } from '../path-bounds';
+import { locatePath, requirePathUnder, requirePathUnderWorkspace } from '../path-bounds';
 import { setWatchedConception } from '../watcher';
 import { setMentionConception, syncPerfLogging } from '../terminals';
 import { disposeRepoWatchers } from '../repo-watchers';
@@ -114,6 +114,13 @@ export function registerSystemIpc(opts: {
       url: pathToFileURL(real).href,
       filename: basename(real),
     };
+  });
+
+  ipcMain.handle('locateInConception', async (event, path: string) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('locateInConception', path);
+    const { lastConceptionPath: conceptionPath } = await readSettings();
+    return conceptionPath ? locatePath(path, conceptionPath) : 'outside';
   });
 
   ipcMain.handle('exportNotePdf', async (event, path: string, html: string) => {

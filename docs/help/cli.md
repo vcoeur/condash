@@ -38,6 +38,7 @@ condash <noun> <verb> [args] [--flags]
 | `logs` | `days` (default), `list [<day>]`, `read <sid\|path>`, `tail` |
 | `skills` | `list`, `install`, `status`, `validate` |
 | `mdx` | `check <path>`, `blocks` |
+| `notes` | `check <path>...`, `classes` (HTML visual notes) |
 | `config` | `conception-path` (prints the resolved path — set it with `set lastConceptionPath <path>`), `path`, `list`, `get <key>`, `set <key> <value>`, `migrate` (`--global` / `--effective` on read verbs) |
 | `help` | `condash help <noun>` |
 

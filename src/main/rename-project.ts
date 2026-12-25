@@ -7,6 +7,7 @@ import { regenerateIndex, type IndexRegenReport } from './index-tree';
 import { projectsStrategy } from './index-projects';
 import { withFileQueue } from './mutate-shared';
 import { SKIP_DIR_NAMES } from './search/walk';
+import { isHtmlNote } from '../shared/file-category';
 import { toPosix } from '../shared/path';
 import { isValidSlugTail } from '../shared/slug';
 import { CliError, ExitCodes } from '../cli/output';
@@ -162,7 +163,7 @@ export function planReferenceRewrites(
   return plans;
 }
 
-/** Recurse `dir`, visiting every scannable Markdown file. Same skip rules as
+/** Recurse `dir`, visiting every scannable Markdown file and visual note. Same skip rules as
  *  the search walker (`SKIP_DIR_NAMES` + dot-dirs); `index.md` is excluded so
  *  generated files are never hand-edited — the regen step owns them. */
 async function collectReferenceFiles(dir: string, visit: (file: string) => void): Promise<void> {
@@ -181,7 +182,8 @@ async function collectReferenceFiles(dir: string, visit: (file: string) => void)
       await collectReferenceFiles(full, visit);
     } else if (entry.isFile() && entry.name !== 'index.md') {
       const dot = entry.name.toLowerCase().lastIndexOf('.');
-      if (dot >= 0 && SCAN_EXTS.has(entry.name.toLowerCase().slice(dot))) visit(full);
+      const isScanned = dot >= 0 && SCAN_EXTS.has(entry.name.toLowerCase().slice(dot));
+      if (isScanned || isHtmlNote(entry.name)) visit(full);
     }
   }
 }

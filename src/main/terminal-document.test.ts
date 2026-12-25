@@ -23,6 +23,11 @@ describe('resolveTerminalDocument', () => {
     await expect(
       resolveTerminalDocument('https://example.com/guide.md', cwd, root),
     ).rejects.toThrow('Not a local');
+    const note = join(cwd, '01-design.note.html');
+    await writeFile(note, '<p>Design</p>');
+    await expect(resolveTerminalDocument('01-design.note.html', cwd, root)).resolves.toBe(note);
+    await writeFile(join(cwd, 'page.html'), '<p>Page</p>');
+    await expect(resolveTerminalDocument('page.html', cwd, root)).rejects.toThrow('Not a local');
     await expect(resolveTerminalDocument('missing.md', cwd, root)).rejects.toThrow(
       'does not resolve',
     );

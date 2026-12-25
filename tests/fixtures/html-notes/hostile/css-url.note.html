@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="note">
+<title>Hostile: css url</title>
+<style>
+.a { background: url(https://evil.invalid/a.png); }
+.b { background: u\72l("https://evil.invalid/b.png"); }
+.c { background: \000075rl(https\3a //evil.invalid/c.png); }
+.d { background: /**/URL( '//evil.invalid/d.png' ); }
+.e { content: "
+; background: url(https://evil.invalid/e.png); }
+@font-face { font-family: f; src: url(https://evil.invalid/f.woff2); }
+</style>
+<p style="background: url(https://evil.invalid/g.png)">x</p>
+<svg viewBox="0 0 10 10"><rect fill="url(https://evil.invalid/h.svg#p)"/><rect style="mask: ur\6c(https://evil.invalid/i.svg#m)"/></svg>

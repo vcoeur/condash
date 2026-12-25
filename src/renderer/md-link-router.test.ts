@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { resolvePath } from './md-link-router';
+import { describe, expect, it, vi } from 'vitest';
+import { resolvePath, routeMarkdownClick } from './md-link-router';
 
 describe('resolvePath', () => {
   const doc = '/conception/knowledge/topics/note.md';
@@ -33,7 +33,50 @@ describe('resolvePath', () => {
     expect(resolvePath(doc, 'other.md?raw=1#x')).toBe('/conception/knowledge/topics/other.md');
   });
 
+  it('decodes percent escapes, and leaves a malformed one as written', () => {
+    expect(resolvePath(doc, 'my%20note.md')).toBe('/conception/knowledge/topics/my note.md');
+    expect(resolvePath(doc, 'a%23b.md#c')).toBe('/conception/knowledge/topics/a#b.md');
+    expect(resolvePath(doc, '100%.md')).toBe('/conception/knowledge/topics/100%.md');
+  });
+
   it('collapses duplicate slashes and . segments', () => {
     expect(resolvePath(doc, 'a//b/./c.md')).toBe('/conception/knowledge/topics/a/b/c.md');
+  });
+});
+
+describe('routeMarkdownClick', () => {
+  /** A click on a link with these attributes; the unit tests have no DOM. */
+  function clickOn(attributes: Record<string, string>): MouseEvent {
+    const link = {
+      classList: { contains: (name: string) => (attributes.class ?? '').split(' ').includes(name) },
+      getAttribute: (name: string) => attributes[name] ?? null,
+    };
+    return {
+      composedPath: () => [{ closest: () => link }],
+      preventDefault: vi.fn(),
+    } as unknown as MouseEvent;
+  }
+  const doc = { path: '/conception/notes/01-a.md' };
+
+  it('sends an HTML note to its viewer and other HTML to the default handler', () => {
+    const onHtmlNote = vi.fn();
+    const onOtherFile = vi.fn();
+    routeMarkdownClick(clickOn({ href: '02-b.note.html#part' }), doc, { onHtmlNote, onOtherFile });
+    routeMarkdownClick(clickOn({ href: 'page.html' }), doc, { onHtmlNote, onOtherFile });
+    expect(onHtmlNote.mock.calls).toEqual([['/conception/notes/02-b.note.html', 'part']]);
+    expect(onOtherFile.mock.calls).toEqual([['/conception/notes/page.html']]);
+  });
+
+  it('follows the older link attribute of SVG', () => {
+    const onMarkdown = vi.fn();
+    routeMarkdownClick(clickOn({ 'xlink:href': '02-b.md' }), doc, { onMarkdown });
+    expect(onMarkdown).toHaveBeenCalledWith('/conception/notes/02-b.md');
+  });
+
+  it('reads a wikilink as a plain link where there are no wikilinks', () => {
+    const onMarkdown = vi.fn();
+    const click = clickOn({ class: 'wikilink', 'data-slug': 'other', href: '02-b.md' });
+    routeMarkdownClick(click, doc, { onMarkdown });
+    expect(onMarkdown).toHaveBeenCalledWith('/conception/notes/02-b.md');
   });
 });

@@ -1,5 +1,7 @@
+import { isHtmlNote } from '@shared/file-category';
+
 /**
- * Click router for links inside rendered markdown views (note + help modals).
+ * Click router for links inside rendered notes and the help modal.
  *
  * markdown-it produces plain `<a href>` elements for `[text](path)` links, plus
  * autolinks when `linkify: true`. Without an interceptor, clicking any of these
@@ -28,6 +30,10 @@ export interface MdLinkCallbacks {
   /** Resolved absolute path to a `.mdx` plan/review document. Falls back to
    *  `onOtherFile` when not provided. */
   onMdx?: (absPath: string) => void;
+  /** Resolved absolute path to an HTML visual note (`.note.html`). Falls back
+   *  to `onOtherFile` when not provided. The fragment comes without its `#`, and
+   *  is empty when the link has none. */
+  onHtmlNote?: (absPath: string, fragment: string) => void;
   /** Resolved absolute path to anything else (image, dir, unknown ext). */
   onOtherFile?: (absPath: string) => void;
 }
@@ -35,13 +41,22 @@ export interface MdLinkCallbacks {
 /**
  * Resolve a relative or absolute href against the directory of `currentFile`.
  * `currentFile` must be an absolute POSIX path. Returns an absolute POSIX path.
- * The query/hash portion of the href is stripped — callers don't act on it.
+ * The query/hash portion of the href is stripped — callers don't act on it — and
+ * percent escapes are decoded, since the result names a file.
  */
 export function resolvePath(currentFile: string, href: string): string {
-  const cleaned = href.split('#')[0].split('?')[0];
+  const cleaned = decodePercentEscapes(href.split('#')[0].split('?')[0]);
   if (cleaned.startsWith('/')) return normalize(cleaned);
   const dir = currentFile.replace(/\/[^/]*$/, '');
   return normalize(`${dir}/${cleaned}`);
+}
+
+function decodePercentEscapes(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 function normalize(path: string): string {
@@ -73,7 +88,8 @@ export function routeMarkdownClick(
   currentDoc: CurrentDoc,
   cb: MdLinkCallbacks,
 ): boolean {
-  const target = e.target as HTMLElement | null;
+  // Outside a shadow root, `target` is its host: only the path names the link.
+  const target = e.composedPath()[0] as Element | undefined;
   const link = target?.closest('a');
   if (!link) return false;
 
@@ -81,13 +97,15 @@ export function routeMarkdownClick(
   // even if we end up doing nothing else with it. That is the safety net.
   e.preventDefault();
 
-  if (link.classList.contains('wikilink')) {
+  // An HTML note has no wikilinks: its author may use that class for a plain link.
+  if (link.classList.contains('wikilink') && cb.onWikilink) {
     const slug = link.getAttribute('data-slug');
-    if (slug && cb.onWikilink) cb.onWikilink(slug);
+    if (slug) cb.onWikilink(slug);
     return true;
   }
 
-  const href = link.getAttribute('href');
+  // An SVG drawing may still spell its links the old way.
+  const href = link.getAttribute('href') ?? link.getAttribute('xlink:href');
   if (!href || href === '#') return true;
 
   if (/^(https?|mailto):/i.test(href)) {
@@ -112,6 +130,8 @@ export function routeMarkdownClick(
     cb.onPdf?.(abs);
   } else if (lower.endsWith('.mdx') && cb.onMdx) {
     cb.onMdx(abs);
+  } else if (isHtmlNote(abs) && cb.onHtmlNote) {
+    cb.onHtmlNote(abs, href.includes('#') ? href.slice(href.indexOf('#') + 1) : '');
   } else {
     cb.onOtherFile?.(abs);
   }

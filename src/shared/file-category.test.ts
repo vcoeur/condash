@@ -22,6 +22,15 @@ describe('categorise', () => {
     expect(categorise('page.HTM')).toBe('html');
   });
 
+  it('tells an HTML note from any other HTML file', () => {
+    expect(categorise('01-design.note.html')).toBe('html-note');
+    expect(categorise('/item/notes/02-PLAN.Note.HTML')).toBe('html-note');
+    expect(categorise('note.html')).toBe('html');
+    expect(categorise('.note.html')).toBe('html');
+    expect(categorise('keynote.html')).toBe('html');
+    expect(categorise('a.note.html.md')).toBe('markdown');
+  });
+
   it('is case-insensitive on the extension', () => {
     expect(categorise('REPORT.PDF')).toBe('pdf');
     expect(categorise('Page.Html')).toBe('html');

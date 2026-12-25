@@ -20,11 +20,22 @@ function extLower(name: string): string {
 }
 
 /**
+ * Whether a file is an HTML visual note (`NN-slug.note.html`). Its extension
+ * alone says plain HTML, so this has to be asked before the extension.
+ *
+ * @param path file name or path
+ */
+export function isHtmlNote(path: string): boolean {
+  return /[^/\\]\.note\.html$/i.test(path);
+}
+
+/**
  * Coarse category from the filename extension. Drives the icon picker and which
  * in-app viewer (or external fallback) a file opens in. Every entry maps to one
  * bucket; unknown extensions fall through to `other`.
  */
 export function categorise(name: string): ResourceCategory {
+  if (isHtmlNote(name)) return 'html-note';
   const ext = extLower(name);
   if (ext === '.md' || ext === '.markdown') return 'markdown';
   if (ext === '.mdx') return 'mdx';

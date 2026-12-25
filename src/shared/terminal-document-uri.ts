@@ -1,3 +1,10 @@
+import { isHtmlNote } from './file-category';
+
+/** Whether a path names a document that a terminal link opens in the app. */
+export function isTerminalDocument(path: string): boolean {
+  return /\.(md|mdx)$/i.test(path) || isHtmlNote(path);
+}
+
 /** Classify/decode local documents; file URLs still need native filesystem conversion. */
 export function terminalDocumentPath(uri: string): string | null {
   if (!uri || uri.length > 8192 || /[\u0000-\u0020\u007f]/.test(uri)) return null;
@@ -16,5 +23,5 @@ export function terminalDocumentPath(uri: string): string | null {
     return null;
   }
   if (/[\u0000-\u001f\u007f\\]/.test(pathname) || pathname.startsWith('//')) return null;
-  return /\.(md|mdx)$/i.test(pathname) ? pathname : null;
+  return isTerminalDocument(pathname) ? pathname : null;
 }

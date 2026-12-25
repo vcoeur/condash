@@ -1,0 +1,36 @@
+/* The --wf-* names that note.css and a note's own rules use, given the colours
+   and fonts of the app. Set around the note's shadow root, which inherits them. */
+.html-note-tokens {
+  --wf-ink: var(--text);
+  --wf-muted: var(--text-muted);
+  --wf-line: var(--border-strong);
+  --wf-paper: var(--bg-elevated);
+  --wf-card: var(--bg-subtle);
+  --wf-accent: var(--accent);
+  --wf-accent-fg: var(--accent-ink);
+  --wf-accent-soft: var(--accent-soft);
+  --wf-warn: var(--warn);
+  --wf-ok: var(--success);
+  --wf-radius: var(--radius-md);
+  --wf-font-text: var(--font-ui);
+  --wf-font-title: var(--font-display);
+  --wf-font-code: var(--font-mono);
+
+  --wf-code-keyword: #cf222e;
+  --wf-code-name: #6f42c1;
+  --wf-code-value: #005cc5;
+  --wf-code-string: #032f62;
+  --wf-code-symbol: #a04100;
+  --wf-code-comment: #636c76;
+  --wf-code-tag: #1f7a35;
+}
+
+[data-theme-kind='dark'] .html-note-tokens {
+  --wf-code-keyword: #ff7b72;
+  --wf-code-name: #d2a8ff;
+  --wf-code-value: #79c0ff;
+  --wf-code-string: #a5d6ff;
+  --wf-code-symbol: #ffa657;
+  --wf-code-comment: #8b949e;
+  --wf-code-tag: #7ee787;
+}

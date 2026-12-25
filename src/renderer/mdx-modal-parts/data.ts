@@ -5,6 +5,7 @@ import type {
   PlanBlock,
   Question,
 } from '@shared/plan-blocks/schemas';
+import { escapeHtml } from '../escape-html';
 
 /**
  * Pure logic for the plan/review viewer blocks: line-range parsing, diff row
@@ -159,17 +160,6 @@ export function buildFileTree(entries: readonly FileTreeEntry[]): FileTreeNode[]
     }
   }
   return roots;
-}
-
-const HTML_ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-};
-
-export function escapeHtml(text: string): string {
-  return text.replace(/[&<>"]/g, (ch) => HTML_ESCAPES[ch]);
 }
 
 /** Legacy kit elements → semantic HTML the wireframe CSS already themes. The

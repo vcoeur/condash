@@ -48,9 +48,10 @@ The viewer is chosen by the item's type:
 | `[[slug]]` wikilink | the linked conception item, navigated to within condash |
 | `http(s)://…` | your external browser (`shell.openExternal`) |
 | `.pdf` | the in-app PDF viewer modal |
-| `.html` / `.htm` | the in-app HTML preview (sandboxed `condash-file://` webview), with a **Rendered / Source** header toggle |
+| `.html` / `.htm` (but not `.note.html`) | the in-app HTML preview (sandboxed `condash-file://` webview), with a **Rendered / Source** header toggle |
 | `.md` / `.markdown` | the in-app note modal, read-only |
 | `.mdx` | the in-app visual-note viewer — typed blocks (wireframes, diffs, data models, …) with a **Rendered / Source** toggle; see the [visual notes guide](plan-documents.md) |
+| `.note.html` | the in-app viewer of HTML visual notes, with a **Rendered / Source** toggle, saved answers and full-screen drawings; see the [visual notes guide](plan-documents.md#html-visual-notes-notehtml) |
 | images (`.png` / `.jpg` / `.svg` / …) | the in-app image viewer, fit-to-window |
 | text / source code (`.txt` / `.json` / `.css` / `.js` / …) | the in-app note modal, read-only, syntax-highlighted |
 | anything else (audio, video, archives, binaries) | your OS default application (`shell.openPath`) |
@@ -84,7 +85,7 @@ Slug the filename to match the item: `<item-slug>.pdf` for the primary deliverab
 
 ## Generating the PDF
 
-**The quick path is built in.** Open any Markdown note — or visual note (`.mdx`) — in the viewer and click **Export as PDF** in the header. condash prints the rendered note — code highlighting, task lists, Mermaid diagrams, embedded images — through a save dialog that defaults to `<note-name>.pdf` next to the source. No external tools, and the export always uses a light, print-oriented style regardless of the app theme. For most deliverables this is the whole story.
+**The quick path is built in.** Open any Markdown note — or visual note (`.mdx`, `.note.html`) — in the viewer and click **Export as PDF** in the header. condash prints the rendered note — code highlighting, task lists, Mermaid diagrams, embedded images — through a save dialog that defaults to `<note-name>.pdf` next to the source. No external tools, and the export always uses a light, print-oriented style regardless of the app theme. For most deliverables this is the whole story.
 
 Reach for a toolchain only when you need finer typographic control — LaTeX-grade output, section numbering, a house template. condash has no opinion about which one; the shape is:
 
