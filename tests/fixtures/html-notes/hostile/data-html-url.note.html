@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="note">
+<title>Hostile: data html url</title>
+<a href="data:text/html,<script>globalThis.pwned=1</script>">a</a>
+<img src="data:image/svg+xml,<svg onload='globalThis.pwned=1'/>">
+<a href="vbscript:x">b</a>
+<a href="file:///etc/passwd">c</a>
+<a href="blob:null/1">d</a>

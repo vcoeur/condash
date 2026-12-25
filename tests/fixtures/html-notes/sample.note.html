@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="condash-note" content="design">
+<title>Where a visual note renders</title>
+
+<h1>Where a visual note renders</h1>
+<p class="lead">
+  One file on disk, two places to read it.
+  The viewer and the export share a stylesheet, so they cannot drift.
+</p>
+
+<h2>The path of a note</h2>
+<figure>
+  <svg viewBox="0 0 1000 230" role="img" aria-label="A note file is checked, then shown in condash or exported">
+    <defs>
+      <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+        <path class="head" d="M0 0L10 3.5L0 7z"/>
+      </marker>
+    </defs>
+
+    <rect class="box" x="20" y="75" width="220" height="80" rx="10"/>
+    <text class="title" x="130" y="110" text-anchor="middle">note.html</text>
+    <text class="sub" x="130" y="132" text-anchor="middle">what git tracks</text>
+
+    <path class="arrow" d="M240 115H378" marker-end="url(#arrow)"/>
+
+    <rect class="box accent" x="380" y="75" width="240" height="80" rx="10"/>
+    <text class="title" x="500" y="110" text-anchor="middle">Check and sanitise</text>
+    <text class="sub" x="500" y="132" text-anchor="middle">same rules in CLI and app</text>
+
+    <path class="arrow" d="M620 100L758 60" marker-end="url(#arrow)"/>
+    <path class="arrow" d="M620 130L758 170" marker-end="url(#arrow)"/>
+
+    <rect class="box" x="760" y="20" width="220" height="80" rx="10"/>
+    <text class="title" x="870" y="55" text-anchor="middle">condash viewer</text>
+    <text class="sub" x="870" y="77" text-anchor="middle">follows the app theme</text>
+
+    <rect class="box dashed" x="760" y="130" width="220" height="80" rx="10"/>
+    <text class="title" x="870" y="165" text-anchor="middle">Exported file</text>
+    <text class="sub" x="870" y="187" text-anchor="middle">follows the reader's system</text>
+  </svg>
+  <figcaption>The export is built on demand and never committed.</figcaption>
+</figure>
+
+<h2>Options</h2>
+<table>
+  <thead>
+    <tr><th>Option</th><th>Shape</th><th>Trade-off</th></tr>
+  </thead>
+  <tbody>
+    <tr class="pick">
+      <th>A. Inside the app page</th>
+      <td>Sanitised HTML in a shadow root, styled by the note stylesheet.</td>
+      <td>Links, saved answers and themes work as they do today. No scripts.</td>
+    </tr>
+    <tr>
+      <th>B. Embedded browser view</th>
+      <td>The file loads as its own page.</td>
+      <td>Free layout, but themes, links and answers all need a bridge.</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="cols">
+  <section class="card">
+    <h3>Kept <span class="pill accent">now</span></h3>
+    <p>Plain elements, a few classes, inline SVG.</p>
+  </section>
+  <section class="card">
+    <h3>Dropped <span class="pill">later</span></h3>
+    <p>Scripts, remote files, colours written by hand.</p>
+  </section>
+</div>
+
+<p class="callout risk">
+  <strong>Watch out:</strong> an author style rule must not cover the app.
+</p>
+
+<fieldset class="question" name="where">
+  <legend>Where should notes render?</legend>
+  <label><input type="radio" name="where" value="app"> Inside the app page (recommended)</label>
+  <label><input type="radio" name="where" value="view"> In an embedded browser view</label>
+</fieldset>
+</html>

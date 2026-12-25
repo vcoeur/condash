@@ -33,7 +33,7 @@ One binary, one launcher: the `condash` entry on PATH inspects its argv. With no
 CLI nouns (Daily):
 
 ```
-init   projects   knowledge   search   repos   applications   worktrees   audit   sync   logs   skills   mdx   config   help
+init   projects   knowledge   search   repos   applications   worktrees   audit   sync   logs   skills   mdx   notes   config   help
 ```
 
 Maintenance — hidden from the top-level help's Daily list, fully functional:
@@ -395,6 +395,32 @@ without `alt`, and any element the viewer's sanitizer will strip — `<style>`,
 `<script>`, `<foreignObject>`, `<use>`, `<animate>`, `<animateMotion>`,
 `<animateTransform>`, `<set>` (one list, `SVG_STRIPPED_ELEMENTS`, shared with
 the sanitizer). Nested svg blocks inside `tabs` get the same checks.
+
+### `notes`
+
+HTML visual notes: files named `NN-slug.note.html`, written with plain elements,
+a few shared classes and inline SVG.
+
+| Verb | Behaviour |
+|------|-----------|
+| `check <path>...` | Check one or more `.note.html` files. A path is absolute, or relative to the current directory or the conception root. Errors exit 3 (validation), with line numbers; warnings alone exit 0 |
+| `classes` | Print the reference of shared classes and allowed elements, as Markdown |
+
+`check` reports as errors:
+
+- a script, an event handler, or any element or attribute outside the allowed list (`condash notes classes` prints the elements);
+- an unsafe address (`javascript:`, `data:text/html`, `file:`, `//host`), and any file loaded from the web by an image, an SVG or CSS. Ordinary links to the web are fine;
+- in CSS, `@import`, `image-set()` and a `url()` that is neither `#id` nor an embedded bitmap;
+- a question without a name, with a name used more than once, with options that have no value or the same value, or whose radio buttons do not repeat its name;
+- `<template class="live">`, which is not supported yet.
+
+It warns about a class that is neither shared nor styled by the note, a fixed
+colour in a `<style>`, a `style` attribute or an SVG without `class="light"`, an
+answer field outside a question, a missing `<title>` or `<meta>`, a missing local
+image or linked file, and a file stored in Git LFS.
+
+With `--json`, the data is `{ "notes": [{ path, title, kind, errors, warnings }] }`.
+On errors the same `notes` array is under `error` in the failure envelope.
 
 ### `config`
 

@@ -29,6 +29,7 @@ import { runSync } from '../src/cli/commands/sync';
 import { runSkills } from '../src/cli/commands/skills';
 import { runConfig } from '../src/cli/commands/config';
 import { runMdx } from '../src/cli/commands/mdx';
+import { runNotes } from '../src/cli/commands/notes';
 import { ALL_AUDIT_CHECKS } from '../src/cli/commands/audit';
 
 const DOCS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
@@ -106,6 +107,7 @@ const SAMPLE_NOUNS: Record<string, (verb: string | null) => Promise<void> | void
   sync: (v) => runSync(v, emptyArgs('sync'), humanCtx(), '', true),
   skills: (v) => runSkills(v, emptyArgs('skills'), humanCtx(), true),
   mdx: (v) => runMdx(v, emptyArgs('mdx'), humanCtx(), '', true),
+  notes: (v) => runNotes(v, emptyArgs('notes'), humanCtx(), '', true),
   config: (v) => runConfig(v, emptyArgs('config'), humanCtx(), '', true),
 };
 

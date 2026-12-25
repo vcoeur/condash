@@ -24,6 +24,7 @@ import { runSync } from './commands/sync';
 import { runSkills } from './commands/skills';
 import { runConfig } from './commands/config';
 import { runMdx } from './commands/mdx';
+import { runNotes } from './commands/notes';
 import { ALL_AUDIT_CHECKS } from './commands/audit';
 
 function emptyArgs(noun: string): ParsedArgs {
@@ -93,6 +94,7 @@ const NOUN_RUNNERS: Record<string, (verb: string | null) => Promise<void> | void
   sync: (v) => runSync(v, emptyArgs('sync'), humanCtx(), '', true),
   skills: (v) => runSkills(v, emptyArgs('skills'), humanCtx(), true),
   mdx: (v) => runMdx(v, emptyArgs('mdx'), humanCtx(), '', true),
+  notes: (v) => runNotes(v, emptyArgs('notes'), humanCtx(), '', true),
   config: (v) => runConfig(v, emptyArgs('config'), humanCtx(), '', true),
 };
 
