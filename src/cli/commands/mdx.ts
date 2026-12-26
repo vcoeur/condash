@@ -7,14 +7,14 @@ import { renderHelp, runNoun } from '../help';
 import type { PlanIssue } from '../../shared/plan-blocks/schemas';
 
 /**
- * `condash mdx` — the CLI side of visual-note MDX documents (the artifacts the
- * `/visual` skill authors into a project item's `notes/NN-<slug>.mdx`).
+ * `condash mdx` — the CLI side of visual-note MDX documents, the older
+ * `notes/NN-<slug>.mdx` files of a project item.
  *
  *   - `check <path>`  validate a plan.mdx (or a folder holding one) against
  *     the same parser + block schemas the in-app viewer renders — a green
  *     check IS renderability, there is no separate lint to drift.
  *   - `blocks`        print the block-vocabulary reference generated from the
- *     registry (the same content the `/visual` skill ships as `blocks.md`).
+ *     registry (the `/notes` skill sends an agent here to edit an old note).
  */
 export async function runMdx(
   verb: string | null,

@@ -364,13 +364,13 @@ The conception's `.gitignore` is entirely user-owned: condash does not ship one.
 | Verb | What it does |
 |---|---|
 | `list` | Print every shipped skill, with install status |
-| `install [<skill\|file\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/`, install the hook script and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force`. Deletes a file that a skill no longer ships, unless you edited it, or edited another file of that skill so that it is refused |
+| `install [<skill\|file\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/`, install the hook script and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force`. Deletes a file that a skill no longer ships, unless you edited it, or edited another file of that skill so that it is refused. With no positionals, does the same for a skill that is no longer shipped: it deletes the unedited files and the emptied folder, and lists what stays |
 | `status` | Per-skill install state (tracked, edited, missing on source) |
 | `validate [<skill>…]` | Lint shipped skills — each must have a `SKILL.md` carrying a `description` |
 
 A file that is already present and has never been tracked by condash — the state every conception is in the first time a file joins the shipped set — is reported as *left alone* and the install still exits 0; `--diff` compares it with the shipped copy and `--force` adopts it. A file condash *has* tracked and the user then edited is refused, which does fail the install until `--force` or a reconcile.
 
-Install flags: `--dest <path>` (retarget the install dir; default the resolved conception or cwd), `--force` (override refuse-on-edit), `--diff` (show a unified diff per refused item), `--dry-run` (report without writing), `--prune` (stop tracking what is no longer shipped — a whole skill, or a single file that you edited and that therefore stayed; with a skill name, only for that skill — and remove the leftover source directory of a dropped skill when every file in it still matches the hash condash recorded; a locally edited or hand-added file keeps the directory, reported with the reason. Harness views are left alone: they are rendered from these sources at launch, so retiring the source retires the view).
+Install flags: `--dest <path>` (retarget the install dir; default the resolved conception or cwd), `--force` (override refuse-on-edit), `--diff` (show a unified diff per refused item), `--dry-run` (report without writing), `--prune` (stop tracking what is no longer shipped but stayed because you edited it; with a skill name, only for that skill. Harness views are left alone: they are rendered from these sources at launch, so retiring the source retires the view).
 
 Skill sources and the hook script flow through one manifest at `.agents/.condash-skills.json` (v3 schema: `skills.<name>.source` per source file, `files.<path>` per other shipped file; a `files` entry condash no longer ships, such as a `.gitignore` from condash ≤ 4.0.1, is cleared by `--prune`), tracking the shipped version and SHA256 per file so a re-install can detect local edits. A per-skill entry left by an earlier schema (one with no `source` map) is re-seeded on read, so upgrading condash never crashes the install. `AGENTS.md` is deterministic (the marker is the boundary) and not manifest-tracked.
 
@@ -383,7 +383,7 @@ working, and new notes are [HTML](#notes). See the
 | Verb | Behaviour |
 |------|-----------|
 | `check <path>` | Validate a `.mdx` file (or a folder holding `plan.mdx`) against the block schemas the in-app viewer renders. Errors exit 3 (validation) with per-issue line numbers; unsupported `canvas.mdx` / `prototype.mdx` siblings warn |
-| `blocks` | Print the block-vocabulary reference generated from the registry. The `/visual` skill sends an agent here to edit an old note |
+| `blocks` | Print the block-vocabulary reference generated from the registry. The `/notes` skill sends an agent here to edit an old note |
 
 The parser, the zod schemas, the viewer, and this verb are one code path
 (`src/shared/plan-blocks/`), so a green `check` means the document parses and
@@ -401,13 +401,13 @@ the sanitizer). Nested svg blocks inside `tabs` get the same checks.
 ### `notes`
 
 Visual notes: files named `NN-slug.note.html`, written with plain elements, a few
-shared classes and inline SVG. The `/visual` skill writes them.
+shared classes and inline SVG. The `/notes` skill writes them.
 
 | Verb | Behaviour |
 |------|-----------|
 | `check <path>...` | Check one or more `.note.html` files. A path is absolute, or relative to the current directory or the conception root. Errors exit 3 (validation), with line numbers; warnings alone exit 0. A path without a regular file, or a file that cannot be read, exits 4, and the other files are still reported |
 | `export <note> --output <file>` | Write a note as [one HTML file that works offline](../guides/plan-documents.md#export-a-note-as-one-html-file). The note path is read as in `check`; the output path is relative to the current directory. An existing file there is replaced in one step, never changed in place, so a file linked to it keeps its content. A `.note.html` file, a symbolic link to one, and a directory exit 2; a folder that does not exist exits 4. An export that would exceed 30 MB, because its images are too heavy, exits 3 and writes nothing. A note with errors is not exported, and exits 3 as in `check` |
-| `classes` | Print the reference of shared classes, allowed elements and allowed CSS, as Markdown. The `/visual` skill ships the same text as `classes.md` |
+| `classes` | Print the reference of shared classes, allowed elements and allowed CSS, as Markdown. The `/notes` skill ships the same text as `classes.md` |
 
 `check` reports as errors:
 
