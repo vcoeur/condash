@@ -46,7 +46,7 @@ export async function resolveSlug(conceptionPath: string, slug: string): Promise
         relPath: toPosix(relative(conceptionPath, itemDir)),
       };
     }
-    notFound(`No README at projects/${month}/${item}/README.md`, { slug: normalised });
+    notFound(`No item is listed as projects/${month}/${item}`, { slug: normalised });
   }
 
   const candidates = await findCandidates(conceptionPath, normalised);

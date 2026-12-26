@@ -22,7 +22,7 @@ Truncate title and apps to keep one line each. If long, print counts per status 
 
 `--next` filters on who or what moves the project next (`user`, `agent`, `working`, `blocked`). Every row has `next`, `nextReason`, `nextBlockedBy` and `nextLifted`, which is true when every blocking project is done:
 
-- "What needs me?" → `condash projects list --next user --json`, with the reasons.
+- "What needs me?" → `condash projects list --next user,working --json`: the `user` rows, and the `working` rows whose reason names something for the user. Give the reasons.
 - "What can be launched?" → `condash projects list --next agent,blocked --json`: the `agent` rows, and the `blocked` rows whose `nextLifted` is true. List them; start one only when the user asks.
 
 Fast path — no filters: `condash projects list --status now,review --json` is usually what the user means.

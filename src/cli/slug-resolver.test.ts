@@ -86,7 +86,10 @@ describe('resolveSlug', () => {
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(join(dir, 'README.md'), '# Hidden\n');
     }
-    await expect(resolveSlug(conceptionPath, slug)).rejects.toMatchObject({ exitCode: 4 });
+    await expect(resolveSlug(conceptionPath, slug)).rejects.toMatchObject({
+      exitCode: 4,
+      message: `No item is listed as projects/${slug}`,
+    });
   });
 
   // Opens every path in any letter case, as the default disks of macOS and Windows do.

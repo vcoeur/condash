@@ -239,6 +239,7 @@ describe('parseReadmesWithDiskCache', () => {
   });
 
   it.each([
+    ['header', 'nextBlockedBy'],
     ['header', 'nextMistyped'],
     ['project', 'nextBlockedBy'],
   ] as const)('skips an entry whose %s.%s is not a list', async (part, field) => {

@@ -28,25 +28,25 @@ Trigger: `/projects update <slug>` or implicit ("add a note to <slug>", "change 
 
 ## Who moves the project next
 
-`next` says what the project waits for **now**. A write replaces the state, the reason and the blocking projects together, so first read all three (`next`, `nextReason`, `nextBlockedBy` in `condash projects read <slug> --json`), then write what is new **and** everything you read that still holds.
+The header always holds **everything the project still waits for**, so you never have to remember it. Write it **whenever that changes**. For example:
 
-Write it at these moments only. Anything else, such as adding an unrelated note, leaves it as it is.
+- Something awaited arrives (an answer, a delivery), even if you only record it.
+- A new wait appears, also in a project you have just created or in a conversation.
+- You start on the project's steps.
+- You stop. Ending your turn with a question to the user, or handing over in any way, is stopping. Waiting for your own background agents is not.
 
-| Moment | Write |
-|---|---|
-| What the project waited for arrives (an answer, a delivery), even if you only record it | What it waits for now |
-| You take up the project's own work (its steps) | `working`, and remember what you read: this erases it |
-| You stop that work, whatever the reason | What it waits for now, including everything you read at the start that is still unanswered or still blocks |
-| Nothing is left to do, or the project is closed | `clear` |
-| The project is reopened | What it waits for now, or `clear`: the state from before the close is back |
+An unrelated note changes nothing.
 
-If it already says `working` and you did not set it, another session may be on the project, or one stopped without a word. Ask the user before you take it up, unless they have just told you to continue this project.
+Each write replaces the state, the reason and the blocking projects together, so first read all three (`next`, `nextReason`, `nextBlockedBy` in `condash projects read <slug> --json`) and write again what is still open. A project that is `done` no longer blocks. **When you stop**, re-read the header and the README to decide what that is: they may have changed since you started.
 
-What it waits for now is one of these:
+- **You are on its steps:** `condash projects next set <slug> working`. Name what is still open, if anything, with projects by slug: `--reason "Still open: choose A or B"`.
+- **It waits for the user**, even if for other things too; the reason names them all: `condash projects next set <slug> user --reason "Choose option A or B in note 02"`
+- **It waits only for other projects:** `condash projects next set <slug> blocked --by <slug-a>,<slug-b>`. A `--reason` may only explain it: condash lifts the block once all these projects are `done`, whatever the reason says.
+- **It waits for something else**, with or without projects: `condash projects next set <slug> blocked --reason "<everything awaited, projects included>"`, without `--by`.
+- **It waits for nothing**, an agent can go on: `condash projects next set <slug> agent`. This does not authorise anyone to start: wait until the user asks.
+- **Nothing is left to do:** `condash projects next clear <slug>`.
 
-- **The user**, even if other things are awaited too; the reason then names them all: `condash projects next set <slug> user --reason "Choose option A or B in note 02"`
-- **Something else**: `condash projects next set <slug> blocked --by <slug-a>,<slug-b>`, or `--reason "<what>"` when it is not a project, or both. A project that is `done` no longer blocks.
-- **Nothing**, an agent can go on: `condash projects next set <slug> agent`. This does not authorise anyone to start: wait until the user asks.
+**If it says `working` and you did not set it**, another session may be on the project. Never replace it just to record something: write that in the README (timeline or note), which the other session re-reads when it stops. To take the project up, ask the user first, unless they have just told you to continue it.
 
 The reason is one line that the user understands without opening the project: name the decision or the action, not "waiting". Always use the command, never edit these lines by hand. It refuses a README with an old bold-prose header: `condash projects rewrite-headers` converts **every** old header of the tree, so ask the user before running it.
 

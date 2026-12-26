@@ -471,8 +471,9 @@ function nextWarnings(fields: HeaderFields, folderName: string): HeaderIssue[] {
       message: `next '${next}' not in {${KNOWN_NEXT_ACTORS.join(', ')}}`,
     });
   }
-  // A `next` of the wrong type reads as absent, and already has its own warning.
-  if (!next && nextReason && !fields.nextMistyped.includes('next')) {
+  // The checks below compare the fields, and one of the wrong type reads as absent.
+  if (fields.nextMistyped.length > 0) return warnings;
+  if (!next && nextReason) {
     warnings.push({ field: 'next_reason', message: 'next_reason has no effect without next' });
   }
   if (next === 'user' && !nextReason) {

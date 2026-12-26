@@ -170,6 +170,10 @@ condash projects next set new-cart blocked --by new-api,new-schema
 condash projects next clear new-cart
 ```
 
+Use `--by` only when the item waits for other items and nothing else: the block is lifted
+once all of them are done, whatever the reason says. Otherwise use `--reason` alone, and
+name everything in it.
+
 Put the reason between quotes, and write `--reason="--…"` when it starts with two dashes.
 
 It writes nothing and fails when:

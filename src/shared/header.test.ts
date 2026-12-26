@@ -368,11 +368,29 @@ describe('next fields', () => {
       'next_reason',
     ]);
     for (const value of ['42', '{a: b}', '[{a: b}]', '[2026-07-01-api, null]']) {
-      expect(warningsOf('status: now', 'next: agent', `next_blocked_by: ${value}`)).toContain(
+      expect(warningsOf('status: now', 'next: agent', `next_blocked_by: ${value}`)).toEqual([
         'next_blocked_by',
-      );
+      ]);
     }
     expect(warningsOf('status: now', 'next:', 'next_reason:', 'next_blocked_by:')).toEqual([]);
+  });
+
+  it('gives a value of the wrong type its own warning only', () => {
+    expect(warningsOf('status: now', 'next: user', 'next_reason: [x]')).toEqual(['next_reason']);
+    expect(warningsOf('status: now', 'next: blocked', 'next_reason: [x]')).toEqual(['next_reason']);
+    expect(warningsOf('status: now', 'next: blocked', 'next_blocked_by: {a: b}')).toEqual([
+      'next_blocked_by',
+    ]);
+    expect(
+      warningsOf('status: now', 'next: [blocked]', 'next_blocked_by: [2026-07-01-api]'),
+    ).toEqual(['next']);
+  });
+
+  it('still warns about an unknown state next to a value of the wrong type', () => {
+    expect(warningsOf('status: now', 'next: reviewer', 'next_reason: [x]')).toEqual([
+      'next_reason',
+      'next',
+    ]);
   });
 
   it('warns about a reason or a blocking project without a state', () => {

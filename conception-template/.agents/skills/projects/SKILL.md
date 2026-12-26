@@ -76,8 +76,8 @@ Kind-specific additions (incidents only): `environment: <PROD/STAGING/DEV>`, `se
 
 - `user` — only the user can: a decision, a test, an approval, a release. Needs a reason.
 - `agent` — nothing blocks it; an agent could start or continue. **It does not authorise you to start.**
-- `working` — an agent is on the project's own work now, not just adding a note.
-- `blocked` — something else must come first. Needs a reason, the blocking projects, or both. Once all of these are `done`, condash shows the block as lifted; the README does not change.
+- `working` — an agent is on the project's steps now, not just adding a note. The reason names what is still open, if anything.
+- `blocked` — something else must come first. Name the blocking projects when it waits only for projects; otherwise give a reason alone that names everything. Once all the blocking projects are `done`, condash shows the block as lifted, whatever the reason says; the README does not change.
 
 condash ignores the three fields on a `done` project, and shows them again once it is reopened. Write them only with `condash projects next set` / `clear`, never by hand: an unquoted colon in the reason makes condash lose the whole header. When to set them: [update.md](update.md).
 

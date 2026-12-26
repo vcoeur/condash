@@ -101,7 +101,11 @@ function isDiskEntry(value: unknown): value is DiskEntry {
   }
   const header = value.header;
   if (!isObject(header)) return false;
-  return Array.isArray(header.apps) && Array.isArray(header.nextMistyped);
+  return (
+    Array.isArray(header.apps) &&
+    Array.isArray(header.nextBlockedBy) &&
+    Array.isArray(header.nextMistyped)
+  );
 }
 
 /**

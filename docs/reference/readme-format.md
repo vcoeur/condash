@@ -260,12 +260,12 @@ next_blocked_by:
 |---|---|
 | `user` | Only the user can move it: a decision, a test, an approval, a release. Give the reason. |
 | `agent` | Nothing blocks it: an agent could start or continue. This is information, **not permission to start**. |
-| `working` | An agent is on it now. An agent that crashes leaves this value behind until someone corrects it. |
-| `blocked` | Something else must come first. Give the reason, the blocking items, or both. |
+| `working` | An agent is on it now. The reason, if any, says what is still open. An agent that crashes leaves this value behind until someone corrects it. |
+| `blocked` | Something else must come first. Give the blocking items when it waits only for items; the reason can then explain why. Otherwise give a reason alone, which names everything. |
 | absent | Not stated. |
 
 - **Set it with [`condash projects next set`](cli.md#next)**, which checks the values, stores the blocking items by their full dated slug, and puts the reason between quotes. Written by hand, a reason with a colon and no quotes makes the YAML invalid, and condash then loses the **whole** header.
-- **The block is lifted once every item of `next_blocked_by` is `done`.** condash works this out each time it reads and changes no file. A slug that matches no item is shown as written, and still blocks.
+- **The block is lifted once every item of `next_blocked_by` is `done`**, whatever the reason says. condash works this out each time it reads and changes no file. A slug that matches no item is shown as written, and still blocks.
 - **On a `done` item**, condash ignores the three fields.
 - **Problems are warnings, never errors.** `condash projects validate` reports an unknown value, a value of the wrong type (a list in `next`, for instance), a missing reason, a reason without `next`, blocking items given without `blocked`, and an item that blocks itself. An unknown value is kept, and shown as written.
 
