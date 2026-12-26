@@ -7,7 +7,7 @@ description: How to write the per-conception ## Specifics section and durable te
 
 > **Audience.** Conception maintainers — anyone who edits the `AGENTS.md` at the root of a conception tree.
 
-Each conception carries one `AGENTS.md` at its root, split by a marker line (`<!-- end condash agents -->`) into two parts. condash owns everything from line 1 through the marker (the H1 preamble + the `## General` section) and regenerates it on every `condash skills install` — the head carries `{{ conception_name }}` / `{{ description }}` substitution. Everything **after** the marker is yours: the `## Specifics` section, which describes the apps, repositories, and team rules for this workspace. condash never reads or rewrites the tail.
+Each conception carries one `AGENTS.md` at its root, split by a marker line (`<!-- end condash agents -->`) into two parts. condash owns everything from line 1 through the marker (the H1 preamble + the `## General` section) and regenerates it on `condash skills install`, unless the shared file comes from a [newer condash](cli.md#skills-from-a-newer-condash) — the head carries `{{ conception_name }}` / `{{ description }}` substitution. Everything **after** the marker is yours: the `## Specifics` section, which describes the apps, repositories, and team rules for this workspace. condash never reads or rewrites the tail.
 
 This guide covers the shape of the `## Specifics` section (below the marker).
 

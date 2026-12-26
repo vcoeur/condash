@@ -242,7 +242,7 @@ export function registerSystemIpc(opts: {
     requireMainWindowSender(event);
     requireNonEmptyString('initConception', path);
     await assertInitTargetAllowed(path, lastPickedConceptionPath);
-    const created = await initConception(path);
+    const created = await initConception(path, app.getVersion());
     return { created };
   });
 

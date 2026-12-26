@@ -64,6 +64,8 @@ The pane uses it to flag two states:
 
 The flags are informational only — local edits are never blocked. They exist so a quick scan tells you where your customisations are and warns you before an upstream re-install would revert them.
 
+When a newer condash installed the skills, as happens when several people share a conception through git, the pane shows *"Skills are from condash X, this is Y: update condash"* above the tree, in the Conception scope. The skills indicator of the status bar says the same, and offers **Install** only when it would write a missing file. Nothing is blocked, but `condash skills install` leaves the shared files as they are until you update condash: see [Skills from a newer condash](../reference/cli.md#skills-from-a-newer-condash).
+
 The manifest covers only what condash shipped. A conception-local skill — a hand-written `.agents/skills/<name>/SKILL.md` condash never installed — has no manifest entry and no chips, and stays invisible to `condash skills list` / `status`; it still renders in the pane and works as a slash-command skill.
 
 → The CLI that lays these down: **[CLI → `skills`](../reference/cli.md#skills)**. What condash ships and how installs behave: **[Extend the management skills](skill-extensions.md)**.

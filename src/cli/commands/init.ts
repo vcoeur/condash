@@ -47,7 +47,7 @@ export async function runInit(
   // directory. A missing target directory is created by initConception.
   const target = resolve(process.cwd(), pathFlag ?? universalConceptionPath ?? '.');
   const state = await detectConceptionState(target);
-  const created = await initConception(target);
+  const created = await initConception(target, process.env.CONDASH_CLI_VERSION ?? 'dev');
 
   emit(ctx, { path: target, created }, (d) =>
     formatInitHuman(d as { path: string; created: string[] }, state.looksInitialised),

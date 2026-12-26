@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENTS_MD_MARKER } from './files';
 import { runInit } from './init';
 import { captureStdout, humanCtx, jsonCtx, parseJsonEnvelope } from './test-helpers';
 import { CliError } from '../output';
@@ -28,6 +29,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await fs.rm(scratch, { recursive: true, force: true });
   delete process.env.CONDASH_TEMPLATE_ROOT;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -66,6 +68,19 @@ describe('runInit', () => {
     await expect(fs.readFile(join(target, 'AGENTS.md'), 'utf8')).resolves.toContain(
       'my-conception',
     );
+  });
+
+  it('names the condash that wrote AGENTS.md, for a release only', async () => {
+    const written = async (version: string): Promise<string> => {
+      vi.stubEnv('CONDASH_CLI_VERSION', version);
+      const target = join(scratch, version);
+      await run({ flags: { path: target } });
+      return fs.readFile(join(target, 'AGENTS.md'), 'utf8');
+    };
+    expect(await written('4.10.0')).toContain(
+      `\n<!-- condash version: 4.10.0 -->\n${AGENTS_MD_MARKER}\n`,
+    );
+    expect(await written('0.0.0')).not.toContain('condash version:');
   });
 
   it('prints the created paths + summary line in human mode', async () => {

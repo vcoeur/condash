@@ -1,5 +1,6 @@
 import { createMemo, For, Show, type JSX } from 'solid-js';
-import type { SkillNode, SkillScope } from '@shared/types';
+import type { NewerSkills, SkillNode, SkillScope } from '@shared/types';
+import { describeNewerSkills } from '@shared/shipped-version';
 import { usePaneScrollMemory } from './pane-scroll-memory';
 import {
   TreeView,
@@ -39,6 +40,8 @@ export function SkillsView(props: {
   /** Reload the active scope's tree. */
   onRefresh: () => void;
   root: SkillNode | null;
+  /** Set when a newer condash installed the skills of the conception. */
+  newer: NewerSkills | null;
   onOpen: (path: string, title: string, shipped?: SkillNode['shipped']) => void;
   /** Copy the install command to the clipboard so the user can paste into
    *  the embedded terminal. */
@@ -177,6 +180,13 @@ export function SkillsView(props: {
           ↻
         </button>
       </div>
+      <Show when={props.scope === 'conception' && props.newer}>
+        {(versions) => (
+          <p class="skills-newer" role="status">
+            {describeNewerSkills(versions())}
+          </p>
+        )}
+      </Show>
       <div class="skills-tree" ref={scrollRef}>
         <Show when={props.root} fallback={emptyState()}>
           <Show when={configNodes().length > 0}>

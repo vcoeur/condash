@@ -46,6 +46,14 @@
   outline-offset: 1px;
 }
 
+/* The skills were installed by a newer condash than this one. */
+.skills-newer {
+  margin: 0;
+  padding: 8px 16px 0;
+  color: var(--warn);
+  font-size: var(--text-sm);
+}
+
 .skills-tree {
   flex: 1;
   overflow-y: auto;
