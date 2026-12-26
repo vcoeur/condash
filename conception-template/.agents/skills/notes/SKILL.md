@@ -32,9 +32,10 @@ A Markdown note needs no other page of this skill. For the rest:
 ## Where the note lives
 
 A note belongs to a project item. If there is none, create it first
-(`/projects create`). Then follow step 3 of `update.md` in the `/projects` skill:
-it gives the number of the note, the place of its images, and what to write in the
-README under `## Notes`, on the step of the note and under `## Deliverables`.
+(`/projects create`). Then follow steps 3 and 4 of `update.md` in the `/projects`
+skill: they give the number of the note, the place of its images, what to write in
+the README under `## Notes`, on the step of the note and under `## Deliverables`,
+and the timeline entry for when the note is ready for its reader.
 
 ## What makes a note good
 
