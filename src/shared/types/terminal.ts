@@ -336,6 +336,19 @@ export interface TermDeath {
   label: string;
 }
 
+/** A link found in a terminal's plain text. */
+export interface TerminalLink {
+  /** Offsets in the searched text, the end excluded. */
+  start: number;
+  end: number;
+  /** A document opens in its viewer, another file or a folder through the OS,
+   *  a project in condash. */
+  kind: 'document' | 'path' | 'project';
+  /** A `file:` URL for a document, an absolute path for a file or folder, the
+   *  README path for a project. */
+  target: string;
+}
+
 /** Snapshot of a live (or recently-exited) terminal session, broadcast on
  * spawn/exit/close so renderers can keep their tab strip and Code-pane LIVE
  * badges in sync without polling. */

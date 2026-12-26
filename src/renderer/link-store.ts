@@ -147,6 +147,15 @@ export function latestLinkedTab(slug: string): string | null {
   )[0];
 }
 
+/** The projects this tab links, the one linked last first. */
+export function linkedSlugsOf(sid: string): string[] {
+  return Object.entries(byProject())
+    .filter(([, bySid]) => bySid[sid])
+    .reverse()
+    .sort(([, a], [, b]) => b[sid].linkedAt.localeCompare(a[sid].linkedAt))
+    .map(([slug]) => slug);
+}
+
 /**
  * The project this tab was linked to last, or null when it links none.
  *
@@ -154,14 +163,7 @@ export function latestLinkedTab(slug: string): string | null {
  * @param exists Whether a project is still there: the link of a deleted one stays.
  */
 export function latestLinkedProject(sid: string, exists: (slug: string) => boolean): string | null {
-  let latest: { slug: string; linkedAt: string } | null = null;
-  for (const [slug, bySid] of Object.entries(byProject())) {
-    const record = bySid[sid];
-    if (record && exists(slug) && (!latest || record.linkedAt >= latest.linkedAt)) {
-      latest = { slug, linkedAt: record.linkedAt };
-    }
-  }
-  return latest?.slug ?? null;
+  return linkedSlugsOf(sid).find(exists) ?? null;
 }
 
 /** Every project this tab links, derived over the one map — the tab hover

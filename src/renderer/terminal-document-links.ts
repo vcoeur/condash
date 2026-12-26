@@ -1,22 +1,30 @@
 import type { IBufferRange, ILinkHandler, ILinkProvider, Terminal } from '@xterm/xterm';
 import { terminalDocumentPath } from '@shared/terminal-document-uri';
+import type { TerminalLink } from '@shared/types';
+import { linkedSlugsOf } from './link-store';
 import { createTerminalPathLinkProvider } from './terminal-path-links';
 
 export const TERMINAL_DOCUMENT_EVENT = 'condash-terminal-document';
-export const TERMINAL_OPEN_PATH_EVENT = 'condash-terminal-open-path';
+export const TERMINAL_LINK_EVENT = 'condash-terminal-link';
 
-/** Open an existing non-document terminal path through `openPath`; main.tsx
- *  owns the call so its rejection surfaces as a toast. */
-export function dispatchTerminalPathOpen(path: string): void {
-  window.dispatchEvent(new CustomEvent(TERMINAL_OPEN_PATH_EVENT, { detail: { path } }));
+/**
+ * Find the links in a terminal's plain text, as things stand now.
+ *
+ * @param sessionId The terminal the text was printed in.
+ * @param text The printed text.
+ */
+export function findTerminalLinks(sessionId: string, text: string): Promise<TerminalLink[]> {
+  return window.condash.termFindLinks(sessionId, text, linkedSlugsOf(sessionId));
 }
 
 interface HoveredLink {
   uri: string;
   range: IBufferRange;
-  /** 'osc' arrives through the linkHandler (OSC 8), 'path' through the plain
-   *  absolute-path link provider; it picks the open route on release. */
-  kind: 'osc' | 'path';
+  /** 'osc' arrives through the linkHandler (OSC 8), 'text' through the plain
+   *  text provider; it picks the open route on release. */
+  kind: 'osc' | 'text';
+  /** Opens in a viewer of condash: the gate owns even its plain click. */
+  document: boolean;
 }
 
 function sameDocumentLink(current: HoveredLink, previous: HoveredLink): boolean {
@@ -49,6 +57,11 @@ export function terminalDocumentLinks(
   let replaying = false;
   let capturedGesture = false;
 
+  // main.tsx resolves the text again and opens it, so that a click never follows
+  // an answer older than the terminal's folder, and a refusal shows as a toast.
+  const openText = (text: string): void => {
+    window.dispatchEvent(new CustomEvent(TERMINAL_LINK_EVENT, { detail: { sessionId, text } }));
+  };
   const contains = (event: MouseEvent, link: HoveredLink): boolean => {
     const screen = term.element?.querySelector('.xterm-screen');
     if (!screen) return false;
@@ -72,7 +85,7 @@ export function terminalDocumentLinks(
     capturedGesture = false;
     if (event.shiftKey || !hovered || !contains(event, hovered)) return;
     if (
-      terminalDocumentPath(hovered.uri) === null &&
+      !hovered.document &&
       (term.modes.mouseTrackingMode === 'none' || (!event.ctrlKey && !event.metaKey))
     )
       return;
@@ -123,14 +136,14 @@ export function terminalDocumentLinks(
       !contains(event, hovered)
     )
       return;
-    if (terminalDocumentPath(gesture.link.uri) !== null) {
+    if (gesture.link.kind === 'text') {
+      openText(gesture.link.uri);
+    } else if (gesture.link.document) {
       window.dispatchEvent(
         new CustomEvent(TERMINAL_DOCUMENT_EVENT, {
           detail: { sessionId, uri: gesture.link.uri },
         }),
       );
-    } else if (gesture.link.kind === 'path') {
-      dispatchTerminalPathOpen(gesture.link.uri);
     } else {
       void window.condash.openExternal(gesture.link.uri);
     }
@@ -149,17 +162,22 @@ export function terminalDocumentLinks(
   const resized = term.onResize(clear);
   const scrolled = term.onScroll(clear);
 
-  const pathLinks = createTerminalPathLinkProvider(term, {
-    hover: (uri, range) => {
-      hovered = {
-        uri,
-        range: { start: { ...range.start }, end: { ...range.end } },
-        kind: 'path',
-      };
+  const pathProvider = createTerminalPathLinkProvider(
+    term,
+    {
+      hover: (text, range, document) => {
+        hovered = {
+          uri: text,
+          range: { start: { ...range.start }, end: { ...range.end } },
+          kind: 'text',
+          document,
+        };
+      },
+      leave: clear,
+      open: openText,
     },
-    leave: clear,
-    openPath: dispatchTerminalPathOpen,
-  });
+    (text) => findTerminalLinks(sessionId, text),
+  );
 
   return {
     handler: {
@@ -185,18 +203,20 @@ export function terminalDocumentLinks(
         }
       },
       hover(_event, uri, range) {
+        const document = terminalDocumentPath(uri) !== null;
         hovered =
-          terminalDocumentPath(uri) === null && !externalLink(uri)
+          !document && !externalLink(uri)
             ? null
             : {
                 uri,
                 range: { start: { ...range.start }, end: { ...range.end } },
                 kind: 'osc',
+                document,
               };
       },
       leave: clear,
     },
-    pathProvider: pathLinks.provider,
+    pathProvider,
     dispose() {
       pending = null;
       host.removeEventListener('mousedown', down, true);
@@ -206,7 +226,6 @@ export function terminalDocumentLinks(
       host.removeEventListener('mouseleave', clear);
       resized.dispose();
       scrolled.dispose();
-      pathLinks.dispose();
     },
   };
 }

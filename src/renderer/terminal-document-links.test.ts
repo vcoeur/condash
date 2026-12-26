@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IBufferCell, IBufferLine, ILink, Terminal } from '@xterm/xterm';
+import type { TerminalLink } from '@shared/types';
 import {
   terminalDocumentLinks,
   TERMINAL_DOCUMENT_EVENT,
-  TERMINAL_OPEN_PATH_EVENT,
+  TERMINAL_LINK_EVENT,
 } from './terminal-document-links';
 
 class TestMouseEvent extends Event {
@@ -68,7 +69,19 @@ class PathLine implements IBufferLine {
 
 function setup() {
   const window = Object.assign(new EventTarget(), {
-    condash: { openExternal: vi.fn(), termPathExists: async () => true },
+    condash: {
+      openExternal: vi.fn(),
+      // Stands for main: every word with a slash is there.
+      termFindLinks: vi.fn(
+        async (_id: string, text: string): Promise<TerminalLink[]> =>
+          [...text.matchAll(/\S*\/\S*/g)].map((match) => ({
+            start: match.index,
+            end: match.index + match[0].length,
+            kind: match[0].endsWith('.md') ? 'document' : 'path',
+            target: match[0],
+          })),
+      ),
+    },
   });
   vi.stubGlobal('window', window);
   vi.stubGlobal('MouseEvent', TestMouseEvent);
@@ -104,8 +117,8 @@ function setup() {
   disposals.push(links.dispose);
   const opened = vi.fn();
   window.addEventListener(TERMINAL_DOCUMENT_EVENT, opened);
-  const pathOpened = vi.fn();
-  window.addEventListener(TERMINAL_OPEN_PATH_EVENT, pathOpened);
+  const linkOpened = vi.fn();
+  window.addEventListener(TERMINAL_LINK_EVENT, linkOpened);
   const downReports = vi.fn();
   host.addEventListener('mousedown', downReports);
   const hover = (uri = 'guide.md') =>
@@ -136,7 +149,7 @@ function setup() {
     term,
     links,
     opened,
-    pathOpened,
+    linkOpened,
     downReports,
     hover,
     down,
@@ -435,24 +448,22 @@ describe('terminal document gesture ownership', () => {
 });
 
 describe('plain path link gestures', () => {
-  it('owns both edges of a click on a .md path and opens the document event', async () => {
+  it('owns both edges of a click on a .md path and opens it once', async () => {
     const s = setup();
     const link = await s.hoverPath('/tmp/note.md');
     expect(s.down()).toBe(false);
     expect(s.up()).toBe(false);
     expect(s.downReports).not.toHaveBeenCalled();
-    expect(s.opened).toHaveBeenCalledTimes(1);
-    expect((s.opened.mock.calls[0][0] as CustomEvent).detail).toEqual({
-      sessionId: 'terminal-fixture',
-      uri: '/tmp/note.md',
-    });
-    expect(s.pathOpened).not.toHaveBeenCalled();
     // Local document activation belongs exclusively to the capture gate.
     link.activate(new TestMouseEvent('mouseup') as unknown as MouseEvent, link.text as string);
-    expect(s.opened).toHaveBeenCalledTimes(1);
+    expect(s.linkOpened).toHaveBeenCalledTimes(1);
+    expect((s.linkOpened.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      sessionId: 'terminal-fixture',
+      text: '/tmp/note.md',
+    });
   });
 
-  it('leaves a non-document path plain click to the Linkifier and opens through the open-path event', async () => {
+  it('leaves a non-document path plain click to the Linkifier and opens through the link event', async () => {
     const s = setup();
     const link = await s.hoverPath('/tmp/shot.png');
     expect(s.down()).toBe(true);
@@ -460,9 +471,10 @@ describe('plain path link gestures', () => {
     expect(s.downReports).toHaveBeenCalledTimes(1);
     expect(s.opened).not.toHaveBeenCalled();
     link.activate(new TestMouseEvent('mouseup') as unknown as MouseEvent, link.text as string);
-    expect(s.pathOpened).toHaveBeenCalledTimes(1);
-    expect((s.pathOpened.mock.calls[0][0] as CustomEvent).detail).toEqual({
-      path: '/tmp/shot.png',
+    expect(s.linkOpened).toHaveBeenCalledTimes(1);
+    expect((s.linkOpened.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      sessionId: 'terminal-fixture',
+      text: '/tmp/shot.png',
     });
     expect(s.opened).not.toHaveBeenCalled();
     expect(s.window.condash.openExternal).not.toHaveBeenCalled();
@@ -475,9 +487,10 @@ describe('plain path link gestures', () => {
       expect(s.down(modifier)).toBe(false);
       expect(s.up(modifier)).toBe(false);
       expect(s.downReports).not.toHaveBeenCalled();
-      expect(s.pathOpened).toHaveBeenCalledTimes(1);
-      expect((s.pathOpened.mock.calls[0][0] as CustomEvent).detail).toEqual({
-        path: '/tmp/shot.png',
+      expect(s.linkOpened).toHaveBeenCalledTimes(1);
+      expect((s.linkOpened.mock.calls[0][0] as CustomEvent).detail).toEqual({
+        sessionId: 'terminal-fixture',
+        text: '/tmp/shot.png',
       });
     }
   });
@@ -487,10 +500,10 @@ describe('plain path link gestures', () => {
     await s.hoverPath('/tmp/shot.png');
     expect(s.down({ shiftKey: true })).toBe(true);
     s.up({ shiftKey: true });
-    expect(s.pathOpened).not.toHaveBeenCalled();
+    expect(s.linkOpened).not.toHaveBeenCalled();
     // A token the provider refuses (no candidate) never enters the gate.
     await expect(s.hoverPath('no path here')).rejects.toThrow('No path link provided');
-    expect(s.pathOpened).not.toHaveBeenCalled();
+    expect(s.linkOpened).not.toHaveBeenCalled();
     expect(s.opened).not.toHaveBeenCalled();
   });
 });

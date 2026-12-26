@@ -47,6 +47,7 @@ import type {
   TermLogSessionRead,
   TermSession,
   TermSpawnRequest,
+  TerminalLink,
   TerminalPrefs,
   Theme,
   TransitionResult,
@@ -448,11 +449,11 @@ export interface CondashApi {
   termGeometry(id: string): Promise<{ cols: number; rows: number } | null>;
   /** Resolve a local OSC 8 document against the owning terminal's cwd and conception. */
   termResolveDocument(id: string, uri: string): Promise<string>;
-  /** Whether a path resolves to an existing regular file — the existence probe
-   *  behind the terminal's plain-path link provider. A read-only stat with no
-   *  workspace bound: hovering lights up for any printable path, while opening
-   *  stays bounded by `openPath`'s workspace roots. */
-  termPathExists(path: string): Promise<boolean>;
+  /** Find the existing files, folders and projects named in a terminal's plain
+   *  text. Main looks relative paths up in the terminal's current folder, then in
+   *  the projects of `linkedSlugs`, then in the conception. Read-only, with no
+   *  workspace bound: opening a target stays bounded by the verb that opens it. */
+  termFindLinks(id: string, text: string, linkedSlugs: string[]): Promise<TerminalLink[]>;
   termClose(id: string): Promise<void>;
   termGetPrefs(): Promise<TerminalPrefs>;
   /** Replace the persisted terminal prefs in settings.json. The patch is a

@@ -122,6 +122,7 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
 vi.mock('./terminal-document', () => ({
   resolveTerminalDocument: vi.fn(async () => '/fake/conception/guide.md'),
 }));
+vi.mock('./terminal-links', () => ({ findTerminalLinks: vi.fn(async () => []) }));
 // Keep real fs everywhere except the two write ops a conception spawn/close
 // performs (the sidecar mkdir + rm), which we neutralise.
 vi.mock('node:fs', async (importOriginal) => {
@@ -139,11 +140,13 @@ import {
   tabsBytes,
   trackedSessionIds,
   terminalDocument,
+  terminalLinks,
   writeTerminal,
 } from './terminals';
 import { readSettings } from './settings';
 import { getEffectiveConceptionConfig } from './effective-config';
 import { resolveTerminalDocument } from './terminal-document';
+import { findTerminalLinks } from './terminal-links';
 
 interface FakeWebContents {
   id: number;
@@ -228,6 +231,31 @@ describe('terminal document session ownership', () => {
     ).rejects.toThrow('not active');
   });
 });
+
+describe('terminal link lookup places', () => {
+  it('come from the session, for its owner, and shrink when it ends or is elsewhere', async () => {
+    const owner = makeWebContents();
+    const { id, pty } = await spawnConceptionSession(owner);
+    const find = (sender: FakeWebContents, conception: string) =>
+      terminalLinks(id, 'a/b', ['slug'], sender as unknown as WebContents, conception);
+    const cwd =
+      process.platform === 'linux'
+        ? '/fake/live-cwd'
+        : listTerminalSessions().find((session) => session.id === id)!.cwd;
+    const places = { cwd, conception: '/fake/conception', linkedSlugs: ['slug'] };
+
+    expect(await find(makeWebContents(), '/fake/conception')).toEqual([]);
+    expect(findTerminalLinks).not.toHaveBeenCalled();
+    await find(owner, '/fake/conception');
+    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', places);
+    await find(owner, '/other/conception');
+    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', { ...places, conception: null });
+    pty.onExitCb!({ exitCode: 1 });
+    await find(owner, '/fake/conception');
+    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', { ...places, cwd: null });
+  });
+});
+
 /** Spy `process.kill`: record every (pid, signal), and let the caller flip the
  *  process group's aliveness — an aliveness probe (`signal === 0`) throws when
  *  dead, mirroring a real ESRCH; actual signals are recorded and swallowed. */

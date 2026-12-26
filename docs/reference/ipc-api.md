@@ -116,6 +116,7 @@ The terminal pane spawns and drives node-pty sessions. Lifecycle: `termSpawn` �
 | `termGetPrefs()` | Read `settings.json:terminal` (shell, shortcut, font, palette). |
 | `termSetPrefs(prefs)` | Replace the persisted terminal prefs in `settings.json`. The patch is a full replacement; pass `{}` to clear back to defaults. |
 | `termLatestScreenshot(dir)` | Return the most recently modified **file** at the top level of `dir` — any extension, no recursion, no image-type filter. `null` when the directory is missing or holds no files. Backs the [screenshot-paste shortcut](shortcuts.md#screenshot-paste-flow). |
+| `termFindLinks(id, text, linkedSlugs)` | Find the existing files, folders and projects named in a terminal's plain text, as `[{start, end, kind, target}]`. Main looks relative paths up in the terminal's current folder, then in the projects named by `linkedSlugs`, then in the conception. Read-only; the verb that opens a target keeps its own bounds. |
 | `onTermData(cb)` | Subscribe to stdout/stderr bytes — single channel, multiplexed by session id. |
 | `onTermExit(cb)` | Subscribe to session-exit events. |
 | `onTermSessions(cb)` | Sessions changed (spawn / exit / close). Receives the full snapshot. |

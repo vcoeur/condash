@@ -1,31 +1,25 @@
-// Link provider for absolute paths printed as plain terminal text (issue
+// Link provider for paths and project names printed as plain terminal text (issue
 // #617). xterm orders link providers by registration, so the mount registers
 // this one last — after the OSC 8 provider (built into the Terminal) and the
 // WebLinksAddon — and any range it reports never shadows them: a provider
 // link is only used where every higher-priority provider came back empty.
-// Detection is deliberately narrow: an absolute path (/…) whose token stops
-// at the first whitespace, probed for existence through main with one cached,
-// rate-limited stat per distinct path (provideLinks only runs on hover, never
-// per keystroke frame). `~/…` expansion, `:line:col` suffixes and relative
-// paths are out of scope for v1.
+// Main says what the text points at (`termFindLinks`); this side maps its
+// answer to cells. provideLinks only runs on hover, never per keystroke frame.
 import type { IBufferLine, IBufferRange, ILink, ILinkProvider, Terminal } from '@xterm/xterm';
-import { terminalDocumentPath } from '@shared/terminal-document-uri';
+import type { TerminalLink } from '@shared/types';
 
 export interface TerminalPathLinkHooks {
   /** Gate hover bookkeeping: renew the hovered path link. */
-  hover(uri: string, range: IBufferRange): void;
+  hover(text: string, range: IBufferRange, document: boolean): void;
   /** Gate leave bookkeeping. */
   leave(): void;
-  /** Open an existing non-document path through `openPath`; main bounds the
-   *  call to the workspace roots and the renderer toasts the rejection. */
-  openPath(path: string): void;
+  /** Open what a link that is not a document points at. */
+  open(text: string): void;
 }
 
-const PATH_TOKEN = /\/[^\s]+/g;
+/** A path has a slash and a project name a date: other text is not worth asking about. */
+const MAY_HOLD_LINK = /\/|\d{4}-\d{2}-\d{2}-/;
 const MAX_WINDOW_CHARS = 2048;
-const MAX_PATH_CHARS = 8192;
-const PROBE_TTL_MS = 30_000;
-const MAX_CONCURRENT_PROBES = 8;
 
 interface ScanChar {
   /** 1-based absolute buffer row. */
@@ -38,12 +32,6 @@ interface ScanChar {
 interface ScanWindow {
   text: string;
   chars: ScanChar[];
-}
-
-interface Candidate {
-  text: string;
-  start: ScanChar;
-  end: ScanChar;
 }
 
 interface WindowLine {
@@ -117,8 +105,9 @@ function buildWindow(buffer: Terminal['buffer']['active'], rowIndex: number): Sc
       if (width <= 0) continue;
       const cellChars = cell.getChars();
       if (cellChars) {
-        for (const character of cellChars) {
-          text += character;
+        // One entry per string offset: an emoji takes two.
+        for (let unit = 0; unit < cellChars.length; unit++) {
+          text += cellChars[unit];
           chars.push({ y: index + 1, x: x + 1, width });
         }
       } else {
@@ -130,122 +119,67 @@ function buildWindow(buffer: Terminal['buffer']['active'], rowIndex: number): Sc
   return { text, chars };
 }
 
-/**
- * Absolute-path tokens with a genuine run start: the character before the
- * match must be whitespace (or the window's first character — the top line is
- * a genuine run start by construction of the upward climb). A `/` hugging a
- * non-whitespace character is inside a larger token (`https://…`, `x/bar`) or
- * a wrap continuation the climb already covered elsewhere, never a link.
- */
-function collectCandidates(scan: ScanWindow): Candidate[] {
-  const found: Candidate[] = [];
-  PATH_TOKEN.lastIndex = 0;
-  for (let match = PATH_TOKEN.exec(scan.text); match !== null; match = PATH_TOKEN.exec(scan.text)) {
-    const text = match[0];
-    if (text.length > MAX_PATH_CHARS || text.startsWith('//')) continue;
-    if (!/[A-Za-z0-9_.]/.test(text.slice(1))) continue;
-    const index = match.index;
-    if (index > 0 && !/\s/.test(scan.text[index - 1])) continue;
-    const start = scan.chars[index];
-    const end = scan.chars[index + text.length - 1];
-    if (!start || !end) continue;
-    found.push({ text, start, end });
-  }
-  return found;
-}
-
-function candidateRange(candidate: Candidate): IBufferRange {
+function linkRange(scan: ScanWindow, link: TerminalLink): IBufferRange {
+  const start = scan.chars[link.start];
+  const end = scan.chars[link.end - 1];
   // end.x is the 0-based exclusive column, which xterm reads as the 1-based
   // inclusive last cell — the wide-char-aware tail of the token.
   return {
-    start: { x: candidate.start.x, y: candidate.start.y },
-    end: { x: candidate.end.x - 1 + candidate.end.width, y: candidate.end.y },
+    start: { x: start.x, y: start.y },
+    end: { x: end.x - 1 + end.width, y: end.y },
   };
 }
 
-function makeLink(candidate: Candidate, hooks: TerminalPathLinkHooks): ILink {
-  const range = candidateRange(candidate);
+function makeLink(scan: ScanWindow, found: TerminalLink, hooks: TerminalPathLinkHooks): ILink {
+  const range = linkRange(scan, found);
+  const document = found.kind === 'document';
   return {
     range,
-    text: candidate.text,
+    text: scan.text.slice(found.start, found.end),
     // Local document activation belongs exclusively to the capture gate in
-    // terminal-document-links, mirroring the OSC 8 handler; a non-document
-    // path keeps a plain Linkifier callback like the bare-URL route.
+    // terminal-document-links, mirroring the OSC 8 handler; any other target
+    // keeps a plain Linkifier callback like the bare-URL route.
     activate: (_event, text) => {
-      if (terminalDocumentPath(text) === null) hooks.openPath(text);
+      if (!document) hooks.open(text);
     },
-    hover: (_event, text) => hooks.hover(text, range),
+    hover: (_event, text) => hooks.hover(text, range, document),
     leave: () => hooks.leave(),
   };
 }
 
+/**
+ * Build the provider for one terminal.
+ *
+ * @param term Terminal whose buffer is read.
+ * @param hooks Where hovers and clicks go.
+ * @param find Asks main for the links in a text.
+ */
 export function createTerminalPathLinkProvider(
   term: Terminal,
   hooks: TerminalPathLinkHooks,
-  probe: (path: string) => Promise<boolean> = (path) => window.condash.termPathExists(path),
-): { provider: ILinkProvider; dispose(): void } {
-  const cache = new Map<string, { value: boolean; at: number }>();
-  const inflight = new Map<string, Promise<boolean>>();
-  let activeProbes = 0;
-  const waiting: (() => void)[] = [];
+  find: (text: string) => Promise<TerminalLink[]>,
+): ILinkProvider {
+  let latest = 0;
+  let previous: Promise<void> = Promise.resolve();
 
-  const runProbe = (path: string): Promise<boolean> =>
-    new Promise((resolveProbe) => {
-      const start = (): void => {
-        activeProbes++;
-        probe(path)
-          .catch(() => false)
-          .then((value) => {
-            activeProbes--;
-            const next = waiting.shift();
-            if (next) next();
-            cache.set(path, { value, at: Date.now() });
-            resolveProbe(value);
-          });
-      };
-      if (activeProbes >= MAX_CONCURRENT_PROBES) waiting.push(start);
-      else start();
-    });
-
-  const exists = (path: string): Promise<boolean> => {
-    const hit = cache.get(path);
-    if (hit && Date.now() - hit.at < PROBE_TTL_MS) return Promise.resolve(hit.value);
-    const pending = inflight.get(path);
-    if (pending) return pending;
-    const task = runProbe(path).finally(() => inflight.delete(path));
-    inflight.set(path, task);
-    return task;
-  };
-
-  const provide = async (
-    y: number,
-    callback: (links: ILink[] | undefined) => void,
-  ): Promise<void> => {
-    try {
-      const scan = buildWindow(term.buffer.active, y - 1);
-      if (!scan) return callback(undefined);
-      const candidates = collectCandidates(scan);
-      if (candidates.length === 0) return callback(undefined);
-      const results = await Promise.all(candidates.map((candidate) => exists(candidate.text)));
-      const links = candidates
-        .map((candidate, index) => (results[index] ? makeLink(candidate, hooks) : null))
-        .filter((link): link is ILink => link !== null);
-      callback(links.length > 0 ? links : undefined);
-    } catch {
-      callback(undefined);
-    }
+  const linksAt = async (y: number): Promise<ILink[] | undefined> => {
+    const scan = buildWindow(term.buffer.active, y - 1);
+    if (!scan || !MAY_HOLD_LINK.test(scan.text)) return undefined;
+    const found = await find(scan.text);
+    return found.length > 0 ? found.map((link) => makeLink(scan, link, hooks)) : undefined;
   };
 
   return {
-    provider: {
-      provideLinks(y, callback) {
-        void provide(y, callback);
-      },
-    },
-    dispose() {
-      cache.clear();
-      inflight.clear();
-      waiting.length = 0;
+    provideLinks(y, callback) {
+      // One search at a time, and only for the last row asked for: a pointer
+      // crossing the screen must not queue a search per row, and xterm would file
+      // a late answer under the row it is on by then.
+      const request = ++latest;
+      previous = previous.then(async () => {
+        if (request !== latest) return;
+        const links = await linksAt(y).catch(() => undefined);
+        if (request === latest) callback(links);
+      });
     },
   };
 }

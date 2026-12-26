@@ -12,6 +12,7 @@ import type {
   TermSession,
   TermSide,
   TermSpawnRequest,
+  TerminalLink,
   TerminalPrefs,
 } from '../shared/types';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
@@ -39,6 +40,7 @@ import { TerminalFlow } from './terminal-flow';
 import { SCAN_WINDOW_CHARS, suggestProjectForText } from './tab-mentions';
 import { mentionNeedles, mentionNeedlesVersion } from './tab-mentions-source';
 import { resolveTerminalDocument } from './terminal-document';
+import { findTerminalLinks } from './terminal-links';
 
 interface Session {
   id: string;
@@ -237,6 +239,11 @@ export function listTerminalSessions(): TermSession[] {
   return snapshot();
 }
 
+/** The folder a live terminal is in now; where only Linux tells, the one it started in. */
+async function currentFolder(session: Session, livePty: pty.IPty): Promise<string> {
+  return process.platform === 'linux' ? readlink(`/proc/${livePty.pid}/cwd`) : session.cwd;
+}
+
 /** Resolve a link only for its live terminal owner and original conception. */
 export async function terminalDocument(
   id: string,
@@ -252,11 +259,28 @@ export async function terminalDocument(
   ) {
     throw new Error('Terminal is not active in this conception');
   }
-  const cwd =
-    process.platform === 'linux' ? await readlink(`/proc/${session.pty.pid}/cwd`) : session.cwd;
+  const cwd = await currentFolder(session, session.pty);
   const real = await resolveTerminalDocument(uri, cwd, conceptionPath);
   if (sessions.get(id) !== session || !session.pty) throw new Error('Terminal has closed');
   return real;
+}
+
+/**
+ * Find the links in a terminal's text, for its owner only. An ended terminal has
+ * no folder left, and one of another conception has no project here.
+ */
+export async function terminalLinks(
+  id: string,
+  text: string,
+  linkedSlugs: readonly string[],
+  sender: WebContents,
+  conceptionPath: string | null,
+): Promise<TerminalLink[]> {
+  const session = sessions.get(id);
+  if (!session || session.webContents !== sender) return [];
+  const cwd = session.pty ? await currentFolder(session, session.pty).catch(() => null) : null;
+  const conception = session.conceptionPath === conceptionPath ? conceptionPath : null;
+  return findTerminalLinks(text, { cwd, conception, linkedSlugs });
 }
 
 let memoryInterval: ReturnType<typeof setInterval> | null = null;

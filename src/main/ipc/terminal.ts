@@ -1,5 +1,4 @@
 import { clipboard, ipcMain } from 'electron';
-import { promises as fs } from 'node:fs';
 import {
   ackTerminal,
   attachTerminal,
@@ -15,6 +14,7 @@ import {
   tabsContext,
   terminalGeometry,
   terminalDocument,
+  terminalLinks,
   writeTerminal,
 } from '../terminals';
 import { perfLog, readVitals } from '../perf-log';
@@ -34,6 +34,9 @@ import { decodeRendererReport } from './perf-report-decode';
 /** The two terminal sides a session can live on — the allow-set for the
  *  `termSetSide` enum decoder. */
 const TERM_SIDES: ReadonlySet<TermSide> = new Set(['my', 'code']);
+
+/** Longest text searched for links: a few times the renderer's window of wrapped lines. */
+const MAX_LINK_TEXT = 8192;
 
 /** Wire every term.* IPC handler. Called once from main entry. */
 export function registerTerminalIpc(): void {
@@ -127,20 +130,24 @@ export function registerTerminalIpc(): void {
     );
   });
 
-  // Existence probe behind the renderer's plain-path link provider (issue
-  // #617). A read-only stat, deliberately unbounded: the hover must light up
-  // for any printable absolute path (a screenshot under ~/Pictures is the
-  // issue's example), while opening stays bounded by openPath's workspace
-  // roots. Rate limiting lives renderer-side (cache + cap) around this call.
-  ipcMain.handle('termPathExists', async (event, path: string) => {
+  // Existence checks behind the links in plain text, deliberately unbounded: the
+  // hover lights up for any printable path (a screenshot under ~/Pictures), while
+  // opening stays bounded by the verb that opens the target.
+  ipcMain.handle('termFindLinks', async (event, id: unknown, text: unknown, slugs: unknown) => {
     requireMainWindowSender(event);
-    requireNonEmptyString('termPathExists', path);
-    if (path.length > 8192) return false;
-    try {
-      return (await fs.stat(path)).isFile();
-    } catch {
-      return false;
-    }
+    const printed = requireNonEmptyString('termFindLinks', text);
+    if (printed.length > MAX_LINK_TEXT) return [];
+    const linkedSlugs = Array.isArray(slugs)
+      ? slugs.filter((slug): slug is string => typeof slug === 'string')
+      : [];
+    const { lastConceptionPath } = await readSettings();
+    return terminalLinks(
+      requireNonEmptyString('termFindLinks', id),
+      printed,
+      linkedSlugs,
+      event.sender,
+      lastConceptionPath,
+    );
   });
 
   ipcMain.handle('termClose', (event, id: unknown) => {

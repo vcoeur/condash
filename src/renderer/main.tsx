@@ -39,7 +39,11 @@ import { usableActionTemplates, type Section } from './settings-modal-parts/data
 import { getBootstrap } from './bootstrap';
 import { startRendererPerf } from './perf-renderer';
 import { createModalRouter } from './modal-router';
-import { TERMINAL_DOCUMENT_EVENT, TERMINAL_OPEN_PATH_EVENT } from './terminal-document-links';
+import {
+  findTerminalLinks,
+  TERMINAL_DOCUMENT_EVENT,
+  TERMINAL_LINK_EVENT,
+} from './terminal-document-links';
 import { createTerminalBridge } from './terminal-bridge';
 import { createTreeExpansion } from './tree-expansion';
 import { createBranchFilterStore } from './branch-filter-store';
@@ -136,6 +140,7 @@ function App() {
     setHtmlNoteGuard,
     hasUnsavedAnswers,
     heightModalOpen,
+    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen,
@@ -665,10 +670,9 @@ function App() {
     else handleOpenDeliverable(deliverable.path);
   };
 
-  const openTerminalDocument = async (event: Event): Promise<void> => {
+  const openTerminalDocument = async (sessionId: string, uri: string): Promise<void> => {
     if (transitionPending() || heightModalOpen()) return;
     const root = conceptionPath();
-    const { sessionId, uri } = (event as CustomEvent<{ sessionId: string; uri: string }>).detail;
     try {
       const path = await window.condash.termResolveDocument(sessionId, uri);
       // A pending resolution may not replace a viewer/draft or cross a root change.
@@ -679,24 +683,32 @@ function App() {
         flashToast(`Cannot open terminal document: ${String(error)}`, 'error');
     }
   };
-  window.addEventListener(TERMINAL_DOCUMENT_EVENT, openTerminalDocument);
-  onCleanup(() => window.removeEventListener(TERMINAL_DOCUMENT_EVENT, openTerminalDocument));
+  const onTerminalDocument = (event: Event): void => {
+    const { sessionId, uri } = (event as CustomEvent<{ sessionId: string; uri: string }>).detail;
+    void openTerminalDocument(sessionId, uri);
+  };
+  window.addEventListener(TERMINAL_DOCUMENT_EVENT, onTerminalDocument);
+  onCleanup(() => window.removeEventListener(TERMINAL_DOCUMENT_EVENT, onTerminalDocument));
 
-  // Plain absolute paths the path-link provider cannot open itself (openPath
-  // is bounded to the workspace roots in main) surface the rejection here so
-  // a click outside the roots is visibly refused rather than silently dead.
-  const openTerminalPath = async (event: Event): Promise<void> => {
+  // A link in plain text is resolved again on click: the terminal may have changed
+  // folder since the hover. A refusal, as outside the workspace roots, is a toast.
+  const openTerminalLink = async (event: Event): Promise<void> => {
     const root = conceptionPath();
-    const { path } = (event as CustomEvent<{ path: string }>).detail;
+    const { sessionId, text } = (event as CustomEvent<{ sessionId: string; text: string }>).detail;
     try {
-      await window.condash.openPath(path);
+      const [link] = await findTerminalLinks(sessionId, text);
+      if (conceptionPath() !== root) return;
+      if (link?.start !== 0 || link.end !== text.length) throw new Error(`${text} is not there`);
+      if (link.kind === 'document') await openTerminalDocument(sessionId, link.target);
+      else if (link.kind === 'path') await window.condash.openPath(link.target);
+      else if (!transitionPending() && !windowModalOpen()) openProjectFromWindow(link.target);
     } catch (error) {
       if (conceptionPath() === root)
         flashToast(`Cannot open terminal file: ${String(error)}`, 'error');
     }
   };
-  window.addEventListener(TERMINAL_OPEN_PATH_EVENT, openTerminalPath);
-  onCleanup(() => window.removeEventListener(TERMINAL_OPEN_PATH_EVENT, openTerminalPath));
+  window.addEventListener(TERMINAL_LINK_EVENT, openTerminalLink);
+  onCleanup(() => window.removeEventListener(TERMINAL_LINK_EVENT, openTerminalLink));
 
   // Open Settings and land on a specific rail section — used by the Code
   // pane's empty-state CTA ("+ Add repository" → Repositories).

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IBufferCell, IBufferLine, IBufferRange, ILink, Terminal } from '@xterm/xterm';
-import { createTerminalPathLinkProvider, type TerminalPathLinkHooks } from './terminal-path-links';
+import type { IBufferCell, IBufferLine, ILink, Terminal } from '@xterm/xterm';
+import type { TerminalLink } from '@shared/types';
+import { createTerminalPathLinkProvider } from './terminal-path-links';
 
 interface FakeCellData {
   chars: string;
@@ -54,10 +55,6 @@ function isWide(character: string): boolean {
   return code >= 0x1100 && (code <= 0x115f || (code >= 0x2e80 && code <= 0xa4cf));
 }
 
-function blank(count: number): FakeCellData[] {
-  return Array.from({ length: count }, () => ({ chars: '', width: 1 }));
-}
-
 function makeTerm(rows: { cells: FakeCellData[]; isWrapped?: boolean }[]): Terminal {
   const lines = rows.map(({ cells, isWrapped }) => new FakeLine(cells, isWrapped ?? false));
   return {
@@ -69,174 +66,118 @@ function makeTerm(rows: { cells: FakeCellData[]; isWrapped?: boolean }[]): Termi
   } as unknown as Terminal;
 }
 
-interface Hooks {
-  hovered: { uri: string; range: IBufferRange }[];
-  opened: string[];
-  left: number;
+/** Stands for main: finds these exact strings wherever the text holds them. */
+function finding(...targets: Partial<Record<TerminalLink['kind'], string>>[]) {
+  return vi.fn(
+    async (text: string): Promise<TerminalLink[]> =>
+      targets.flatMap((target) =>
+        Object.entries(target).flatMap(([kind, printed]) => {
+          const start = text.indexOf(printed);
+          if (start < 0) return [];
+          const link = { start, end: start + printed.length, target: printed };
+          return [{ ...link, kind: kind as TerminalLink['kind'] }];
+        }),
+      ),
+  );
 }
 
-function makeHooks(): { hooks: TerminalPathLinkHooks; state: Hooks } {
-  const state: Hooks = { hovered: [], opened: [], left: 0 };
-  return {
-    state,
-    hooks: {
-      hover: (uri, range) => state.hovered.push({ uri, range }),
-      leave: () => state.left++,
-      openPath: (path) => state.opened.push(path),
-    },
-  };
+function setup(rows: Parameters<typeof makeTerm>[0], find: ReturnType<typeof finding>) {
+  const hooks = { hover: vi.fn(), leave: vi.fn(), open: vi.fn() };
+  const provider = createTerminalPathLinkProvider(makeTerm(rows), hooks, find);
+  const provide = (y: number) =>
+    new Promise<ILink[] | undefined>((resolve) => provider.provideLinks(y, resolve));
+  return { hooks, provider, provide };
 }
 
-function provideLinks(
-  term: Terminal,
-  hooks: TerminalPathLinkHooks,
-  probe: (path: string) => Promise<boolean>,
-): (y: number) => Promise<ILink[] | undefined> {
-  const { provider } = createTerminalPathLinkProvider(term, hooks, probe);
-  return (y: number) =>
-    new Promise((resolve) => {
-      provider.provideLinks(y, resolve);
-    });
-}
-
-describe('terminal plain-path link provider', () => {
-  it('provides an existing single-line path with a 1-based range', async () => {
-    const term = makeTerm([{ cells: [...rowOf('Note: '), ...rowOf('/tmp/guide.md')] }]);
-    const { hooks, state } = makeHooks();
-    const probe = vi.fn(async (path: string) => path === '/tmp/guide.md');
-    const provide = provideLinks(term, hooks, probe);
-    const links = await provide(1);
-    expect(probe).toHaveBeenCalledWith('/tmp/guide.md');
-    expect(links).toHaveLength(1);
-    expect(links![0].text).toBe('/tmp/guide.md');
-    expect(links![0].range).toEqual({ start: { x: 7, y: 1 }, end: { x: 19, y: 1 } });
-    links![0].hover!({} as MouseEvent, links![0].text!);
-    expect(state.hovered[0].uri).toBe('/tmp/guide.md');
-    links![0].activate({} as MouseEvent, links![0].text!);
-    // A .md document belongs to the capture gate; never opens directly.
-    expect(state.opened).toEqual([]);
-    links![0].leave!({} as MouseEvent, links![0].text!);
-    expect(state.left).toBe(1);
+describe('terminal plain-text link provider', () => {
+  it('gives a found path its cells, and leaves a document click to the capture gate', async () => {
+    const find = finding({ document: '/tmp/guide.md' });
+    const { hooks, provide } = setup([{ cells: rowOf('Note: /tmp/guide.md') }], find);
+    const [link] = (await provide(1))!;
+    expect(find).toHaveBeenCalledWith('Note: /tmp/guide.md');
+    expect(link.text).toBe('/tmp/guide.md');
+    expect(link.range).toEqual({ start: { x: 7, y: 1 }, end: { x: 19, y: 1 } });
+    link.hover!({} as MouseEvent, link.text);
+    expect(hooks.hover).toHaveBeenCalledWith('/tmp/guide.md', link.range, true);
+    link.activate({} as MouseEvent, link.text);
+    expect(hooks.open).not.toHaveBeenCalled();
+    link.leave!({} as MouseEvent, link.text);
+    expect(hooks.leave).toHaveBeenCalledTimes(1);
   });
 
-  it('opens an existing non-document path through the open-path hook', async () => {
-    const term = makeTerm([{ cells: rowOf('shot: /tmp/shot.png') }]);
-    const { hooks, state } = makeHooks();
-    const provide = provideLinks(term, hooks, async (path) => path === '/tmp/shot.png');
-    const links = await provide(1);
-    links![0].activate({} as MouseEvent, links![0].text!);
-    expect(state.opened).toEqual(['/tmp/shot.png']);
+  it('opens any other target from the Linkifier', async () => {
+    const find = finding({ path: 'local/shots/' }, { project: '2026-01-02-example' });
+    const { hooks, provide } = setup(
+      [{ cells: rowOf('(2026-01-02-example), in `local/shots/`') }],
+      find,
+    );
+    const links = (await provide(1))!;
+    for (const link of links) link.activate({} as MouseEvent, link.text);
+    expect(hooks.open.mock.calls).toEqual([['local/shots/'], ['2026-01-02-example']]);
+    expect(links[1].range).toEqual({ start: { x: 2, y: 1 }, end: { x: 19, y: 1 } });
   });
 
-  it('skips paths that do not exist', async () => {
-    const term = makeTerm([{ cells: rowOf('later: /tmp/missing.md') }]);
-    const { hooks } = makeHooks();
-    const probe = vi.fn(async () => false);
-    const provide = provideLinks(term, hooks, probe);
+  it('asks nothing for a missing row or a text with neither a slash nor a date', async () => {
+    const find = finding();
+    const { provide } = setup([{ cells: rowOf('plain words, 2026-01 only') }], find);
     expect(await provide(1)).toBeUndefined();
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(await provide(4)).toBeUndefined();
+    expect(find).not.toHaveBeenCalled();
   });
 
-  it('stops a token at the first whitespace', async () => {
-    const term = makeTerm([{ cells: rowOf('/tmp/spaced name.md') }]);
-    const { hooks } = makeHooks();
-    const probe = vi.fn(async (path: string) => path === '/tmp/spaced');
-    const provide = provideLinks(term, hooks, probe);
-    const links = await provide(1);
-    expect(probe).toHaveBeenCalledWith('/tmp/spaced');
-    expect(links![0].text).toBe('/tmp/spaced');
-    expect(links![0].range).toEqual({ start: { x: 1, y: 1 }, end: { x: 11, y: 1 } });
-  });
-
-  it('rejects a slash hugging a non-whitespace character', async () => {
-    const term = makeTerm([{ cells: rowOf('see https://example.com/docs and x/tmp/file.md') }]);
-    const { hooks } = makeHooks();
-    const probe = vi.fn(async () => true);
-    const provide = provideLinks(term, hooks, probe);
+  it('provides nothing when main finds nothing or fails, and recovers', async () => {
+    const find = finding({ path: '/tmp/a' });
+    const { provide } = setup([{ cells: rowOf('see /tmp/a') }], find);
+    find.mockResolvedValueOnce([]);
     expect(await provide(1)).toBeUndefined();
-    expect(probe).not.toHaveBeenCalled();
+    find.mockRejectedValueOnce(new Error('gone'));
+    expect(await provide(1)).toBeUndefined();
+    expect(await provide(1)).toHaveLength(1);
   });
 
   it('joins a wrapped path and yields the same full range from any covered row', async () => {
-    const term = makeTerm([
-      { cells: rowOf('/tmp/very/long/') },
-      { cells: rowOf('path/guide.md'), isWrapped: true },
-    ]);
-    const { hooks } = makeHooks();
-    const probe = vi.fn(async (path: string) => path === '/tmp/very/long/path/guide.md');
-    const provide = provideLinks(term, hooks, probe);
-    const fromFirst = await provide(1);
-    const fromSecond = await provide(2);
-    expect(probe).toHaveBeenCalledTimes(1);
-    expect(fromFirst![0].text).toBe('/tmp/very/long/path/guide.md');
-    expect(fromFirst![0].range).toEqual({
-      start: { x: 1, y: 1 },
-      end: { x: 13, y: 2 },
-    });
-    expect(fromSecond![0].range).toEqual(fromFirst![0].range);
+    const { provide } = setup(
+      [{ cells: rowOf('/tmp/very/long/') }, { cells: rowOf('path/guide.md'), isWrapped: true }],
+      finding({ document: '/tmp/very/long/path/guide.md' }),
+    );
+    const fromFirst = (await provide(1))!;
+    const fromSecond = (await provide(2))!;
+    expect(fromFirst[0].text).toBe('/tmp/very/long/path/guide.md');
+    expect(fromFirst[0].range).toEqual({ start: { x: 1, y: 1 }, end: { x: 13, y: 2 } });
+    expect(fromSecond[0].range).toEqual(fromFirst[0].range);
   });
 
   it('maps wide characters so the range covers both cells', async () => {
-    const term = makeTerm([{ cells: [...rowOf('/tmp/'), ...rowOf('筆記.md')] }]);
-    const { hooks } = makeHooks();
-    const provide = provideLinks(term, hooks, async (path) => path === '/tmp/筆記.md');
-    const links = await provide(1);
-    expect(links![0].text).toBe('/tmp/筆記.md');
-    // '/tmp/' is 5 cells, 筆 occupies columns 6-7, 記 8-9, '.' 10, 'm' 11, 'd' 12.
-    expect(links![0].range).toEqual({ start: { x: 1, y: 1 }, end: { x: 12, y: 1 } });
+    const { provide } = setup([{ cells: rowOf('/tmp/筆記') }], finding({ path: '/tmp/筆記' }));
+    // '/tmp/' is 5 cells, 筆 occupies columns 6-7, 記 8-9.
+    expect((await provide(1))![0].range).toEqual({ start: { x: 1, y: 1 }, end: { x: 9, y: 1 } });
   });
 
-  it('caches a probe within its TTL and dedupes concurrent probes', async () => {
-    const term = makeTerm([{ cells: rowOf('/tmp/guide.md') }]);
-    const { hooks } = makeHooks();
-    let resolveProbe!: (value: boolean) => void;
-    const probe = vi.fn(
-      () => new Promise<boolean>((resolve) => (resolveProbe = resolve)) as Promise<boolean>,
+  it('keeps the range right after an emoji, which is two string units', async () => {
+    const { provide } = setup(
+      [{ cells: [{ chars: '😀', width: 2 }, { chars: '', width: 0 }, ...rowOf(' /tmp/a')] }],
+      finding({ path: '/tmp/a' }),
     );
-    const provide = provideLinks(term, hooks, probe);
-    const first = provide(1);
-    const second = provide(1);
-    await Promise.resolve();
-    expect(probe).toHaveBeenCalledTimes(1);
-    resolveProbe(true);
-    expect((await first)![0].text).toBe('/tmp/guide.md');
-    expect((await second)![0].text).toBe('/tmp/guide.md');
-    const third = await provide(1);
-    expect(probe).toHaveBeenCalledTimes(1);
-    expect(third![0].text).toBe('/tmp/guide.md');
+    expect((await provide(1))![0].range).toEqual({ start: { x: 4, y: 1 }, end: { x: 9, y: 1 } });
   });
 
-  it('caps concurrent probes and queues the rest', async () => {
-    const cells = blank(1);
-    for (let index = 0; index < 10; index++) {
-      cells.push(...rowOf(`/tmp/p${index}.md `));
-    }
-    const term = makeTerm([{ cells }]);
-    const { hooks } = makeHooks();
-    const resolvers: ((value: boolean) => void)[] = [];
-    const probe = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          resolvers.push(resolve);
-        }) as Promise<boolean>,
+  it('searches one row at a time and skips the rows the pointer has left', async () => {
+    const find = finding({ path: '/tmp/3' });
+    let release!: (links: TerminalLink[]) => void;
+    find.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const { provider } = setup(
+      ['/tmp/1', '/tmp/2', '/tmp/3'].map((text) => ({ cells: rowOf(text) })),
+      find,
     );
-    const provide = provideLinks(term, hooks, probe);
-    const pending = provide(1);
-    await Promise.resolve();
-    expect(probe).toHaveBeenCalledTimes(8);
-    for (const resolve of resolvers.splice(0)) resolve(true);
-    await expect.poll(() => probe.mock.calls.length, { interval: 10 }).toBe(10);
-    for (const resolve of resolvers.splice(0)) resolve(true);
-    const links = await pending;
-    expect(links).toHaveLength(10);
-  });
-
-  it('answers nothing for a missing row without probing', async () => {
-    const term = makeTerm([]);
-    const { hooks } = makeHooks();
-    const probe = vi.fn(async () => true);
-    const provide = provideLinks(term, hooks, probe);
-    expect(await provide(4)).toBeUndefined();
-    expect(probe).not.toHaveBeenCalled();
+    const answers = [vi.fn(), vi.fn(), vi.fn()];
+    provider.provideLinks(1, answers[0]);
+    await vi.waitFor(() => expect(find).toHaveBeenCalledTimes(1));
+    provider.provideLinks(2, answers[1]);
+    provider.provideLinks(3, answers[2]);
+    release([{ start: 0, end: 6, kind: 'path', target: '/tmp/1' }]);
+    await vi.waitFor(() => expect(answers[2]).toHaveBeenCalledTimes(1));
+    expect(find.mock.calls).toEqual([['/tmp/1'], ['/tmp/3']]);
+    expect(answers[0]).not.toHaveBeenCalled();
+    expect(answers[1]).not.toHaveBeenCalled();
   });
 });
