@@ -437,8 +437,9 @@ export interface CondashApi {
   /** Snapshot of currently-tracked sessions (live or recently exited). */
   termList(): Promise<TermSession[]>;
   /** Pull the buffered output for an existing session, used on renderer
-   * mount to replay history into a freshly-created xterm. */
-  termAttach(id: string): Promise<{ output: string; exited?: number } | null>;
+   * mount to replay history into a freshly-created xterm. `termData` of an
+   * epoch older than the returned one is already part of `output`. */
+  termAttach(id: string): Promise<{ output: string; exited?: number; epoch: number } | null>;
   /** Re-side a session — used by the Code-pane pop-out button to surface a
    * running dev server in the bottom "My terms" pane. */
   termSetSide(id: string, side: 'my' | 'code'): Promise<void>;
