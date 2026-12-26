@@ -126,16 +126,20 @@ function setup() {
       start: { x: 1, y: 6 },
       end: { x: 40, y: 6 },
     });
-  const down = (values = {}) => host.dispatchEvent(new TestMouseEvent('mousedown', values));
+  const down = (values = {}) => {
+    // The capture phase: the window sees the press before the terminal does.
+    window.dispatchEvent(new TestMouseEvent('mousedown', values));
+    return host.dispatchEvent(new TestMouseEvent('mousedown', values));
+  };
   const up = (values = {}) => window.dispatchEvent(new TestMouseEvent('mouseup', values));
   const move = (values = {}) => window.dispatchEvent(new TestMouseEvent('mousemove', values));
   /** Repaint the buffer row, run the path provider, and feed its link into the
    *  gate like xterm's Linkifier hover would. */
   const hoverPath = async (text: string): Promise<ILink> => {
     pathRow.cells = pathCells(text);
-    const provided = await new Promise<ILink[] | undefined>((resolve) =>
-      links.pathProvider.provideLinks(6, resolve),
-    );
+    let provided: ILink[] | undefined;
+    links.pathProvider.provideLinks(6, (answer) => (provided = answer));
+    await new Promise((resolve) => setTimeout(resolve));
     if (!provided || provided.length === 0) throw new Error(`No path link provided for ${text}`);
     provided[0].hover!(
       new TestMouseEvent('mousemove') as unknown as MouseEvent,
@@ -143,6 +147,8 @@ function setup() {
     );
     return provided[0];
   };
+  /** Print over the row with xterm keeping the link it holds. */
+  const printOver = (text: string) => (pathRow.cells = pathCells(text));
   return {
     window,
     host,
@@ -156,6 +162,7 @@ function setup() {
     up,
     move,
     hoverPath,
+    printOver,
     hooks,
   };
 }
@@ -305,6 +312,7 @@ describe('terminal document gesture ownership', () => {
     );
     expect(s.window.condash.openExternal).not.toHaveBeenCalled();
     (s.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'none';
+    s.down();
     s.links.handler.activate(
       new TestMouseEvent('mouseup') as unknown as MouseEvent,
       'https://example.com',
@@ -495,6 +503,27 @@ describe('plain path link gestures', () => {
     }
   });
 
+  it.each([
+    ['/tmp/note.md', {}],
+    ['/tmp/shot.png', { ctrlKey: true }],
+  ])('opens %s only if it is there at the press and at the release', async (path, modifier) => {
+    const s = setup();
+    await s.hoverPath(path);
+    s.printOver(`${path}/more`);
+    // Not a link any more: the program gets the click.
+    expect(s.down(modifier)).toBe(true);
+    expect(s.up(modifier)).toBe(true);
+    s.printOver(path);
+    expect(s.down(modifier)).toBe(false);
+    s.printOver(`${path}/more`);
+    expect(s.up(modifier)).toBe(false);
+    expect(s.linkOpened).not.toHaveBeenCalled();
+    s.printOver(path);
+    s.down(modifier);
+    s.up(modifier);
+    expect(s.linkOpened).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps Shift-selection and unsupported tokens terminal-owned', async () => {
     const s = setup();
     await s.hoverPath('/tmp/shot.png');
@@ -505,5 +534,113 @@ describe('plain path link gestures', () => {
     await expect(s.hoverPath('no path here')).rejects.toThrow('No path link provided');
     expect(s.linkOpened).not.toHaveBeenCalled();
     expect(s.opened).not.toHaveBeenCalled();
+  });
+});
+
+describe('which clicks open a link', () => {
+  const URL = 'https://example.com';
+  const range = { start: { x: 1, y: 6 }, end: { x: 40, y: 6 } };
+  type Setup = ReturnType<typeof setup>;
+  type Release = (values?: Record<string, unknown>) => void;
+  const release = (values = {}) => new TestMouseEvent('mouseup', values) as unknown as MouseEvent;
+
+  /** Every kind of link in a plain shell: what a release does, and what opened. */
+  const kinds: [
+    string,
+    (s: Setup) => Promise<{ up: Release; opened: { mock: { calls: unknown[] } } }>,
+  ][] = [
+    [
+      'path',
+      async (s) => {
+        const link = await s.hoverPath('/tmp/shot.png');
+        return { up: (values) => link.activate(release(values), link.text), opened: s.linkOpened };
+      },
+    ],
+    [
+      'document path',
+      async (s) => {
+        await s.hoverPath('/tmp/note.md');
+        return { up: (values) => void s.up(values), opened: s.linkOpened };
+      },
+    ],
+    [
+      'labelled document',
+      async (s) => {
+        s.hover();
+        return { up: (values) => void s.up(values), opened: s.opened };
+      },
+    ],
+    [
+      'labelled web address',
+      async (s) => {
+        s.hover(URL);
+        const up: Release = (values) => s.links.handler.activate(release(values), URL, range);
+        return { up, opened: s.window.condash.openExternal };
+      },
+    ],
+    [
+      'web address',
+      async (s) => {
+        const up: Release = (values) => s.links.openBareUrl(release(values), URL);
+        return { up, opened: s.window.condash.openExternal };
+      },
+    ],
+  ];
+
+  it.each(kinds)('%s: a double or triple click opens once, at the first release', async (_, on) => {
+    const s = setup();
+    (s.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'none';
+    const { up, opened } = await on(s);
+    for (const detail of [1, 2, 3]) {
+      s.down({ detail });
+      up({ detail });
+      expect(opened.mock.calls).toHaveLength(1);
+    }
+    s.down({ detail: 1 });
+    up({ detail: 1 });
+    expect(opened.mock.calls).toHaveLength(2);
+  });
+
+  it.each(kinds)('%s: a right, middle or dragged click opens nothing', async (_, on) => {
+    const s = setup();
+    (s.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'none';
+    const { up, opened } = await on(s);
+    for (const button of [1, 2]) {
+      s.down({ button });
+      up({ button });
+    }
+    s.down();
+    s.move({ clientX: 20 });
+    s.move({ clientX: 10 });
+    up();
+    expect(opened.mock.calls).toHaveLength(0);
+    s.down();
+    s.move({ clientX: 12 });
+    up();
+    expect(opened.mock.calls).toHaveLength(1);
+  });
+
+  it('keeps the rest of a double click from what the link opened, and nothing else', async () => {
+    const s = setup();
+    const click = (detail: number) =>
+      s.window.dispatchEvent(new TestMouseEvent('click', { detail }));
+    await s.hoverPath('/tmp/note.md');
+    s.down();
+    s.up();
+    expect(click(1)).toBe(true);
+    expect(click(2)).toBe(false);
+    s.window.dispatchEvent(new TestMouseEvent('mousedown', { detail: 1 }));
+    expect(click(1)).toBe(true);
+    expect(click(2)).toBe(true);
+  });
+
+  it('opens on the second release when the first found no link yet', async () => {
+    const s = setup();
+    s.down();
+    s.up();
+    await s.hoverPath('/tmp/note.md');
+    s.down({ detail: 2 });
+    s.up({ detail: 2 });
+    expect(s.linkOpened).toHaveBeenCalledTimes(1);
   });
 });

@@ -364,8 +364,8 @@ export function registerSystemIpc(opts: {
     requireMainWindowSender(event);
     requireNonEmptyString('openPath', target);
     // Reject anything that looks like a URL — the renderer should call
-    // openExternal for those.
-    if (/^[a-z][a-z0-9+\-.]*:/i.test(target)) {
+    // openExternal for those. One letter is a Windows drive, not a scheme.
+    if (/^[a-z][a-z0-9+\-.]+:/i.test(target)) {
       throw new Error('openPath: target must be a path, not a URL');
     }
     // Bound to the workspace roots (+ the settings.json exemption) — the

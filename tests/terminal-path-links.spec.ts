@@ -511,3 +511,281 @@ test('a project name asks about unsaved automation edits before it opens', async
     await fixture.booted.cleanup();
   }
 });
+
+test('a repaint between press and release keeps every kind of link', async () => {
+  test.setTimeout(120_000);
+  const fixture = await bootTargets();
+  const { booted, work } = fixture;
+  const { window, app } = booted;
+  try {
+    const file = join(work, 'shots', 'a.png');
+    const { id } = await printLines(fixture, [
+      `File: ${file}`,
+      'Folder: shots/ here',
+      'Web: https://example.com',
+    ]);
+    // Main answers late, so a link that waits for it is missing at the release.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get('termFindLinks');
+      handlers.set('termFindLinks', async (event: unknown, ...args: any[]) => {
+        if (!args[3]) await new Promise((resolve) => setTimeout(resolve, 400));
+        return original(event, ...args);
+      });
+    });
+    const repaint = () =>
+      window.evaluate(
+        (id) =>
+          new Promise<void>((resolve) => {
+            const rendered = window.__condashXterms!.get(id)!.onRender(() => {
+              rendered.dispose();
+              // The link is dropped and asked for in the same event.
+              setTimeout(resolve);
+            });
+            void window.condash.termWrite(id, 'r');
+          }),
+        id,
+      );
+    for (const [label, modifier, route, target] of [
+      [file, null, 'opened', file],
+      ['shots/ here', null, 'opened', join(work, 'shots')],
+      ['https://example.com', 'Control', 'external', 'https://example.com'],
+    ] as const) {
+      const position = await point(window, id, label);
+      await window.mouse.move(position.x, position.y);
+      await expect(window.locator('.xterm-screen.xterm-cursor-pointer')).toHaveCount(1);
+      await reset(app);
+      if (modifier) await window.keyboard.down(modifier);
+      for (let click = 1; click <= 3; click++) {
+        await repaint();
+        await window.mouse.down();
+        await repaint();
+        await window.mouse.up();
+        await expect.poll(async () => (await state(app))[route]).toHaveLength(click);
+      }
+      if (modifier) await window.keyboard.up(modifier);
+      expect(new Set((await state(app))[route])).toEqual(new Set([target]));
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a click never opens what was printed before under the pointer', async () => {
+  test.setTimeout(120_000);
+  const fixture = await bootTargets();
+  const { booted, work } = fixture;
+  const { window, app } = booted;
+  const pointer = window.locator('.xterm-screen.xterm-cursor-pointer');
+  try {
+    const { id } = await window.evaluate(
+      (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'bash --norc --noprofile' }),
+      work,
+    );
+    const type = (data: string) =>
+      window.evaluate(([sid, text]) => window.condash.termWrite(sid, text), [id, data]);
+    await ready(window, id, '$');
+    // Each Enter prints over a part of a row, and leaves the rest of it as it is.
+    await type(
+      "clear; printf 'See shots/\\n%*s\\nLast row' $((COLUMNS + 7)) shots/plan.md; " +
+        "read -s; printf '\\e[1;11Hplan.md\\e[4;1HFirst change'; " +
+        "read -s; printf '\\e[3;1Ha.png  \\e[4;1HSecond change'; read -s\r",
+    );
+    await ready(window, id, '\nLast row');
+
+    // The row holds its links while the pointer rests beside them.
+    await hoverLabel(window, id, 'shots/');
+    await expect(pointer).toHaveCount(1);
+    await hoverLabel(window, id, 'See');
+    await expect(pointer).toHaveCount(0);
+    await type('\r');
+    await ready(window, id, '\nFirst change');
+    await hoverLabel(window, id, 'shots/plan.md');
+    await window.mouse.down();
+    await window.mouse.up();
+    // Asked about anew, the same cells open what they now show.
+    await hoverLabel(window, id, 'First change');
+    await clickLabel(window, id, 'shots/plan.md');
+    await expect(window.locator('.note-modal')).toContainText('Relative plan');
+    expect((await state(app)).opened).toEqual([]);
+    await window.keyboard.press('Escape');
+    await expect(window.locator('.note-modal')).toHaveCount(0);
+
+    // The path that wraps: only its second row is printed over, under the pointer.
+    await hoverLabel(window, id, 'First change');
+    const second = await window.evaluate((id) => {
+      const term = window.__condashXterms!.get(id)!;
+      const screen = term.element!.querySelector('.xterm-screen')!.getBoundingClientRect();
+      return {
+        x: screen.left + (1.5 / term.cols) * screen.width,
+        y: screen.top + (2.5 / term.rows) * screen.height,
+      };
+    }, id);
+    await window.mouse.move(second.x, second.y);
+    await expect(pointer).toHaveCount(1);
+    await type('\r');
+    await ready(window, id, '\nSecond change');
+    await window.mouse.down();
+    await window.mouse.up();
+    await hoverLabel(window, id, 'Second change');
+    await window.mouse.move(second.x, second.y);
+    await expect(pointer).toHaveCount(1);
+    await window.mouse.down();
+    await window.mouse.up();
+    await expect
+      .poll(async () => new Set((await state(app)).opened))
+      .toEqual(new Set([join(work, 'shots', 'a.png')]));
+    await expect(window.locator('.note-modal')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a left click opens once, however many times; right, middle and drag open nothing', async () => {
+  test.setTimeout(180_000);
+  const fixture = await bootTargets();
+  const { booted, work } = fixture;
+  const { window, app } = booted;
+  const viewer = window.locator('.note-modal');
+  try {
+    const file = join(work, 'shots', 'a.png');
+    const osc = '\x1b]8;;https://example.org\x1b\\Labelled site\x1b]8;;\x1b\\';
+    const labels = [file, 'shots/ here', PROJECT, 'https://example.com', 'Labelled site'];
+    const { id } = await printLines(fixture, [
+      `File: ${file}`,
+      'Folder: shots/ here',
+      `Project: ${PROJECT}`,
+      'Web: https://example.com',
+      osc,
+      'Document: shots/plan.md',
+    ]);
+    // A plain shell, where a plain click opens a labelled address too.
+    await window.evaluate((id) => window.condash.termWrite(id, 's'), id);
+    await expect
+      .poll(() =>
+        window.evaluate((id) => window.__condashXterms!.get(id)!.modes.mouseTrackingMode, id),
+      )
+      .toBe('none');
+    // Opening an open project again shows nothing: count the lookups of the clicks.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get('termFindLinks');
+      (globalThis as any).__clickLookups = 0;
+      handlers.set('termFindLinks', (event: unknown, ...args: any[]) => {
+        if (args[3]) (globalThis as any).__clickLookups++;
+        return original(event, ...args);
+      });
+    });
+    const openings = async () => {
+      const { opened, external } = await state(app);
+      const lookups = await app.evaluate(() => (globalThis as any).__clickLookups as number);
+      return { opened: opened.length, external: external.length, lookups };
+    };
+    const over = async (label: string) => {
+      await ready(window, id, 'Document:');
+      await hoverLabel(window, id, 'Synthetic');
+      const position = await hoverLabel(window, id, label);
+      await expect(window.locator('.xterm-screen.xterm-cursor-pointer')).toHaveCount(1);
+      await reset(app);
+      await app.evaluate(() => ((globalThis as any).__clickLookups = 0));
+      return position;
+    };
+    const settle = () => window.waitForTimeout(300);
+
+    for (const label of [...labels, 'shots/plan.md']) {
+      for (const button of ['right', 'middle'] as const) {
+        const { x, y } = await over(label);
+        await window.mouse.click(x, y, { button });
+        await settle();
+        expect(await openings(), `${button} ${label}`).toEqual({
+          opened: 0,
+          external: 0,
+          lookups: 0,
+        });
+        await window.keyboard.press('Escape');
+      }
+      const { x, y } = await over(label);
+      await window.mouse.down();
+      await window.mouse.move(x + 25, y, { steps: 5 });
+      await window.mouse.up();
+      await settle();
+      expect(await openings(), `drag ${label}`).toEqual({ opened: 0, external: 0, lookups: 0 });
+    }
+    for (const label of labels) {
+      for (const clickCount of [1, 2, 3]) {
+        const { x, y } = await over(label);
+        await window.mouse.click(x, y, { clickCount });
+        const web = label.includes('example.com') || label === 'Labelled site';
+        const path = !web && label !== PROJECT;
+        const expected = {
+          opened: path ? 1 : 0,
+          external: web ? 1 : 0,
+          lookups: web ? 0 : 1,
+        };
+        const message = `${clickCount} on ${label}`;
+        await expect.poll(openings, { message }).toEqual(expected);
+        // No second opening follows.
+        await settle();
+        expect(await openings(), message).toEqual(expected);
+      }
+    }
+    await expect(openTab(window)).toHaveText('Example');
+    // The second click of a double click may land on the backdrop of the viewer
+    // that the first one opened: it must not close it, as a new click does.
+    await over('shots/plan.md');
+    await window.mouse.down();
+    await window.mouse.up();
+    await expect(viewer).toContainText('Relative plan');
+    await window.mouse.down({ clickCount: 2 });
+    await window.mouse.up({ clickCount: 2 });
+    await expect.poll(async () => (await openings()).lookups).toBe(1);
+    // The second click neither closes the viewer nor opens again.
+    await settle();
+    await expect(viewer).toHaveCount(1);
+    expect((await openings()).lookups).toBe(1);
+    await window.mouse.down();
+    await window.mouse.up();
+    await expect(viewer).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a project deleted since the hover says so, and an ended terminal underlines no document', async () => {
+  test.setTimeout(120_000);
+  const fixture = await bootTargets();
+  const { booted, example, work } = fixture;
+  const { window } = booted;
+  try {
+    const file = join(work, 'shots', 'a.png');
+    const { id } = await printLines(fixture, [
+      `Project: ${PROJECT}`,
+      'Document: shots/plan.md',
+      `Full: ${join(work, 'shots', 'plan.md')}`,
+      `File: ${file}`,
+    ]);
+    await hoverLabel(window, id, PROJECT);
+    await expect(window.locator('.xterm-screen.xterm-cursor-pointer')).toHaveCount(1);
+    await rm(example, { recursive: true });
+    await window.mouse.down();
+    await window.mouse.up();
+    await expect(window.locator('.toast')).toContainText(`${PROJECT} is not there`);
+    await expect(window.locator('.project-tab')).toHaveCount(0);
+
+    await window.evaluate((id) => window.condash.termWrite(id, 'q'), id);
+    await expect
+      .poll(() =>
+        window.evaluate(async (id) => {
+          const sessions = await window.condash.termList();
+          return sessions.find((session) => session.id === id)?.exited !== undefined;
+        }, id),
+      )
+      .toBe(true);
+    await hoverLabel(window, id, join(work, 'shots', 'plan.md'));
+    await expectNoLink(window, id);
+    await hoverLabel(window, id, file);
+    await expect(window.locator('.xterm-screen.xterm-cursor-pointer')).toHaveCount(1);
+  } finally {
+    await booted.cleanup();
+  }
+});

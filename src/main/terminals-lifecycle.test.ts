@@ -237,7 +237,7 @@ describe('terminal link lookup places', () => {
     const owner = makeWebContents();
     const { id, pty } = await spawnConceptionSession(owner);
     const find = (sender: FakeWebContents, conception: string) =>
-      terminalLinks(id, 'a/b', ['slug'], sender as unknown as WebContents, conception);
+      terminalLinks(id, 'a/b', ['slug'], sender as unknown as WebContents, conception, true);
     const cwd =
       process.platform === 'linux'
         ? '/fake/live-cwd'
@@ -247,12 +247,16 @@ describe('terminal link lookup places', () => {
     expect(await find(makeWebContents(), '/fake/conception')).toEqual([]);
     expect(findTerminalLinks).not.toHaveBeenCalled();
     await find(owner, '/fake/conception');
-    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', places);
+    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', places, true);
     await find(owner, '/other/conception');
-    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', { ...places, conception: null });
+    expect(findTerminalLinks).toHaveBeenLastCalledWith(
+      'a/b',
+      { ...places, conception: null },
+      true,
+    );
     pty.onExitCb!({ exitCode: 1 });
     await find(owner, '/fake/conception');
-    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', { ...places, cwd: null });
+    expect(findTerminalLinks).toHaveBeenLastCalledWith('a/b', { ...places, cwd: null }, true);
   });
 });
 

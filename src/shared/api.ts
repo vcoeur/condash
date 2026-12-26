@@ -452,8 +452,14 @@ export interface CondashApi {
   /** Find the existing files, folders and projects named in a terminal's plain
    *  text. Main looks relative paths up in the terminal's current folder, then in
    *  the projects of `linkedSlugs`, then in the conception. Read-only, with no
-   *  workspace bound: opening a target stays bounded by the verb that opens it. */
-  termFindLinks(id: string, text: string, linkedSlugs: string[]): Promise<TerminalLink[]>;
+   *  workspace bound: opening a target stays bounded by the verb that opens it.
+   *  `fresh` looks at the disk again instead of trusting an answer of the last 30 s. */
+  termFindLinks(
+    id: string,
+    text: string,
+    linkedSlugs: string[],
+    fresh: boolean,
+  ): Promise<TerminalLink[]>;
   termClose(id: string): Promise<void>;
   termGetPrefs(): Promise<TerminalPrefs>;
   /** Replace the persisted terminal prefs in settings.json. The patch is a

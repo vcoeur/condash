@@ -267,7 +267,8 @@ export async function terminalDocument(
 
 /**
  * Find the links in a terminal's text, for its owner only. An ended terminal has
- * no folder left, and one of another conception has no project here.
+ * no folder left, and one of another conception has no project here. `fresh` looks
+ * at the disk again: a click must not follow a recent answer.
  */
 export async function terminalLinks(
   id: string,
@@ -275,12 +276,13 @@ export async function terminalLinks(
   linkedSlugs: readonly string[],
   sender: WebContents,
   conceptionPath: string | null,
+  fresh: boolean,
 ): Promise<TerminalLink[]> {
   const session = sessions.get(id);
   if (!session || session.webContents !== sender) return [];
   const cwd = session.pty ? await currentFolder(session, session.pty).catch(() => null) : null;
   const conception = session.conceptionPath === conceptionPath ? conceptionPath : null;
-  return findTerminalLinks(text, { cwd, conception, linkedSlugs });
+  return findTerminalLinks(text, { cwd, conception, linkedSlugs }, fresh);
 }
 
 let memoryInterval: ReturnType<typeof setInterval> | null = null;

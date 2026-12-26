@@ -696,7 +696,7 @@ function App() {
     const root = conceptionPath();
     const { sessionId, text } = (event as CustomEvent<{ sessionId: string; text: string }>).detail;
     try {
-      const [link] = await findTerminalLinks(sessionId, text);
+      const [link] = await findTerminalLinks(sessionId, text, true);
       if (conceptionPath() !== root) return;
       if (link?.start !== 0 || link.end !== text.length) throw new Error(`${text} is not there`);
       if (link.kind === 'document') await openTerminalDocument(sessionId, link.target);

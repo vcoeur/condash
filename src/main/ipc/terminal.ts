@@ -133,7 +133,8 @@ export function registerTerminalIpc(): void {
   // Existence checks behind the links in plain text, deliberately unbounded: the
   // hover lights up for any printable path (a screenshot under ~/Pictures), while
   // opening stays bounded by the verb that opens the target.
-  ipcMain.handle('termFindLinks', async (event, id: unknown, text: unknown, slugs: unknown) => {
+  ipcMain.handle('termFindLinks', async (event, ...request: unknown[]) => {
+    const [id, text, slugs, fresh] = request;
     requireMainWindowSender(event);
     const printed = requireNonEmptyString('termFindLinks', text);
     if (printed.length > MAX_LINK_TEXT) return [];
@@ -147,6 +148,7 @@ export function registerTerminalIpc(): void {
       linkedSlugs,
       event.sender,
       lastConceptionPath,
+      fresh === true,
     );
   });
 

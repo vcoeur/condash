@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const stats = vi.hoisted(() => ({ paths: [] as string[] }));
+const stats = vi.hoisted(() => ({ paths: [] as string[], stuck: '', pending: 0 }));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const stat = (path: string) => {
     stats.paths.push(path);
-    return actual.stat(path);
+    if (stats.stuck && path.startsWith(stats.stuck)) return new Promise(() => {});
+    stats.pending++;
+    return actual.stat(path).finally(() => stats.pending--);
   };
   return { ...actual, stat };
 });
@@ -33,8 +35,8 @@ async function put(...parts: string[]): Promise<void> {
 }
 
 /** The links of a text as `[printed, kind, target]`. */
-async function find(text: string, from: Partial<LinkPlaces> = {}) {
-  const links = await findTerminalLinks(text, { ...places, ...from });
+async function find(text: string, from: Partial<LinkPlaces> = {}, fresh = false) {
+  const links = await findTerminalLinks(text, { ...places, ...from }, fresh);
   return links.map(({ start, end, kind, target }) => [text.slice(start, end), kind, target]);
 }
 
@@ -61,6 +63,7 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 
 beforeEach(() => {
   stats.paths.length = 0;
+  stats.stuck = '';
   places = { cwd: work, conception, linkedSlugs: [] };
 });
 
@@ -86,6 +89,14 @@ describe('absolute paths', () => {
   it('finds nothing for a missing path, a file with a final slash, or a lone root', async () => {
     const missing = join(work, 'missing.ts');
     expect(await find(`${missing} ${join(work, 'src', 'a.ts')}/ / (/) // /. /..`)).toEqual([]);
+  });
+
+  it('finds a document only where it can open: a live terminal of this conception', async () => {
+    const text = `${join(work, 'src', 'plan.md')} ${join(work, 'src', 'a.ts')}`;
+    for (const from of [{ cwd: null }, { conception: null }]) {
+      expect((await find(text, from)).map(([, kind]) => kind)).toEqual(['path']);
+    }
+    expect((await find(text)).map(([, kind]) => kind)).toEqual(['document', 'path']);
   });
 
   it('needs no folder and no conception', async () => {
@@ -134,6 +145,20 @@ describe('punctuation', () => {
       [folder, 'path', folder],
       ['src/a.ts', 'path', join(folder, 'a.ts')],
       [root, 'path', root],
+    ]);
+  });
+
+  it('starts no path after a quote that closes, nor in a closing tag', async () => {
+    // Names of one folder, as `/tmp` is.
+    const top = `/${root.split('/')[1]}`;
+    for (const text of [`"$X"${top}`, `\`x\`${top}`, `'a'${top}`, `<${top}>`, `<b>x<${top}>`]) {
+      expect(await find(text), text).toEqual([]);
+    }
+    for (const text of [`"${top}"`, `path="${top}"`, `["x","${top}"]`, `(\`${top}\`)`]) {
+      expect(await find(text), text).toEqual([[top, 'path', top]]);
+    }
+    expect(await find('world","src/a.ts"')).toEqual([
+      ['src/a.ts', 'path', join(work, 'src', 'a.ts')],
     ]);
   });
 
@@ -202,16 +227,139 @@ describe('project names', () => {
   });
 });
 
+describe('dense lines', () => {
+  it('finds each of 40 quoted relative paths of an array, wherever they are', async () => {
+    const names = Array.from({ length: 40 }, (_, index) => `dense/name-${index}.ts`);
+    for (const name of names) await put(conception, name);
+    const linkedSlugs = [EXAMPLE, OTHER];
+    for (const slug of linkedSlugs) await put(project(slug), 'dense', 'x');
+    await put(work, 'dense', 'x');
+    const links = await find(JSON.stringify(names), { linkedSlugs });
+    expect(links.map(([printed]) => printed)).toEqual(names);
+    expect(links[39][2]).toBe(join(conception, names[39]));
+  });
+
+  it.each([60, 150])('finds what follows %i short fields in one line of JSON', async (count) => {
+    const fields = Array.from({ length: count }, (_, index) => [`k${index}`, `v${index}`]);
+    for (const [printed, kind] of [
+      ['src/a.ts', 'path'],
+      [join(work, 'src', 'a.ts'), 'path'],
+      [EXAMPLE, 'project'],
+    ]) {
+      const line = JSON.stringify(Object.fromEntries([...fields, ['path', printed]]));
+      expect((await find(line)).map((link) => link.slice(0, 2))).toEqual([[printed, kind]]);
+    }
+  });
+
+  it('finds what follows 300 short words with a slash', async () => {
+    const words = Array.from({ length: 300 }, () => 'x/y');
+    expect(await find(JSON.stringify([...words, 'src/a.ts']))).toEqual([
+      ['src/a.ts', 'path', join(work, 'src', 'a.ts')],
+    ]);
+  });
+
+  it('keeps marks inside the first name of a path', async () => {
+    await put(work, 'a(b)', 'c');
+    expect(await find('{"k":"v","path":"a(b)/c"}')).toEqual([
+      ['a(b)/c', 'path', join(work, 'a(b)', 'c')],
+    ]);
+  });
+
+  it('finds a path followed by many quoted words', async () => {
+    const words = Array.from({ length: 40 }, (_, index) => `w${index}`);
+    expect(await find(JSON.stringify(['src/a.ts', ...words]))).toHaveLength(1);
+  });
+
+  it('keeps the longest form, even in a place searched later', async () => {
+    await put(conception, 'marks', '(final)');
+    await put(work, 'marks', '(final');
+    expect(await find('marks/(final)')).toEqual([
+      ['marks/(final)', 'path', join(conception, 'marks', '(final)')],
+    ]);
+  });
+});
+
+describe('a path that never answers', () => {
+  /** Search with time passing only while nothing but the stuck path is awaited. */
+  async function findInTime(text: string, from: Partial<LinkPlaces> = {}) {
+    let done = false;
+    const found = find(text, from).finally(() => (done = true));
+    while (!done) {
+      await new Promise((resolve) => setImmediate(resolve));
+      if (stats.pending === 0) await vi.advanceTimersByTimeAsync(1000);
+    }
+    return found;
+  }
+
+  it('is left out in time, and is not checked twice', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      stats.stuck = join(root, 'dead');
+      const text = `${root}/dead/a.ts src/a.ts`;
+      for (let search = 0; search < 2; search++) {
+        expect((await findInTime(text)).map(([printed]) => printed)).toEqual(['src/a.ts']);
+      }
+      expect(stats.paths.filter((path) => path.startsWith(stats.stuck))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is checked once when it is the conception, whatever project is named', async () => {
+    const stuck = join(root, 'stuck-conception');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      stats.stuck = stuck;
+      const links = await findInTime(`${EXAMPLE} ${OTHER} src/a.ts`, { conception: stuck });
+      expect(links.map(([printed]) => printed)).toEqual(['src/a.ts']);
+      expect(stats.paths.filter((path) => path.startsWith(stuck))).toEqual([stuck]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is checked once when it is the current folder, whatever the words', async () => {
+    const text = 'x/1 x/2 x/3 shared/file.txt';
+    const cwd = join(root, 'mount');
+    await mkdir(cwd);
+    // It answered a moment ago.
+    await find(text, { cwd });
+    stats.paths.length = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      stats.stuck = cwd;
+      for (const words of [text, 'y/1 y/2 shared/file.txt']) {
+        expect((await findInTime(words, { cwd })).map(([, , target]) => target)).toEqual([
+          join(conception, 'shared', 'file.txt'),
+        ]);
+      }
+      expect(stats.paths.filter((path) => path.startsWith(cwd))).toEqual([cwd]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('cost', () => {
+  it('looks at the disk again when asked, so a nearer copy wins at once', async () => {
+    const text = 'near/file.txt';
+    await put(conception, text);
+    expect((await find(text))[0][2]).toBe(join(conception, text));
+    await put(work, text);
+    expect((await find(text))[0][2]).toBe(join(conception, text));
+    expect((await find(text, {}, true))[0][2]).toBe(join(work, text));
+  });
+
   it('settles an ordinary word with a slash in one check per place, once', async () => {
     const text = 'yes/no 1/2 12/26/2026 (either/or), https://example.com/docs';
     expect(await find(text)).toEqual([]);
     const count = stats.paths.length;
-    // Four words in two places, one of them tried with and without its bracket.
-    expect(count).toBeLessThanOrEqual(10);
+    // Both places, then four words in each, one tried with and without its bracket.
+    expect(count).toBeLessThanOrEqual(12);
     expect(stats.paths.some((path) => path.includes('example.com'))).toBe(false);
     await find(text);
-    expect(stats.paths).toHaveLength(count);
+    // Only the places are looked at again.
+    expect(stats.paths.slice(count)).toEqual([work, conception]);
   });
 
   it('checks a path again after a while', async () => {
@@ -228,9 +376,17 @@ describe('cost', () => {
     }
   });
 
+  it('checks next to nothing for thousands of marks, with or without a path after them', async () => {
+    const quotes = '"'.repeat(2100);
+    expect(await find(quotes)).toEqual([]);
+    expect(stats.paths).toEqual([work, conception]);
+    expect(await find(`${quotes}src/a.ts"`)).toHaveLength(1);
+    expect(stats.paths.length).toBeLessThan(50);
+  });
+
   it('gives up on a text made of candidates', async () => {
     await find('"x/'.repeat(2700));
     await find(Array.from({ length: 2000 }, (_, index) => `w${index}/x`).join(' '));
-    expect(stats.paths.length).toBeLessThanOrEqual(1000);
+    expect(stats.paths.length).toBeLessThanOrEqual(4000);
   });
 });

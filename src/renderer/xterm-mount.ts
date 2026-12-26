@@ -202,16 +202,11 @@ export function mountXterm(
   term.loadAddon(serialize);
 
   // Bare URLs retain the browser route; labelled OSC 8 uses linkHandler above.
-  term.loadAddon(
-    new WebLinksAddon((event, uri) => {
-      event.preventDefault();
-      void window.condash.openExternal?.(uri);
-    }),
-  );
+  term.loadAddon(new WebLinksAddon((event, uri) => documentLinks.openBareUrl(event, uri)));
 
-  // Plain absolute paths printed as text (issue #617) take the lowest link
-  // priority: registered after the WebLinksAddon so OSC 8 and bare URLs keep
-  // their ranges, and xterm drops intersecting lower-priority provider links.
+  // Paths and project names in plain text take the lowest link priority:
+  // registered after the WebLinksAddon so OSC 8 and bare URLs keep their ranges,
+  // and xterm drops intersecting lower-priority provider links.
   term.registerLinkProvider(documentLinks.pathProvider);
 
   // OSC 52 host-clipboard writes from inside the terminal.
