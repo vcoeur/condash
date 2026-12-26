@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { ActionTemplate, Project } from '@shared/types';
 import { KNOWN_STATUSES } from '@shared/types';
@@ -10,6 +10,7 @@ import { ActionDropdownButton } from '../action-dropdown-button';
 import { Button, IconButton } from '../actions';
 import { createDropdownMenu } from '../dropdown-menu';
 import { latestLinkedTab } from '../link-store';
+import { ProjectExportDialog } from '../project-export/dialog';
 import { projectDay, stepProgress } from './data';
 
 const STATUS_OPTIONS: readonly string[] = ['now', 'review', 'later', 'backlog', 'done'];
@@ -191,6 +192,10 @@ export interface ProjectHeaderProps {
 
 /** Title, status and buttons, then one line of facts and the progress bar. */
 export function ProjectHeader(props: ProjectHeaderProps) {
+  // Still needed once this header is gone.
+  const { flashToast } = props;
+  /** README of the project being exported. */
+  const [exportedReadme, setExportedReadme] = createSignal<string | null>(null);
   const linkedTab = (): string | null => latestLinkedTab(props.project.slug);
   const workOnTitle = (): string =>
     `Paste 'work on ${props.project.slug}' into the terminal — opening a shell if none is live — and link that tab`;
@@ -212,6 +217,11 @@ export function ProjectHeader(props: ProjectHeaderProps) {
         label: 'README.md',
         title: 'Open README',
         run: () => props.onOpenReadme(props.project),
+      },
+      {
+        label: 'Export as HTML',
+        title: 'Save the README and the notes as one HTML file',
+        run: () => setExportedReadme(props.project.path),
       },
     ];
     const link = props.forgeLink;
@@ -283,6 +293,21 @@ export function ProjectHeader(props: ProjectHeaderProps) {
         </span>
       </p>
       <StepBeam project={props.project} />
+      <Show when={exportedReadme()} keyed>
+        {(readmePath) => (
+          <ProjectExportDialog
+            readmePath={readmePath}
+            onClose={() => setExportedReadme(null)}
+            onLost={() =>
+              flashToast('Nothing was saved: this project or its README is gone', 'error')
+            }
+            onSaved={(path) => {
+              setExportedReadme(null);
+              props.flashToast(`Exported to ${path}`, 'success');
+            }}
+          />
+        )}
+      </Show>
     </header>
   );
 }

@@ -36,7 +36,7 @@ Clicking a card opens the item on the **right side**, in front of the pane that 
 - **The card.** The card of the item on screen is raised and joined to the right side. When you go back to a pane, the card of the last item keeps an accent outline. The list never scrolls or unfolds by itself to show it.
 - **Tabs.** A terminal icon marks the tab of an item linked to a terminal tab. Each open item has a tab in the line at the top, four at most: a fifth takes the place of the one you looked at longest ago. Closing a tab goes back to the item you saw before it. Each tab keeps its scroll position. A step you were typing, or an edit that could not be saved, is still there when you open its item again, unless you closed the tab, changed conception, or the item was deleted or renamed. When the tabs do not all fit, the mouse wheel scrolls them. Tabs last until condash closes or you change conception.
 - **Going back.** The button at the start of that line is named after the pane you came from and returns to it, as does any button of the right bar. `Esc` does not close an item. If an automation has unsaved edits, condash asks before the item takes its place.
-- **Header.** The title, the status menu, and a **Terminal** button that goes to the terminal tab linked to this item most recently. With no linked tab the button reads **Work on** and starts work on the item. The arrow beside it lists the project actions; **More** holds *Open directory*, *README.md* and *Copy link*.
+- **Header.** The title, the status menu, and a **Terminal** button that goes to the terminal tab linked to this item most recently. With no linked tab the button reads **Work on** and starts work on the item. The arrow beside it lists the project actions; **More** holds *Open directory*, *README.md*, *[Export as HTML](#export)* and *Copy link*.
 - **Steps.** Click a step to edit it; `Enter` or a click elsewhere saves, `Esc` cancels. If the README changes meanwhile, the field stays on its step. When that step was rewritten or removed, a message says so and your text is not saved until you choose **Replace with mine** or **Add as a new step**; **Cancel** drops it.
 - **Sections.** The **Goal** comes first, then the steps, files, subprojects, activity, deliverables and the rest of the README. The links under the header name them in the same order with their counts and jump to their section; the one you are reading is in bold. The header and the links stay in place while the sections scroll; **Files** and **Activity** are always listed, the others only when they have content.
 
@@ -141,6 +141,44 @@ Closing is a **status flip, not a move** — a `done` item stays in its `YYYY-MM
 - from a shell: `condash projects close <slug>` — which appends a dated `Closed.` timeline entry (annotated with `--summary "<text>"` if you give one).
 
 A closed item that needs work again moves back with `condash projects reopen <slug>` (or the status pill), which appends a `Reopened.` entry. `status set`, `close`, and `reopen` share the timeline-append behaviour — see [CLI → projects](../reference/cli.md#projects).
+
+## Export a project as one HTML file { #export }
+
+To send a project to someone without condash, open it and choose **More → Export as HTML**.
+[`condash projects export`](../reference/cli.md#projects) does the same from a terminal.
+The file holds the README, then the `.md`, `.mdx` and `.note.html` files directly in
+`notes/`, with a list of them beside the text, or below it on a phone. It works offline, has no script, follows
+the light or dark mode of the reader, and prints all the notes.
+
+Before anything is saved, condash shows what the file holds. Read it, then choose
+**Save** or **Cancel**. The list gives:
+
+- the notes, and those that do not look as they do in the app, or whose front matter (the
+  `---` block at the top) is left out;
+- the images and links that come from, or lead, outside the project;
+- the links to files or places that the export does not hold;
+- the usual absolute paths in the text, such as `/home/you/…`, which readers will see.
+  An unusual one can be missed, so read the text too when that matters;
+- the images that were not found, and the other files, which are only named.
+
+Good to know:
+
+- **`local/` is never read**, not even for an image that a note shows.
+- **Links** to a note or a heading in the file work. Links to the web and to mail stay.
+  Any other link becomes plain text. A file name such as `run.py` is not made a link.
+  The `run` link of an [interactive part](plan-documents.md#export-a-note-as-one-html-file)
+  is left out: only its picture and caption stay.
+- **Answers** to questions are those saved in the notes, and cannot be changed.
+- **MDX notes** look as in their PDF export: in light colours, with the first tab only.
+  What is too wide for the screen scrolls sideways, and wraps on paper. Paper cuts a drawing
+  whose author gave it a fixed width larger than the page.
+- **HTML notes** scroll sideways in a frame of their own, so `position: sticky` in one does
+  not stick to the window. On paper, a table that is too wide is cut at the edge, and a
+  closed `<details>` prints only its summary.
+- **From a terminal**, MDX notes and Mermaid diagrams stay as text. Export from the app to
+  draw them.
+- **Images** count towards a limit of 30 MB for the file, as in the
+  [export of one note](plan-documents.md#export-a-note-as-one-html-file).
 
 ## See also
 

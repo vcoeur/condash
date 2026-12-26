@@ -81,6 +81,7 @@ Manage items in `projects/YYYY-MM/YYYY-MM-DD-slug/`. The skill drives the matchi
 | `read` | `/projects read <slug>` | `condash projects read` |
 | `search` | `/projects search <keyword>` | `condash projects search` |
 | `validate` | `/projects validate [<slug>]` | `condash projects validate` |
+| `export` | `/projects export <slug>` | `condash projects export` |
 | `create` | `/projects create <kind>` (project / incident / document) | `condash projects create` |
 | `update` | `/projects update <slug>` | direct file edits, drift-checked |
 | `close` | `/projects close <slug>` | `condash projects close` |
