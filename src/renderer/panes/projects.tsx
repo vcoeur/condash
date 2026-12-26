@@ -13,7 +13,8 @@ import {
   projectsTabGroups,
 } from './projects-parts/data';
 import { ProjectsFilterBar } from './projects-parts/filter-bar';
-import { GroupBlock, type OpenProject } from './projects-parts/cards';
+import type { OpenProject } from './projects-parts/card';
+import { GroupBlock } from './projects-parts/cards';
 import { buildFamilyIndex } from './projects-parts/tree';
 import { starredSlugs } from '../star-store';
 import { activeSession, linkedProjectsOf } from '../link-store';
