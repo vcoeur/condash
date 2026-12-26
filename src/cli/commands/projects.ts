@@ -11,6 +11,7 @@ import {
 import { activityCommand } from './projects-activity';
 import {
   statusCommand,
+  nextCommand,
   closeProject,
   reopenProject,
   checkKnowledgeCommand,
@@ -37,13 +38,22 @@ export type { CreateProjectInput, CreateProjectResult };
 // errors come before missing-required, and (b) build NOUN_FLAGS — the
 // suggestion pool used by `assertNoExtraFlags(args, NOUN_FLAGS)` so a typo
 // of a sibling-verb flag still gets a `(did you mean --X?)` hint.
-export const KNOWN_FLAGS_LIST = ['status', 'kind', 'apps', 'branch', 'parent', 'sort'] as const;
+export const KNOWN_FLAGS_LIST = [
+  'status',
+  'kind',
+  'apps',
+  'branch',
+  'parent',
+  'next',
+  'sort',
+] as const;
 export const KNOWN_FLAGS_READ = ['with-notes'] as const;
 export const KNOWN_FLAGS_ACTIVITY = ['begin', 'end', 'format'] as const;
 export const KNOWN_FLAGS_RESOLVE: readonly string[] = [];
 export const KNOWN_FLAGS_SEARCH = ['limit', 'status', 'kind'] as const;
 export const KNOWN_FLAGS_VALIDATE = ['all', 'path'] as const;
 export const KNOWN_FLAGS_STATUS = ['summary'] as const;
+export const KNOWN_FLAGS_NEXT = ['reason', 'by'] as const;
 export const KNOWN_FLAGS_CLOSE = [
   'status',
   'summary',
@@ -82,6 +92,7 @@ export const NOUN_FLAGS: readonly string[] = [
     ...KNOWN_FLAGS_SEARCH,
     ...KNOWN_FLAGS_VALIDATE,
     ...KNOWN_FLAGS_STATUS,
+    ...KNOWN_FLAGS_NEXT,
     ...KNOWN_FLAGS_CLOSE,
     ...KNOWN_FLAGS_REOPEN,
     ...KNOWN_FLAGS_BACKFILL_CLOSED,
@@ -114,6 +125,7 @@ export async function runProjects(
       search: () => searchProjects(args, ctx, conceptionPath),
       validate: () => validateCommand(args, ctx, conceptionPath),
       status: () => statusCommand(args, ctx, conceptionPath),
+      next: () => nextCommand(args, ctx, conceptionPath),
       close: () => closeProject(args, ctx, conceptionPath),
       'check-knowledge': () => checkKnowledgeCommand(args, ctx, conceptionPath),
       reopen: () => reopenProject(args, ctx, conceptionPath),
@@ -138,7 +150,7 @@ function printHelp(verb: string | null): void {
   switch (verb) {
     case 'list':
       writeBlock([
-        'condash projects list [--status <s>] [--kind <k>] [--apps <a,b>] [--branch <br>] [--parent <slug>] [--sort <s>]',
+        'condash projects list [--status <s>] [--kind <k>] [--apps <a,b>] [--branch <br>] [--parent <slug>] [--next <n>] [--sort <s>]',
         '',
         'List projects, filtered + sorted.',
         '',
@@ -148,11 +160,14 @@ function printHelp(verb: string | null): void {
         '  --apps     CSV of app names; matches if any overlap.',
         '  --branch   Exact branch match.',
         '  --parent   Slug of a parent item; lists its spin-off subprojects.',
+        '  --next     CSV of {user, agent, working, blocked}; also prints the reason and',
+        '             the blocking projects under each project.',
         '  --sort     status (default) | slug | date',
         '',
         'Examples:',
         '  condash projects list',
         '  condash projects list --status now,review --sort date',
+        '  condash projects list --next user',
         '  condash projects list --parent 2026-07-15-checkout-revamp',
       ]);
       return;
@@ -243,6 +258,35 @@ function printHelp(verb: string | null): void {
         '  condash projects status get condash-cli-ux-fixes',
         '  condash projects status set condash-cli-ux-fixes review',
         '  condash projects status set condash-cli-ux-fixes done --summary "shipped via PR #42"',
+      ]);
+      return;
+    case 'next':
+      writeBlock([
+        'condash projects next set <slug> <value> [--reason <text>] [--by <slug-a>,<slug-b>]',
+        'condash projects next clear <slug>',
+        '',
+        'State who or what moves a project next. `set` replaces the value, the reason and',
+        'the blocking projects together; `clear` removes all three.',
+        '',
+        'Values:',
+        '  user      Only the user can move it: a decision, a test, an approval, a release.',
+        '            Needs --reason.',
+        '  agent     An agent could start or continue. It is not a permission to start.',
+        '  working   An agent is on it now.',
+        '  blocked   Something else must come first. Needs --reason, --by or both.',
+        '',
+        'Optional:',
+        '  --reason   One line that says why, between quotes. Write --reason="--…" when it',
+        '             starts with two dashes.',
+        '  --by       CSV of the projects that must be done first; only with blocked.',
+        '             Once all of them are done, condash shows the block as lifted.',
+        '',
+        'Not possible on a done project, nor on a README without a YAML header.',
+        '',
+        'Examples:',
+        '  condash projects next set fix-login user --reason "Choose option A or B in note 02"',
+        '  condash projects next set new-cart blocked --by new-api,new-schema',
+        '  condash projects next clear fix-login',
       ]);
       return;
     case 'close':
@@ -395,10 +439,10 @@ function printHelp(verb: string | null): void {
         '',
         'Rewritten shapes:',
         '  [[YYYY-MM-DD-slug]] / [[…|label]] / [[…#anchor]] / [[…/path]] wikilinks,',
-        '  parent: / **Parent**: header fields, and projects/<month>/<slug>/ path',
-        '  text (relative links, backticked citations, Verified stamps) in .md/.mdx',
-        '  under projects/, knowledge/ and docs/, generated index.md files excluded',
-        '  (those regenerate).',
+        '  parent: / **Parent**: and next_blocked_by: header fields, and',
+        '  projects/<month>/<slug>/ path text (relative links, backticked citations,',
+        '  Verified stamps) in .md/.mdx under projects/, knowledge/ and docs/, generated',
+        '  index.md files excluded (those regenerate).',
         '',
         '<old-slug>  any resolver form (full / short / month-qualified).',
         '<new-slug>  the new kebab tail, same rule `create` validates.',
@@ -453,13 +497,14 @@ function printSubHelp(): void {
       'condash projects <verb> [args]',
       '',
       'Verbs:',
-      '  list             List projects (filters: --status --kind --apps --branch).',
+      '  list             List projects (filters: --status --kind --apps --branch --next).',
       '  read             Read a project README + metadata.',
       '  activity         Range activity (timeline events + rollups); --json data layer.',
       '  resolve          Resolve a slug to its absolute path.',
       '  search           Search project READMEs and notes.',
       '  validate         Validate header(s) against canonical enums.',
       '  status           get|set the **Status** field.',
+      '  next             set|clear who or what moves a project next.',
       '  close            Flip status to done + append closing Timeline entry.',
       '  check-knowledge  Signal whether a done project needs a check; --record after one.',
       '  reopen           Flip status from done back to --status (default: now).',

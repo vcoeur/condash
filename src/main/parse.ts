@@ -68,17 +68,23 @@ function parseReadmeFromRaw(raw: string, path: string, preparsedHeader?: HeaderF
   }
 
   const slug = basename(dirname(path));
+  const status = (header.status ?? 'backlog').toLowerCase();
+  // Nothing moves a done project next, whatever its header still says.
+  const isDone = status === 'done';
 
   return {
     slug,
     path: toPosix(path),
     title: header.title ?? slug,
     kind: normaliseKind(header.kind),
-    status: (header.status ?? 'backlog').toLowerCase(),
+    status,
     apps: header.apps,
     branch: header.branch,
     base: header.base,
     parent: header.parent,
+    next: isDone ? null : header.next,
+    nextReason: isDone ? null : header.nextReason,
+    nextBlockedBy: isDone ? [] : header.nextBlockedBy,
     summary,
     steps,
     stepCounts,

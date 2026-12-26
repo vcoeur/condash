@@ -50,25 +50,27 @@ The other half of the loop:
 | `make test-visible` | Build and run with the window visible (`CONDASH_TEST_HEADED=1`). |
 | `make test-unit` | The vitest unit suite, no build needed. |
 | `make gate` | The pre-push gate: the full fast lane (format-check, typecheck, build, unit suite, knip) run locally under CI's umask 022 — mirrors `.github/workflows/_fast.yml`. |
-| `make hooks` | One-time wiring: point `core.hooksPath` at `.githooks/` so the pre-push gate below runs on every push. |
+| `make hooks` | One-time wiring: point `core.hooksPath` at `.githooks/` so the pre-push gate below runs on a push to `main` or of a tag. |
 | `make deadcode` | `knip` — fails on dead files, dead/unlisted deps, and duplicate exports. |
 | `make typecheck` | `tsc --noEmit` over main and renderer. |
 | `make format` | Prettier over `src/`. |
 
 A direct `npx playwright test` that skips the wrapper is aborted by a global-setup guard before any window opens — that guard is deliberate, not an obstacle to route around.
 
+While working, run only the spec files related to your change (`npm run test -- <spec>`, after a build). The full suite runs on GitHub, on the pull request.
+
 ## Pre-push gate
 
-After `make hooks` has been run once (repo-local config — every clone needs it once, and because the setting is shared across worktrees and `.githooks/` is a tracked directory, it then applies to every worktree of that clone), a `git push` first runs `.githooks/pre-push`, which runs `make gate`.
+After `make hooks` has been run once (repo-local config — every clone needs it once, and because the setting is shared across worktrees and `.githooks/` is a tracked directory, it then applies to every worktree of that clone), a `git push` first runs `.githooks/pre-push`, which runs `make gate` when the push sends commits to `main` or a tag. A push of any other branch passes at once: its pull request runs the checks on GitHub.
 
 `make gate` runs the same five steps the CI fast lane (`.github/workflows/_fast.yml`) runs, in the same order, delegating to the same Makefile targets: `format-check`, `typecheck`, `build`, `test-unit`, `deadcode`. Its whole sequence runs under `umask 022` — not cosmetics: a local gate that runs the suites under a dev host's *ambient* environment re-creates the exact masking it exists to catch. One dev machine's ambient umask `002` (vs CI's `022`) masked a 152/194 recovery-suite failure until CI found it; the gate is only worth having if it reproduces CI's file-permission environment.
 
 Skip semantics:
 
-- **`CONDASH_SKIP_GATE=1`** — exits 0 immediately, without running the gate. For a push you know is fine and don't want to wait out the minutes for (a docs-only branch, a WIP mirror).
+- **`CONDASH_SKIP_GATE=1`** — exits 0 immediately, without running the gate. For a push you know is fine and don't want to wait out the minutes for (a docs-only change to `main`, a tag on a commit that already passed).
 - **`--no-verify`** also skips the hook, but skips *every* hook, not just this gate — prefer the env var.
-- The hook itself skips the gate and exits 0 when the push sends no new commits: a branch deletion (null new sha), or a push whose remote ref already equals the local one. There is nothing new to gate.
-- If `node_modules` is missing, the hook fails fast with a "run `npm ci` first" message instead of a confusing vitest crash.
+- The hook itself skips the gate and exits 0 when the push sends no new commits: a branch deletion (null new sha), or a push whose remote ref already equals the local one. There is nothing new to gate. A push that mixes `main` or a tag with other branches runs the gate.
+- If `node_modules` is missing when the gate has to run, the hook fails fast with a "run `npm ci` first" message instead of a confusing vitest crash.
 - Before the gate runs, the hook strips git's hook environment (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_CONFIG_PARAMETERS`, ...): a child git resolves its repo from those variables instead of its own `cwd`, and the gate's test fixtures spawn git with explicit `cwd` values — with the handoff inherited, every fixture git call lands in the real repository instead of its own temporary one. CI and manual `make gate` runs never have those variables set, so the unset is a no-op there.
 - On failure the hook exits non-zero after naming the failed step family — fix it and push again; the push never happened, so nothing was published half-checked.
 

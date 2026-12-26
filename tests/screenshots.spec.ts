@@ -18,7 +18,7 @@
  * a dark-mode reader was served a light screenshot until a review caught it; the
  * script's byte-identical-pair check is that failure, made unshippable.
  * (ImageMagick and pngquant are local docs-authoring tools only — the harness
- * itself has no such dependency, so the tag-time CI run stays clean.)
+ * itself has no such dependency, so the CI runs stay clean.)
  *
  * The window is composed at 1600×1250 logical px and captured at
  * `deviceScaleFactor: 2`, so the raw PNGs are 3200×2500. The height is picked
