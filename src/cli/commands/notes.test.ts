@@ -285,6 +285,15 @@ describe('notes export', () => {
     expect(await fs.readFile(other, 'utf8')).toBe(VALID);
   });
 
+  it('never replaces an image that the note shows', async () => {
+    const image = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    await fs.writeFile(join(conceptionPath, 'plan.svg'), image);
+    await fs.symlink('plan.svg', output);
+    const { threw } = await exportNote(`${VALID}<img src="plan.svg" alt="">\n`);
+    expect((threw as CliError).exitCode).toBe(ExitCodes.USAGE);
+    expect(await fs.readFile(join(conceptionPath, 'plan.svg'), 'utf8')).toBe(image);
+  });
+
   it('replaces a hard link to a note, and leaves the note', async () => {
     const other = join(conceptionPath, '02-b.note.html');
     await fs.writeFile(other, 'other');

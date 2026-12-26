@@ -71,6 +71,7 @@ export const KNOWN_FLAGS_CREATE = [
 export const KNOWN_FLAGS_SCAN_PROMOTIONS: readonly string[] = [];
 export const KNOWN_FLAGS_REWRITE_HEADERS = ['dry-run'] as const;
 export const KNOWN_FLAGS_RENAME = ['dry-run'] as const;
+export const KNOWN_FLAGS_EXPORT = ['output'] as const;
 
 export const NOUN_FLAGS: readonly string[] = [
   ...new Set<string>([
@@ -90,6 +91,7 @@ export const NOUN_FLAGS: readonly string[] = [
     ...KNOWN_FLAGS_CHECK_KNOWLEDGE,
     ...KNOWN_FLAGS_REWRITE_HEADERS,
     ...KNOWN_FLAGS_RENAME,
+    ...KNOWN_FLAGS_EXPORT,
   ]),
 ];
 
@@ -121,6 +123,11 @@ export async function runProjects(
       'scan-promotions': () => scanPromotionsCommand(args, ctx, conceptionPath),
       'rewrite-headers': () => rewriteHeadersCommand(args, ctx, conceptionPath),
       rename: () => renameCommand(args, ctx, conceptionPath),
+      export: async () => {
+        // The export code and its fonts load for this verb only.
+        const { exportCommand } = await import('./projects-export');
+        await exportCommand(args, ctx, conceptionPath);
+      },
     },
     printHelp,
     universalHelp,
@@ -405,6 +412,32 @@ function printHelp(verb: string | null): void {
         '  condash projects rename old-slug new-slug --json',
       ]);
       return;
+    case 'export':
+      writeBlock([
+        'condash projects export <slug> --output <file>',
+        '',
+        'Write a project as one HTML file that works offline and has no script: the README,',
+        'then the .md, .mdx and .note.html files directly in notes/, with a list of them.',
+        'Nothing is read from local/. Images are in the file; other files are only named.',
+        '',
+        'Read what the command prints before you send the file. It lists the notes, the',
+        'images and links from outside the project, the links that became text, the images',
+        'that are missing, the files that are only named, and the absolute paths in the',
+        'text. It finds the usual paths, maybe not all. --json gives the same.',
+        '',
+        'Required:',
+        '  --output   File to write, from the current directory. An existing file is',
+        '             replaced. It cannot be a note (.md, .mdx or .note.html), an image',
+        '             of the project that the file holds, or a symbolic link to one.',
+        '',
+        'An HTML visual note with errors stops the export, with exit code 3, and so does a',
+        'file that would exceed 30 MB. MDX notes and Mermaid diagrams stay as text: export',
+        'from the app to draw them.',
+        '',
+        'Examples:',
+        '  condash projects export condash-cli-ux-fixes --output /tmp/fixes.html',
+      ]);
+      return;
     default:
       printSubHelp();
   }
@@ -434,6 +467,7 @@ function printSubHelp(): void {
       '  index            Regenerate projects/index.md + month indexes.',
       '  create           Create a new item.',
       '  rename           Move an item dir + rewrite every inbound reference.',
+      '  export           Write the README and the notes as one HTML file.',
       '  scan-promotions  Surface durable-finding candidates inside notes/.',
       '  rewrite-headers  One-shot: convert legacy bold-prose headers to YAML.',
     ]),

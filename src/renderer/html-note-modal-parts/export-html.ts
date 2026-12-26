@@ -4,7 +4,7 @@ import { copyAnswers } from './copy-answers';
 import { drawDiagramsForExport } from './draw-for-export';
 import type { OpenedNote } from './open-note';
 
-const LOCAL_FILE = 'condash-file://';
+export const LOCAL_FILE = 'condash-file://';
 
 /**
  * Save a note as one HTML file, with the answers as they stand on screen.
@@ -41,12 +41,17 @@ export async function exportNoteHtml(opened: OpenedNote, title: string): Promise
 }
 
 /** Take out what only the viewer needs, and keep what the markup would lose. */
-function forgetViewer(page: HTMLElement): void {
+export function forgetViewer(page: HTMLElement): void {
   for (const diagram of page.querySelectorAll('svg[tabindex]')) diagram.removeAttribute('tabindex');
   for (const block of page.querySelectorAll<HTMLElement>('pre.mermaid')) {
     delete block.dataset.mermaidSource;
     delete block.dataset.processed;
   }
+  keepFirstLineBreaks(page);
+}
+
+/** To call once before each time the markup is read back. */
+export function keepFirstLineBreaks(page: HTMLElement): void {
   for (const element of page.querySelectorAll('pre, textarea')) {
     // Read back, HTML ignores one line break at the start of these.
     const start = element.firstChild;

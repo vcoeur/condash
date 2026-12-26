@@ -1,7 +1,8 @@
 import { ipcMain } from 'electron';
 import { promises as fsp } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseHeader } from '../../shared/header';
+import { MAX_EXPORT_CHARACTERS } from '../../shared/html-note/export/limits';
 import {
   applyStarredSlug,
   compareByStatusThenSlug,
@@ -26,12 +27,14 @@ import {
 import { addStep, editStepText, toggleStep, transitionStatus, writeNote } from '../mutate';
 import { createProjectNote, readNote } from '../note';
 import { parseReadmeCached } from '../parse-cache';
+import { readProjectForExport, readProjectImage } from '../project-export';
 import { getProjectForgeLink } from '../project-forge-link';
 import { requirePathUnder } from '../path-bounds';
 import { readSettings, settingsPath } from '../settings';
 import { findProjectReadmes } from '../walk';
 import { checkBranchState } from '../worktree-ops';
 import {
+  requireConception,
   requireMainWindowSender,
   requireNonEmptyString,
   requireRecord,
@@ -187,6 +190,28 @@ export function registerProjectsIpc(): void {
     await assertUnderConception(path);
     return listProjectFiles(path);
   });
+
+  ipcMain.handle('readProjectForExport', async (event, path: string) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('readProjectForExport', path);
+    return requireConception((conceptionPath) =>
+      readProjectForExport(dirname(path), conceptionPath),
+    );
+  });
+
+  ipcMain.handle(
+    'readProjectImage',
+    async (event, path: string, imagePath: string, room: number) => {
+      requireMainWindowSender(event);
+      requireNonEmptyString('readProjectImage', path);
+      requireNonEmptyString('readProjectImage', imagePath);
+      if (!Number.isFinite(room)) throw new Error('readProjectImage: expected a number');
+      const roomForOne = Math.min(room, MAX_EXPORT_CHARACTERS);
+      return requireConception((conceptionPath) =>
+        readProjectImage(dirname(path), imagePath, conceptionPath, roomForOne),
+      );
+    },
+  );
 
   ipcMain.handle(
     'setStatus',

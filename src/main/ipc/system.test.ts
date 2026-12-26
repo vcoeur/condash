@@ -314,6 +314,42 @@ describe('exportNoteHtml', () => {
   });
 });
 
+describe('exportProjectHtml', () => {
+  const README = '/c/projects/2026-01/2026-01-02-plan/README.md';
+
+  it('writes the file to the picked path, named after the project', async () => {
+    const { dialog } = await import('electron');
+    const target = join(tmp, 'plan.html');
+    (dialog.showSaveDialog as any).mockResolvedValue({ canceled: false, filePath: target });
+    expect(await handlers.exportProjectHtml(trustedEvent, README, '<html></html>')).toBe(target);
+    expect(await fs.readFile(target, 'utf8')).toBe('<html></html>');
+    expect(dialog.showSaveDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultPath: '/c/projects/2026-01/2026-01-02-plan/2026-01-02-plan.html',
+      }),
+    );
+  });
+
+  it('returns null when the dialog is cancelled, and never writes over a note', async () => {
+    const { dialog } = await import('electron');
+    (dialog.showSaveDialog as any).mockResolvedValue({ canceled: true });
+    expect(await handlers.exportProjectHtml(trustedEvent, README, '<p>')).toBeNull();
+    const note = join(tmp, '01-a.note.html');
+    await fs.writeFile(note, 'note');
+    (dialog.showSaveDialog as any).mockResolvedValue({ canceled: false, filePath: note });
+    await expect(handlers.exportProjectHtml(trustedEvent, README, '<p>')).rejects.toThrow(
+      /cannot replace a note/,
+    );
+    expect(await fs.readFile(note, 'utf8')).toBe('note');
+  });
+
+  it('rejects malformed arguments and an untrusted sender', async () => {
+    await expect(handlers.exportProjectHtml(trustedEvent, README, '')).rejects.toThrow();
+    await expect(handlers.exportProjectHtml(trustedEvent, '', '<p>')).rejects.toThrow();
+    await expect(handlers.exportProjectHtml(webviewEvent, README, '<p>')).rejects.toThrow();
+  });
+});
+
 describe('saveSvg', () => {
   it('returns null without writing when the save dialog is cancelled', async () => {
     const { dialog } = await import('electron');

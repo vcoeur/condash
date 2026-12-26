@@ -11,7 +11,7 @@ export type NoteImage = { data: string } | { problem: 'missing' | 'too-large' };
 
 /** The export would exceed `MAX_EXPORT_CHARACTERS`. */
 export class ExportTooHeavyError extends Error {
-  constructor() {
-    super('the file would be larger than 30 MB: the images of the note are too heavy');
+  constructor(what: 'note' | 'project' = 'note') {
+    super(`the file would be larger than 30 MB: the images of the ${what} are too heavy`);
   }
 }
