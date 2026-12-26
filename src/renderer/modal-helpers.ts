@@ -86,6 +86,11 @@ function tabbableIn(container: HTMLElement): HTMLElement[] {
  */
 export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | undefined): void {
   const dialog = topmostDialog();
+  // Both are focusable only while they hold the focus.
+  if (!dialog && opener?.matches('.pane-working, .workspace')) {
+    focusRightSide();
+    return;
+  }
   if (opener && opener !== document.body && (!dialog || dialog.contains(opener))) {
     opener.focus({ preventScroll: true });
     if (document.activeElement === opener) return;
@@ -93,24 +98,27 @@ export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | 
   (dialog ? tabbableIn(dialog)[0] : fallback)?.focus();
 }
 
-/** Focus a pane rather than a control in it, which a key still held down would
+/** Focus a container rather than a control in it, which a key still held down would
  *  press. It is focusable only meanwhile, so that a click in it changes nothing. */
-function focusPane(pane: HTMLElement): void {
-  pane.tabIndex = -1;
-  pane.onblur = () => {
+function focusContainer(container: HTMLElement): void {
+  container.tabIndex = -1;
+  container.onblur = () => {
     // A window that loses the focus keeps its active element.
-    if (document.activeElement !== pane) pane.removeAttribute('tabindex');
+    if (document.activeElement !== container) container.removeAttribute('tabindex');
   };
-  pane.focus();
+  container.focus();
 }
 
 /** Give a lost focus to the right side: the tab of the project on screen, else
- *  the pane, from where Tab goes to its first control. */
+ *  the pane, else the whole workspace, since the terminal takes a focus left on
+ *  `body`. Tab then goes to the first control inside. */
 export function focusRightSide(): void {
   const projectTab = document.querySelector<HTMLElement>('.project-tab.current .project-tab-open');
-  const pane = document.querySelector<HTMLElement>('.pane-working');
+  const container =
+    document.querySelector<HTMLElement>('.pane-working') ??
+    document.querySelector<HTMLElement>('.workspace');
   if (projectTab) projectTab.focus();
-  else if (pane) focusPane(pane);
+  else if (container) focusContainer(container);
 }
 
 /**
