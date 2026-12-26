@@ -150,7 +150,8 @@ const api: CondashApi = {
   termResize: (id, cols, rows) => ipcRenderer.invoke('termResize', id, cols, rows),
   termGeometry: (id) => ipcRenderer.invoke('termGeometry', id),
   termResolveDocument: (id, uri) => ipcRenderer.invoke('termResolveDocument', id, uri),
-  termPathExists: (path) => ipcRenderer.invoke('termPathExists', path),
+  termFindLinks: (id, text, linkedSlugs, fresh) =>
+    ipcRenderer.invoke('termFindLinks', id, text, linkedSlugs, fresh),
   termClose: (id) => ipcRenderer.invoke('termClose', id),
   termGetPrefs: () => ipcRenderer.invoke('termGetPrefs'),
   termSetPrefs: (prefs) => ipcRenderer.invoke('termSetPrefs', prefs),

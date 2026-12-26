@@ -83,7 +83,24 @@ URLs in the buffer are clickable thanks to the web-links addon — clicking open
 
 **Labelled document links.** A program that emits OSC 8 hyperlinks (including OpenCode) can show a label such as **Read the guide** rather than a raw path. Single-click a local `.md`, `.mdx` or `.note.html` link to open condash's existing Markdown or interactive visual-note viewer. Relative targets resolve from that terminal's working directory (the live process cwd on Linux, the spawn directory on other platforms). The resolved file must remain inside the active conception, including after following symlinks; unsupported schemes and non-document files never enter this route. HTTP(S) links keep their browser behavior.
 
-**Plain absolute paths.** A path printed as ordinary text — `/home/you/tree/resources/note.md`, a screenshot under `~/Pictures` — is underlined on hover and clickable too, but only when the file actually exists (condash stats each distinct path once through main and caches the answer, so hovering never stats per keystroke). A `.md`, `.mdx` or `.note.html` path opens in the same viewer route as the labelled links and must still resolve inside the active conception; any other file opens in the system default application, which stays bounded to the workspace roots — a click on a file outside them is refused with a toast. Detection is conservative on purpose: the token stops at the first whitespace (a filename with spaces simply isn't linked), `~/` expansion, `:line:col` suffixes and relative paths are not detected, and an OSC 8 label or a bare URL always wins over a path on the same cells.
+**Paths and project names in plain text.** What a program prints as ordinary text is underlined on hover and clickable too, but only when its target exists:
+
+| Printed text | A click opens |
+|---|---|
+| A `.md`, `.mdx` or `.note.html` file | The same viewer as the labelled links. The file must resolve inside the active conception. |
+| Any other file | The system default application |
+| A folder | The file manager |
+| The name of a project, such as `2026-01-02-example` | The project, in condash |
+
+- **Absolute and relative paths.** `/home/you/tree/resources/note.md`, `src/main.ts`, `./notes` and `../other` all work; a relative path needs at least one slash. It is looked up in the terminal's current folder, then in the projects linked to the tab (the one linked last first), then in the conception. The first place that has it wins. The current folder is that of the tab's own shell or program on Linux, and the folder the tab started in on other platforms.
+- **Punctuation.** Brackets, quotes and backticks around a path, and a final full stop, comma, colon or semicolon, are not part of the link, unless a file or folder with exactly that name exists.
+- **Bounds.** Files and folders open only inside the workspace roots: a click outside them is refused with a message.
+- **Which clicks open.** A left click opens at once, for every kind of link in this page, except a labelled web or mail link in a program that takes the mouse: there a plain click is left to the program, and Ctrl-click or Cmd/Meta-click opens the link. A double or triple click opens once. A right or middle click, and a press that drags, open nothing. A click never opens a path or a project name that is not on screen any more: when the program has printed over it, or added to it, the click opens nothing until the pointer moves to another line and back.
+- **Not detected.** A name with a space, `~/` paths, and paths followed by `:line:col`. A labelled link or a bare URL always wins over a path on the same cells.
+- **In a program that takes the mouse** (Claude Code, for example), a plain click opens the target and the program receives the click too. Ctrl-click or Cmd/Meta-click opens it without the program seeing the click. A document is the exception: even its plain click goes to condash only.
+- **In a terminal that has ended**, or one started in another conception, documents are not links, since they could not open.
+
+condash looks for links only in the line under the pointer, and keeps what it learns about a path for 30 seconds. A click looks at the disk again, so it follows a change of folder and opens the nearest copy there is; when the target is gone, a message says so. A path that does not answer within a second, on a dead network mount for example, is not a link.
 
 For labelled HTTP(S) and mailto links, **Ctrl-click or Cmd/Meta-click** opens through the browser callback exactly once, even in a mouse-reporting TUI. Condash consumes both button edges before they reach that TUI. A captured drag or cancelled click never opens a link, even if modifiers or mouse-reporting mode change before release; the next genuine click keeps its ordinary behavior. A plain click in a mouse-reporting TUI stays owned by the program; in a non-reporting shell, plain and modified clicks use xterm's browser callback. Shift-selection and Alt/Option-only gestures remain on xterm's ordinary mouse path.
 

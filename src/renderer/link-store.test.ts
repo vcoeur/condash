@@ -123,6 +123,8 @@ describe('latestLinkedProject', () => {
     const store = await freshStore();
     const all = (): boolean => true;
     expect(store.latestLinkedProject('t-1', all)).toBe('slug-b');
+    expect(store.linkedSlugsOf('t-1')).toEqual(['slug-b', 'slug-a']);
+    expect(store.linkedSlugsOf('t-3')).toEqual([]);
     // A deleted project keeps its link, and does not count.
     expect(store.latestLinkedProject('t-1', (slug) => slug !== 'slug-b')).toBe('slug-a');
     expect(store.latestLinkedProject('t-1', () => false)).toBeNull();

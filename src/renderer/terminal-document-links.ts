@@ -1,22 +1,37 @@
 import type { IBufferRange, ILinkHandler, ILinkProvider, Terminal } from '@xterm/xterm';
 import { terminalDocumentPath } from '@shared/terminal-document-uri';
+import type { TerminalLink } from '@shared/types';
+import { linkedSlugsOf } from './link-store';
 import { createTerminalPathLinkProvider } from './terminal-path-links';
 
 export const TERMINAL_DOCUMENT_EVENT = 'condash-terminal-document';
-export const TERMINAL_OPEN_PATH_EVENT = 'condash-terminal-open-path';
+export const TERMINAL_LINK_EVENT = 'condash-terminal-link';
 
-/** Open an existing non-document terminal path through `openPath`; main.tsx
- *  owns the call so its rejection surfaces as a toast. */
-export function dispatchTerminalPathOpen(path: string): void {
-  window.dispatchEvent(new CustomEvent(TERMINAL_OPEN_PATH_EVENT, { detail: { path } }));
+/**
+ * Find the links in a terminal's plain text, as things stand now.
+ *
+ * @param sessionId The terminal the text was printed in.
+ * @param text The printed text.
+ * @param fresh Whether the disk must be looked at again, as for a click.
+ */
+export function findTerminalLinks(
+  sessionId: string,
+  text: string,
+  fresh: boolean,
+): Promise<TerminalLink[]> {
+  return window.condash.termFindLinks(sessionId, text, linkedSlugsOf(sessionId), fresh);
 }
 
 interface HoveredLink {
   uri: string;
   range: IBufferRange;
-  /** 'osc' arrives through the linkHandler (OSC 8), 'path' through the plain
-   *  absolute-path link provider; it picks the open route on release. */
-  kind: 'osc' | 'path';
+  /** 'osc' arrives through the linkHandler (OSC 8), 'text' through the plain
+   *  text provider; it picks the open route on release. */
+  kind: 'osc' | 'text';
+  /** Opens in a viewer of condash: the gate owns even its plain click. */
+  document: boolean;
+  /** Whether what was hovered is still printed there. */
+  onScreen(): boolean;
 }
 
 function sameDocumentLink(current: HoveredLink, previous: HoveredLink): boolean {
@@ -31,24 +46,48 @@ function sameDocumentLink(current: HoveredLink, previous: HoveredLink): boolean 
 
 const externalLink = (uri: string): boolean => /^(https?|mailto):/i.test(uri);
 
-/** Own document and modified reporting-mode web clicks before PTY reporting; replay drags.
+/** Decide which clicks open a link, of every kind, and own document and modified
+ * reporting-mode clicks before PTY reporting; replay drags.
  * `pathProvider` must be registered AFTER the WebLinksAddon so OSC 8 and bare
  * URLs keep their priority (xterm orders providers by registration). */
 export function terminalDocumentLinks(
   term: Terminal,
   host: HTMLElement,
   sessionId: string,
-): { handler: ILinkHandler; pathProvider: ILinkProvider; dispose(): void } {
+): {
+  handler: ILinkHandler;
+  pathProvider: ILinkProvider;
+  /** A click that xterm reports on an address in plain text. */
+  openBareUrl(event: MouseEvent, uri: string): void;
+  dispose(): void;
+} {
   let hovered: HoveredLink | null = null;
   let pending: {
     link: HoveredLink;
     down: MouseEvent;
     target: EventTarget;
-    dragged: boolean;
   } | null = null;
   let replaying = false;
-  let capturedGesture = false;
+  /** The last left press. `captured` ones never open through xterm, and `opened`
+   *  covers the whole double or triple click. */
+  let press = { x: 0, y: 0, dragged: false, opened: false, captured: false };
 
+  /** The one rule for which clicks open a link; every route ends here. */
+  const openOnClick = (event: MouseEvent, open: () => void): void => {
+    if (event.button !== 0 || press.dragged || press.opened) return;
+    press.opened = true;
+    open();
+  };
+  /** The same for a release that xterm reports, which may follow a captured press. */
+  const openFromXterm = (event: MouseEvent, open: () => void): void => {
+    if (!press.captured) openOnClick(event, open);
+  };
+
+  // main.tsx resolves the text again and opens it, so that a click never follows
+  // an answer older than the terminal's folder, and a refusal shows as a toast.
+  const openText = (text: string): void => {
+    window.dispatchEvent(new CustomEvent(TERMINAL_LINK_EVENT, { detail: { sessionId, text } }));
+  };
   const contains = (event: MouseEvent, link: HoveredLink): boolean => {
     const screen = term.element?.querySelector('.xterm-screen');
     if (!screen) return false;
@@ -67,25 +106,40 @@ export function terminalDocumentLinks(
     event.preventDefault();
     event.stopImmediatePropagation();
   };
+  /** Any first press in the window ends the double click that opened a link. */
+  const firstPress = (event: MouseEvent): void => {
+    if (!replaying && event.detail <= 1) press.opened = false;
+  };
+  /** The viewer a link opened may already be under the rest of a double click,
+   *  which would close it by its backdrop. */
+  const restOfDoubleClick = (event: MouseEvent): void => {
+    if (event.detail > 1 && press.opened) consume(event);
+  };
   const down = (event: MouseEvent): void => {
     if (replaying || event.button !== 0) return;
-    capturedGesture = false;
+    press = {
+      x: event.clientX,
+      y: event.clientY,
+      dragged: false,
+      opened: press.opened,
+      captured: false,
+    };
     if (event.shiftKey || !hovered || !contains(event, hovered)) return;
     if (
-      terminalDocumentPath(hovered.uri) === null &&
+      !hovered.document &&
       (term.modes.mouseTrackingMode === 'none' || (!event.ctrlKey && !event.metaKey))
     )
       return;
-    pending = { link: hovered, down: event, target: event.target ?? host, dragged: false };
-    capturedGesture = true;
+    if (!hovered.onScreen()) return;
+    pending = { link: hovered, down: event, target: event.target ?? host };
+    press.captured = true;
     consume(event);
     term.focus();
   };
   const move = (event: MouseEvent): void => {
-    if (!pending || pending.dragged) return;
-    if (Math.hypot(event.clientX - pending.down.clientX, event.clientY - pending.down.clientY) < 4)
-      return;
-    pending.dragged = true;
+    if (press.dragged || Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4) return;
+    press.dragged = true;
+    if (!pending) return;
     // Delay only the potential click. Once it is a drag, restore its original
     // down position before xterm receives the current move and eventual release.
     replaying = true;
@@ -114,26 +168,25 @@ export function terminalDocumentLinks(
     if (!pending || event.button !== 0) return;
     const gesture = pending;
     pending = null;
-    if (gesture.dragged) return;
+    if (press.dragged) return;
     consume(event);
     if (
       event.shiftKey ||
       !hovered ||
       !sameDocumentLink(hovered, gesture.link) ||
-      !contains(event, hovered)
+      !contains(event, hovered) ||
+      !gesture.link.onScreen()
     )
       return;
-    if (terminalDocumentPath(gesture.link.uri) !== null) {
-      window.dispatchEvent(
-        new CustomEvent(TERMINAL_DOCUMENT_EVENT, {
-          detail: { sessionId, uri: gesture.link.uri },
-        }),
-      );
-    } else if (gesture.link.kind === 'path') {
-      dispatchTerminalPathOpen(gesture.link.uri);
-    } else {
-      void window.condash.openExternal(gesture.link.uri);
-    }
+    openOnClick(event, () => {
+      const { kind, uri, document } = gesture.link;
+      if (kind === 'text') openText(uri);
+      else if (document) {
+        window.dispatchEvent(
+          new CustomEvent(TERMINAL_DOCUMENT_EVENT, { detail: { sessionId, uri } }),
+        );
+      } else void window.condash.openExternal(uri);
+    });
   };
   const clear = (): void => {
     hovered = null;
@@ -141,6 +194,8 @@ export function terminalDocumentLinks(
   const blur = (): void => {
     pending = null;
   };
+  window.addEventListener('mousedown', firstPress, true);
+  window.addEventListener('click', restOfDoubleClick, true);
   host.addEventListener('mousedown', down, true);
   window.addEventListener('mousemove', move, true);
   window.addEventListener('mouseup', up, true);
@@ -149,17 +204,24 @@ export function terminalDocumentLinks(
   const resized = term.onResize(clear);
   const scrolled = term.onScroll(clear);
 
-  const pathLinks = createTerminalPathLinkProvider(term, {
-    hover: (uri, range) => {
-      hovered = {
-        uri,
-        range: { start: { ...range.start }, end: { ...range.end } },
-        kind: 'path',
-      };
+  const pathProvider = createTerminalPathLinkProvider(
+    term,
+    {
+      hover: (text, range, document, onScreen) => {
+        hovered = {
+          uri: text,
+          range: { start: { ...range.start }, end: { ...range.end } },
+          kind: 'text',
+          document,
+          onScreen,
+        };
+      },
+      leave: clear,
+      open: (event, text) => openFromXterm(event, () => openText(text)),
     },
-    leave: clear,
-    openPath: dispatchTerminalPathOpen,
-  });
+    (text) => findTerminalLinks(sessionId, text, false),
+    () => linkedSlugsOf(sessionId).join(' '),
+  );
 
   return {
     handler: {
@@ -169,7 +231,7 @@ export function terminalDocumentLinks(
         // after a drag or Shift-selection; never replay it from Linkifier.
         // Linkifier can retain a prior down-link after capture or blur. Original
         // ownership survives fallback until the next genuine (not replayed) down.
-        if (terminalDocumentPath(uri) !== null || capturedGesture) return;
+        if (terminalDocumentPath(uri) !== null) return;
         if (externalLink(uri) && !event.shiftKey) {
           // A mouse-reporting TUI owns the plain OSC-link gesture. Advertising
           // OSC 8 must not add a second browser launch beside its own opener.
@@ -181,24 +243,33 @@ export function terminalDocumentLinks(
           )
             return;
           event.preventDefault();
-          void window.condash.openExternal(uri);
+          openFromXterm(event, () => void window.condash.openExternal(uri));
         }
       },
       hover(_event, uri, range) {
+        const document = terminalDocumentPath(uri) !== null;
         hovered =
-          terminalDocumentPath(uri) === null && !externalLink(uri)
+          !document && !externalLink(uri)
             ? null
             : {
                 uri,
                 range: { start: { ...range.start }, end: { ...range.end } },
                 kind: 'osc',
+                document,
+                onScreen: () => true,
               };
       },
       leave: clear,
     },
-    pathProvider: pathLinks.provider,
+    pathProvider,
+    openBareUrl(event, uri) {
+      event.preventDefault();
+      openFromXterm(event, () => void window.condash.openExternal(uri));
+    },
     dispose() {
       pending = null;
+      window.removeEventListener('mousedown', firstPress, true);
+      window.removeEventListener('click', restOfDoubleClick, true);
       host.removeEventListener('mousedown', down, true);
       window.removeEventListener('mousemove', move, true);
       window.removeEventListener('mouseup', up, true);
@@ -206,7 +277,6 @@ export function terminalDocumentLinks(
       host.removeEventListener('mouseleave', clear);
       resized.dispose();
       scrolled.dispose();
-      pathLinks.dispose();
     },
   };
 }

@@ -167,6 +167,12 @@ describe('openPath', () => {
     );
   });
 
+  it('takes a Windows drive for a path, not for a URL', async () => {
+    await expect(handlers.openPath(trustedEvent, 'C:\\missing\\a.ts')).rejects.not.toThrow(
+      /not a URL/,
+    );
+  });
+
   it('rejects paths outside the workspace roots', async () => {
     const outside = join(tmp, 'outside');
     mkdirSync(outside);

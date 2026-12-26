@@ -81,6 +81,9 @@ export interface UseModals {
    *  their own signals and are intentionally not counted. Drives the
    *  terminal-pane auto-collapse (App effect → `setTerminalAutoCollapsed`). */
   heightModalOpen: () => boolean;
+  /** The same without the editor a pane shows over the window, which has its own
+   *  leave guard. */
+  windowModalOpen: () => boolean;
   helpDoc: () => HelpDoc | null;
   setHelpDoc: (doc: HelpDoc | null) => void;
   searchModalOpen: () => boolean;
@@ -216,21 +219,21 @@ export function useModals(): UseModals {
   // payload-carrying doc viewers plus every singleton overlay except the
   // quit-confirm; the force-stop / init-confirm / prompt dialogs keep their
   // own signals and are deliberately excluded.
-  const heightModalOpen = (): boolean => {
+  const windowModalOpen = (): boolean => {
     if (
       modal() !== null ||
       pdfPath() !== null ||
       htmlPath() !== null ||
       imagePath() !== null ||
       mdxPath() !== null ||
-      htmlNotePath() !== null ||
-      paneDialogOpen()
+      htmlNotePath() !== null
     ) {
       return true;
     }
     const active = activeModal();
     return active !== null && active.kind !== 'quitConfirm';
   };
+  const heightModalOpen = (): boolean => windowModalOpen() || paneDialogOpen();
 
   const helpDoc = (): HelpDoc | null => {
     const m = activeModal();
@@ -269,6 +272,7 @@ export function useModals(): UseModals {
     conceptionChanging,
     setPaneDialogOpen,
     heightModalOpen,
+    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen: () => isOpen('search'),
