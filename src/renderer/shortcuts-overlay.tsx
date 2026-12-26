@@ -31,6 +31,14 @@ const GROUPS: ShortcutGroup[] = [
     entries: [{ keys: 'Ctrl + `', description: 'Toggle Terminal' }],
   },
   {
+    title: 'Menus',
+    entries: [
+      { keys: 'Up / Down', description: 'Previous or next entry' },
+      { keys: 'Home / End', description: 'First or last entry' },
+      { keys: 'Esc or Tab', description: 'Close the menu' },
+    ],
+  },
+  {
     title: 'Project cards',
     entries: [
       { keys: 'Tab', description: 'Move focus between cards' },

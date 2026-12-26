@@ -42,7 +42,7 @@ export function SpawnDropdown(props: {
   agents: readonly Agent[];
   onSpawn: (agentId: string | null) => void;
 }) {
-  const menu = createDropdownMenu({ align: 'left' });
+  const menu = createDropdownMenu({ align: 'left', arrowKeys: false });
   const [highlighted, setHighlighted] = createSignal(0);
   const [submenuOpen, setSubmenuOpen] = createSignal(false);
   const [subHighlighted, setSubHighlighted] = createSignal(0);

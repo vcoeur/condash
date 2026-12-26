@@ -23,8 +23,11 @@ interface DropdownMenu {
   open: () => void;
   /** Open the menu anchored at a viewport coordinate (a right-click cursor
    *  point) instead of a trigger element. Reuses the same viewport-flip and
-   *  outside-click / Escape dismissal as the trigger-anchored path. */
-  openAt: (x: number, y: number) => void;
+   *  outside-click / Escape dismissal as the trigger-anchored path.
+   *  `focusOnClose` gets the focus back when the menu closes; it is not a
+   *  trigger, so a click on it still closes the menu. `fromKeyboard` puts the
+   *  focus on the first entry. */
+  openAt: (x: number, y: number, focusOnClose?: HTMLElement, fromKeyboard?: boolean) => void;
   /** Close programmatically (e.g. after picking a menu item). */
   close: () => void;
 }
@@ -40,7 +43,13 @@ export interface CreateDropdownMenuOptions {
   /** Whether the view that holds the trigger is on screen. The menu is portalled,
    *  so a view that stays mounted while hidden must say when to close it. */
   onScreen?: () => boolean;
+  /** Whether the helper moves the focus through the entries. Default true; false
+   *  for a menu that handles its own arrow keys. */
+  arrowKeys?: boolean;
 }
+
+/** What the arrows stop on. A checkbox is the entry of a multiple choice. */
+const ENTRY_SELECTOR = 'button:enabled, input[type="checkbox"]:enabled';
 
 /**
  * Solid hook that drives a click-to-open dropdown menu portal'd against
@@ -57,6 +66,10 @@ export interface CreateDropdownMenuOptions {
  * If the rendered menu would overflow the viewport bottom, the helper
  * flips the anchor above the trigger automatically. If it would run off the
  * side, the helper moves it back inside.
+ *
+ * Up, Down, Home and End move the focus through the entries. Opened with the
+ * keyboard, the first entry takes the focus; opened with the mouse, the focus
+ * stays where it is until the first arrow.
  */
 export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): DropdownMenu {
   const align = options.align ?? 'right';
@@ -67,10 +80,17 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   // Set by openAt() for cursor-anchored (right-click) menus; cleared by the
   // trigger-anchored open paths so the two modes can't bleed into each other.
   let cursorPoint: { x: number; y: number } | null = null;
+  let cursorFocusOnClose: HTMLElement | undefined;
+  let focusFirstEntry = false;
 
-  /** Closing removes the menu: a focus inside it goes back to the trigger. */
+  const focusOnClose = (): HTMLElement | undefined =>
+    cursorPoint ? cursorFocusOnClose : triggerEl;
+
+  /** Closing removes the menu: a focus inside it, or lost with one of its
+   *  entries, goes back to where the menu was opened from. */
   const closeMenu = (): void => {
-    if (menuEl?.contains(document.activeElement)) triggerEl?.focus();
+    const focused = document.activeElement;
+    if (focused === document.body || menuEl?.contains(focused)) focusOnClose()?.focus();
     setOpen(false);
   };
   createEffect(() => {
@@ -119,7 +139,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   const onDocClick = (e: MouseEvent): void => {
     if (!openSig()) return;
     const target = e.target as Node;
-    if (triggerEl?.contains(target)) return;
+    if (!cursorPoint && triggerEl?.contains(target)) return;
     if (menuEl?.contains(target)) return;
     setOpen(false);
   };
@@ -128,26 +148,73 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     if (openSig()) positionMenu();
   };
 
-  // Esc closes the open menu — keyboard-only users would otherwise be
-  // stuck after triggering the dropdown (no obvious way to cancel without
-  // a click outside). Capture phase + stopPropagation so we don't also
-  // fire the parent modal/popover's Esc handler when stacked.
+  const entries = (): HTMLElement[] =>
+    [...(menuEl?.querySelectorAll<HTMLElement>(ENTRY_SELECTOR) ?? [])].filter((entry) =>
+      entry.checkVisibility({ visibilityProperty: true }),
+    );
+
+  const moveFocus = (key: string): void => {
+    focusFirstEntry = false;
+    const list = entries();
+    const current = list.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (key === 'End' || (key === 'ArrowUp' && current <= 0)) next = list.length - 1;
+    else if (key === 'ArrowUp') next = current - 1;
+    else if (key === 'ArrowDown') next = (current + 1) % list.length;
+    list[next]?.focus();
+  };
+
+  // Capture phase + stopPropagation, so that neither a modal under the menu nor
+  // a terminal that still has the focus gets the key too.
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (!openSig()) return;
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeMenu();
+    const consume = (): void => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (!openSig()) {
+      // The Enter that chose an entry, still held down, would open the menu again.
+      if (e.key === 'Enter' && e.repeat && triggerEl?.contains(e.target as Node)) consume();
+      return;
+    }
+    // Without it, keyboard-only users could not cancel the menu.
+    if (e.key === 'Escape') {
+      consume();
+      closeMenu();
+      return;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const focused = document.activeElement;
+    // A window opened over the menu owns its keys.
+    const dialog = focused?.closest('[aria-modal="true"]');
+    if (dialog && !dialog.contains(focusOnClose() ?? null)) return;
+    if (e.key === 'Tab') {
+      consume();
+      closeMenu();
+      focusOnClose()?.focus();
+      return;
+    }
+    if (options.arrowKeys === false) return;
+    // The Enter that opened the menu, still held down, would press its first entry.
+    if (e.key === 'Enter' && e.repeat) {
+      consume();
+      return;
+    }
+    if (e.shiftKey || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    consume();
+    moveFocus(e.key);
   };
 
   onMount(() => {
     document.addEventListener('click', onDocClick, true);
+    // A right-click that opens another menu closes this one: only one gets the arrows.
+    document.addEventListener('contextmenu', onDocClick, true);
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onScrollOrResize, true);
     window.addEventListener('scroll', onScrollOrResize, true);
   });
   onCleanup(() => {
     document.removeEventListener('click', onDocClick, true);
+    document.removeEventListener('contextmenu', onDocClick, true);
     document.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('resize', onScrollOrResize, true);
     window.removeEventListener('scroll', onScrollOrResize, true);
@@ -164,7 +231,11 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       // Re-position with the actual rendered height so we can flip above
       // the trigger when the menu would otherwise spill below the
       // viewport (e.g. card sitting near the bottom of the page).
-      if (el) requestAnimationFrame(positionMenu);
+      if (!el) return;
+      requestAnimationFrame(() => {
+        positionMenu();
+        if (focusFirstEntry) moveFocus('Home');
+      });
     },
     toggle: (e: MouseEvent): void => {
       e.stopPropagation();
@@ -173,17 +244,22 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
         return;
       }
       cursorPoint = null;
+      // A click made with Enter or Space has no click count.
+      focusFirstEntry = options.arrowKeys !== false && e.detail === 0;
       positionMenu();
       setOpen(true);
     },
     open: () => {
       if (openSig()) return;
       cursorPoint = null;
+      focusFirstEntry = options.arrowKeys !== false;
       positionMenu();
       setOpen(true);
     },
-    openAt: (x: number, y: number): void => {
+    openAt: (x, y, focusOnCloseElement, fromKeyboard = false): void => {
       cursorPoint = { x, y };
+      cursorFocusOnClose = focusOnCloseElement;
+      focusFirstEntry = fromKeyboard;
       positionMenu();
       setOpen(true);
     },
