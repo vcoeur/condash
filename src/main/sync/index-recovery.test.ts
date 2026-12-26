@@ -1918,7 +1918,9 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
   it('retains its token after helper death and never reacquires cleanup deletion authority', async () => {
     const owner = await prepare();
     process.kill(lease.helperPid, 'SIGKILL');
-    await expect(owner.normalizeCandidate(path, async () => {})).rejects.toThrow(/lease|helper|EPIPE/);
+    await expect(owner.normalizeCandidate(path, async () => {})).rejects.toThrow(
+      /lease|helper|EPIPE/,
+    );
     await owner.releaseForManualReconciliation();
     expect(await readSyncLockToken(gitDir)).toEqual(lock.token);
     expect(await fs.readFile(join(root, path))).toEqual(local);
