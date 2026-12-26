@@ -175,6 +175,15 @@
     border-color: var(--wf-accent);
     color: var(--wf-accent-fg);
   }
+  .html-note a.run:not(svg *) {
+    display: inline-block;
+    padding: 2px 12px;
+    border-radius: 6px;
+    background: var(--wf-accent);
+    color: var(--wf-accent-fg);
+    font-weight: 600;
+    text-decoration: none;
+  }
 
   .html-note figure {
     margin-inline: 0;
@@ -357,6 +366,19 @@
     }
     .html-note textarea {
       resize: none;
+    }
+    /* Nothing runs on paper. A picture inside the link stays, and so does a
+       link that works there: same rule as `cleanAddresses` of the export. */
+    .html-note
+      a.run[href]:not(
+        svg *,
+        :has(img, svg),
+        [href^='#'],
+        [href^='http:' i],
+        [href^='https:' i],
+        [href^='mailto:' i]
+      ) {
+      display: none;
     }
     .html-note .table-box {
       overflow: visible;

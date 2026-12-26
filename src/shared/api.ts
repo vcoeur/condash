@@ -654,6 +654,9 @@ export interface CondashApi {
    * stderr-only. Returns an unsubscribe.
    */
   onWatcherStatus(callback: (message: WatcherStatusMessage) => void): () => void;
+  /** The page of a webview was ended because it asked too much of the main
+   *  process. `webContentsId` tells which webview. Returns an unsubscribe. */
+  onPreviewStopped(callback: (webContentsId: number) => void): () => void;
 }
 
 /** A file-watcher status notice surfaced to the user (W3). */

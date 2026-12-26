@@ -104,21 +104,39 @@ describe('extractQuestions', () => {
   });
 
   it('finds the label of each of many options in linear time', () => {
-    const count = 10_000;
-    const inputs = Array.from(
-      { length: count },
-      (_, i) => `<input type="checkbox" value="${i}" id="i${i}">`,
-    );
-    const labels = Array.from({ length: count }, (_, i) => `<label for="i${i}">L${i}</label>`);
     const question = (content: string): string =>
       `<fieldset class="question" name="q">${content}</fieldset>`;
-    const started = performance.now();
-    const [apart] = extractQuestions(question(inputs.join('') + labels.join('')));
-    expect(apart.options.at(-1)).toEqual({ value: '9999', label: 'L9999' });
-    const [shared] = extractQuestions(question(`<label>${inputs.join('x')}</label>`));
-    expect(shared.options.at(-1)?.label).toHaveLength(count - 1);
-    expect(performance.now() - started).toBeLessThan(1_500);
-  });
+    const readingTime = (count: number): number => {
+      const inputs = Array.from(
+        { length: count },
+        (_, i) => `<input type="checkbox" value="${i}" id="i${i}">`,
+      );
+      const labels = Array.from({ length: count }, (_, i) => `<label for="i${i}">L${i}</label>`);
+      const apartSource = question(inputs.join('') + labels.join(''));
+      const sharedSource = question(`<label>${inputs.join('x')}</label>`);
+      const started = performance.now();
+      const [apart] = extractQuestions(apartSource);
+      const [shared] = extractQuestions(sharedSource);
+      const elapsed = performance.now() - started;
+      expect(apart.options.at(-1)).toEqual({ value: `${count - 1}`, label: `L${count - 1}` });
+      expect(shared.options.at(-1)?.label).toHaveLength(count - 1);
+      return elapsed;
+    };
+
+    // The same number of options on both sides, so a busy machine slows both alike.
+    const measure = (): { fourSmall: number; large: number } => {
+      let fourSmall = 0;
+      for (let i = 0; i < 4; i += 1) fourSmall += readingTime(2_500);
+      return { fourSmall, large: readingTime(10_000) };
+    };
+    measure(); // Warm-up.
+    const rounds = Array.from({ length: 5 }, measure);
+    const fourSmall = Math.min(...rounds.map((round) => round.fourSmall));
+    const large = Math.min(...rounds.map((round) => round.large));
+    // Four times the options take about 4 times as long when linear, 16 when quadratic.
+    const growth = large / (fourSmall / 4);
+    expect(growth).toBeLessThan(10);
+  }, 60_000);
 
   it('leaves out a question that cannot be saved', () => {
     const twice = '<fieldset class="question" name="q"><textarea></textarea></fieldset>'.repeat(2);

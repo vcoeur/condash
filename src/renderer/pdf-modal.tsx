@@ -1,6 +1,7 @@
 import { createResource, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
+import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './pdf-modal.css';
 
 export function PdfModal(props: {
@@ -18,6 +19,7 @@ export function PdfModal(props: {
     () => props.path,
     (path) => window.condash.pdfToFileUrl(path),
   );
+  const preview = createStoppedPreview(() => resolved()?.url);
 
   return (
     <Modal
@@ -48,7 +50,10 @@ export function PdfModal(props: {
       }
     >
       <div class="pdf-body">
-        <Show when={resolved()?.url}>
+        <Show when={preview.isStopped()}>
+          <StoppedPreview>The ↗ button opens it in the default viewer.</StoppedPreview>
+        </Show>
+        <Show keyed when={!preview.isStopped() && resolved()?.url}>
           {(url) => (
             // Harden the embedded webview that renders the PDF:
             //   - `webpreferences=...` keeps Node off, isolates the
@@ -65,7 +70,8 @@ export function PdfModal(props: {
             // `file://` PDF that sets no cookies or localStorage, so a
             // partition would isolate nothing while breaking rendering.
             <webview
-              src={url()}
+              ref={preview.setWebview}
+              src={url}
               class="pdf-webview"
               webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"
             />

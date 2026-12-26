@@ -92,10 +92,16 @@ only.
   those whose question is gone until you dismiss them. If a later version of the file
   asks the question again, the listed answer goes back into it, unless you have answered
   it anew. Save again to write them.
-- **Links.** A link to another note, a PDF or an image opens in its viewer, a web
-  link in the browser, and `#id` scrolls to that place. Any other file opens in its
+- **Links.** A link to another note, a PDF, an image or an `.html` file opens in its
+  viewer, a web link in the browser, and `#id` scrolls to that place. Any other file opens in its
   default program. A file outside the conception is not opened, and a message says so.
   There are no `[[wikilinks]]` in HTML notes: write an ordinary link.
+- **Interactive parts.** A note runs no script. It can show a picture with a link to
+  a part, such as a slider that redraws the picture: a separate `.html` file next to
+  the note. `<a class="run" href="…">Run</a>` looks like a button and opens the file
+  over the note, in the HTML preview, which gives it no network and no file from other
+  folders. Close the preview to go back to the same place, with your answers kept.
+  **Esc** closes it too, even after a click inside the part.
 - **PDF.** **Export as PDF** prints the note in the light theme with the answers as
   they stand on screen.
 - **Search.** The visible text is [searched](search.md) like that of a Markdown note.
@@ -117,7 +123,8 @@ colours, and reads well on a phone.
   or **Fit** shows all of it, and **Esc** closes. The command line cannot draw
   Mermaid diagrams: it leaves their source as text and warns about it.
 - **Links.** Links to the web, to mail and inside the note stay. A link to a file
-  of yours becomes plain text, and its path is not in the file.
+  of yours becomes plain text, and its path is not in the file. The `run` link of an
+  interactive part is left out, here and in a PDF: only its picture and caption stay.
 - **Images.** Each one is copied as it is, with what the camera or a program wrote
   in it, such as a place. An image that is missing or outside the conception is
   reported and left out. A file that would be larger than 30 MB is not written: a

@@ -23,6 +23,7 @@ import {
   type NoteDocument,
   type NoteElement,
 } from '../source';
+import { NOTE_RUN_CLASS } from '../vocabulary';
 import { answerRows } from './answer-rows';
 import { ExportTooHeavyError, MAX_EXPORT_CHARACTERS, type NoteImage } from './limits';
 
@@ -225,7 +226,15 @@ function cleanAddresses(element: NoteElement): void {
   element.attrs = element.attrs.filter(
     (attribute) => !isAddress(attribute) || kinds.includes(classifyNoteUrl(attribute.value)),
   );
-  if (isLink && hadAddress && !element.attrs.some(isAddress)) turnIntoText(element);
+  if (!isLink || !hadAddress || element.attrs.some(isAddress)) return;
+  if (isRunButton(element)) replaceNode(element, null);
+  else turnIntoText(element);
+}
+
+/** Its text alone would promise something that the export does not have. */
+function isRunButton(link: NoteElement): boolean {
+  const holdsPicture = elementsOf(link).some((inner) => isImage(inner) || isSvgElement(inner));
+  return isHtmlElement(link) && classNamesOf(link).includes(NOTE_RUN_CLASS) && !holdsPicture;
 }
 
 /** What the image showed, without its address. An SVG has no text to put there. */
