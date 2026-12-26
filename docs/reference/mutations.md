@@ -50,7 +50,7 @@ All operate on the item's `README.md` in place. Paths are validated against the 
 
 All mutation verbs are routed through [`src/main/mutate.ts`](https://github.com/vcoeur/condash/blob/main/src/main/mutate.ts), which:
 
-- Validates the path is inside the resolved conception path.
+- Validates the path is inside the resolved conception path. For a step's marker this happens once in the queue below, so that two quick clicks are saved in their order.
 - Acquires the per-file write queue (`withFileQueue`) so concurrent toggles on the same file never interleave.
 - Performs the drift check (compare the expected marker / text / content against what's on disk).
 - Writes via `tmp` → `fsync` → `rename`.
