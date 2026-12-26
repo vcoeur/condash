@@ -285,6 +285,7 @@ export function ModalHost(props: ModalHostProps) {
             router.navigateInModal({ path, readOnly: true });
           }}
           onOpenImage={(path) => setImagePath(path)}
+          onOpenHtml={(path) => setHtmlPath(path)}
           onOpenPdf={(path) => setPdfPath(path)}
           onOpenMdx={(path) => {
             setHtmlNotePath(null);

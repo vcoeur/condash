@@ -81,7 +81,7 @@ draw two figures.
 
 ## Mermaid
 
-Only `sequenceDiagram` and `stateDiagram-v2`: draw flows and architecture as SVG.
+Only `sequenceDiagram` and `stateDiagram-v2`.
 
 ```html
 <figure>
@@ -117,3 +117,22 @@ the note will be sent. Only `condash notes export` leaves it as text.
 - An image is a file next to the note: `<img src="NN-<slug>/screen.png" alt="…">`.
 - Give an SVG that you paste from another tool, with its own fixed colours,
   `class="light"`: it stays on a white card in the dark theme.
+
+## An interactive part
+
+Rarely needed: only when moving something, such as a slider, explains better than
+a picture. The note runs no script. It shows a picture, and a link opens the part
+over it:
+
+```html
+<figcaption>Above 80 % load, the wait explodes. <a class="run" href="NN-<slug>/load.html">Run</a></figcaption>
+```
+
+- **The picture carries the message alone.** Exports and PDFs show only the
+  picture and the caption, without the link.
+- The part is one HTML file next to the note, with its CSS and scripts inside. It
+  has no network, and loads nothing from other folders.
+- It follows the light or dark mode of the system, not the theme of the app. Add
+  `<meta name="color-scheme" content="light dark">`, and `html { background: Canvas }`
+  or its text is white on white in dark mode. Your own colours need
+  `prefers-color-scheme` rules.

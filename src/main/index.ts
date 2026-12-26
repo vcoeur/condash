@@ -10,6 +10,12 @@ import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
+import {
+  countWebviewCall,
+  limitFileRequest,
+  limitWebviewLoad,
+  watchFileRequests,
+} from './webview-load';
 import { rebuildSearchIndex } from './search/index-cache';
 import { scheduleBootSearchKick, type BootSearchKickHandle } from './boot-search-kick';
 import { setScheduledConception } from './task-scheduler';
@@ -244,7 +250,7 @@ function isOwnWindowContents(contents: Electron.WebContents | null): boolean {
   return contents !== null && contents.getType() === 'window';
 }
 
-function isWebview(contents: Electron.WebContents | null): boolean {
+function isWebview(contents: Electron.WebContents | null): contents is Electron.WebContents {
   return contents?.getType() === 'webview';
 }
 
@@ -332,9 +338,10 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
  * scripts too.
  */
 function registerNoteAssetProtocol(): void {
-  protocol.handle('condash-file', async (request) =>
-    guardAnswer(await answerNoteAssetRequest(request), request.url),
-  );
+  protocol.handle('condash-file', async (request) => {
+    const answer = await limitFileRequest(request.url, () => answerNoteAssetRequest(request));
+    return answer ? guardAnswer(answer, request.url) : Response.error();
+  });
 }
 
 async function answerNoteAssetRequest(request: Request): Promise<Response> {
@@ -490,6 +497,21 @@ function hardenWebviewPreferences(
 }
 
 /**
+ * Take Escape before the page, which may block keys or hang, and press it in the
+ * app, which closes its top dialog. The PDF viewer keeps its keys: it runs in
+ * contents of its own, inside the webview, that do not emit this event.
+ */
+function takeEscapeFromWebview(webview: Electron.WebContents): void {
+  webview.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
+    event.preventDefault();
+    const host = webview.hostWebContents;
+    host.focus();
+    host.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  });
+}
+
+/**
  * Keep a webview on its document and off the network.
  *
  * A web address is never opened without asking: a script can change the page
@@ -511,6 +533,8 @@ function guardWebview(webview: Electron.WebContents): void {
     requestAddress(url);
     return { action: 'deny' };
   });
+  limitWebviewLoad(webview);
+  takeEscapeFromWebview(webview);
 }
 
 // At module top-level, so it is wired before any window or webview is created.
@@ -554,6 +578,7 @@ app.whenReady().then(async () => {
   instrumentIpcMain();
   registerIpc();
   registerNoteAssetProtocol();
+  watchFileRequests(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
   // notifications and full screen included. `media`, for push-to-talk
   // dictation, goes only to the app's own top-level window contents. Every
@@ -562,6 +587,7 @@ app.whenReady().then(async () => {
   // first use, never at boot.
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     if (isWebview(webContents)) {
+      countWebviewCall(webContents);
       callback(false);
       return;
     }
@@ -575,7 +601,10 @@ app.whenReady().then(async () => {
   // request: same scoping, audio capture only (the check carries a mediaType).
   session.defaultSession.setPermissionCheckHandler(
     (webContents, permission, _requestingOrigin, details) => {
-      if (isWebview(webContents)) return false;
+      if (isWebview(webContents)) {
+        countWebviewCall(webContents);
+        return false;
+      }
       if (permission !== 'media') return true;
       return details.mediaType === 'audio' && isOwnWindowContents(webContents);
     },

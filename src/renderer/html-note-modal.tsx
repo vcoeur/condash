@@ -72,6 +72,7 @@ export function HtmlNoteModal(props: {
   onOpenMarkdown: (path: string) => void;
   onOpenPdf: (path: string) => void;
   onOpenImage: (path: string) => void;
+  onOpenHtml: (path: string) => void;
   onOpenMdx: (path: string) => void;
   onOpenHtmlNote: (path: string) => void;
   /** Takes what whoever replaces or closes the note must go through; null at the end. */
@@ -363,6 +364,12 @@ export function HtmlNoteModal(props: {
     else if (location === 'missing') setError(`The linked file does not exist: ${path}`);
     else setError(`Not opened, because it is outside the conception: ${path}`);
   };
+  const openOtherFile = (path: string): void => {
+    const category = categorise(path);
+    if (category === 'image') props.onOpenImage(path);
+    else if (category === 'html') props.onOpenHtml(path);
+    else props.onOpenInEditor(path);
+  };
   const scrollToFragment = (fragment: string): void => {
     const page = note()?.page;
     if (fragment === '') frame.scrollTop = 0;
@@ -377,11 +384,7 @@ export function HtmlNoteModal(props: {
         onAnchor: scrollToFragment,
         onExternal: (url) => void window.condash.openExternal(url),
         onPdf: (path) => void openLinkedFile(path, props.onOpenPdf),
-        onOtherFile: (path) =>
-          void openLinkedFile(
-            path,
-            categorise(path) === 'image' ? props.onOpenImage : props.onOpenInEditor,
-          ),
+        onOtherFile: (path) => void openLinkedFile(path, openOtherFile),
         // These open in place of this note.
         onMarkdown: (path) =>
           void openLinkedFile(path, () => leaveThen(() => props.onOpenMarkdown(path))),

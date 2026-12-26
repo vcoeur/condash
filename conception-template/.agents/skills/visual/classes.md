@@ -30,6 +30,7 @@ Before the `charset` line, only `<!doctype html>`, `<html>` and `<head>` may com
 | `pick` | `<tr>` | Chosen row of a table. |
 | `question` | `<fieldset>` | Question whose answer is saved in the note. |
 | `mermaid` | `<pre>` | Mermaid source, drawn as a diagram. |
+| `run` | `<a>` | Link that opens an interactive part, drawn as a button. Exports leave it out. |
 
 A code block names its language: `<pre><code class="language-ts">`.
 

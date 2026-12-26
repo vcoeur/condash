@@ -233,6 +233,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 | `onMenuCommand(cb)` | Receive commands from the OS menu (File / View / Help). See [MenuCommand values](#menucommand-values). |
 | `onMenuOpenRecent(cb)` | Receive **File → Open Recent → \<path\>** dispatch events. The renderer reacts by calling `openConception(path)`. |
 | `onMenuClearRecents(cb)` | Receive **File → Open Recent → Clear** dispatch events. The renderer reacts by calling `clearRecentConceptionPaths()`. |
+| `onPreviewStopped(cb)` | The page of a webview was ended because it asked too much of the main process (channel `preview-stopped`). `cb` receives the webview's `webContentsId`; the HTML preview or PDF window that holds it shows a message in its place. Returns an unsubscribe function. |
 
 ## Push events
 
