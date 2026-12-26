@@ -89,6 +89,16 @@ async function openSettingsField(app: ElectronApplication, page: Page): Promise<
   return field;
 }
 
+/** Open a second tab from the strip, which stays usable under Settings. */
+async function chooseNewShell(page: Page): Promise<void> {
+  const tabs = page.locator('.terminal-tab');
+  await page.getByRole('button', { name: 'Spawn new terminal' }).click();
+  await page.locator('.terminal-tab-dropdown-menu li', { hasText: 'New shell' }).first().click();
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.last()).toHaveClass(/\bactive\b/);
+  await expect(page.locator('.terminal-pane')).toHaveClass(/closed/);
+}
+
 test('a terminal shown over an open dialog takes the focus', async () => {
   test.setTimeout(60_000);
   const booted = await boot();
@@ -199,6 +209,54 @@ test('a tab that ends while Settings is open does not cost the terminal its focu
     await expectFocusInside(settings);
     await writeFile(endSignal, '');
     await expect(tabs).toHaveCount(1);
+    await window.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await window.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect(terminalInput).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a new shell chosen while Settings is open stays selected when it closes', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  const { app, window } = booted;
+  try {
+    const settings = window.locator('.settings-modal');
+    const tabs = window.locator('.terminal-tab');
+    const terminalInput = await startTerminal(booted);
+    await terminalInput.focus();
+    const field = await openSettingsField(app, window);
+    await chooseNewShell(window);
+
+    await field.click();
+    await window.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await window.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect(tabs.last()).toHaveClass(/\bactive\b/);
+    await expect(tabs.first()).not.toHaveClass(/\bactive\b/);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a new shell that ends while Settings is open leaves the focus to the first tab', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  const { app, window } = booted;
+  try {
+    const settings = window.locator('.settings-modal');
+    const tabs = window.locator('.terminal-tab');
+    const terminalInput = await startTerminal(booted);
+    await terminalInput.focus();
+    await openSettingsField(app, window);
+    await chooseNewShell(window);
+    const secondId = (await tabs.last().getAttribute('data-sid'))!;
+    await window.evaluate((id) => window.condash.termClose(id), secondId);
+    await expect(tabs).toHaveCount(1);
+    await window.waitForTimeout(TERMINAL_SETTLE_MS);
+
     await window.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     await window.waitForTimeout(TERMINAL_SETTLE_MS);
