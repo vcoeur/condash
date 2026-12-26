@@ -6,7 +6,7 @@ PREVIEW_PORT ?= 5601
 # Tests are HEADLESS BY DEFAULT — a run must never pop an Electron window onto
 # the developer's screen and steal focus. The guarantee lives in `npm run test`
 # (scripts/run-playwright.mjs), which wraps the whole suite in a throwaway Xvfb
-# display with the Wayland socket dropped and the X11 Ozone backend pinned, so
+# display with the session declared as X11 and the Wayland socket dropped, so
 # Electron renders into the virtual display, never the live compositor — no
 # matter how the suite is launched. A direct `npx playwright test` that skips
 # that wrapper is aborted by the globalSetup guard (tests/fixtures/headless-

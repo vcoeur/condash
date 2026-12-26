@@ -47,6 +47,8 @@ Download for your OS from **[github.com/vcoeur/condash/releases/latest](https://
 | macOS | `condash-<version>-arm64.dmg` (added after the other files) |
 | Windows | `condash.Setup.<version>.exe` |
 
+condash needs a 64-bit system: macOS 13 or later, Windows 10 or later, or a Linux distribution that its maintainer still supports.
+
 > `git` must be on `PATH` — condash shells out to it for repo status. Linux distros ship it; on macOS install Xcode CLT (`xcode-select --install`); on Windows use [Git for Windows](https://git-scm.com/download/win).
 
 One binary covers both faces of condash: run `condash` with no arguments and you get the dashboard; run `condash <anything else>` and you get the [CLI](../reference/cli.md). There is no separate `condash-cli` — that alias was removed in v3.0.0.
@@ -92,7 +94,7 @@ sudo dnf install nss atk at-spi2-atk gtk3 mesa-libgbm             # Fedora
 
 The build is unsigned and not notarized. Bypass Gatekeeper once:
 
-- **macOS 14 and earlier**: Finder → control-click `condash.app` → **Open**.
+- **macOS 13 and 14**: Finder → control-click `condash.app` → **Open**.
 - **macOS 15+**: double-click → dismiss the warning → **System Settings → Privacy & Security** → **Open Anyway**.
 
 If macOS still refuses with "damaged":

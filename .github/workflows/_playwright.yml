@@ -60,7 +60,7 @@ jobs:
             node_modules
             ~/.cache/electron
             ~/.cache/electron-builder
-          key: deps-ubuntu-${{ hashFiles('package-lock.json') }}-electron-33-v3
+          key: deps-ubuntu-${{ hashFiles('package-lock.json') }}-electron-45-v3
 
       - name: Cache Playwright browsers
         uses: actions/cache@v5

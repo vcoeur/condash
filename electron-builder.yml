@@ -42,12 +42,9 @@ asarUnpack:
   - conception-template/**/*
 
 # Per-platform launcher wiring. See build/after-pack.cjs for the full why.
-# Linux only: wrap the Electron binary with a bash launcher that exports
-# ELECTRON_OZONE_PLATFORM_HINT=wayland on Wayland sessions before
-# Chromium's C++ early-init reads it (otherwise the AppImage falls back
-# to XWayland and renders blurry on fractional-scaled monitors). The same
-# wrapper also dispatches `condash <subcommand>` → CLI (re-execs the
-# Electron binary as plain Node against dist-cli/condash.cjs).
+# Linux only: wrap the Electron binary with a bash launcher that dispatches
+# `condash <subcommand>` → CLI (re-execs the Electron binary as plain Node
+# against dist-cli/condash.cjs) and everything else → GUI.
 afterPack: build/after-pack.cjs
 
 # Publish: every tag pushes installers (and electron-builder's metadata

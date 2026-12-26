@@ -15,9 +15,9 @@ function folderSource(address: string): string {
  *
  * A previewed HTML or SVG file is untrusted. Its scripts run in an opaque
  * origin, without network, and load files only from the page's own folder and
- * below. They can read much of what they load there: Electron serves custom
- * schemes without marking an answer as cross-origin, so Chromium hides neither
- * script errors, nor style rules, nor canvas pixels.
+ * below. An opaque origin makes these files cross-origin for the page: Chromium
+ * hides their pixels, style rules and script errors from it, and refuses font
+ * files and module scripts.
  *
  * @param address Address the answer is for.
  * @returns The value of the `Content-Security-Policy` header.

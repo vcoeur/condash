@@ -19,12 +19,12 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev:main": "node scripts/build-electron.mjs --watch",
     "dev:renderer": "vite",
-    "dev:electron": "wait-on tcp:5600 && wait-on dist-electron/main/index.js && ELECTRON_OZONE_PLATFORM_HINT=wayland electron --no-sandbox . 2>&1 | grep --line-buffered -vE 'GdkPixbuf-(CRITICAL|WARNING)|GetVSyncParametersIfAvailable\\(\\) failed' || true",
+    "dev:electron": "wait-on tcp:5600 && wait-on dist-electron/main/index.js && electron --no-sandbox . 2>&1 | grep --line-buffered -vE 'GdkPixbuf-(CRITICAL|WARNING)|GetVSyncParametersIfAvailable\\(\\) failed' || true",
     "dev": "node scripts/build-electron.mjs --dev && concurrently -k -n main,renderer,electron -c blue,green,magenta \"npm:dev:main\" \"npm:dev:renderer\" \"npm:dev:electron\"",
     "build:main": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
@@ -38,7 +38,7 @@
     "test": "node scripts/run-playwright.mjs",
     "test:unit": "vitest run && vitest run --config vitest.perf.config.ts",
     "deadcode": "knip",
-    "postinstall": "electron-rebuild"
+    "postinstall": "install-electron && electron-rebuild"
   },
   "dependencies": {
     "@codemirror/commands": "^6.10.3",
@@ -84,13 +84,13 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.0.4",
+    "@electron/rebuild": "^4.2.1",
     "@playwright/test": "^1.59.1",
     "@types/markdown-it": "^14.1.2",
     "@types/mdast": "^4.0.4",
-    "@types/node": "^22.10.0",
+    "@types/node": "^24.9.0",
     "concurrently": "^9.1.0",
-    "electron": "^33.2.0",
+    "electron": "^45.8.2",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.28.0",
     "knip": "^5.0.0",

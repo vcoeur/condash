@@ -59,7 +59,7 @@ jobs:
             node_modules
             ~/.cache/electron
             ~/.cache/electron-builder
-          key: deps-ubuntu-${{ hashFiles('package-lock.json') }}-electron-33-v3
+          key: deps-ubuntu-${{ hashFiles('package-lock.json') }}-electron-45-v3
 
       - name: Install dependencies
         if: steps.deps-cache.outputs.cache-hit != 'true'
