@@ -1,18 +1,22 @@
 /**
- * Guard for the local pre-push gate wiring.
+ * Guard for the test gates' wiring: the local pre-push gate, and the full
+ * Playwright suite on pull requests and releases.
  *
  * `make gate` mirrors the CI fast lane (`.github/workflows/_fast.yml`) and
- * `.githooks/pre-push` runs it before every push. The gate has the same
+ * `.githooks/pre-push` runs it before a push to main or of a tag. The gate has the same
  * silent-decay failure mode the split-suite split guard exists for: if the
  * Makefile target is renamed away, the hook loses its skip semantics, or the
  * docs stop describing the wiring, everything still reports green — the gate
  * just stops running, and CI becomes the first environment to discover a
  * failure again. This test pins the wiring end to end.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,13 +48,6 @@ describe('the pre-push gate stays wired up', () => {
     // message also mentions CONDASH_SKIP_GATE, so a substring match stays
     // green if only the check disappears.
     expect(hook).toMatch(/\[ "\$\{CONDASH_SKIP_GATE:-\}" = "1" \]/);
-    // The hook must consume git's stdin ref lines and skip only when every
-    // line is a no-op or deletion (deletion: all-zero local sha; no-op:
-    // remote sha equals local sha) — a mixed push that sends commits runs
-    // the gate.
-    expect(hook).toMatch(/while read -r/);
-    expect(hook).toMatch(/sends_commits=0/);
-    expect(hook).toContain('make gate');
     // Git exports its repo handoff (GIT_DIR pointing at this worktree's
     // gitdir, GIT_CONFIG_PARAMETERS, ...) to hooks, and a child git
     // resolves its repo from those variables instead of its cwd — the
@@ -97,5 +94,162 @@ describe('the pre-push gate stays wired up', () => {
     // tests/vitest-split-guard.test.ts; this pins the Makefile recipe the
     // gate calls.
     expect(makefile).toMatch(/^test-unit:\n\tnpm run test:unit$/m);
+  });
+});
+
+describe('the pre-push hook gates only main and tags', () => {
+  const OLD = 'a'.repeat(40);
+  const NEW = 'b'.repeat(40);
+  const ZERO = '0'.repeat(40);
+  const branch = `refs/heads/topic ${NEW} refs/heads/topic ${ZERO}`;
+  const main = `refs/heads/main ${NEW} refs/heads/main ${OLD}`;
+  const tag = `refs/tags/v1.2.3 ${NEW} refs/tags/v1.2.3 ${ZERO}`;
+
+  let directory: string;
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), 'condash-pre-push-'));
+  });
+  afterEach(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  /** Runs the real hook with a stub `make` that records its arguments. */
+  function push(lines: string[], env: Record<string, string> = {}, makeStatus = 0) {
+    return pushInput(lines.map((line) => `${line}\n`).join(''), env, makeStatus);
+  }
+
+  function pushInput(input: string, env: Record<string, string> = {}, makeStatus = 0) {
+    const calls = join(directory, 'make-calls');
+    writeFileSync(
+      join(directory, 'make'),
+      `#!/bin/sh\necho "$@" >> '${calls}'\nexit ${makeStatus}\n`,
+      { mode: 0o755 },
+    );
+    const result = spawnSync(join(ROOT, '.githooks', 'pre-push'), ['origin', 'url'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      input,
+      env: {
+        ...process.env,
+        CONDASH_SKIP_GATE: '',
+        PATH: `${directory}:${process.env.PATH}`,
+        ...env,
+      },
+    });
+    return {
+      status: result.status,
+      stderr: result.stderr,
+      made: existsSync(calls) ? readFileSync(calls, 'utf8').trim() : '',
+    };
+  }
+
+  it.each([
+    ['main', [main]],
+    ['a topic branch pushed onto main', [`refs/heads/topic ${NEW} refs/heads/main ${OLD}`]],
+    ['a tag', [tag]],
+    ['a branch and main together', [branch, main]],
+    ['main and a deletion together', [main, `(delete) ${ZERO} refs/heads/topic ${OLD}`]],
+  ])('runs the gate for %s', (_name, lines) => {
+    expect(push(lines)).toMatchObject({ status: 0, made: 'gate' });
+  });
+
+  it('reads a last line without a newline', () => {
+    expect(pushInput(`${branch}\n${main}`)).toMatchObject({ status: 0, made: 'gate' });
+  });
+
+  it('lets a branch through and says where its checks run', () => {
+    const result = push([branch, `refs/heads/main-fix ${NEW} refs/heads/main-fix ${OLD}`]);
+    expect(result).toMatchObject({ status: 0, made: '' });
+    expect(result.stderr).toMatch(/^pre-push: .*pull request.*GitHub\.\n$/);
+  });
+
+  it.each([
+    [
+      'deletions',
+      [`(delete) ${ZERO} refs/heads/main ${OLD}`, `(delete) ${ZERO} refs/tags/v1 ${OLD}`],
+    ],
+    ['a SHA-256 deletion', [`(delete) ${'0'.repeat(64)} refs/heads/main ${'a'.repeat(64)}`]],
+    ['a no-op', [`refs/heads/main ${OLD} refs/heads/main ${OLD}`]],
+    ['no ref at all', []],
+  ])('stays silent for %s', (_name, lines) => {
+    expect(push(lines)).toEqual({ status: 0, stderr: '', made: '' });
+  });
+
+  it('blocks the push when the gate fails, and CONDASH_SKIP_GATE bypasses it', () => {
+    expect(push([main], {}, 1)).toMatchObject({ status: 1, made: 'gate' });
+    rmSync(join(directory, 'make-calls'));
+    expect(push([main], { CONDASH_SKIP_GATE: '1' }, 1)).toMatchObject({ status: 0, made: '' });
+  });
+});
+
+describe('the full Playwright suite gates pull requests and releases', () => {
+  const workflow = (name: string) =>
+    parse(readFileSync(join(ROOT, '.github', 'workflows', name), 'utf8'));
+  const { on: triggers, jobs: ci } = workflow('ci.yml');
+
+  it('both workflows call the shared lane', () => {
+    expect(ci.playwright.uses).toBe('./.github/workflows/_playwright.yml');
+    expect(ci.fast).toEqual({ uses: './.github/workflows/_fast.yml' });
+    const release = workflow('release.yml').jobs;
+    expect(release.playwright.uses).toBe('./.github/workflows/_playwright.yml');
+    expect(release.build.needs).toBe('playwright');
+  });
+
+  it('every pull request runs both lanes, whatever files it changes', () => {
+    expect(Object.keys(ci)).toEqual(['fast', 'playwright', 'ci-light-gate']);
+    expect(ci.playwright).toEqual({
+      if: "github.event_name == 'pull_request'",
+      uses: './.github/workflows/_playwright.yml',
+    });
+    expect(triggers).toEqual({
+      pull_request: { branches: ['main'] },
+      push: { branches: ['main'] },
+    });
+  });
+
+  it('ci-light-gate always reports, on both lanes', () => {
+    expect(ci['ci-light-gate'].name).toBe('ci-light-gate');
+    expect(ci['ci-light-gate'].if).toBe('${{ always() }}');
+    expect(ci['ci-light-gate'].needs).toEqual(['fast', 'playwright']);
+  });
+
+  it('the release publishes only installer artifacts', () => {
+    const download = workflow('release.yml').jobs.publish.steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith('actions/download-artifact@'),
+    );
+    expect(download.with.pattern).toBe('installers-*');
+    const upload = workflow('_build.yml').jobs.build.steps.find((step: { uses?: string }) =>
+      step.uses?.startsWith('actions/upload-artifact@'),
+    );
+    expect(upload.with.name).toMatch(/^installers-/);
+  });
+
+  it('the shards cover the whole suite', () => {
+    const job = workflow('_playwright.yml').jobs.playwright;
+    expect(job.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } });
+    const run = job.steps.find((step: { name?: string }) => step.name === 'Run Playwright suite');
+    // job-total, so the shard count cannot drift from the matrix.
+    expect(run.run).toContain('--shard=${{ matrix.shard }}/${{ strategy.job-total }}');
+  });
+
+  const results = ['success', 'failure', 'cancelled', 'skipped'];
+  const combinations = ['pull_request', 'push'].flatMap((event) =>
+    results.flatMap((fast) => results.map((playwright) => ({ event, fast, playwright }))),
+  );
+  const accepted = ['pull_request success success', 'push success success', 'push success skipped'];
+
+  it.each(combinations)('ci-light-gate: $event, fast $fast, playwright $playwright', (run) => {
+    const gate = ci['ci-light-gate'];
+    const values: Record<string, string> = {
+      'github.event_name': run.event,
+      'needs.fast.result': run.fast,
+      'needs.playwright.result': run.playwright,
+    };
+    const script = gate.steps[0].run.replace(
+      /\$\{\{ ([\w.]+) \}\}/g,
+      (_match: string, expression: string) => values[expression],
+    );
+    const green = accepted.includes(`${run.event} ${run.fast} ${run.playwright}`);
+    expect(spawnSync('bash', ['-c', script]).status).toBe(green ? 0 : 1);
   });
 });
