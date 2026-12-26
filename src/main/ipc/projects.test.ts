@@ -89,6 +89,53 @@ async function readmesUnderProjects(): Promise<string[]> {
   return found;
 }
 
+describe('the project of an export', () => {
+  const pixel = Buffer.from('89504e470d0a1a0a', 'hex');
+  let readme: string;
+
+  beforeEach(async () => {
+    const folder = join(tmp, 'projects', '2026-01', '2026-01-02-plan');
+    readme = join(folder, 'README.md');
+    for (const name of ['notes', 'local']) {
+      await fsp.mkdir(join(folder, name), { recursive: true });
+      await fsp.writeFile(join(folder, name, 'a.png'), pixel);
+    }
+    await fsp.writeFile(readme, '# Plan');
+    await fsp.writeFile(join(folder, 'notes', '01.md'), '# One');
+  });
+
+  it('is read without its local folder', async () => {
+    const source = await handlers.readProjectForExport(trustedEvent, readme);
+    expect(source).toMatchObject({
+      folder: 'projects/2026-01/2026-01-02-plan',
+      notes: [{ file: 'README.md' }, { file: 'notes/01.md' }],
+    });
+    expect(JSON.stringify(source)).not.toContain('local');
+  });
+
+  it('gives an image of its notes, and none from its local folder', async () => {
+    const image = (folder: string) => `projects/2026-01/2026-01-02-plan/${folder}/a.png`;
+    expect(
+      await handlers.readProjectImage(trustedEvent, readme, image('notes'), 1000),
+    ).toHaveProperty('data');
+    expect(
+      await handlers.readProjectImage(trustedEvent, readme, image('local'), 1000),
+    ).toHaveProperty('problem');
+  });
+
+  it('refuses malformed arguments and an untrusted sender', async () => {
+    const webview = { ...trustedEvent, sender: { getType: () => 'webview' } };
+    await expect(handlers.readProjectForExport(trustedEvent, '')).rejects.toThrow();
+    await expect(handlers.readProjectForExport(webview, readme)).rejects.toThrow();
+    await expect(handlers.readProjectImage(webview, readme, 'a.png', 10)).rejects.toThrow();
+    for (const room of [undefined, NaN, Infinity]) {
+      await expect(handlers.readProjectImage(trustedEvent, readme, 'a.png', room)).rejects.toThrow(
+        'a number',
+      );
+    }
+  });
+});
+
 describe('createProject payload guard', () => {
   it('rejects a null payload with the uniform decoder error', async () => {
     await expect(handlers.createProject(trustedEvent, null)).rejects.toThrow(

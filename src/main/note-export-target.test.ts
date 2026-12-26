@@ -40,6 +40,22 @@ describe('findExportTargetProblem', () => {
     for (const name of ['new.note.html', ...links]) expect(await kindOf(name), name).toBe('note');
   });
 
+  it('refuses the other notes, and a file that is being exported', async () => {
+    await fs.writeFile(join(folder, 'plan.svg'), '');
+    await fs.symlink('plan.svg', join(folder, 'link.html'));
+    await fs.link(join(folder, 'plan.svg'), join(folder, 'hard.html'));
+    await fs.symlink('README.md', join(folder, 'readme.html'));
+    for (const name of ['README.md', 'new.MDX', 'readme.html']) {
+      expect(await kindOf(name), name).toBe('note');
+    }
+    const problemOf = (name: string) =>
+      findExportTargetProblem(join(folder, name), [join(folder, 'gone'), join(folder, 'plan.svg')]);
+    expect((await problemOf('plan.svg'))?.message).toContain('is made from this file');
+    expect((await problemOf('link.html'))?.kind).toBe('note');
+    expect(await problemOf('hard.html')).toBeNull();
+    expect(await problemOf('new.html')).toBeNull();
+  });
+
   it('refuses a folder, and a file in no folder', async () => {
     await fs.mkdir(join(folder, 'folder.html'));
     await fs.writeFile(join(folder, 'file'), '');

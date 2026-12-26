@@ -12,16 +12,26 @@ import { ITEM_DIR, MONTH_DIR } from './sync/group';
  * dot-directories. Directory entries are emitted before their contents so
  * empty dirs surface too — the preview's file tree renders real structure
  * from them instead of re-deriving it from file relPaths.
+ *
+ * @param isSkipped whether to leave a directory of this name closed and unlisted
  */
-export async function listProjectFiles(readmePath: string): Promise<ProjectFileEntry[]> {
+export async function listProjectFiles(
+  readmePath: string,
+  isSkipped: (name: string) => boolean = () => false,
+): Promise<ProjectFileEntry[]> {
   const root = dirname(readmePath);
   const out: ProjectFileEntry[] = [];
-  await walk(root, '', out);
+  await walk(root, '', out, isSkipped);
   out.sort((a, b) => a.relPath.localeCompare(b.relPath));
   return out;
 }
 
-async function walk(absDir: string, relDir: string, out: ProjectFileEntry[]): Promise<void> {
+async function walk(
+  absDir: string,
+  relDir: string,
+  out: ProjectFileEntry[],
+  isSkipped: (name: string) => boolean,
+): Promise<void> {
   let entries: Dirent[];
   try {
     entries = (await fs.readdir(absDir, { withFileTypes: true })) as Dirent[];
@@ -36,9 +46,9 @@ async function walk(absDir: string, relDir: string, out: ProjectFileEntry[]): Pr
       out.push({ path: toPosix(absolute), relPath: relative, name: entry.name, kind: 'file' });
       continue;
     }
-    if (entry.isDirectory()) {
+    if (entry.isDirectory() && !isSkipped(entry.name)) {
       out.push({ path: toPosix(absolute), relPath: relative, name: entry.name, kind: 'dir' });
-      await walk(absolute, relative, out);
+      await walk(absolute, relative, out, isSkipped);
     }
   }
 }

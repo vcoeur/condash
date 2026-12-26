@@ -1,4 +1,3 @@
-import type MarkdownIt from 'markdown-it';
 import type { KnowledgeNode, Project } from '@shared/types';
 import { shortSlug } from '@shared/projects';
 
@@ -6,8 +5,6 @@ export interface WikiTarget {
   path: string;
   title: string;
 }
-
-const SLUG_BOUNDARY = /[A-Za-z0-9_-]/;
 
 /**
  * Flatten the projects + knowledge trees into a slug → target[] map. Multiple
@@ -48,43 +45,4 @@ function walkKnowledge(
   } else if (node.children) {
     for (const child of node.children) walkKnowledge(child, push);
   }
-}
-
-/**
- * markdown-it inline rule. Matches [[slug]] (slug = letters / digits / _ / -)
- * and emits an `<a class="wikilink" data-slug="…">[[slug]]</a>` link.
- */
-export function wikilinks(md: MarkdownIt): void {
-  md.inline.ruler.before('emphasis', 'wikilink', (state, silent) => {
-    const start = state.pos;
-    if (state.src.charCodeAt(start) !== 0x5b) return false; // '['
-    if (state.src.charCodeAt(start + 1) !== 0x5b) return false;
-
-    let pos = start + 2;
-    while (pos < state.posMax) {
-      const ch = state.src[pos];
-      if (ch === ']' && state.src[pos + 1] === ']') break;
-      if (!SLUG_BOUNDARY.test(ch)) return false;
-      pos++;
-    }
-    if (pos >= state.posMax) return false;
-
-    const slug = state.src.slice(start + 2, pos);
-    if (slug.length === 0) return false;
-
-    if (!silent) {
-      const open = state.push('link_open', 'a', 1);
-      open.attrs = [
-        ['class', 'wikilink'],
-        ['data-slug', slug],
-        ['href', '#'],
-      ];
-      const text = state.push('text', '', 0);
-      text.content = `[[${slug}]]`;
-      state.push('link_close', 'a', -1);
-    }
-
-    state.pos = pos + 2;
-    return true;
-  });
 }

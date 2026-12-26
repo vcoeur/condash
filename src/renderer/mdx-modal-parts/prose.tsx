@@ -1,5 +1,6 @@
 import { createEffect, createResource, Show } from 'solid-js';
 import { renderMarkdown, runMermaidIn } from '../markdown';
+import { usePlanDoc } from './doc-context';
 import type { MermaidData, RichTextData } from '@shared/plan-blocks/schemas';
 
 /**
@@ -10,9 +11,10 @@ import type { MermaidData, RichTextData } from '@shared/plan-blocks/schemas';
 
 export function RichTextBlock(props: { data: RichTextData; baseDir: string }) {
   let bodyRef: HTMLDivElement | undefined;
+  const linksAddressesOnly = usePlanDoc()?.linksAddressesOnly;
   const [html] = createResource(
     () => props.data.markdown,
-    (markdown) => renderMarkdown(markdown, { baseDir: props.baseDir }),
+    (markdown) => renderMarkdown(markdown, { baseDir: props.baseDir, linksAddressesOnly }),
   );
   // Prose can carry ```mermaid fences of its own — render them in place.
   createEffect(() => {

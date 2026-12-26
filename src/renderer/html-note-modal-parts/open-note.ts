@@ -74,9 +74,12 @@ export function writeAnswers(source: string, answers: Record<string, NoteAnswer>
   return applied.source;
 }
 
-/** A shadow root has no `<html>` or `<body>`: one element stands for both. */
+/**
+ * A shadow root has no `<html>` or `<body>`: one element stands for both. It stays
+ * out of the app's document, where images load, until the viewer shows it.
+ */
 function createPage(html: HTMLElement): HTMLElement {
-  const page = document.createElement('div');
+  const page = html.ownerDocument.createElement('div');
   const body = html.querySelector('body');
   for (const element of [html, body]) {
     for (const { name, value } of element?.attributes ?? []) page.setAttribute(name, value);

@@ -42,6 +42,17 @@ interface CleanMarkup {
   markup: string;
   lang: string | null;
   questions: ExportedQuestion[];
+  /** The tree of the markup, with a short address in place of each loaded image. */
+  body: NoteElement;
+  /** The `data:` addresses of these images. */
+  images: string[];
+}
+
+interface CleanOptions {
+  /** Most characters of the markup with its images. */
+  maxCharacters?: number;
+  /** Lock the questions too, for a page without a script to copy their answers. */
+  locksQuestions?: boolean;
 }
 
 /** Neither the checker nor the app's cleaner lets one of these through. */
@@ -59,45 +70,52 @@ const MAX_ROUNDS = 5;
  * Clean the markup of a note.
  *
  * @param markup the `.html-note` element, with everything in it
- * @param maxCharacters most characters of the markup with its images
  * @throws when browsers could read the result in another way than it was
  *   checked, or when the images are too heavy
  */
 export async function cleanMarkup(
   markup: string,
   loadImage: LoadImage,
-  maxCharacters = MAX_EXPORT_CHARACTERS,
+  { maxCharacters = MAX_EXPORT_CHARACTERS, locksQuestions = false }: CleanOptions = {},
 ): Promise<CleanMarkup> {
-  let written = await embedImages(markup, loadImage, maxCharacters);
+  const {
+    written: loaded,
+    images,
+    putImages,
+  } = await embedImages(markup, loadImage, maxCharacters);
+  let written = loaded;
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const document = parseBody(written);
     removeActiveContent(document);
     for (const element of elementsOf(document)) cleanAddresses(element);
     keepUndrawnDiagramsAsText(document);
     showWholeAnswers(document);
-    const questions = lockOtherControls(document);
-    const cleaned = serializeContent(bodyOf(document));
+    const questions = lockOtherControls(document, locksQuestions);
+    const body = bodyOf(document);
+    const cleaned = serializeContent(body);
     // Some markup reads back as another tree, which then needs its own cleaning.
     if (cleaned === written) {
       const page = elementsOf(document).find((element) =>
         classNamesOf(element).includes('html-note'),
       );
-      return { markup: cleaned, lang: page ? attributeValue(page, 'lang') : null, questions };
+      const lang = page ? attributeValue(page, 'lang') : null;
+      return { markup: putImages(cleaned), lang, questions, body, images };
     }
     written = cleaned;
   }
   throw new Error('the markup of this note cannot be written in a stable way');
 }
 
-function parseBody(markup: string): NoteDocument {
+/** Read the markup of a page as the body of a document. */
+export function parseBody(markup: string): NoteDocument {
   return parseNoteSource(`<!DOCTYPE html><html><head></head><body>${markup}</body></html>`);
 }
 
-function bodyOf(document: NoteDocument): NoteElement {
+export function bodyOf(document: NoteDocument): NoteElement {
   return elementsOf(document).find(({ tagName }) => tagName === 'body')!;
 }
 
-function elementsOf(root: NoteDocument | NoteElement): NoteElement[] {
+export function elementsOf(root: NoteDocument | NoteElement): NoteElement[] {
   const elements: NoteElement[] = [];
   walkNodes(root, (node) => {
     if (isElement(node)) elements.push(node);
@@ -114,32 +132,72 @@ function isAddress({ name }: { name: string }): boolean {
   return ADDRESS_ATTRIBUTES.includes(name);
 }
 
+interface EmbeddedImages {
+  /** The markup, with a short address in place of each image. */
+  written: string;
+  images: string[];
+  /** Put the images in place of their short addresses. */
+  putImages: (markup: string) => string;
+}
+
+/** The parser reads each character in turn: it never gets those of the images. */
 async function embedImages(
   markup: string,
   loadImage: LoadImage,
   maxCharacters: number,
-): Promise<string> {
+): Promise<EmbeddedImages> {
   const document = parseBody(markup);
-  const loaded = new Map<string, string>();
+  /** Position in `images` by address, or null for one that is missing. */
+  const loaded = new Map<string, number | null>();
+  const images: string[] = [];
+  // Random, so that no text of a note can pass for an image.
+  const standIn = `data:image/png;base64,condash${Math.random().toString(36).slice(2)}/`;
   let room = maxCharacters - markup.length;
   for (const image of elementsOf(document).filter(isImage)) {
+    useFirstOfSet(image);
     for (const attribute of image.attrs.filter(isAddress)) {
       const address = attribute.value;
       if (isEmbeddedImage(address)) continue;
-      let data = loaded.get(address);
-      if (data === undefined) {
+      let position = loaded.get(address);
+      if (position === undefined) {
         const image = await loadImage(address, room);
         if ('problem' in image && image.problem === 'too-large') throw new ExportTooHeavyError();
-        data = 'data' in image ? image.data : '';
-        loaded.set(address, data);
+        position = 'data' in image ? images.push(image.data) - 1 : null;
+        loaded.set(address, position);
+      }
+      if (position === null) {
+        attribute.value = '';
+        continue;
       }
       // Read once, but written at each place that shows it.
-      room -= data.length;
+      room -= images[position].length;
       if (room < 0) throw new ExportTooHeavyError();
-      attribute.value = data;
+      attribute.value = `${standIn}${position}/`;
     }
   }
-  return serializeContent(bodyOf(document));
+  return {
+    written: serializeContent(bodyOf(document)),
+    images,
+    putImages: (cleaned) =>
+      cleaned
+        .split(standIn)
+        .map((piece, index) => {
+          if (index === 0) return piece;
+          const slash = piece.indexOf('/');
+          return images[Number(piece.slice(0, slash))] + piece.slice(slash + 1);
+        })
+        .join(''),
+  };
+}
+
+/** A browser prefers `srcset` to `src`, and the file holds one image, not a set. */
+function useFirstOfSet(image: NoteElement): void {
+  const set = attributeValue(image, 'srcset')?.trim();
+  if (!set) return;
+  image.attrs = image.attrs.filter(({ name }) => name !== 'srcset');
+  if (!image.attrs.some(isAddress)) {
+    image.attrs.push({ name: 'src', value: set.split(/\s/)[0].replace(/,$/, '') });
+  }
 }
 
 function removeActiveContent(document: NoteDocument): void {
@@ -149,7 +207,7 @@ function removeActiveContent(document: NoteDocument): void {
     if (!isElement(node)) return;
     const isPageTitle = node.tagName === 'title' && isHtmlElement(node);
     if (ACTIVE_ELEMENTS.has(node.tagName) || isPageTitle) removed.push(node);
-    node.attrs = node.attrs.filter(({ name }) => !/^(?:on|srcdoc$)/i.test(name));
+    node.attrs = node.attrs.filter(({ name }) => !/^(?:on|srcdoc$|srcset$)/i.test(name));
   });
   for (const node of removed) replaceNode(node, null);
 }
@@ -168,9 +226,13 @@ function cleanAddresses(element: NoteElement): void {
   element.attrs = element.attrs.filter(
     (attribute) => !isAddress(attribute) || kinds.includes(classifyNoteUrl(attribute.value)),
   );
-  if (!isLink || !hadAddress || element.attrs.some(isAddress)) return;
-  if (isRunButton(element)) replaceNode(element, null);
-  else turnIntoText(element);
+  if (isLink && hadAddress && !element.attrs.some(isAddress)) dropLink(element);
+}
+
+/** For a link that would be broken for the reader: its content stays, except in a `run` button. */
+export function dropLink(link: NoteElement): void {
+  if (isRunButton(link)) replaceNode(link, null);
+  else turnIntoText(link);
 }
 
 /** Its text alone would promise something that the export does not have. */
@@ -188,7 +250,7 @@ function missingImage(image: NoteElement): NoteElement | null {
   ]);
 }
 
-/** A link that would be broken for the reader: its content stays, in a plain element. */
+/** The content of the link stays, in a plain element. */
 function turnIntoText(link: NoteElement): void {
   const name = isHtmlElement(link) ? 'span' : isInSvgText(link) ? 'tspan' : 'g';
   link.tagName = name;
@@ -230,10 +292,12 @@ function showWholeAnswers(document: NoteDocument): void {
   }
 }
 
+const CONTROLS = ['input', 'textarea', 'select', 'button'];
+
 /** Disable every control outside of a question that condash can save. */
-function lockOtherControls(document: NoteDocument): ExportedQuestion[] {
+function lockOtherControls(document: NoteDocument, locksQuestions: boolean): ExportedQuestion[] {
   const isLocked = (control: NoteElement): boolean => attributeValue(control, 'disabled') !== null;
-  const questions = findQuestions(document)
+  const questions = (locksQuestions ? [] : findQuestions(document))
     .map((question) => ({
       ...question,
       controls: question.textarea
@@ -244,7 +308,7 @@ function lockOtherControls(document: NoteDocument): ExportedQuestion[] {
     .filter(({ problems, controls }) => problems.length === 0 && !controls.some(isLocked));
   const open = new Set(questions.flatMap(({ controls }) => controls));
   for (const element of elementsOf(document)) {
-    if (!['input', 'textarea'].includes(element.tagName) || open.has(element)) continue;
+    if (!CONTROLS.includes(element.tagName) || open.has(element)) continue;
     if (!isLocked(element)) element.attrs.push({ name: 'disabled', value: '' });
   }
   return questions.map(({ name, legend, options, answer }) => ({

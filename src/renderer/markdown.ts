@@ -1,5 +1,4 @@
 import type MarkdownIt from 'markdown-it';
-import { wikilinks } from './wikilinks';
 
 // markdown-it + highlight.js are the single biggest non-terminal weight in the
 // eager renderer bundle (~237 KB / 16 % of the boot chunk). They're only needed
@@ -14,54 +13,17 @@ type MarkdownEngine = {
 };
 
 let enginePromise: Promise<MarkdownEngine> | null = null;
+let exportEnginePromise: Promise<MarkdownEngine> | null = null;
 
-async function getEngine(): Promise<MarkdownEngine> {
-  if (!enginePromise) {
-    enginePromise = buildEngine();
-  }
-  return enginePromise;
+async function getEngine(linksAddressesOnly = false): Promise<MarkdownEngine> {
+  if (linksAddressesOnly) return (exportEnginePromise ??= buildEngine(true));
+  return (enginePromise ??= buildEngine(false));
 }
 
-async function buildEngine(): Promise<MarkdownEngine> {
-  const [{ default: MarkdownItCtor }, { default: anchor }, taskListsMod, hljsMod] =
-    await Promise.all([
-      import('markdown-it'),
-      import('markdown-it-anchor'),
-      import('markdown-it-task-lists'),
-      import('highlight.js/lib/common'),
-    ]);
-  // markdown-it-task-lists is shimmed as an untyped module (any).
-  const taskLists = taskListsMod.default;
-  const highlight = hljsMod.default;
-
-  const md = new MarkdownItCtor({
-    html: false,
-    linkify: true,
-    breaks: false,
-    highlight: (str, lang) => {
-      if (lang && highlight.getLanguage(lang)) {
-        try {
-          return highlight.highlight(str, { language: lang, ignoreIllegals: true }).value;
-        } catch {
-          /* fall through */
-        }
-      }
-      return '';
-    },
-  })
-    .use(anchor, { permalink: false })
-    .use(taskLists, { enabled: false })
-    .use(wikilinks);
-
-  const defaultFence = md.renderer.rules.fence!;
-  md.renderer.rules.fence = (tokens, idx, options, env, slf) => {
-    const token = tokens[idx];
-    if (token.info.trim().toLowerCase() === 'mermaid') {
-      const content = md.utils.escapeHtml(token.content);
-      return `<pre class="mermaid">${content}</pre>\n`;
-    }
-    return defaultFence(tokens, idx, options, env, slf);
-  };
+async function buildEngine(linksAddressesOnly: boolean): Promise<MarkdownEngine> {
+  const { createMarkdown, highlight, linkAddressesOnly } = await import('@shared/markdown-engine');
+  const md = createMarkdown();
+  if (linksAddressesOnly) linkAddressesOnly(md);
 
   // Rewrite relative `<img src>` to a `condash-file:///abs-path` URL so the
   // custom protocol handler in main/index.ts can serve it. Without this, the
@@ -135,6 +97,8 @@ export interface RenderMarkdownOptions {
    *  image srcs are rewritten to `condash-file://` so images outside the
    *  renderer's origin can load. Wikilinks/markdown links are unaffected. */
   baseDir?: string;
+  /** Leave file names such as `README.md` as text, for a file that leaves the app. */
+  linksAddressesOnly?: boolean;
 }
 
 /** Render markdown to HTML. Async: the markdown-it + highlight.js engine is
@@ -143,7 +107,7 @@ export async function renderMarkdown(
   input: string,
   options: RenderMarkdownOptions = {},
 ): Promise<string> {
-  const { md } = await getEngine();
+  const { md } = await getEngine(options.linksAddressesOnly);
   return md.render(input, { baseDir: options.baseDir });
 }
 
