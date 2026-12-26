@@ -77,7 +77,14 @@ The line is still on `4`, and by the scheme above that means nothing since 4.0.0
     Visual notes used to be `.mdx` files. New ones are HTML (`.note.html`), and no skill writes `.mdx` any more. Your `.mdx` notes keep opening, saving and exporting, and you have nothing to convert. They get fixes for security and breakage, and no new features.
 
 !!! note "`/visual` is now `/notes`"
-    One skill, `/notes`, writes the notes of an item in Markdown or HTML. It replaces `/visual`. Run `condash skills install` after the upgrade: it installs `/notes` and deletes the old files under `.agents/skills/visual/`. A file there that you edited or added stays, and the command lists it. If `.claude/settings.json` allows `Skill(visual)`, change that to `Skill(notes)`.
+    One skill, `/notes`, writes the notes of an item in Markdown or HTML. It replaces `/visual`. Run `condash skills install` after the upgrade: it installs `/notes` and deletes `.agents/skills/visual/`, except in these cases, which the command reports:
+
+    - **You edited a file of `/visual`:** all its files stay. Copy what you want to keep into a skill of your own, under another name, then delete the folder.
+    - **You added a file there:** that file stays, and the others go.
+    - **You have a `notes` skill of your own:** `/notes` is refused, and `/visual` stays. Rename your own skill, then install again. `--force` would overwrite it.
+    - **The conception was made by `condash init` and never had an install:** condash cannot tell what you changed, so the folder stays. Delete it if you did not change it.
+
+    If `.claude/settings.json` allows `Skill(visual)`, change that to `Skill(notes)`.
 
 ## Finding the latest
 

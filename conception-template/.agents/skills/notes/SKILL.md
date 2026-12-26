@@ -16,14 +16,13 @@ A note is one file in the `notes/` folder of a project item. It is in Markdown
 ## Choose the format
 
 1. **The user names one:** use it.
-2. **The note exists:** keep its format. Convert nothing unless the user asks.
-3. **Otherwise: Markdown.** Choose HTML when the note needs a diagram, a mockup of
-   a screen, options side by side, or questions that the reader answers in it.
+2. **The note exists:** keep its format. Convert it only when the user agrees.
+3. **Otherwise, write Markdown.** Markdown may hold one Mermaid figure. Choose
+   HTML when the note needs several figures, a figure that Mermaid does not draw
+   well, a mockup of a screen, options side by side, or questions that the reader
+   answers in it.
 
-A small Mermaid figure is fine in a Markdown note when it is the only figure and
-the prose carries the note.
-
-For a Markdown note, this page is all you need. For the rest:
+A Markdown note needs no other page of this skill. For the rest:
 
 | You write | Read next |
 |---|---|
@@ -33,8 +32,9 @@ For a Markdown note, this page is all you need. For the rest:
 ## Where the note lives
 
 A note belongs to a project item. If there is none, create it first
-(`/projects create`). The `/projects` skill decides the number of the note, the
-place of its images and its lines in the README: follow its `update.md`.
+(`/projects create`). Then follow step 3 of `update.md` in the `/projects` skill:
+it gives the number of the note, the place of its images, and what to write in the
+README under `## Notes`, on the step of the note and under `## Deliverables`.
 
 ## What makes a note good
 

@@ -45,6 +45,8 @@ The simplest extension: edit the file in place. Add a section to `SKILL.md`, cha
 
 Doing nothing keeps your local copy, which is the point: the default is safe, and taking an upstream change is an explicit act.
 
+When condash stops shipping the whole skill, one edited file keeps all the files of the skill on disk, and `--force` does not delete them. Copy what you want to keep into a skill of your own, under another name, then delete the folder.
+
 This is the right path when:
 
 - The change is small (a few lines).

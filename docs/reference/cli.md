@@ -365,7 +365,7 @@ The conception's `.gitignore` is entirely user-owned: condash does not ship one.
 | Verb | What it does |
 |---|---|
 | `list` | Print every shipped skill, with install status |
-| `install [<skill\|file\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/`, install the hook script and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force`. Deletes a file that a skill no longer ships, unless you edited it, or edited another file of that skill so that it is refused. With no positionals, does the same for a skill that is no longer shipped: it deletes the unedited files and the emptied folder, and lists what stays |
+| `install [<skill\|file\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/`, install the hook script and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force`. Deletes a file that a skill no longer ships, unless you edited it, or edited another file of that skill so that it is refused. With no positionals, also deletes a skill that is no longer shipped, then its folder. All its files stay while you have an edited one among them (even with `--force`), or while the skill that replaces it is refused. A file you added stays without holding back the others. An old folder that the manifest does not know, as in a conception made by `condash init`, is reported and never deleted. The output says what stays and what to do |
 | `status` | Per-skill install state (tracked, edited, missing on source) |
 | `validate [<skill>…]` | Lint shipped skills — each must have a `SKILL.md` carrying a `description` |
 

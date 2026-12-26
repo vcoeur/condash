@@ -55,6 +55,8 @@ Work out the kind from the request. Ask only when it is unclear.
 ## Figures and boxes
 
 - **Put the figure beside its claim**, in the same section, not in a gallery.
+- **To explain something,** give one figure of the whole, then a section for each
+  part.
 - **One idea in each figure.** A figure that repeats the text goes away.
 - **Most of the page is plain text.** Headings, paragraphs, lists and tables
   carry it. Use at most one or two callouts, for what the reader must not miss.

@@ -72,6 +72,16 @@ describe('the shipped /notes skill', () => {
     }
   });
 
+  it('states the choice of the format in the same words as the docs', () => {
+    const rule =
+      'HTML when the note needs several figures, a figure that Mermaid does not draw well, a mockup of a screen, options side by side, or questions that the reader answers in it.';
+    const docs = readFileSync(join(REPO, 'docs/reference/skill.md'), 'utf8');
+    for (const text of [read('SKILL.md').replace(/\s+/g, ' '), docs]) {
+      expect(text).toContain('Markdown may hold one Mermaid figure.');
+      expect(text).toContain(rule);
+    }
+  });
+
   it('states where questions go in html.md only', () => {
     const html = read('html.md').replace(/\s+/g, ' ');
     expect(html).toContain('one `question` right below each section whose decision is open');
