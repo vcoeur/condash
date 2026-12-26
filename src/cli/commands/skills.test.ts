@@ -209,15 +209,15 @@ describe('condash skills install (verbatim placement)', () => {
     expect(rows.filter((r) => r.state === 'missing')).toEqual([]);
   });
 
-  /** Turn the install into one of an older condash, whose `visual` skill had these files. */
-  async function seedOlderVisualSkill(files: Record<string, string>): Promise<void> {
+  /** Turn the install into one of an older condash, whose `notes` skill had these files. */
+  async function seedOlderNotesSkill(files: Record<string, string>): Promise<void> {
     const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
     const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as {
       skills: Record<string, { source: Record<string, unknown> }>;
     };
     for (const [name, content] of Object.entries(files)) {
-      await fs.writeFile(join(dest, '.agents/skills/visual', name), content, 'utf8');
-      manifest.skills.visual.source[name] = {
+      await fs.writeFile(join(dest, '.agents/skills/notes', name), content, 'utf8');
+      manifest.skills.notes.source[name] = {
         sha256: createHash('sha256').update(content).digest('hex'),
         shippedVersion: '4.100.0',
       };
@@ -227,9 +227,9 @@ describe('condash skills install (verbatim placement)', () => {
 
   it('upgrades a skill: replaces changed files and deletes the ones no longer shipped', async () => {
     await install();
-    const skillDir = join(dest, '.agents/skills/visual');
+    const skillDir = join(dest, '.agents/skills/notes');
     const shippedSkill = await fs.readFile(join(skillDir, 'SKILL.md'), 'utf8');
-    await seedOlderVisualSkill({
+    await seedOlderNotesSkill({
       'SKILL.md': '# older text\n',
       'blocks.md': '# blocks\n',
       'svg.md': '# svg\n',
@@ -245,14 +245,14 @@ describe('condash skills install (verbatim placement)', () => {
     expect(names).toContain('ours.md');
     expect(names).not.toContain('blocks.md');
     expect(names).not.toContain('svg.md');
-    const rows = (await statusRows()).filter((row) => row.skill === 'visual');
+    const rows = (await statusRows()).filter((row) => row.skill === 'notes');
     expect(rows.filter((row) => row.state !== 'unchanged')).toEqual([]);
   });
 
   it('keeps a file that is no longer shipped when the user changed it, even with --force', async () => {
     await install();
-    await seedOlderVisualSkill({ 'blocks.md': '# blocks\n' });
-    const edited = join(dest, '.agents/skills/visual/blocks.md');
+    await seedOlderNotesSkill({ 'blocks.md': '# blocks\n' });
+    const edited = join(dest, '.agents/skills/notes/blocks.md');
     await fs.writeFile(edited, '# blocks, with our notes\n', 'utf8');
 
     for (const flags of [{}, { force: true }]) {
@@ -269,9 +269,9 @@ describe('condash skills install (verbatim placement)', () => {
 
   it('deletes nothing with --dry-run, and nothing outside the folder of the skill', async () => {
     await install();
-    await seedOlderVisualSkill({ 'blocks.md': '# blocks\n', '../../mine.md': 'mine\n' });
+    await seedOlderNotesSkill({ 'blocks.md': '# blocks\n', '../../mine.md': 'mine\n' });
     await install({ dryRun: true });
-    await expect(fs.access(join(dest, '.agents/skills/visual/blocks.md'))).resolves.toBeUndefined();
+    await expect(fs.access(join(dest, '.agents/skills/notes/blocks.md'))).resolves.toBeUndefined();
     await install();
     await expect(fs.access(join(dest, '.agents/mine.md'))).resolves.toBeUndefined();
   });
@@ -280,16 +280,16 @@ describe('condash skills install (verbatim placement)', () => {
     'keeps the dropped files of a skill while one of its files is refused: %o',
     async (flags) => {
       await install();
-      await seedOlderVisualSkill({ 'blocks.md': '# blocks\n' });
-      const skill = join(dest, '.agents/skills/visual/SKILL.md');
-      const dropped = join(dest, '.agents/skills/visual/blocks.md');
+      await seedOlderNotesSkill({ 'blocks.md': '# blocks\n' });
+      const skill = join(dest, '.agents/skills/notes/SKILL.md');
+      const dropped = join(dest, '.agents/skills/notes/blocks.md');
       await fs.writeFile(skill, 'Our text, which links to [blocks](blocks.md).\n', 'utf8');
 
       const { stdout, threw } = await captureStdout(() =>
         install(flags, { ...ctx(), json: false, quiet: false }),
       );
       expect((threw as Error).message).toMatch(/1 item\(s\) refused/);
-      expect(stdout).toMatch(/left on disk because .* was refused \(1\):\n.*visual\/blocks\.md/);
+      expect(stdout).toMatch(/left on disk because .* was refused \(1\):\n.*notes\/blocks\.md/);
       expect(stdout).not.toContain('Sources removed');
       expect(await fs.readFile(dropped, 'utf8')).toBe('# blocks\n');
 
@@ -300,8 +300,8 @@ describe('condash skills install (verbatim placement)', () => {
 
   it.each(['old', ''])('keeps a dropped path that is a directory: "%s"', async (relPath) => {
     await install();
-    await seedGhostEntry('visual', relPath);
-    const directory = join(dest, '.agents/skills/visual', relPath);
+    await seedGhostEntry('notes', relPath);
+    const directory = join(dest, '.agents/skills/notes', relPath);
     await fs.mkdir(directory, { recursive: true });
     await install();
     expect((await fs.stat(directory)).isDirectory()).toBe(true);
@@ -314,23 +314,23 @@ describe('condash skills install (verbatim placement)', () => {
     await install();
     const outside = join(dest, 'shared');
     await fs.mkdir(outside);
-    await fs.symlink(outside, join(dest, '.agents/skills/visual/linked'));
-    await seedOlderVisualSkill({ 'linked/ours.md': 'ours\n' });
+    await fs.symlink(outside, join(dest, '.agents/skills/notes/linked'));
+    await seedOlderNotesSkill({ 'linked/ours.md': 'ours\n' });
     await install();
     expect(await fs.readFile(join(outside, 'ours.md'), 'utf8')).toBe('ours\n');
   });
 
   it('--prune with a skill name leaves the entries of the other skills', async () => {
     await install();
-    await seedOlderVisualSkill({ 'blocks.md': '# blocks\n' });
+    await seedOlderNotesSkill({ 'blocks.md': '# blocks\n' });
     await seedGhostEntry('retired', 'SKILL.md');
     await install({ skills: ['pr'], prune: true });
     const { skills } = (await readManifest(dest))!;
-    expect(skills.visual.source['blocks.md']).toBeTruthy();
+    expect(skills.notes.source['blocks.md']).toBeTruthy();
     expect(skills.retired).toBeTruthy();
 
     await install();
-    await expect(fs.access(join(dest, '.agents/skills/visual/blocks.md'))).rejects.toThrow();
+    await expect(fs.access(join(dest, '.agents/skills/notes/blocks.md'))).rejects.toThrow();
   });
 
   it('--prune drops a stale per-file entry under a still-shipped skill', async () => {
@@ -395,6 +395,192 @@ describe('condash skills install (verbatim placement)', () => {
     expect(kept).toContain('my own version');
   });
 
+  describe('a conception with the `visual` skill of an older condash', () => {
+    const OLD_FILES = {
+      'SKILL.md': '# /visual\n\nRead [classes](classes.md).\n',
+      'SKILL.claude.md': '---\nallowed-tools: Read\n---\n',
+      'classes.md': '# classes\n',
+    };
+    const human = { ...ctx(), json: false, quiet: false };
+    let oldDir: string;
+
+    /** An install from before `notes` was shipped. */
+    async function installOlder(): Promise<void> {
+      await install();
+      await fs.rm(join(dest, '.agents/skills/notes'), { recursive: true });
+      oldDir = join(dest, '.agents/skills/visual');
+      await fs.mkdir(oldDir);
+      const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
+      const manifest = (await readManifest(dest))!;
+      delete manifest.skills.notes;
+      manifest.skills.visual = { source: {} };
+      for (const [name, content] of Object.entries(OLD_FILES)) {
+        await fs.writeFile(join(oldDir, name), content, 'utf8');
+        manifest.skills.visual.source[name] = {
+          sha256: createHash('sha256').update(content).digest('hex'),
+          shippedVersion: '4.100.0',
+        };
+      }
+      await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+    }
+
+    async function upgrade(flags: Parameters<typeof install>[0] = {}): Promise<string> {
+      const { stdout, threw } = await captureStdout(() => install(flags, human));
+      expect(threw).toBeUndefined();
+      return stdout;
+    }
+
+    it('replaces it with `notes` when nothing was edited', async () => {
+      await installOlder();
+      const stdout = await upgrade();
+      expect(stdout).toContain(
+        `/visual is no longer shipped; /notes replaces it. Folder removed: ${oldDir}`,
+      );
+      await expect(fs.access(oldDir)).rejects.toThrow();
+      await expect(fs.access(join(dest, '.agents/skills/notes/SKILL.md'))).resolves.toBeUndefined();
+      expect((await readManifest(dest))!.skills.visual).toBeUndefined();
+      expect((await statusRows()).filter((row) => row.state !== 'unchanged')).toEqual([]);
+      expect(await upgrade()).not.toContain('visual');
+    });
+
+    it.each(['classes.md', 'SKILL.md'])('keeps all its files when %s is edited', async (name) => {
+      await installOlder();
+      await fs.writeFile(join(oldDir, name), 'our text\n', 'utf8');
+      await fs.writeFile(join(oldDir, 'ours.md'), 'ours\n', 'utf8');
+      const files = [...Object.keys(OLD_FILES), 'ours.md'].sort();
+
+      for (const flags of [{}, {}, { force: true }, { prune: true }]) {
+        const stdout = await upgrade(flags);
+        expect(stdout).toContain(`You changed it, so all its files stay in ${oldDir}:\n`);
+        expect(stdout).toContain(`  · ${name}  (edited)\n`);
+        expect(stdout).toContain('  · SKILL.claude.md  (not edited)\n');
+        expect(stdout).toContain('then delete the folder.');
+        expect((await fs.readdir(oldDir)).sort()).toEqual(files);
+        expect(await fs.readFile(join(oldDir, name), 'utf8')).toBe('our text\n');
+      }
+      // --prune stopped the tracking of all of them, so none is deleted later.
+      expect(await upgrade()).toContain('condash has no record of installing');
+      expect((await fs.readdir(oldDir)).sort()).toEqual(files);
+    });
+
+    it('deletes the rest once the edited file is gone', async () => {
+      await installOlder();
+      await fs.writeFile(join(oldDir, 'classes.md'), 'our text\n', 'utf8');
+      await upgrade();
+      await fs.rm(join(oldDir, 'classes.md'));
+      expect(await upgrade()).toContain('Folder removed');
+      await expect(fs.access(oldDir)).rejects.toThrow();
+    });
+
+    it('keeps a file that the user added, and says so once', async () => {
+      await installOlder();
+      await fs.writeFile(join(oldDir, 'ours.md'), 'ours\n', 'utf8');
+      expect(await upgrade()).toContain('  · ours.md  (not installed by condash)\n');
+      expect(await fs.readdir(oldDir)).toEqual(['ours.md']);
+      expect(await upgrade()).not.toContain('visual');
+      expect(await fs.readFile(join(oldDir, 'ours.md'), 'utf8')).toBe('ours\n');
+    });
+
+    it('neither deletes nor follows a link in the folder', async () => {
+      await installOlder();
+      const outside = join(dest, 'shared');
+      await fs.mkdir(outside);
+      await fs.writeFile(join(outside, 'classes.md'), OLD_FILES['classes.md'], 'utf8');
+      await fs.rm(join(oldDir, 'classes.md'));
+      await fs.symlink(join(outside, 'classes.md'), join(oldDir, 'classes.md'));
+      await fs.symlink(outside, join(oldDir, 'linked'));
+      const stdout = await upgrade();
+      expect(stdout).toContain('  · classes.md  (a link)\n  · linked  (a link)\n');
+      expect((await fs.readdir(oldDir)).sort()).toEqual(
+        [...Object.keys(OLD_FILES), 'linked'].sort(),
+      );
+      expect(await fs.readdir(outside)).toEqual(['classes.md']);
+    });
+
+    it('leaves a folder that is itself a link alone', async () => {
+      await installOlder();
+      const outside = join(dest, 'shared');
+      await fs.rename(oldDir, outside);
+      await fs.symlink(outside, oldDir);
+      expect(await upgrade()).toContain(`it is a link or a file: ${oldDir}`);
+      expect((await fs.lstat(oldDir)).isSymbolicLink()).toBe(true);
+      expect((await fs.readdir(outside)).sort()).toEqual(Object.keys(OLD_FILES).sort());
+    });
+
+    it('deletes nothing with --dry-run, or when other skills are named', async () => {
+      await installOlder();
+      const stdout = await upgrade({ dryRun: true });
+      expect(stdout).toContain(`Folder that would be removed: ${oldDir}`);
+      expect(stdout).toContain('Sources that would be removed, no longer shipped (3):');
+      await upgrade({ skills: ['notes'] });
+      expect((await fs.readdir(oldDir)).sort()).toEqual(Object.keys(OLD_FILES).sort());
+    });
+
+    it('stays while a `notes` skill of the user keeps its replacement out', async () => {
+      await installOlder();
+      const own = join(dest, '.agents/skills/notes/SKILL.md');
+      await fs.mkdir(dirname(own));
+      await fs.writeFile(own, '# our notes\n', 'utf8');
+      for (const flags of [{ dryRun: true }, {}, { prune: true }]) {
+        const { stdout, threw } = await captureStdout(() => install(flags, human));
+        expect((threw as Error).message).toMatch(/1 item\(s\) refused/);
+        expect(stdout).toContain('notes/SKILL.md  (present but not tracked by manifest)');
+        expect(stdout).toContain(`But /notes was refused, so /visual stays in ${oldDir}.`);
+        expect(stdout).toContain('rename it, then install again');
+        expect(await fs.readFile(own, 'utf8')).toBe('# our notes\n');
+        expect((await fs.readdir(oldDir)).sort()).toEqual(Object.keys(OLD_FILES).sort());
+      }
+
+      await fs.rename(dirname(own), join(dest, '.agents/skills/our-notes'));
+      expect(await upgrade()).toContain('Folder removed');
+      await expect(fs.access(oldDir)).rejects.toThrow();
+    });
+
+    it('reports a folder that the manifest does not know, and never deletes it', async () => {
+      await installOlder();
+      await fs.rm(join(dest, '.agents', MANIFEST_RELPATH));
+      for (const flags of [{}, { force: true, prune: true }]) {
+        const stdout = await upgrade(flags);
+        expect(stdout).toContain(`condash has no record of installing ${oldDir}, so it stays.`);
+        expect(stdout).toContain('Delete the folder if you did not change it.');
+        expect((await fs.readdir(oldDir)).sort()).toEqual(Object.keys(OLD_FILES).sort());
+      }
+    });
+
+    it('treats a manifest entry without content as a file of the user', async () => {
+      await installOlder();
+      const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
+      const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+      manifest.skills.visual.source['classes.md'] = null;
+      await fs.writeFile(manifestPath, JSON.stringify(manifest), 'utf8');
+      expect(await upgrade()).toContain('  · classes.md  (not installed by condash)\n');
+      expect(await fs.readdir(oldDir)).toEqual(['classes.md']);
+    });
+  });
+
+  it('deletes nothing for a skill name in the manifest that is a path', async () => {
+    await install();
+    const skillsDir = join(dest, '.agents/skills');
+    const outside = join(dest, 'shared');
+    await fs.mkdir(outside);
+    await fs.writeFile(join(outside, 'ours.md'), 'ours\n', 'utf8');
+    await fs.symlink(outside, join(skillsDir, 'linked'));
+    const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
+    const manifest = (await readManifest(dest))!;
+    const sha256 = createHash('sha256').update('ours\n').digest('hex');
+    const ours = { source: { 'ours.md': { sha256, shippedVersion: '4.100.0' } } };
+    for (const name of ['linked/', '../../shared', '', '.', '..']) manifest.skills[name] = ours;
+    manifest.skills['projects/'] = manifest.skills.projects;
+    await fs.writeFile(manifestPath, JSON.stringify(manifest), 'utf8');
+    const before = await fs.readdir(join(skillsDir, 'projects'));
+
+    const { stdout } = await captureStdout(() => install({}, { ...ctx(), json: false }));
+
+    expect(stdout).not.toContain('Sources removed');
+    expect(await fs.readdir(outside)).toEqual(['ours.md']);
+    expect(await fs.readdir(join(skillsDir, 'projects'))).toEqual(before);
+  });
+
   it('leaves a conception-local skill alone', async () => {
     // A skill the conception wrote itself is never in the manifest, so no
     // prune path may reason from "absent from the shipped set".
@@ -409,7 +595,7 @@ describe('condash skills install (verbatim placement)', () => {
   it('ships a Claude overlay for every shipped skill that shells out to condash', async () => {
     // A skill whose documented path runs `condash …` needs an `allowed-tools`
     // grant, or every call it wraps raises a permission prompt. `applications`
-    // and `visual` shipped without one for several releases; this keeps the
+    // and the notes skill shipped without one for several releases; this keeps the
     // grant and the shell-out from drifting apart again.
     await install();
     const skillsDir = join(dest, '.agents/skills');

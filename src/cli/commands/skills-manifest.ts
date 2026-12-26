@@ -20,21 +20,15 @@ import type { ShippedSkill } from './skills-shipped';
  * @param manifest Changed in place.
  * @param shipped What the bundle ships now.
  * @param isPrunable False for an entry to keep.
- * @returns The dropped file entries for the install report, plus the names of
- *   the skills that were dropped whole, since only those have an on-disk
- *   directory left to clean up.
+ * @returns The dropped file entries, for the install report.
  */
 export function pruneSourceMissingSkillEntries(
   manifest: Manifest,
   shipped: ShippedSkill[],
   isPrunable: (skill: string, relPath: string) => boolean,
-): {
-  entries: { skill: string; relPath: string; shippedVersion: string }[];
-  removedSkills: string[];
-} {
+): { skill: string; relPath: string; shippedVersion: string }[] {
   const shippedByName = new Map(shipped.map((s) => [s.name, s]));
   const entries: { skill: string; relPath: string; shippedVersion: string }[] = [];
-  const removedSkills: string[] = [];
   for (const [name, entry] of Object.entries(manifest.skills)) {
     const ship = shippedByName.get(name);
     for (const [relPath, fileEntry] of Object.entries(entry.source)) {
@@ -42,10 +36,7 @@ export function pruneSourceMissingSkillEntries(
       entries.push({ skill: name, relPath, shippedVersion: fileEntry.shippedVersion });
       delete entry.source[relPath];
     }
-    if (!ship && Object.keys(entry.source).length === 0) {
-      delete manifest.skills[name];
-      removedSkills.push(name);
-    }
+    if (!ship && Object.keys(entry.source).length === 0) delete manifest.skills[name];
   }
-  return { entries, removedSkills };
+  return entries;
 }

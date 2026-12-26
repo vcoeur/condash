@@ -2,11 +2,10 @@ import { BLOCK_SPECS } from './registry';
 
 /**
  * Render the block-vocabulary reference document from the registry. This one
- * string is the catalog in three places: `condash mdx blocks` prints it, the
- * shipped `/visual` skill carries it as `blocks.md`, and a
- * drift test pins the shipped copy to this output — the registry is the single
- * source, so the lint (`mdx check`), the viewer, and the skills can never
- * disagree about the vocabulary.
+ * string is the catalog: `condash mdx blocks` prints it, the shipped `/notes`
+ * skill sends an agent to that command, and a test pins the output to
+ * `tests/fixtures/mdx-blocks.md`. The registry is the single source, so the lint
+ * (`mdx check`), the viewer and the skills cannot disagree about the vocabulary.
  */
 export function renderBlocksDoc(): string {
   const rows = BLOCK_SPECS.filter((spec) => !spec.deprecated).map(

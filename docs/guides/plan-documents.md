@@ -1,6 +1,6 @@
 ---
 title: Visual notes (plans, reviews, designs) · condash guide
-description: Visual notes as HTML files — the /visual skill, the four kinds, the in-app viewer, the check, the export to one file, and the frozen MDX format of older notes.
+description: Visual notes as HTML files — the /notes skill, the four kinds, the in-app viewer, the check, the export to one file, and the frozen MDX format of older notes.
 ---
 
 # Visual notes (plans, reviews, designs)
@@ -16,12 +16,12 @@ exports it as one file to send. Everything is local files; there is no hosted
 service.
 
 !!! warning "MDX notes are frozen"
-    Visual notes used to be `.mdx` files, and the `/visual` skill now writes
+    Visual notes used to be `.mdx` files, and new ones are
     `.note.html` files only. Your `.mdx` notes keep opening, saving and exporting.
     They get fixes for security and breakage, and no new features. There is
     nothing to convert. See [Older notes in MDX](#older-notes-in-mdx).
 
-The condash-shipped **`/visual`** skill writes them. The kind says what the note
+The condash-shipped **`/notes`** skill writes them, and Markdown notes too. The kind says what the note
 asks of its reader:
 
 - **`design`** — the approach is still open; its questions ask for a *choice*.

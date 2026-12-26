@@ -12,7 +12,10 @@ Trigger: `/projects update <slug>` or implicit ("add a note to <slug>", "change 
 
 3. **Decide the write:**
 
-   - **New finding** → write a `notes/NN-<slug>.md` file, or a `notes/NN-<slug>.note.html` one through `/visual` (next available number from `data.notes[]`). When a note needs supporting files, place them in `notes/NN-<slug>/`. Add one line under `## Notes` in the README using the note's actual extension: `` - [`notes/<name>.md`](notes/<name>.md) — <one-line hook>. `` or `` - [`notes/<name>.note.html`](notes/<name>.note.html) — <one-line hook>. ``.
+   - **New finding** → write a `notes/NN-<slug>.md` or `notes/NN-<slug>.note.html` file through `/notes` (next available number from `data.notes[]`). When a note needs supporting files, place them in `notes/NN-<slug>/`. Then point to it from the README:
+     - Under `## Notes`, one line with the note's actual extension: `` - [`notes/<name>.md`](notes/<name>.md) — <one-line hook>. `` or `` - [`notes/<name>.note.html`](notes/<name>.note.html) — <one-line hook>. ``.
+     - When a step has this note behind it, end the step line with `— see note NN`, the two-digit prefix of the note: `- [ ] do X — see note 02`.
+     - When the note is a designated deliverable, a line under `## Deliverables`: [SKILL.md](SKILL.md) says what counts as one and gives the form of the line.
    - **Status change** → `condash projects status set <slug> <value> --json`. CLI validates the enum, rewrites the header line idempotently, touches `projects/.index-dirty`. Record it in the timeline entry of the event that caused it, and add a separate entry only when no other entry covers it. A move into or out of `done` already writes a `Closed.` / `Reopened.` entry: give the outcome in `--summary` (one line) instead of adding a second entry.
    - **Field edit** (Apps, Branch, Severity, …) → edit the header line + a timeline entry if material. Run `condash dirty touch projects --json` if Apps or Branch changed.
    - **Step completion** → flip `[ ]` → `[x]` (or `[~]`/`[!]`). Record the flip in the timeline entry of the event that caused it — one entry per event, not one per flip.

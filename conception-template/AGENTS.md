@@ -11,7 +11,7 @@ A conception is a Markdown tree condash manages: durable reference material unde
 ### Layout
 
 - Tree roots: [`projects/index.md`](projects/index.md), [`knowledge/index.md`](knowledge/index.md).
-- Skills — drive each kind of work through its slash command: `/projects` (project / incident / document mutations), `/knowledge` (durable reference material), `/pr` (pull requests), `/applications` (app registry), `/visual` (visual notes — plans, designs and reviews as HTML pages with diagrams, screens and questions). Invoking it loads the skill — don't open the file to use it.
+- Skills — drive each kind of work through its slash command: `/projects` (project / incident / document mutations), `/knowledge` (durable reference material), `/pr` (pull requests), `/applications` (app registry), `/notes` (the notes of an item, in Markdown or HTML — findings, plans, designs, reviews, mockups). Invoking it loads the skill — don't open the file to use it.
 - [`.condash/settings.json`](.condash/settings.json) — per-conception config overrides. Read paths with `condash config get workspace_path` / `worktrees_path`; never hardcode `~/src/...`.
 
 ### Workflow
@@ -34,7 +34,7 @@ The **sweeper** — timer-driven `condash sync run` — is the conception's **on
 
 ### Generated layers — never hand-edit
 
-- **Skills** under `.agents/skills/` ship from condash and are refreshed by `condash skills install` (`projects`, `knowledge`, `pr`, `applications`, `visual`). To change one, edit it in condash. A conception may add its own skills; condash leaves those alone.
+- **Skills** under `.agents/skills/` ship from condash and are refreshed by `condash skills install` (`projects`, `knowledge`, `pr`, `applications`, `notes`). To change one, edit it in condash. A conception may add its own skills; condash leaves those alone.
 - **Harness views** (`CLAUDE.md`, `.kimi/AGENTS.md`, the per-harness skill dirs, …) are compiled from `AGENTS.md` + `.agents/` at launch and gitignored. Edit `AGENTS.md`; the views follow. A rule written into a view is discarded on the next launch, with no error — so a view is never a destination.
 - **Where a durable rule goes.** Instructions that must load every session — workflow rules, team conventions, pre-skill behaviour — go in this conception's `AGENTS.md`, under `## Specifics`. An app's own internals go in that app's `AGENTS.md`. Reference material you look up goes in `knowledge/` through `/knowledge`. Never a harness view, never agent auto-memory.
 
@@ -46,4 +46,4 @@ Conception-specific content lives here, below the marker. condash never reads or
 
 ### Notes
 
-Notes live in `notes/` as flat files: `NN-<descriptive-slug>.md`, or `NN-<descriptive-slug>.note.html` for a visual note (`/visual`; older ones end in `.mdx`). When a note needs supporting files, place them in `notes/NN-<slug>/` (directory named after the note without extension). Keep the item root flat: `README.md` is the only file allowed at the project folder root.
+Notes live in `notes/` as flat files: `NN-<descriptive-slug>.md`, or `NN-<descriptive-slug>.note.html` for an HTML note (older ones end in `.mdx`). `/notes` writes both. When a note needs supporting files, place them in `notes/NN-<slug>/` (directory named after the note without extension). Keep the item root flat: `README.md` is the only file allowed at the project folder root.

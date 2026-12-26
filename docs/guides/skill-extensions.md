@@ -1,6 +1,6 @@
 ---
 title: Extend the management skills · condash guide
-description: How to fork or wrap the five shipped management skills — /projects, /knowledge, /pr, /applications, /visual — with team-specific behaviour.
+description: How to fork or wrap the five shipped management skills — /projects, /knowledge, /pr, /applications, /notes — with team-specific behaviour.
 ---
 
 # Extend the management skills
@@ -21,9 +21,9 @@ condash ships **five** skills:
 # After running `condash skills install`
 <conception>/.agents/skills/applications/
 <conception>/.agents/skills/knowledge/
+<conception>/.agents/skills/notes/
 <conception>/.agents/skills/pr/
 <conception>/.agents/skills/projects/
-<conception>/.agents/skills/visual/
 ```
 
 Each directory contains a `SKILL.md` (the entry point) plus per-action detail files (e.g. `create.md`, `close.md` for `/projects`) and, where a harness needs its own frontmatter, an optional `SKILL.<harness>.md` overlay (e.g. `SKILL.claude.md`). The sources are placed verbatim — the harness launcher renders them per agent at run time.
@@ -44,6 +44,8 @@ The simplest extension: edit the file in place. Add a section to `SKILL.md`, cha
 - **`--force`** — overwrite your edit with the shipped version.
 
 Doing nothing keeps your local copy, which is the point: the default is safe, and taking an upstream change is an explicit act.
+
+When condash stops shipping the whole skill, one edited file keeps all the files of the skill on disk, and `--force` does not delete them. Copy what you want to keep into a skill of your own, under another name, then delete the folder.
 
 This is the right path when:
 

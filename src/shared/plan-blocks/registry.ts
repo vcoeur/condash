@@ -3,9 +3,8 @@
  * `notes/NN-<slug>/` folder). One row per block type: the runtime `type` id,
  * the MDX tag authors write, and the reference prose. The registry is the
  * single vocabulary shared by the parser (tag → type resolution), the viewer
- * (type → component dispatch), the `condash mdx blocks` CLI verb, and the
- * shipped `/visual` skill reference — a drift test pins the
- * shipped reference to `renderBlocksDoc()` output.
+ * (type → component dispatch), and the `condash mdx blocks` CLI verb, which the
+ * shipped `/notes` skill sends an agent to — a test pins that output.
  *
  * The dialect is deliberately data-only: capitalized tags with static-literal
  * props plus markdown prose. No imports, no expressions, no executable code —
