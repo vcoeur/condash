@@ -1,5 +1,11 @@
 import { promises as fs } from 'node:fs';
-import { appendTimelineEntry, parseTimelineEntries, transitionStatus } from '../../main/mutate';
+import {
+  appendTimelineEntry,
+  clearNext,
+  parseTimelineEntries,
+  setNext,
+  transitionStatus,
+} from '../../main/mutate';
 import { checkBranchState } from '../../main/worktree-ops';
 import { touchDirtyMarker } from '../../main/dirty';
 import { KNOWN_STATUSES } from '../../shared/types';
@@ -8,7 +14,13 @@ import { CliError, ExitCodes, emit, validation, type OutputContext } from '../ou
 import { readHeader } from '../../main/header-io';
 import { parseHeader } from '../../shared/header';
 import { KNOWLEDGE_CHECK_TEXT } from '../../main/audit/check-knowledge';
-import { assertNoExtraFlags, takeBoolFlag, type ParsedArgs } from '../parser';
+import {
+  assertNoExtraFlags,
+  parseCsvFlag,
+  takeBoolFlag,
+  takeStringFlag,
+  type ParsedArgs,
+} from '../parser';
 import { NOUN_FLAGS } from './projects';
 
 export async function statusCommand(
@@ -62,6 +74,65 @@ export async function statusCommand(
     return;
   }
   throw new CliError(ExitCodes.USAGE, 'Usage: condash projects status <get|set> <slug> [<value>]');
+}
+
+/** Refuse words left over, such as the end of an unquoted reason, rather than drop them. */
+function assertNoExtraWords(words: readonly string[], hint = ''): void {
+  if (words.length === 0) return;
+  throw new CliError(ExitCodes.USAGE, `Unexpected '${words.join(' ')}'${hint}`);
+}
+
+/** Set or clear who or what moves a project next. */
+export async function nextCommand(
+  args: ParsedArgs,
+  ctx: OutputContext,
+  conceptionPath: string,
+): Promise<void> {
+  const [sub, slug, value] = args.positional;
+  if (sub === 'set') {
+    const reason = takeStringFlag(args, 'reason');
+    const by = takeStringFlag(args, 'by');
+    const blockers = parseCsvFlag(by ?? undefined) ?? [];
+    assertNoExtraFlags(args, NOUN_FLAGS);
+    if (!slug || !value) {
+      throw new CliError(
+        ExitCodes.USAGE,
+        'Usage: condash projects next set <slug> <value> [--reason <text>] [--by <slug-a>,<slug-b>]',
+      );
+    }
+    assertNoExtraWords(args.positional.slice(3), ': quote a value that contains spaces');
+    if (by !== null && blockers.length === 0) {
+      throw new CliError(ExitCodes.USAGE, '--by needs at least one project');
+    }
+    const candidate = await resolveSlug(conceptionPath, slug);
+    const blockedBy: string[] = [];
+    for (const blocker of blockers) {
+      blockedBy.push((await resolveSlug(conceptionPath, blocker)).slug);
+    }
+    const fields = await setNext(candidate.readmePath, value, reason, blockedBy);
+    const dirtyMarkerTouched = await touchDirtyMarker(conceptionPath, 'projects');
+    emit(
+      ctx,
+      { slug: candidate.slug, path: candidate.readmePath, ...fields, dirtyMarkerTouched },
+      () => `${candidate.slug}: next is ${value}\n`,
+    );
+    return;
+  }
+  if (sub === 'clear') {
+    assertNoExtraFlags(args, NOUN_FLAGS);
+    if (!slug) throw new CliError(ExitCodes.USAGE, 'Usage: condash projects next clear <slug>');
+    assertNoExtraWords(args.positional.slice(2));
+    const candidate = await resolveSlug(conceptionPath, slug);
+    await clearNext(candidate.readmePath);
+    const dirtyMarkerTouched = await touchDirtyMarker(conceptionPath, 'projects');
+    emit(
+      ctx,
+      { slug: candidate.slug, path: candidate.readmePath, dirtyMarkerTouched },
+      () => `${candidate.slug}: next is cleared\n`,
+    );
+    return;
+  }
+  throw new CliError(ExitCodes.USAGE, 'Usage: condash projects next <set|clear> <slug> [<value>]');
 }
 
 export async function closeProject(

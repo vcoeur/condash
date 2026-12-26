@@ -14,8 +14,16 @@ import {
   linkedTabsOf,
   unlinkProjectFromTab,
 } from '../../link-store';
-import { doneMonth, Group, firstDate, lastDate, readCollapseMap, writeCollapseEntry } from './data';
-import { KindGlyph, StarIcon, StepProgress, WarnIcon } from './icons';
+import {
+  doneMonth,
+  Group,
+  firstDate,
+  lastDate,
+  nextIndicator,
+  readCollapseMap,
+  writeCollapseEntry,
+} from './data';
+import { KindGlyph, NextIcon, StarIcon, StepProgress, WarnIcon } from './icons';
 import {
   buildSectionTree,
   type FamilyIndex,
@@ -155,6 +163,7 @@ function SectionBody(props: { group: Group; family: FamilyIndex; cards: CardCont
             nodeKey={key}
             tree={tree()!}
             section={props.group.status}
+            bySlug={props.family.bySlug}
             cards={props.cards}
           />
         )}
@@ -168,6 +177,7 @@ function TreeEntry(props: {
   nodeKey: string;
   tree: SectionTree;
   section: string;
+  bySlug: FamilyIndex['bySlug'];
   cards: CardContext;
 }) {
   // An unchanged node keeps its identity, so a change elsewhere in the section
@@ -190,6 +200,7 @@ function TreeEntry(props: {
         {(project) => (
           <Card
             item={project()}
+            bySlug={props.bySlug}
             openProject={props.cards.openProject}
             onOpen={props.cards.onOpen}
             onWorkOn={props.cards.onWorkOn}
@@ -209,6 +220,7 @@ function TreeEntry(props: {
                 nodeKey={key}
                 tree={props.tree}
                 section={props.section}
+                bySlug={props.bySlug}
                 cards={props.cards}
               />
             )}
@@ -316,6 +328,8 @@ function LineStatus(props: { status: string }) {
 
 function Card(props: {
   item: Project;
+  /** Every project, to name those that block this one. */
+  bySlug: FamilyIndex['bySlug'];
   openProject: OpenProject | null;
   onOpen: (project: Project) => void;
   onWorkOn: (project: Project) => void;
@@ -488,6 +502,8 @@ function Card(props: {
     event.stopPropagation();
     props.onChangeStatus(props.item.path, next);
   };
+
+  const next = createMemo(() => nextIndicator(props.item, props.bySlug));
 
   const isDraggable = (): boolean => props.draggable !== false;
   const statusUnknown = (): boolean =>
@@ -670,6 +686,17 @@ function Card(props: {
             </button>
           </Show>
         </div>
+        {/* After the actions, so that they do not push it away from the pointer
+            that comes to read its tooltip. */}
+        <Show when={next()}>
+          {(indicator) => (
+            <NextIcon
+              state={indicator().state}
+              label={indicator().label}
+              tooltip={indicator().tooltip}
+            />
+          )}
+        </Show>
       </div>
 
       {/* Row 2 — the one meta line, never wrapping: hash-dot app marks, the

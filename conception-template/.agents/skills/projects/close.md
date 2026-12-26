@@ -14,6 +14,8 @@ Trigger: `/projects close <slug>`.
 
    > "Steps N and M are still open. Close anyway, mark them done, or leave the item in `review` status?"
 
+   Ask too when `data.next` still names something awaited, or is `working` and you did not set it (another session may be on the project): closing erases it.
+
    **Exception — intentional deferrals.** Treat as silently complete any step whose text carries `(outside this item)`, `(out of scope)`, `(follow-up)`, or `(tracked in <slug>)`.
 
 4. **Knowledge promotion review.** Editorial step — the agent reads, the CLI is a backstop.
@@ -69,7 +71,13 @@ Trigger: `/projects close <slug>`.
 
     Nothing removed or deleted → no entry. Cleanup runs **before** the status flip so an explicit `--knowledge-checked` acknowledgement remains last.
 
-6. **Flip status + append timeline:**
+6. **Flip status + append timeline.** If the README has a `next` by now, first clear it, or it would show again after a reopen. This writes no timeline entry:
+
+    ```bash
+     condash projects next clear <slug> --json
+    ```
+
+    Then close:
 
     ```bash
      condash projects close <slug> --summary "<one-line outcome>" --knowledge-checked --json
@@ -103,3 +111,5 @@ condash projects reopen <slug> [--status <now|review|later|backlog>] [--summary 
 ```
 
 Default target status is `now`. The CLI flips the status (in either YAML or bold-prose form), appends `- YYYY-MM-DD — Reopened. <summary>.` under `## Timeline`, and touches `projects/.index-dirty`. Skip `--summary` to land a bare `- YYYY-MM-DD — Reopened.` — but a reopen almost always has a reason (a deferred follow-up came due, an external signal landed, the close was premature), so pass one. If the item carried a `branch` whose worktrees were torn down at close time, offer `/projects worktree setup <branch>` afterwards — reopen is a status edit only, it never re-creates worktrees.
+
+Then say what the project waits for now with `condash projects next set`, or `clear` it: a state left from before the close shows again. See [update.md](update.md#who-moves-the-project-next).

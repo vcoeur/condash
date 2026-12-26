@@ -83,7 +83,7 @@ const SLUG_BOUNDARY = '(?=[^a-z0-9-]|$)';
  * Plan the rewrites for one file's content. Returns `null` when nothing
  * matches. Pure: no fs, no clock.
  *
- * Three matchers, one match key (the full dated slug):
+ * Four matchers, one match key (the full dated slug):
  *  1. Wikilink `[[OLD]]` / `[[OLD|label]]` / `[[OLD#anchor]]` / `[[OLD/…]]` —
  *     terminator ∈ `]`, `|`, `#`, `/`.
  *  2. Parent field — YAML `parent: OLD` and legacy bold-prose `**Parent**: OLD`
@@ -91,6 +91,8 @@ const SLUG_BOUNDARY = '(?=[^a-z0-9-]|$)';
  *  3. Path text — `projects/<YYYY-MM>/OLD` followed by a non-slug char, which
  *     covers relative Markdown links, backticked citations, and `**Verified:**`
  *     stamps in one pattern.
+ *  4. `next_blocked_by` lists — one item per line or all on the first line, and
+ *     the bold-prose line.
  */
 export function planFileRewrites(
   file: string,
@@ -118,6 +120,18 @@ export function planFileRewrites(
     {
       re: new RegExp(`(projects/\\d{4}-\\d{2}/)(${esc})${SLUG_BOUNDARY}`, 'g'),
       replace: `$1${newSlug}`,
+    },
+    // Blocking projects: OLD on the line of the key, or on one of the indented or
+    // `- ` lines right under it. The look-behind comes last, so it only runs
+    // where OLD was found.
+    {
+      re: new RegExp(
+        `(?<![a-z0-9-])${esc}${SLUG_BOUNDARY}` +
+          `(?<=^(?:next_blocked_by|\\*\\*next_blocked_by\\*\\*)[ \\t]*:` +
+          `[^\\n]*(?:\\n(?:[ \\t]|- )[^\\n]*)*)`,
+        'gmi',
+      ),
+      replace: newSlug,
     },
   ];
 

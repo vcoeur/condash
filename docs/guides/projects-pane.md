@@ -42,6 +42,21 @@ Clicking a card opens the item on the **right side**, in front of the pane that 
 
 A document opens in a window over the item; closing it returns you to the same place, with the focus on what opened it.
 
+### Who moves the project next { #next }
+
+When an item's README says [who or what moves it next](../reference/readme-format.md#next), its card shows one icon at the right end of the title line. Hover it for the reason and the items that block this one, those already done marked as such.
+
+| Icon | Meaning |
+|---|---|
+| Person on a filled badge | **Waiting for you** |
+| Play sign in a circle | **Ready for an agent** |
+| Dot in an open green ring | **Agent working** |
+| Red stop sign with a bar | **Blocked** |
+| Green open padlock | **No longer blocked**: every item that blocked it is done |
+| Question mark | A value that this condash does not know |
+
+There is no icon when the README does not say, nor on a `done` item. The icon only shows the state: change it with [`condash projects next`](../reference/cli.md#next).
+
 ### Parents and children { #families }
 
 An item whose README names a [`parent:`](../reference/readme-format.md#parent-subprojects) stands **just under its parent**, a step to the right, with a thin line from the parent down to each child. This goes to any depth.

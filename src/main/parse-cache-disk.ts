@@ -60,7 +60,8 @@ interface CacheFile {
 // v2: entries gained a `size` field (keyed alongside `mtimeMs`). Old v1 files
 // carry no `size`, so bumping discards them wholesale for a clean cold re-parse.
 // v3: `Project`/`HeaderFields` gained a `parent` field (spin-off → plan edge).
-export const PARSE_CACHE_VERSION = 3;
+// v4: both gained `next`, `nextReason` and `nextBlockedBy`; the header `nextMistyped`.
+export const PARSE_CACHE_VERSION = 4;
 
 const CACHE_SUBDIR = 'cache';
 const CACHE_FILENAME = 'readme-parse.json';
@@ -93,13 +94,18 @@ function isDiskEntry(value: unknown): value is DiskEntry {
     typeof project.slug !== 'string' ||
     typeof project.title !== 'string' ||
     !Array.isArray(project.apps) ||
+    !Array.isArray(project.nextBlockedBy) ||
     !isObject(project.stepCounts)
   ) {
     return false;
   }
   const header = value.header;
   if (!isObject(header)) return false;
-  return Array.isArray(header.apps);
+  return (
+    Array.isArray(header.apps) &&
+    Array.isArray(header.nextBlockedBy) &&
+    Array.isArray(header.nextMistyped)
+  );
 }
 
 /**

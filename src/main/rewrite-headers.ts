@@ -100,6 +100,7 @@ function renderFrontmatterLines(fields: HeaderFields): string[] {
   if (fields.date) out.push(`date: ${fields.date}`);
   if (fields.kind) out.push(`kind: ${fields.kind}`);
   if (fields.status) out.push(`status: ${fields.status}`);
+  out.push(...renderNextLines(fields));
   if (fields.apps.length === 0) {
     out.push('apps: []');
   } else {
@@ -114,6 +115,21 @@ function renderFrontmatterLines(fields: HeaderFields): string[] {
     out.push(`${key}: ${yamlScalar(value)}`);
   }
   out.push('---');
+  return out;
+}
+
+/** The header lines of the three `next` fields, without those that are empty. */
+export function renderNextLines(
+  fields: Pick<HeaderFields, 'next' | 'nextReason' | 'nextBlockedBy'>,
+): string[] {
+  const out: string[] = [];
+  if (fields.next) out.push(`next: ${yamlScalar(fields.next)}`);
+  // Always quoted: a bare colon in the text would make the whole header unreadable.
+  if (fields.nextReason) out.push(`next_reason: ${JSON.stringify(fields.nextReason)}`);
+  if (fields.nextBlockedBy.length > 0) {
+    out.push('next_blocked_by:');
+    for (const slug of fields.nextBlockedBy) out.push(`  - ${yamlScalar(slug)}`);
+  }
   return out;
 }
 

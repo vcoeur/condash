@@ -114,20 +114,21 @@ Item lifecycle and reads.
 
 | Verb | What it does |
 |---|---|
-| `list` | List items, optionally filtered by `--status`, `--kind`, `--apps`, `--branch`, `--parent`, and sorted by `--sort` (`status` (default) \| `slug` \| `date`). `--parent <slug>` lists one plan's spin-off subprojects — the slug is resolved leniently, so a short form works |
+| `list` | List items, optionally filtered by `--status`, `--kind`, `--apps`, `--branch`, `--parent`, `--next`, and sorted by `--sort` (`status` (default) \| `slug` \| `date`). `--parent <slug>` lists one plan's spin-off subprojects — the slug is resolved leniently, so a short form works. `--next user,blocked` keeps the items in one of these [states](readme-format.md#next), and prints under each one its reason and the items that block it, or that the block is lifted. In `--json`, every row has `next`, `nextReason`, `nextBlockedBy` and `nextLifted` |
 | `read <slug> [--with-notes]` | Read one item by slug or path. `--with-notes` also returns the contents of the notes: `.md` and `.mdx` as written, `.note.html` as its visible text |
 | `activity [--begin <YYYY-MM-DD>] [--end <YYYY-MM-DD>] [--format md]` | Generic project-tree activity over a date range (default: last 7 days): every `## Timeline` beat parsed into items + dated events + day/week/month/app indices. `--json` is the reusable data layer for digest tooling and dashboards; plain output is a one-look summary; `--format md` emits a no-frills markdown digest |
 | `resolve <slug>` | Resolve a slug to its absolute path |
 | `search <query>` | Full-text search across items, optional `--status` / `--kind` / `--limit` |
 | `validate [<slug>]` | Validate header fields against the schema; pass `--all` for the whole tree, or `--path <readme>` to check one specific README (must be inside `<conception>/projects/`) |
 | `status get <slug>` / `status set <slug> <new-status>` | Read or change the `status` field; a done-edge appends the same `Closed.` / `Reopened.` timeline entry as the verbs below, annotated with `--summary <text>` when given |
+| `next set <slug> <value> [--reason "<text>"] [--by <slug-a>,<slug-b>]` / `next clear <slug>` | State [who or what moves the item next](readme-format.md#next), or remove that. [↓](#next) |
 | `close <slug>` | Set status to `done` (or `--status <name>`) and append a `Closed.` timeline entry, annotated with `--summary <text>` when given. Ordinary close does **not** record a knowledge-promotion acknowledgement. Pass `--knowledge-checked` only after the editorial review and only with a `done` target; it appends dated `Checked knowledge promotion` after `Closed.` as the last timeline entry. `--no-touch-dirty` skips touching `projects/.index-dirty`, for a caller that regenerates the indexes itself |
 | `reopen <slug>` | Move `done` back to `now` (or `--status <s>`) and append a `Reopened.` timeline entry, annotated with `--summary <text>` when given |
 | `backfill-closed [--dry-run]` | Append a `Closed.` timeline entry to legacy `done` items missing one |
 | `index [--dry-run] [--rewrite-aggregated]` | Regenerate every `projects/**/index.md` from the on-disk tree; clear `projects/.index-dirty` |
 | `create --kind <k> --slug <s> --title "<t>" [--apps "<a>"] [flags]` | Create a new project / incident / document folder + README from the canonical template. `--apps` is optional (defaults to `[]` — the GUI create modal omits the field; a fresh tree with an empty registry gets a one-line stderr nudge pointing at `condash applications add`). `--status` accepts `now \| review \| later \| backlog` (default `now`); `done` is rejected — use `condash projects close` to flip status to done. `--date <YYYY-MM-DD>` overrides today (it picks both the `YYYY-MM/` bucket and the folder's date prefix), `--branch <name>` and `--base <ref>` seed the matching header fields, and `--parent <slug>` records the plan this item spins off from — the slug is resolved against the tree and stored in its canonical dated form, so a short form works and an unknown one exits 4 / 6. Incidents add `--severity` + `--severity-impact` + `--environment`. Every create also emits a **Prior art** block — the two most recent items sharing an app, and up to five `knowledge/` lines matching the title — so what the tree already knows arrives without anyone remembering to go and look for it (`priorArt` in the JSON envelope; omitted entirely when nothing matches) |
 | `export <slug> --output <file>` | Write the README and the notes as [one HTML file that works offline](../guides/projects-pane.md#export), then print what is in it. `--json` gives the same list. The output path is treated as in [`notes export`](#notes). MDX notes and Mermaid diagrams stay as text, with a warning: export from the app to draw them. An HTML visual note with errors stops the export, as does a file that would exceed 30 MB: both exit 3 and write nothing |
-| `rename <old-slug> <new-slug> [--dry-run]` | Rename an item: move `projects/<month>/<YYYY-MM-DD>-<old>/` to `…/<YYYY-MM-DD>-<new>/` (date prefix and month directory never change; gitignored content under the item moves along) and rewrite every inbound reference — `[[dated-slug]]` wikilinks (with `\|label`, `#anchor`, `/path`), `parent:` / `**Parent**:` header fields, and `projects/<month>/<slug>/` path text (relative links, backticked citations, `**Verified:**` stamps) — across `.md`/`.mdx`/`.note.html` files under `projects/`, `knowledge/` and `docs/`, generated `index.md` files excluded. The full dated slug is the match key on a slug boundary, so renaming `…-foo` never touches `…-foo-bar`; short-form wikilinks (`[[foo]]`) are deliberately **not** rewritten (substring collisions). Then regenerates the projects indexes. `--dry-run` prints every planned edit as `file:line old → new` plus the move and writes nothing |
+| `rename <old-slug> <new-slug> [--dry-run]` | Rename an item: move `projects/<month>/<YYYY-MM-DD>-<old>/` to `…/<YYYY-MM-DD>-<new>/` (date prefix and month directory never change; gitignored content under the item moves along) and rewrite every inbound reference — `[[dated-slug]]` wikilinks (with `\|label`, `#anchor`, `/path`), `parent:` / `**Parent**:` and `next_blocked_by:` header fields, and `projects/<month>/<slug>/` path text (relative links, backticked citations, `**Verified:**` stamps) — across `.md`/`.mdx`/`.note.html` files under `projects/`, `knowledge/` and `docs/`, generated `index.md` files excluded. The full dated slug is the match key on a slug boundary, so renaming `…-foo` never touches `…-foo-bar`; short-form wikilinks (`[[foo]]`) are deliberately **not** rewritten (substring collisions). Then regenerates the projects indexes. `--dry-run` prints every planned edit as `file:line old → new` plus the move and writes nothing |
 | `scan-promotions <slug>` | Walk a closed item's notes for "always / never / next time / use X" cues that suggest a knowledge promotion; print suggestions. Reads `.md`, `.mdx` and the visible text of `.note.html` notes; `line` is `null` for the last, whose text has other lines than its source |
 | `check-knowledge <slug> [--record]` | Signal whether a `done` project still needs a knowledge-promotion check (read-only). `--record` remains the standalone recorder: after a real review it appends dated `Checked knowledge promotion` as the last timeline entry. `close --knowledge-checked` is the equivalent recorder when closing after that review. No mass/backfill writer: the marker is only ever written for a project that was actually reviewed |
 | `rewrite-headers [--dry-run]` | One-shot migration of legacy bold-prose headers to YAML frontmatter; idempotent (already-YAML files are no-ops). Skips any README whose body has unexpected content between the meta block and the first `##` heading |
@@ -155,6 +156,38 @@ and are fine — only an interior one fails. Worth knowing when the value comes
 from a shell variable or a paste: `--summary "$(…)"` and text copied out of a PDF
 or web page are the usual sources. The flag is validated on every transition,
 including ones that write no timeline entry at all.
+
+#### `projects next` { #next }
+
+`next set` takes `user`, `agent`, `working` or `blocked`, and replaces the value, the
+reason and the blocking items together: what you leave out is removed. It writes no
+timeline entry, because this state changes often. A comment on the lines of these three
+fields is lost.
+
+```bash
+condash projects next set fix-login user --reason "Choose option A or B in note 02"
+condash projects next set new-cart blocked --by new-api,new-schema
+condash projects next clear new-cart
+```
+
+Use `--by` only when the item waits for other items and nothing else: the block is lifted
+once all of them are done, whatever the reason says. Otherwise use `--reason` alone, and
+name everything in it.
+
+Put the reason between quotes, and write `--reason="--…"` when it starts with two dashes.
+
+It writes nothing and fails when:
+
+- words are left over, as after a reason without quotes, or `--by` is empty (exit 2);
+- the value is unknown, or the reason has more than one line;
+- `user` has no `--reason`, or `blocked` has neither `--reason` nor `--by`;
+- `--by` comes with another value, names the item itself, or names an item that is
+  unknown (exit 4) or ambiguous (exit 6);
+- the item is `done` (`clear` still works there);
+- the README has a bold-prose header: run `condash projects rewrite-headers` first;
+- the YAML of the header is invalid: correct it by hand;
+- the three fields have a layout that the command cannot edit safely, such as a blank line
+  or an unindented comment inside `next_blocked_by`: edit them by hand.
 
 ### `knowledge`
 
@@ -520,7 +553,7 @@ condash projects list --json | jq '.data[] | select(.kind == "incident")'
 
 - **Headless GUI mode.** The CLI never opens a window. There's no embedded HTTP server and no browser-friendly URL to point Playwright at.
 - **A daemon / background watcher.** The CLI is one-shot per invocation. The chokidar watcher runs only when the GUI is open.
-- **Step toggles and note edits.** Status changes (`status set`, `close`, `reopen`), creation (`create`), and timeline backfills (`backfill-closed`) are wired into the CLI. Step toggles, note bodies, and config-file edits stay GUI-only — use the [`/projects` skill](skill.md) from an AI agent session for anything richer.
+- **Step toggles and note edits.** Status changes (`status set`, `close`, `reopen`), the next state (`next set`, `next clear`), creation (`create`), and timeline backfills (`backfill-closed`) are wired into the CLI. Step toggles, note bodies, and config-file edits stay GUI-only — use the [`/projects` skill](skill.md) from an AI agent session for anything richer.
 - **A server mode.** condash is local on purpose — no server, no accounts; collaboration works through git, each collaborator on their own checkout — see [Non-goals](../explanation/non-goals.md).
 
 ## See also

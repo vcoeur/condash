@@ -153,3 +153,13 @@ describe('rewriteHeaderToYaml', () => {
     expect(r.newContent).not.toMatch(/[^\r]\n/);
   });
 });
+
+describe('rewriteHeaderToYaml — next fields', () => {
+  it('keeps the three', () => {
+    const raw =
+      '# T\n\n**Status**: now\n**Next**: blocked\n**Next_reason**: Choose: "A" #1\n**Next_blocked_by**: `2026-07-01-api`, `2026-07-02-schema`\n\n## Goal\n';
+    const rewritten = rewriteHeaderToYaml(raw).newContent!;
+    expect(rewritten.startsWith('---\nstatus: now\nnext: blocked\nnext_reason: "')).toBe(true);
+    expect(parseHeader(rewritten)).toEqual(parseHeader(raw));
+  });
+});

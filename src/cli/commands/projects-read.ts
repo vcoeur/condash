@@ -1,13 +1,13 @@
 import { promises as fs } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { toPosix } from '../../shared/path';
 import { findProjectReadmes } from '../../main/walk';
 import { readProjectNotes } from '../../main/project-notes';
-import { parseReadmeWithHeader } from '../../main/parse';
+import { parseReadme, parseReadmeWithHeader } from '../../main/parse';
 import { parseReadmesWithDiskCache } from '../../main/parse-cache-disk';
 import { search as searchAll } from '../../main/search';
 import { type SearchHit } from '../../shared/types';
-import { compareByStatusThenSlug } from '../../shared/projects';
+import { compareByStatusThenSlug, isBlockLifted } from '../../shared/projects';
 import { formatSearchHitsHuman } from '../format-hits';
 import { resolveSlug } from '../slug-resolver';
 import { CliError, ExitCodes, emit, type OutputContext } from '../output';
@@ -27,6 +27,11 @@ interface ProjectListRow {
   branch: string | null;
   base: string | null;
   parent: string | null;
+  next: string | null;
+  nextReason: string | null;
+  nextBlockedBy: string[];
+  /** True when every blocking project is done. */
+  nextLifted: boolean;
   date: string | null;
   closedAt: string | null;
   stepCounts: { todo: number; doing: number; done: number; blocked: number; dropped: number };
@@ -42,6 +47,7 @@ export async function listProjects(
   const statusFilter = parseCsvFlag(args.flags.status);
   const kindFilter = parseCsvFlag(args.flags.kind);
   const appsFilter = parseCsvFlag(args.flags.apps);
+  const nextFilter = parseCsvFlag(args.flags.next);
   const branchFilter = typeof args.flags.branch === 'string' ? args.flags.branch : null;
   // Resolve --parent leniently: a short slug maps to its canonical dated form,
   // an unresolvable value is matched literally (so filtering by a bogus parent
@@ -54,7 +60,8 @@ export async function listProjects(
       .catch(() => raw);
   }
   const sort = (args.flags.sort as string | undefined) ?? 'status';
-  for (const k of ['status', 'kind', 'apps', 'branch', 'parent', 'sort']) delete args.flags[k];
+  for (const k of ['status', 'kind', 'apps', 'branch', 'parent', 'next', 'sort'])
+    delete args.flags[k];
   assertNoExtraFlags(args, NOUN_FLAGS);
 
   const readmes = await findProjectReadmes(conceptionPath);
@@ -64,6 +71,7 @@ export async function listProjects(
   // per-row logic are unchanged — the returned array is in `readmes` order and
   // each `{ project, header }` is identical to a direct parse.
   const parsed = await parseReadmesWithDiskCache(conceptionPath, readmes);
+  const statusBySlug = new Map(parsed.map(({ project }) => [project.slug, project.status]));
   const rows: ProjectListRow[] = [];
   for (let i = 0; i < readmes.length; i++) {
     const readme = readmes[i];
@@ -75,6 +83,7 @@ export async function listProjects(
     if (appsFilter && !appsFilter.some((app) => project.apps.includes(app))) continue;
     if (branchFilter && project.branch !== branchFilter) continue;
     if (parentFilter && project.parent !== parentFilter) continue;
+    if (nextFilter && !(project.next && nextFilter.includes(project.next))) continue;
 
     // Build the CLI row from the shared `Project` shape (the GUI uses the same
     // one), decorated with the three fields the parser exposes only via the
@@ -95,6 +104,10 @@ export async function listProjects(
       branch: project.branch,
       base: project.base,
       parent: project.parent,
+      next: project.next,
+      nextReason: project.nextReason,
+      nextBlockedBy: project.nextBlockedBy,
+      nextLifted: isBlockLifted(project, (slug) => statusBySlug.get(slug)),
       date: headerFields.date,
       closedAt: project.closedAt,
       stepCounts: project.stepCounts,
@@ -104,7 +117,29 @@ export async function listProjects(
   }
 
   rows.sort(makeSorter(sort));
-  emit(ctx, rows, formatListHuman);
+  emit(ctx, rows, (list) => formatListHuman(list, nextFilter ? statusBySlug : null));
+}
+
+/** The `next` fields as text: the state with its reason, then what blocks. */
+function formatNextLines(
+  item: Pick<ProjectListRow, 'next' | 'nextReason' | 'nextBlockedBy' | 'nextLifted'>,
+  statusBySlug: ReadonlyMap<string, string>,
+): string[] {
+  const lines: string[] = [];
+  if (item.next) {
+    const lifted = item.nextLifted ? ' (no longer: every blocking project is done)' : '';
+    const reason = item.nextReason ? ` — ${item.nextReason}` : '';
+    lines.push(`Next:   ${item.next}${lifted}${reason}`);
+  }
+  if (item.nextBlockedBy.length > 0) {
+    const blockers = item.nextBlockedBy.map((slug) => {
+      const status = statusBySlug.get(slug);
+      if (status === undefined) return `${slug} (not found)`;
+      return status === 'done' ? `${slug} (done)` : slug;
+    });
+    lines.push(`Blocked by: ${blockers.join(', ')}`);
+  }
+  return lines;
 }
 
 function makeSorter(sort: string): (a: ProjectListRow, b: ProjectListRow) => number {
@@ -114,7 +149,11 @@ function makeSorter(sort: string): (a: ProjectListRow, b: ProjectListRow) => num
   return compareByStatusThenSlug;
 }
 
-function formatListHuman(rows: ProjectListRow[]): string {
+/** @param statusBySlug given when each project's `next` lines are wanted too */
+function formatListHuman(
+  rows: ProjectListRow[],
+  statusBySlug: ReadonlyMap<string, string> | null,
+): string {
   if (rows.length === 0) return '(no projects match)\n';
   const widths = {
     status: Math.max(6, ...rows.map((r) => r.status.length)),
@@ -130,6 +169,7 @@ function formatListHuman(rows: ProjectListRow[]): string {
     lines.push(
       `${r.status.padEnd(widths.status)}  ${r.kind.padEnd(widths.kind)}  ${title.padEnd(widths.title)}  ${r.path}  ${apps}  ${branch}`.trimEnd(),
     );
+    if (statusBySlug) lines.push(...formatNextLines(r, statusBySlug).map((line) => `  ${line}`));
   }
   return lines.join('\n') + '\n';
 }
@@ -146,6 +186,7 @@ export async function readProject(
   if (!slug) throw new CliError(ExitCodes.USAGE, 'Usage: condash projects read <slug>');
   const candidate = await resolveSlug(conceptionPath, slug);
   const { project, header } = await parseReadmeWithHeader(candidate.readmePath);
+  const blockerStatuses = await statusesOf(conceptionPath, project.nextBlockedBy);
   const data: Record<string, unknown> = {
     slug: candidate.slug,
     path: candidate.relPath,
@@ -159,6 +200,10 @@ export async function readProject(
     branch: header.branch,
     base: header.base,
     parent: header.parent,
+    next: project.next,
+    nextReason: project.nextReason,
+    nextBlockedBy: project.nextBlockedBy,
+    nextLifted: isBlockLifted(project, (blocker) => blockerStatuses.get(blocker)),
     summary: project.summary,
     stepCounts: project.stepCounts,
     steps: project.steps,
@@ -170,10 +215,27 @@ export async function readProject(
     const notes = await readProjectNotes(candidate.itemDir);
     data.notes = notes.map(({ relPath, content }) => ({ relPath, content }));
   }
-  emit(ctx, data, formatReadHuman);
+  emit(ctx, data, (item) => formatReadHuman(item, blockerStatuses));
 }
 
-function formatReadHuman(data: Record<string, unknown>): string {
+/** Status by slug of the projects among `slugs` that exist. */
+async function statusesOf(
+  conceptionPath: string,
+  slugs: readonly string[],
+): Promise<Map<string, string>> {
+  const statuses = new Map<string, string>();
+  if (slugs.length === 0) return statuses;
+  for (const readme of await findProjectReadmes(conceptionPath)) {
+    const slug = basename(dirname(readme));
+    if (slugs.includes(slug)) statuses.set(slug, (await parseReadme(readme)).status);
+  }
+  return statuses;
+}
+
+function formatReadHuman(
+  data: Record<string, unknown>,
+  blockerStatuses: ReadonlyMap<string, string>,
+): string {
   const lines: string[] = [];
   lines.push(`# ${data.title}`);
   lines.push('');
@@ -184,6 +246,7 @@ function formatReadHuman(data: Record<string, unknown>): string {
   if (data.branch) lines.push(`Branch: ${data.branch}`);
   if (data.base) lines.push(`Base:   ${data.base}`);
   if (data.parent) lines.push(`Parent: ${data.parent}`);
+  lines.push(...formatNextLines(data as unknown as ProjectListRow, blockerStatuses));
   lines.push(`Path:   ${data.path}`);
   const counts = data.stepCounts as {
     todo: number;
