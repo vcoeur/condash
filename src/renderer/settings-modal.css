@@ -493,7 +493,7 @@
   line-height: 1.35;
 }
 
-.settings-dashboard-test {
+.settings-sync-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -501,12 +501,7 @@
   flex-wrap: wrap;
 }
 
-.settings-dashboard-test-ok {
-  font-size: var(--text-sm);
-  color: var(--success);
-}
-
-.settings-dashboard-test-error {
+.settings-sync-error {
   font-size: var(--text-sm);
   color: var(--danger);
   word-break: break-word;

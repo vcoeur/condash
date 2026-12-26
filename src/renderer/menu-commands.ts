@@ -15,8 +15,6 @@ export interface MenuRouterDeps {
   toggleTerminal: () => void;
   /** Select the right-pane surface directly (persisted; never a toggle). */
   selectWorking: (next: WorkingSurface) => void;
-  /** Toggle the Dashboard body in the bottom band (next to Terminal). */
-  toggleDashboardBand: () => void;
   openRecent: (path: string) => Promise<void>;
   handleRefresh: () => void;
   handlePick: () => Promise<void>;
@@ -71,10 +69,6 @@ export function createMenuRouter(deps: MenuRouterDeps): void {
       // command is a direct selection — the pane the menu names is the pane
       // that shows, never a toggle (only the window's own buttons toggle).
       deps.selectWorking(command.slice('show-'.length) as WorkingSurface);
-      return;
-    }
-    if (command === 'show-dashboard') {
-      deps.toggleDashboardBand();
       return;
     }
     if (command === 'refresh') {

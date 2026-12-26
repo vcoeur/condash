@@ -1,6 +1,6 @@
 ---
 title: Use the embedded terminal · condash guide
-description: Open the PTY pane, manage tabs across two sides, spawn agents from the dropdown, paste screenshot paths, move tabs between sides.
+description: Open the PTY pane, manage tabs across two sides, spawn agents from the dropdown, paste screenshot paths, switch tabs from the keyboard.
 ---
 
 # Use the embedded terminal
@@ -24,7 +24,7 @@ Two ways:
 
 The pane pushes the dashboard up — it does not overlay. Toggling the pane closed suspends rendering but keeps every tab's PTY alive and its scrollback intact. Code-pane Run buttons no longer auto-open the pane — output stays in the per-row CodeRunRow inside the Code pane.
 
-**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, PDF / HTML / image / plan viewer, an automation's editor or run form, a session log, or the search / settings / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. Opening a project is not a modal: it shows on the right side and never collapses or resizes the terminal. Changing the pane on the right side leaves the keyboard focus where it is, or moves it to the new pane when it was in the old one; the terminal never takes it. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
+**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, PDF / HTML / image / plan viewer, a session log, or the search / settings / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. Opening a project is not a modal: it shows on the right side and never collapses or resizes the terminal. Changing the pane on the right side leaves the keyboard focus where it is, or moves it to the new pane when it was in the old one; the terminal never takes it. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
 
 ## Single-column by default; drag to split
 
@@ -34,7 +34,6 @@ Each side header carries:
 
 - **Spawn dropdown** — a single button that opens a menu listing your **agents**. The first option is always `New shell` (spawns the configured shell); below it is one entry per agent, shown by its `label`, from the [`agents` settings list](agent-clis-and-models.md). Selecting an agent spawns a tab running its `command`. The menu is rendered through a Solid `<Portal>` to `document.body` (with `position: fixed` coordinates from `createDropdownMenu({ align: 'left' })`) so it escapes `.terminal-pane`'s `contain: layout paint` and the strip's `overflow: auto` — both of which would otherwise clip the menu down to the strip's 32 px height. When favourites push the rest behind a `More ▸` fly-out (see [Config → Agents](../reference/config.md#agents)), a long fly-out is likewise capped to the viewport and wraps into multiple columns — flipping left or up as needed — so the whole list stays on-screen instead of running off the bottom edge.
 - **Tab strip** — click to focus the tab; middle-click to close. Clicking inside the xterm itself also promotes the tab to active (the click+focus listener was wired so a stray click never silently sends keys to a different tab than the one you're looking at). Tabs are coloured buttons that **wrap onto multiple compact rows** when the strip gets crowded rather than scrolling sideways, so every tab stays visible; the focused tab is set apart by an accent ring + bold label (not by dimming the rest), and hovering a truncated tab shows its full title. A linked tab is **visually unchanged** — its linked projects appear in the hover popover and its context menu, never on the tab itself (see [Tab links](#tab-links) below).
-- **Dashboard tab** — the left strip's first tab, after the **Terminal** button, is a fixed **Dashboard** tab (it can't be renamed, closed, or dragged). Selecting it swaps the bottom band to the live tab-summaries Dashboard; selecting any real terminal tab switches straight back, and clicking it while it's already active closes the pane. It's always present, even with summarisation off — the body then explains how to enable it. The whole feature has its own page: **[The Dashboard](dashboard.md)**.
 
 Tab titles depend on how the tab was spawned:
 
@@ -53,7 +52,7 @@ The full title precedence is **manual rename → cwd basename (unpinned) → win
 A tab can be **linked** to project cards — see [The Projects pane → Linking a card to terminal tabs](projects-pane.md#card-tab-links) for the card side (the **Link** button, the two decoration strengths, the "Linked tabs" fold with its focus and unlink rows, and the Active-tab filter). On the tab side, links surface in three places, and the tab itself stays **undecorated** — its zebra colour, label, and tooltip are exactly as they would be unlinked:
 
 - **Project name** — when the project of the active tab is not on screen, its name at the right of the terminal bar opens it. With several linked projects it is the one linked last. Its place in the bar is always kept, so a name never changes the size of the terminal; a long one is cut, with the full name in the tooltip.
-- **Hover popover** — hovering a linked tab lists its linked projects (by dated slug) under a **Linked projects** heading. The list shows even when the Dashboard summarisation is off and no summary exists — the manual link is readable without the opt-in LLM feature. The popover replaces the plain title tooltip while it is up.
+- **Hover popover** — hovering a linked tab lists its linked projects (by dated slug) under a **Linked projects** heading. The popover replaces the plain title tooltip while it is up.
 - **Context menu** — right-clicking a linked tab shows a **Linked projects** block between Refresh and Close: one **Unlink from `<slug>`** item per project and, when there are several, an **Unlink all projects (n)** item. A single-linked tab shows just its one item — unlink-one and unlink-all coincide.
 
 A tab's output also drives **suggestions**: condash reads the recent output it already captures for each tab, and when a tab keeps naming one non-`done` project — by dated slug, short slug, or branch — that project's card offers **Link (suggested)** on its Link button. This is why a tab need not sit in a worktree to be recognised: what the tab *says* is the signal, not where it is. The suggestion decorates only that button and never the tab, nothing leaves the machine, and the matched text is never displayed.
@@ -77,7 +76,7 @@ These two combos are intercepted by the xterm custom-key hook **before the bytes
 
 `Ctrl+C` / `Ctrl+V` are also handled specially — see [Screenshot-paste](#screenshot-paste) below and the copy/SIGINT note in [Troubleshooting](troubleshooting.md#ctrlc-copies-instead-of-sending-sigint-or-vice-versa).
 
-**The move-tab shortcuts are different.** `Ctrl+Left` / `Ctrl+Right` (see [Moving tabs between sides](#moving-tabs-between-sides)) live in the *global* keyboard handler, which deliberately bails out for anything inside the terminal host. So while a terminal has focus those keys fall through to the shell — word-wise cursor motion keeps working — and they move a tab only when focus is elsewhere in the app. The two exceptions that always win, even inside a focused terminal, are the pane-toggle shortcut and the screenshot-paste shortcut.
+**The previous / next tab shortcuts are different.** `Ctrl+Left` / `Ctrl+Right` (see [Switching tabs from the keyboard](#switching-tabs-from-the-keyboard)) live in the *global* keyboard handler, which deliberately bails out for anything inside the terminal host. So while a terminal has focus those keys fall through to the shell — word-wise cursor motion keeps working — and they switch tabs only when focus is elsewhere in the app. The two exceptions that always win, even inside a focused terminal, are the pane-toggle shortcut and the screenshot-paste shortcut.
 
 URLs in the buffer are clickable thanks to the web-links addon — clicking opens through the safe `openExternal` IPC verb (allowlists `http:`, `https:` and `mailto:`).
 
@@ -170,20 +169,18 @@ A snippet sourced from a non-condash terminal (gnome-terminal, iTerm2, …) emit
 
 See [`terminal.xterm` in the config reference](../reference/config.md#terminalxterm) for the full key table.
 
-## Moving tabs between sides
+## Switching tabs from the keyboard
 
-Keyboard shortcuts move the active tab left or right:
+Two shortcuts show the tab before or after the active one, in the same column. They go round at the ends, and they do not move a tab: to move one to the other side, drag it.
 
 | Action | Default shortcut | Config key |
 |---|---|---|
-| Move active tab to left side | `Ctrl+Left` | `terminal.move_tab_left_shortcut` |
-| Move active tab to right side | `Ctrl+Right` | `terminal.move_tab_right_shortcut` |
+| Show the previous tab | `Ctrl+Left` | `terminal.move_tab_left_shortcut` |
+| Show the next tab | `Ctrl+Right` | `terminal.move_tab_right_shortcut` |
 
 These are **global** shortcuts and they yield to a focused terminal (and to any text input) — see the note under [Power-user shortcuts](#power-user-shortcuts). Click outside the xterm first, or rebind them to a combination your shell doesn't use.
 
 The shortcut syntax follows the HTML `KeyboardEvent.key` convention: `Ctrl+Shift+X`, `Alt+1`, etc. Modifiers allowed: `Ctrl`, `Shift`, `Alt`, `Meta`.
-
-Use this to pair a build terminal on one side with a log-tail on the other without leaving the keyboard.
 
 ## Screenshot-paste
 
@@ -193,7 +190,7 @@ Press `Ctrl+Shift+V` (configurable as `terminal.screenshot_paste_shortcut`) anyw
 
 1. Looks up `terminal.screenshot_dir`. **There is no default** — with it unset the shortcut does nothing but flash *"No screenshot directory set — open Settings → Terminal → Screenshot directory."* (The `~/Pictures/Screenshots` you see in the Settings form is placeholder text, not a value.)
 2. Finds the newest file there — **any** file, top-level only. There is no extension filter, so a stray download in that directory will win.
-3. Inserts its absolute path at the active tab's prompt — no `Enter` appended; you confirm. The tab is addressed by session, not by "whatever has focus", so a tab opening elsewhere at that moment cannot catch the paste. When the active column has no live tab to paste into — it is empty, or the tab there has exited — nothing is pasted and it says so rather than failing silently. It looks only at the active column, so a live shell in the *other* column of a split does not count. Unlike the Resources pane's **→ term**, this shortcut never opens a shell for you: it is key-repeatable, and holding it would open a tab per repeat. It does bring the terminal body up when the bottom band is showing the Dashboard, so you can see the path it just pasted — the only layout change it makes, and only once the paste has landed.
+3. Inserts its absolute path at the active tab's prompt — no `Enter` appended; you confirm. The tab is addressed by session, not by "whatever has focus", so a tab opening elsewhere at that moment cannot catch the paste. When the active column has no live tab to paste into — it is empty, or the tab there has exited — nothing is pasted and it says so rather than failing silently. It looks only at the active column, so a live shell in the *other* column of a split does not count. Unlike the Resources pane's **→ term**, this shortcut never opens a shell for you: it is key-repeatable, and holding it would open a tab per repeat. It does open the terminal pane when it is closed, so you can see the path it just pasted — the only layout change it makes, and only once the paste has landed.
 
 Typical use: take a screenshot of a failing test → `Ctrl+Shift+V` → the path appears → prefix with `cat ` or drop into a `gh issue create --body-file ` command.
 
@@ -282,11 +279,11 @@ The body also carries periodic `<!-- YYYY-MM-DD:HH:MM -->` timestamp markers at 
 
 Toggling logging off does **not** delete past transcripts — the Logs surface keeps browsing them and the janitor's age/cap eviction stays in charge of cleanup.
 
-The whole `.condash/` directory is gitignored by default — the auto-migrator appends a `.condash/` line to your `.gitignore` the first time it lifts a legacy `condash.json` into the new layout, so nothing under it can leak into a commit. Besides `logs/`, that directory now holds `perf/` (performance records), `scheduled/` and `manual/` (task-run consoles), `transcripts/` (per-tab agent transcript sidecars), and the per-conception `settings.json` itself.
+The whole `.condash/` directory is gitignored by default — the auto-migrator appends a `.condash/` line to your `.gitignore` the first time it lifts a legacy `condash.json` into the new layout, so nothing under it can leak into a commit. Besides `logs/`, that directory now holds `perf/` (performance records), `transcripts/` (per-tab agent transcript sidecars), and the per-conception `settings.json` itself.
 
 ### Browsing logs
 
-The **Logs** button in the right bar shows the Logs pane — sessions grouped by day, a virtualised viewer with search, and a **Task runs** switch for the segregated [task-run](tasks-pane.md#keep-runs-out-of-the-logs) store. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
+The **Logs** button in the right bar shows the Logs pane — sessions grouped by day and a virtualised viewer with search. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
 
 **→ Full walkthrough: [The Logs pane](logs-pane.md).**
 
@@ -306,7 +303,7 @@ ESC ] 7373 ; agent-transcript ; <frameId> ; <i> ; <n> ; <base64piece> BEL
 
 `src/main/osc-transcript.ts` (`OscTranscriptExtractor`) taps the pty stream in `SessionLogger.output`, strips these sequences (so the grid render stays clean), reassembles the base64 pieces per `frameId`, and decodes JSON frames (`{v,t:"msg",sid,mid,role,text}` / `{v,t:"end"}`; `role` ∈ `user` / `assistant` / `reasoning`, rendered as `[user]` / `[assistant]` / `[reasoning]`). When a session emits the protocol, the `.txt` body becomes the decoded transcript instead of the grid snapshot. This is **harness-blind** — condash implements only the generic OSC protocol and never special-cases a program; any tool that speaks it is captured cleanly.
 
-The in-band echo has a transport gap: a cooperating program writes the frames to its `/dev/tty`, which only reaches condash's pty when the writer inherits condash's controlling terminal. A transcript-emitting hook that runs **without** one (some agent CLIs spawn hooks in their own session) writes into the void, so the dashboard never sees a frame and the tab stays unsummarized. To close that gap, condash hands every spawned tab a per-tab **sidecar** path via the `CONDASH_TRANSCRIPT_FILE` environment variable: `.condash/transcripts/<sid>.ndjson`, keyed by session id so two tabs sharing a cwd never collide. A cooperating program appends the same neutral frames as newline-delimited JSON to that file; `src/main/file-transcript.ts` (`readFileTranscript`) reads it back, rendering identically to the OSC path. The summarizer's precedence is **sidecar file → in-band OSC → cleaned grid buffer**, so the reliable file wins when present and plain shells still fall back to the buffer. Still harness-blind: the file carries neutral frames, not a harness-specific format.
+The in-band echo has a transport gap: a cooperating program writes the frames to its `/dev/tty`, which only reaches condash's pty when the writer inherits condash's controlling terminal. A transcript-emitting hook that runs **without** one (some agent CLIs spawn hooks in their own session) writes into the void, so condash never sees a frame. To close that gap, condash hands every spawned tab a per-tab **sidecar** path via the `CONDASH_TRANSCRIPT_FILE` environment variable: `.condash/transcripts/<sid>.ndjson`, keyed by session id so two tabs sharing a cwd never collide. A cooperating program appends the same neutral frames as newline-delimited JSON to that file; `src/main/file-transcript.ts` (`readFileTranscript`) reads it back, rendering identically to the OSC path. Voice readback and the project-mention scan read the recent output in the order **sidecar file → in-band OSC → cleaned grid buffer**, so the reliable file wins when present and plain shells still fall back to the buffer. Still harness-blind: the file carries neutral frames, not a harness-specific format.
 
 ### Tuning capture
 

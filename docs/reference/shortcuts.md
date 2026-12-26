@@ -27,7 +27,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | Menu | Item | Shortcut | What it does |
 |---|---|---|---|
 | File | Open… | `Ctrl+O` / `Cmd+O` | Reopen the conception folder picker. |
-| File | Open Recent ▸ | — | Submenu of the last five conception paths, plus **Clear menu**. Picking one switches conception after any automation discard decision. |
+| File | Open Recent ▸ | — | Submenu of the last five conception paths, plus **Clear menu**. Picking one switches conception. |
 | File | Open conception directory | — | Reveal the current conception in the OS file manager. |
 | File | Settings | `Ctrl+,` / `Cmd+,` | Open the Settings modal. |
 | File | Search… | `Ctrl+Shift+F` / `Cmd+Shift+F` | Open the global search modal. |
@@ -40,7 +40,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
 
-The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Automations, Logs, and Diagnostics have no native View entry: use their buttons in the right bar.
+The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Logs and Diagnostics have no native View entry: use their buttons in the right bar.
 
 ### OS-default menu items
 
@@ -55,7 +55,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 
 ### The navigation buttons
 
-**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The **Settings** icon sits in the top bar between Search and the theme button. The right bar holds the working panes: **Code**, **Knowledge**, **Resources**, **Skills**, **Automations**, **Logs**, and **Diagnostics**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. `Esc` closes a dialog opened from a pane, never the pane or an open project; leaving Automations with unsaved fields asks for a discard decision first.
+**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The **Settings** icon sits in the top bar between Search and the theme button. The right bar holds the working panes: **Code**, **Knowledge**, **Resources**, **Skills**, **Logs**, and **Diagnostics**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. `Esc` closes a dialog opened from a pane, never the pane or an open project.
 
 ## Dashboard global
 
@@ -111,8 +111,8 @@ These live at the dashboard level and can fire from outside the terminal pane (e
 |---|---|---|
 | `` Ctrl+` `` | Toggle the terminal pane | `terminal.shortcut` |
 | `Ctrl+Shift+V` | Paste the path of the newest screenshot (see below) | `terminal.screenshot_paste_shortcut` |
-| `Ctrl+Left` | Move the active tab to the left pane | `terminal.move_tab_left_shortcut` |
-| `Ctrl+Right` | Move the active tab to the right pane | `terminal.move_tab_right_shortcut` |
+| `Ctrl+Left` | Show the previous tab of the active column, going round at the ends | `terminal.move_tab_left_shortcut` |
+| `Ctrl+Right` | Show the next tab of the active column, going round at the ends | `terminal.move_tab_right_shortcut` |
 
 Shortcut spec grammar:
 
@@ -136,7 +136,7 @@ The `?` overlay, `Ctrl+K`, and the two move-tab shortcuts yield to any editable 
 When `terminal.screenshot_paste_shortcut` fires:
 
 1. **Main process:** the [`termLatestScreenshot(dir)`](ipc-api.md#pty-sessions) IPC verb scans the top level of `terminal.screenshot_dir` and returns the most recently modified **file** (any extension — it does not filter on image types). There is no HTTP route.
-2. **Renderer:** the returned path is written to the active column's live tab, addressed by session id rather than by whatever holds focus — **no `Enter` appended**. You confirm. If the bottom band is showing the Dashboard, the terminal body comes up once the path has landed, so you can see it.
+2. **Renderer:** the returned path is written to the active column's live tab, addressed by session id rather than by whatever holds focus — **no `Enter` appended**. You confirm. If the terminal pane is closed, it opens, so you can see the path.
 3. If `terminal.screenshot_dir` is unset, or the directory is missing or empty, a transient toast surfaces the reason. So does a refusal: with no live tab in the active column — it is empty, or the tab there has exited — nothing is pasted and the toast says so. The shortcut never opens a shell for you; it is key-repeatable, and holding it would open one per repeat.
 
 See [using the embedded terminal](../guides/terminal.md#screenshot-paste).
@@ -161,7 +161,7 @@ Copy writes the system clipboard through the browser's native [`navigator.clipbo
 
 **There is no `Ctrl+Shift+C` "always copy".** The xterm handler requires `!shiftKey`, and the accelerator belongs to **View → Working pane → Show Code**, which wins globally. Use `Ctrl+C` with a selection — it copies and clears the selection, and only falls through to `SIGINT` when nothing is selected.
 
-**`Ctrl+Left` / `Ctrl+Right` are not intercepted here either.** The move-tab shortcuts live in the pane-level (global) handler above, which yields to anything inside `.xterm-host` — so while a terminal tab has focus they fall through to the shell, where word-wise cursor motion keeps working, and they move a tab only when focus is elsewhere in the app. See [Input focus rules](#input-focus-rules) below and [using the embedded terminal](../guides/terminal.md#power-user-shortcuts).
+**`Ctrl+Left` / `Ctrl+Right` are not intercepted here either.** These previous / next tab shortcuts live in the pane-level (global) handler above, which yields to anything inside `.xterm-host` — so while a terminal tab has focus they fall through to the shell, where word-wise cursor motion keeps working, and they switch tabs only when focus is elsewhere in the app. See [Input focus rules](#input-focus-rules) below and [using the embedded terminal](../guides/terminal.md#power-user-shortcuts).
 
 ## Input focus rules
 

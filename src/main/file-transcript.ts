@@ -25,7 +25,7 @@ import { transcriptLine, type TranscriptFrame } from './osc-transcript';
 import { perfLog } from './perf-log';
 
 /** Tail bound: only the last this-many bytes of the sidecar are read per call.
- *  The summarizer wants recent text and caps its own input, so reading the
+ *  Callers want recent text and cap their own input, so reading the
  *  whole (potentially multi-MB) transcript every tick would be wasted work. */
 const MAX_READ_BYTES = 256 * 1024;
 
@@ -85,7 +85,7 @@ function readTail(filePath: string): string {
  * lines). Malformed lines are skipped, never fatal.
  *
  * Fully synchronous — the read, the split and the JSON parse all block the main
- * thread — and it runs once per live tab on every dashboard tick, which is why
+ * thread — and it runs for each live tab that printed since the last mention scan, which is why
  * it carries a perf span of its own. Unlike the git spans, this one IS
  * event-loop block time.
  *

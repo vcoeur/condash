@@ -188,7 +188,7 @@ describe('bootstrap IPC', () => {
     expect(boot.selectedBranches).toEqual(['feat-1', 'feat-2']);
     // cardMinWidth is fully resolved (every pane present, missing keys defaulted).
     expect(Object.keys(boot.cardMinWidth as object).sort()).toEqual(
-      ['code', 'deliverables', 'knowledge', 'logs', 'resources', 'skills', 'tasks'].sort(),
+      ['code', 'deliverables', 'knowledge', 'logs', 'resources', 'skills'].sort(),
     );
   });
 });

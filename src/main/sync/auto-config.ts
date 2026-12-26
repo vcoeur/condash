@@ -1,6 +1,6 @@
 /**
  * Defaults, clamps, and effective-config reading for the auto-sync engine.
- * Mirrors `src/main/dashboard/config.ts`: the on-disk `autoSync` block (all
+ * The on-disk `autoSync` block (all
  * fields optional) is layered on these defaults, then the numbers are clamped.
  */
 import type { AutoSyncConfig, AutoSyncSettings } from '../../shared/types';

@@ -72,7 +72,7 @@
 
   <!-- Row 1 -->
   <rect x="64" y="374" width="341" height="100" rx="10" fill="#fff4e5" stroke="#e8710a" stroke-width="1.6"/>
-  <text x="234.5" y="402" text-anchor="middle" class="box-title">IPC — 12 domain handlers</text>
+  <text x="234.5" y="402" text-anchor="middle" class="box-title">IPC — 11 domain handlers</text>
   <text x="234.5" y="425" text-anchor="middle" class="box-sub">registerIpc · shared decoders</text>
   <text x="234.5" y="443" text-anchor="middle" class="box-sub">requireMainWindowSender</text>
 
@@ -104,8 +104,8 @@
 
   <!-- Row 3 -->
   <rect x="64" y="622" width="341" height="64" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="1.6"/>
-  <text x="234.5" y="648" text-anchor="middle" class="box-title">Agents · Tasks · Dashboard</text>
-  <text x="234.5" y="667" text-anchor="middle" class="box-sub">launchers · LLM tab summaries</text>
+  <text x="234.5" y="648" text-anchor="middle" class="box-title">Agents</text>
+  <text x="234.5" y="667" text-anchor="middle" class="box-sub">launchers · project actions</text>
 
   <rect x="429" y="622" width="341" height="64" rx="10" fill="#feefc3" stroke="#f9ab00" stroke-width="1.6"/>
   <text x="599.5" y="648" text-anchor="middle" class="box-title">Sync sweeper</text>

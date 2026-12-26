@@ -133,13 +133,6 @@ describe('classify — resources/local/ scratch is a no-op (B2b)', () => {
 });
 
 describe('classify — unchanged routing for the other panes', () => {
-  it('task files and directories invalidate only definitions', () => {
-    for (const event of ['change', 'add', 'unlink', 'addDir', 'unlinkDir'] as const) {
-      expect(cl(event, '/c/tasks/one/prompt.md')).toEqual({ kind: 'tasks' });
-      expect(cl(event, '/c/tasks')).toEqual({ kind: 'tasks' });
-      expect(cl(event, '/c/tasks-other/one')).toEqual({ kind: 'unknown' });
-    }
-  });
   it('knowledge markdown', () => {
     expect(cl('change', '/c/knowledge/topics/x.md')).toEqual({
       kind: 'knowledge',

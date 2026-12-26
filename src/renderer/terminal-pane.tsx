@@ -21,18 +21,11 @@
 // this file keeps only the JSX shell + wiring.
 
 import { Show } from 'solid-js';
-import type {
-  Agent,
-  TaskRunContext,
-  TermSide,
-  TermSpawnRequest,
-  TerminalXtermPrefs,
-} from '@shared/types';
+import type { Agent, TermSide, TermSpawnRequest, TerminalXtermPrefs } from '@shared/types';
 import { TerminalColumn } from './terminal-pane/column';
 import { DRAG_MIME } from './terminal-pane/drag-drop';
 import { type Column } from './terminal-pane/types';
 import { createTerminalController } from './terminal-pane/controller';
-import { DashboardView } from './panes/dashboard';
 import './panes/app-pill.css';
 import './terminal-pane.css';
 
@@ -52,16 +45,9 @@ export interface TerminalPaneHandle {
   switchTo(side: TermSide, id?: string): void;
   /** Add a fresh user shell tab to "My terms". `agent` may be an `Agent` to pin
    *  and run that agent's command, or `null` for a plain shell. `titleOverride`
-   *  pins a custom tab label (e.g. a task's `<agent>•<title>`) instead of the
-   *  agent's own label. `taskContext` routes the session's log to the
-   *  segregated `.condash/<trigger>/<slug>/` store (capability 4). */
-  spawnUserShell(
-    agent?: AgentChoice,
-    side?: TermSide,
-    titleOverride?: string,
-    taskContext?: TaskRunContext,
-  ): Promise<string>;
-  /** Move the active tab within its column strip. */
+   *  pins a custom tab label instead of the agent's own label. */
+  spawnUserShell(agent?: AgentChoice, side?: TermSide, titleOverride?: string): Promise<string>;
+  /** Show the previous or next tab of the active column, going round at the ends. */
   moveActiveTab(direction: -1 | 1): void;
   /** Type a literal string into the tab `sid` names, whether or not it is the
    *  active one (no shell parsing). Returns false when that tab is no longer
@@ -93,21 +79,12 @@ export interface TerminalPaneProps {
   open: boolean;
   /** Closed only while a dialog covers the window; it opens again with it. */
   masked: boolean;
-  /** The strip's Terminal button: shows or hides the pane, whichever body it holds. */
+  /** The strip's Terminal button: shows or hides the pane. */
   onToggle: () => void;
   toggleDisabled: boolean;
-  /** Which body the bottom band shows when open: terminals or Dashboard. Activating any
-   *  real terminal tab returns to 'terminal'. */
-  bottomView: 'terminal' | 'dashboard';
-  /** Toggle a bottom-band view from the strip. The parent decides the
-   *  open/close semantics (re-selecting the active band closes the pane); this
-   *  just reports the intent. The Dashboard pseudo-tab fires it with
-   *  'dashboard'. */
-  onSelectBand: (view: 'terminal' | 'dashboard') => void;
-  /** Show the terminal body without the toggle-to-close semantics — fired when
-   *  a real terminal tab is activated, so picking a tab always lands on its
-   *  terminal (opening the pane if needed) and never closes it. */
-  onShowTerminalBand: () => void;
+  /** Opens the pane if it is closed, never closes it — fired when a tab is
+   *  activated, so picking a tab always lands on its terminal. */
+  onEnsureOpen: () => void;
   /** The project the active tab was linked to last. */
   linkedProject: LinkedProject | null;
   onOpenLinkedProject: () => void;
@@ -142,7 +119,6 @@ export function TerminalPane(props: TerminalPaneProps) {
     renamingId,
     setActiveColumn,
     setActiveIn,
-    activateSession,
     setRenamingId,
     commitRename,
     closeTab,
@@ -179,10 +155,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       onActivateTab={(c, id) => {
         setActiveIn(c, id);
         setActiveColumn(c);
-        // Selecting a terminal tab always lands on the terminal body (and opens
-        // the pane if it was closed) — picking a tab should never leave the
-        // Dashboard up or close the pane.
-        props.onShowTerminalBand();
+        props.onEnsureOpen();
       }}
       onRequestRename={setRenamingId}
       onCommitRename={commitRename}
@@ -204,15 +177,9 @@ export function TerminalPane(props: TerminalPaneProps) {
       onRefreshTab={(id) => refreshSession(id)}
       onRestartTab={(id) => restartTab(id)}
       onNotice={(message) => props.onError?.(message)}
-      linkedProject={
-        props.open && props.bottomView === 'terminal' && activeColumn() === col
-          ? props.linkedProject
-          : null
-      }
+      linkedProject={props.open && activeColumn() === col ? props.linkedProject : null}
       onOpenLinkedProject={props.onOpenLinkedProject}
       voiceEnabled={props.voiceEnabled === true}
-      dashboardActive={props.bottomView === 'dashboard'}
-      onToggleDashboard={() => props.onSelectBand('dashboard')}
     />
   );
 
@@ -223,7 +190,6 @@ export function TerminalPane(props: TerminalPaneProps) {
       class="terminal-pane"
       classList={{
         closed: !props.open,
-        'dashboard-active': props.open && props.bottomView === 'dashboard',
       }}
       style={{ height: `${paneHeight()}px` }}
       ref={registerPaneSection}
@@ -281,22 +247,6 @@ export function TerminalPane(props: TerminalPaneProps) {
           </div>
         </Show>
       </div>
-      {/* Dashboard body — shown in place of the terminal columns when the
-          Dashboard tab is active. The columns stay mounted (CSS hides the
-          xterm hosts) so terminals are never disposed; the strip remains
-          visible above. */}
-      <Show when={props.open && props.bottomView === 'dashboard'}>
-        <div class="terminal-dashboard-band">
-          <DashboardView
-            onOpenTab={(sid) => {
-              // Jump to the card's terminal: activate its tab, then swap the
-              // band back to the terminal body. Skip the swap on a stale card
-              // (its tab closed since the last roster push).
-              if (activateSession(sid)) props.onShowTerminalBand();
-            }}
-          />
-        </div>
-      </Show>
       {search.SearchBar()}
     </section>
   );

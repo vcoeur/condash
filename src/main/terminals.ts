@@ -7,7 +7,6 @@ import { homedir } from 'node:os';
 import { BrowserWindow, type WebContents } from 'electron';
 import * as pty from 'node-pty';
 import type {
-  TabInfo,
   TermDeath,
   TermSession,
   TermSide,
@@ -33,7 +32,7 @@ import { perfLog } from './perf-log';
 import { spawnEnv, spawnPtyEnv } from './shell-env';
 import { safeSend } from './safe-send';
 import { SessionLogger } from './terminal-logger';
-import { cleanTerminalText } from './dashboard/clean-text';
+import { cleanTerminalText } from './terminal-clean-text';
 import { OscTranscriptExtractor } from './osc-transcript';
 import { readFileTranscript, sidecarTranscriptPath } from './file-transcript';
 import { TerminalFlow } from './terminal-flow';
@@ -52,12 +51,11 @@ interface Session {
   /** Optional repo this session was spawned for (Run button). */
   repo?: string;
   /** Human command label for this session (repo `run:`, the free-form
-   * command, or the shell). Surfaced in the `{TABS}` provided var so a task
-   * can see what each tab is running. */
+   * command, or the shell). A relaunch of the tab runs it again. */
   cmd?: string;
   /** Cumulative bytes the pty has emitted. Monotonic (unlike `buffer`, which
-   * is a capped rolling tail) so the scheduler can growth-gate: skip a run
-   * when no tab has produced new output since the last run. */
+   * is a capped rolling tail) so the mention scan can skip a tab that has
+   * produced no new output since the last one. */
   bytesSeen: number;
   /** Resolved cwd of the spawned pty. Surfaced in the broadcast snapshot
    * so the Code pane can match a session to the worktree it was started in. */
@@ -90,7 +88,7 @@ interface Session {
   exited?: number;
   /** True when this tab's pty was wrapped in a memory scope (systemd-run). Only
    * scoped tabs are memory-sampled — an unscoped pid resolves to condash's own
-   * cgroup, which would misreport the whole dashboard as the tab's usage. */
+   * cgroup, which would misreport the whole app as the tab's usage. */
   memScoped: boolean;
   /** Latest sampled cgroup memory usage (bytes) for a scoped tab; undefined
    * until the first sample (and always for unscoped tabs). **Quantized** — only
@@ -151,14 +149,14 @@ interface Session {
   /** Always-on in-band transcript capture (OSC 7373), independent of the disk
    * logger and of on-disk logging being enabled. An alternate-screen agent TUI
    * (claude / opencode) leaves its conversation only in this protocol, never in
-   * the terminal grid — so the dashboard summarizer reads this when present
+   * the terminal grid — so {@link tabRecentText} reads this when present
    * instead of the repaint-noise raw `buffer`. Stays empty for programs that
    * don't emit the protocol (plain shells, kimi). */
   transcript: OscTranscriptExtractor;
   /** Per-tab neutral sidecar transcript path (`.condash/transcripts/<sid>.ndjson`),
    * passed to the spawned program via `CONDASH_TRANSCRIPT_FILE`. A cooperating
    * program (the agedum claude hook / opencode plugin) appends neutral frames
-   * here; the summarizer prefers it over the in-band OSC capture and the raw
+   * here; {@link tabRecentText} prefers it over the in-band OSC capture and the raw
    * buffer because a file reliably reaches condash where the program's
    * `/dev/tty` echo does not. Unset when spawned without an active conception
    * (no place to write). */
@@ -438,10 +436,6 @@ let lastScannedNeedleVersion = -1;
  * the scan for every live tab. The cost is one window slice + needle search per
  * tab, paid only on rebuilds (README writes), so it does not ride ordinary ticks.
  *
- * Reads through `recentTextFor` rather than `tabRecentText` on purpose: the
- * latter's perf span is the dashboard summarizer's, and folding this scan's
- * calls into it would misattribute the time.
- *
  * @returns True when any tab's suggestion changed, so the caller rebroadcasts.
  */
 function scanMentions(): boolean {
@@ -474,7 +468,7 @@ function scanMentions(): boolean {
     if (s.side !== 'my' || s.exited !== undefined) continue;
     if (!rescanAll && s.mentionScannedAt === s.bytesSeen) continue;
     s.mentionScannedAt = s.bytesSeen;
-    const suggestion = suggestProjectForText(recentTextFor(s.id, SCAN_WINDOW_CHARS), needles);
+    const suggestion = suggestProjectForText(tabRecentText(s.id, SCAN_WINDOW_CHARS), needles);
     if (suggestion !== s.suggestedProject) {
       s.suggestedProject = suggestion;
       changed = true;
@@ -514,70 +508,9 @@ export function startMemorySampling(intervalMs = 2500): void {
   memoryInterval.unref?.();
 }
 
-/** Minimal session shape the TabInfo mapper reads — a structural subset of the
- *  module-internal `Session` so `liveTabInfo` is callable (and unit-testable)
- *  with plain objects, no live pty. */
-type TabInfoSource = Pick<Session, 'id' | 'cwd' | 'repo' | 'cmd' | 'side' | 'exited'>;
-
-/**
- * Shape the still-live subset of `entries` into the `{sid, cwd, repo?, cmd?}`
- * provided-var rows. Exited sessions are always excluded. With `side` given,
- * restricts to that side; without it, every live session is included. Pure over
- * its input so the side/exit filtering is unit-testable without a live pty.
- *
- * @param entries Sessions to consider (typically the live `sessions` map).
- * @param side Optional side filter (`'my'` for the dashboard's terminal-tab roster).
- * @returns One TabInfo per matching live session.
- */
-export function liveTabInfo(entries: Iterable<TabInfoSource>, side?: TermSide): TabInfo[] {
-  return [...entries]
-    .filter((s) => s.exited === undefined && (side === undefined || s.side === side))
-    .map((s) => ({
-      sid: s.id,
-      cwd: s.cwd,
-      ...(s.repo ? { repo: s.repo } : {}),
-      ...(s.cmd ? { cmd: s.cmd } : {}),
-    }));
-}
-
-/**
- * Build the `{TABS}` provided-var payload (capability 2): the open, still-live
- * tabs as `[{sid, cwd, repo, cmd}]`. Exited sessions are excluded — a task acts
- * only on tabs that actually exist; condash keeps no per-tab state for it.
- * Includes both sides; the dashboard's narrower roster is `dashboardRoster()`.
- */
-export function tabsContext(): TabInfo[] {
-  return liveTabInfo(sessions.values());
-}
-
-/**
- * The dashboard's open-tab roster: the user's live terminal tabs only
- * (`side: 'my'`). Code-pane Run sessions (`side: 'code'`) are long-running dev
- * servers (a Vite dev server, a backend HTTP server) rather than agent tabs —
- * counting them inflated the dashboard's "Open tabs · N" header and rendered them
- * as perpetually-idle cards with no corresponding terminal tab (issue #366).
- */
-export function dashboardRoster(): TabInfo[] {
-  return liveTabInfo(sessions.values(), 'my');
-}
-
-/** Per-sid cumulative bytes emitted, for every live session. The scheduler
- *  diffs this against the snapshot it captured at a task's last run to find the
- *  tabs that produced new output: a sid whose count is unchanged is stale, and
- *  a task whose every tab is stale is skipped (the per-tab growth gate). Drives
- *  the `{UPDATED_TABS}` provided var. Exited sessions are excluded, matching
- *  `tabsContext()`. */
-export function tabsBytes(): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const s of sessions.values()) {
-    if (s.exited === undefined) out.set(s.id, s.bytesSeen);
-  }
-  return out;
-}
-
 /** Recent plain-text output for a live session, capped to the last `maxChars`
- *  characters. Empty string when the sid is unknown or exited. Drives the
- *  dashboard summarizer (capability: live tab summaries).
+ *  characters. Empty string when the sid is unknown or exited. Drives
+ *  voice readback and the project-mention scan.
  *
  *  Prefers the faithful in-band transcript when the program emits one (claude /
  *  opencode over OSC 7373): an alternate-screen TUI repaints via cursor
@@ -585,20 +518,8 @@ export function tabsBytes(): Map<string, number> {
  *  "only a control sequence". Falls back to the cleaned raw buffer (ANSI
  *  stripped, `\r` overwrites resolved) for plain shells and non-emitters.
  *  Both sources are in-memory, so this works whether or not on-disk terminal
- *  logging is enabled. */
-export function tabRecentText(sid: string, maxChars = 8000): string {
-  const span = perfLog.startSpan();
-  try {
-    return recentTextFor(sid, maxChars);
-  } finally {
-    perfLog.endSpan('dashRecentText', span);
-  }
-}
-
-/** The body of {@link tabRecentText}; split out so the perf span brackets every
- *  exit path. Fully synchronous main-thread work, once per live tab per
- *  dashboard tick. */
-function recentTextFor(sid: string, maxChars: number): string {
+ *  logging is enabled. Fully synchronous main-thread work. */
+export function tabRecentText(sid: string, maxChars: number): string {
   const s = sessions.get(sid);
   if (!s || s.exited !== undefined) return '';
   // Precedence: the cooperating program's neutral sidecar file (reliable,
@@ -707,8 +628,7 @@ function makeId(): string {
 
 /** Resolve the shell to spawn: the configured value when non-blank, else the
  *  platform default. SHELL is reliably set on POSIX; on Windows it is usually
- *  unset, so fall through to ComSpec, then cmd.exe. Exported so the headless
- *  task scheduler resolves the same shell as interactive spawns. */
+ *  unset, so fall through to ComSpec, then cmd.exe. */
 export function defaultShell(configured?: string): string {
   if (configured && configured.trim()) return configured;
   if (process.platform !== 'win32' && process.env.SHELL) return process.env.SHELL;
@@ -719,8 +639,8 @@ export function defaultShell(configured?: string): string {
 /** Build the argv for running `command` through `shell`. Family detection +
  *  per-family argv shape (POSIX `-c` / cmd.exe `/d /s /c` / PowerShell
  *  `-NoLogo -NonInteractive -Command`) live in the shared
- *  `src/shared/shell-quote.ts` so the task scheduler and the renderer's prompt
- *  quoting agree with the spawn path. Detection is by shell-binary basename,
+ *  `src/shared/shell-quote.ts` so the renderer's prompt quoting
+ *  agrees with the spawn path. Detection is by shell-binary basename,
  *  so a user-configured `pwsh.exe` or `git-bash.exe` is routed correctly; the
  *  POSIX branch deliberately stays a non-login shell (rationale in the shared
  *  module — the login-shell PATH is injected via spawnEnv() instead). Exported
@@ -792,7 +712,7 @@ export async function spawnTerminal(
   // Generated before the spawn so the per-tab sidecar path can be handed to the
   // child via the environment. A cooperating program (the agedum claude hook /
   // opencode plugin) appends neutral transcript frames to this file; condash
-  // reads them back for the dashboard summary. Keyed by `id`, so two tabs in the
+  // reads them back as the tab's recent text. Keyed by `id`, so two tabs in the
   // same cwd never share a file. Only set with an active conception (a writable
   // place under `.condash/`); mkdir failures fall back to no sidecar rather than
   // pointing the child at a directory that doesn't exist.
@@ -805,7 +725,7 @@ export async function spawnTerminal(
       childEnv.CONDASH_TRANSCRIPT_FILE = candidate;
       transcriptFile = candidate;
     } catch {
-      /* no sidecar this run — summarizer falls back to OSC / buffer */
+      /* no sidecar this run — tabRecentText falls back to OSC / buffer */
     }
   }
 
@@ -815,7 +735,7 @@ export async function spawnTerminal(
   // over the per-machine default; both may be unset (→ enabled defaults). The
   // logger keeps recording the *real* program/argv, not the wrapper.
   const memPrefs = config.terminal?.memory ?? settings.terminal?.memory;
-  const spawnTarget = wrapWithMemoryScope(program, argv, memPrefs, { kind: 'term', sessionId: id });
+  const spawnTarget = wrapWithMemoryScope(program, argv, memPrefs, id);
   const ptyProcess = pty.spawn(spawnTarget.program, spawnTarget.argv, {
     name: 'xterm-256color',
     cols,
@@ -833,7 +753,6 @@ export async function spawnTerminal(
           repo: request.repo,
           cwd,
           spawn: { cmd: program, argv },
-          taskContext: request.taskContext,
         },
         config.terminal?.logging,
       )
@@ -942,8 +861,8 @@ export async function spawnTerminal(
     // recording being on, so a normal run pays one boolean check per chunk.
     const timing = perfLog.isEnabled();
     const started = timing ? process.hrtime.bigint() : 0n;
-    // Capture any in-band transcript regardless of disk logging — the dashboard
-    // reads it for a faithful summary. Scan the OSC out **once** here: when a
+    // Capture any in-band transcript regardless of disk logging —
+    // `tabRecentText` reads it. Scan the OSC out **once** here: when a
     // disk logger is present, hand it the stripped `clean` text and the decoded
     // `frames` so it need not re-scan the same bytes (it replays the frames into
     // its own transcript extractor). The raw `data` still drives the grid buffer

@@ -25,7 +25,7 @@ async function seedNavigationFixture(conceptionDir: string): Promise<void> {
 }
 
 const CONTENT_LABELS = ['Code', 'Knowledge', 'Resources', 'Skills'];
-const ACTIVITY_LABELS = ['Automations', 'Logs', 'Diagnostics'];
+const ACTIVITY_LABELS = ['Logs', 'Diagnostics'];
 const BAR_LABELS = [...CONTENT_LABELS, ...ACTIVITY_LABELS];
 const TOGGLE_LABELS = ['Projects', ...BAR_LABELS, 'Terminal'];
 
@@ -130,7 +130,7 @@ test('the three button groups toggle independently and preserve hidden layouts o
 });
 
 test('one click swaps any working pane, and the shown pane comes back after a restart', async () => {
-  // Four Electron boots (initial + three restarts) plus the in-page waits
+  // Three Electron boots (initial + two restarts) plus the in-page waits
   // overrun the 30 s default; repo convention for boot-heavy specs is 90 s.
   test.setTimeout(90_000);
   const booted = await bootApp({
@@ -142,7 +142,7 @@ test('one click swaps any working pane, and the shown pane comes back after a re
 
     // Each button exists once in the whole window, in its own place.
     const items = window.locator('.rail-item');
-    await expect(items).toHaveCount(7);
+    await expect(items).toHaveCount(6);
     for (const label of [...TOGGLE_LABELS, 'Settings']) {
       await expect(navButton(window, label)).toBeVisible({ timeout: 10_000 });
       const name = label === 'Code' ? 'Code (Ctrl+Shift+C)' : label;
@@ -164,7 +164,6 @@ test('one click swaps any working pane, and the shown pane comes back after a re
         ...(item.submenu?.items.map((child) => child.label) ?? []),
       ]);
     });
-    expect(viewLabels).not.toEqual(expect.arrayContaining(['Show Automations']));
     expect(viewLabels).not.toEqual(expect.arrayContaining(['Show Logs']));
     expect(viewLabels).not.toEqual(expect.arrayContaining(['Terminal diagnostics']));
 
@@ -185,17 +184,14 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     await expect(window.locator('.repos-pane')).toBeVisible();
     await expect(window.getByText('Fixture knowledge')).toHaveCount(0);
 
-    // Automations and Logs replace the working pane as any other surface does.
+    // Logs replaces the working pane as any other surface does.
     await navButton(window, 'Resources').click();
     await expect(window.getByText('Fixture resource')).toBeVisible();
     await navButton(window, 'Skills').click();
     await expect(window.getByText('fixture-skill')).toBeVisible();
-    await navButton(window, 'Automations').click();
-    await expect(window.getByRole('heading', { name: 'Automations' })).toBeVisible();
-    await expect(window.getByText('fixture-skill')).toHaveCount(0);
     await navButton(window, 'Logs').click();
     await expect(window.locator('.logs-pane')).toBeVisible();
-    await expect(window.locator('.tasks-pane')).toHaveCount(0);
+    await expect(window.getByText('fixture-skill')).toHaveCount(0);
 
     // View → Working pane shows/selects rather than toggling active panes.
     await sendMenu(app, 'show-knowledge');
@@ -208,29 +204,21 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     const restartedOnLogs = await booted.restart();
     await expect(restartedOnLogs.window.locator('.logs-pane')).toBeVisible();
     await expect(navButton(restartedOnLogs.window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
-    await navButton(restartedOnLogs.window, 'Automations').click();
-    await expect(
-      restartedOnLogs.window.getByRole('heading', { name: 'Automations' }),
-    ).toBeVisible();
-    const restartedOnAutomations = await booted.restart();
-    await expect(
-      restartedOnAutomations.window.getByRole('heading', { name: 'Automations' }),
-    ).toBeVisible();
-    await sendMenu(restartedOnAutomations.app, 'show-knowledge');
-    await expect(restartedOnAutomations.window.getByText('Fixture knowledge')).toBeVisible();
+    await sendMenu(restartedOnLogs.app, 'show-knowledge');
+    await expect(restartedOnLogs.window.getByText('Fixture knowledge')).toBeVisible();
 
     // Terminal is a bottom-band toggle, not another right-pane surface.
-    const terminalButton = navButton(restartedOnAutomations.window, 'Terminal');
-    const terminalPane = restartedOnAutomations.window.locator('.terminal-pane');
+    const terminalButton = navButton(restartedOnLogs.window, 'Terminal');
+    const terminalPane = restartedOnLogs.window.locator('.terminal-pane');
     await terminalButton.click();
     await expect(terminalPane).toHaveClass(/closed/);
     await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
-    await expect(restartedOnAutomations.window.getByText('Fixture knowledge')).toBeVisible();
+    await expect(restartedOnLogs.window.getByText('Fixture knowledge')).toBeVisible();
     await terminalButton.click();
     await expect(terminalPane).not.toHaveClass(/closed/);
     await expect(terminalButton).toHaveAttribute('aria-pressed', 'true');
     // Invoke the native View item itself, not merely the same IPC command.
-    await restartedOnAutomations.app.evaluate(({ Menu }) => {
+    await restartedOnLogs.app.evaluate(({ Menu }) => {
       const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'View');
       const toggle = view?.submenu?.items.find((item) => item.label === 'Show Terminal');
       if (!toggle?.click) throw new Error('View → Show Terminal is missing');
@@ -238,7 +226,7 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     });
     await expect(terminalPane).toHaveClass(/closed/);
     await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
-    await restartedOnAutomations.app.evaluate(({ Menu }) => {
+    await restartedOnLogs.app.evaluate(({ Menu }) => {
       const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'View');
       const toggle = view?.submenu?.items.find((item) => item.label === 'Show Terminal');
       if (!toggle?.click) throw new Error('View → Show Terminal is missing');
@@ -247,12 +235,10 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     await expect(terminalPane).not.toHaveClass(/closed/);
 
     // Diagnostics is a working pane, not a terminal body.
-    await restartedOnAutomations.window
-      .getByRole('button', { name: 'Diagnostics', exact: true })
-      .click();
-    await expect(restartedOnAutomations.window.getByText('Terminal diagnostics')).toBeVisible();
-    await expect(restartedOnAutomations.window.locator('.pane-working .perf-view')).toBeVisible();
-    await expect(restartedOnAutomations.window.locator('.terminal-pane .perf-pane')).toHaveCount(0);
+    await restartedOnLogs.window.getByRole('button', { name: 'Diagnostics', exact: true }).click();
+    await expect(restartedOnLogs.window.getByText('Terminal diagnostics')).toBeVisible();
+    await expect(restartedOnLogs.window.locator('.pane-working .perf-view')).toBeVisible();
+    await expect(restartedOnLogs.window.locator('.terminal-pane .perf-pane')).toHaveCount(0);
     const afterDiagnostics = await booted.restart();
     await expect(afterDiagnostics.window.locator('.pane-working .perf-view')).toBeVisible();
     await expect(afterDiagnostics.window.locator('.terminal-pane.diagnostics-active')).toHaveCount(
@@ -544,7 +530,7 @@ test('focus rings are drawn whole in the right bar and on the Projects button', 
     };
     for (const height of [1250, 700]) {
       await window.setViewportSize({ width: 1000, height });
-      if (height === 700) await dragTerminalTo(window, 460);
+      if (height === 700) await dragTerminalTo(window, 520);
       const scrolls = await window
         .locator('.rail')
         .evaluate((rail) => rail.scrollHeight > rail.clientHeight);
@@ -660,7 +646,7 @@ test('the terminal height follows a shrinking window and comes back when it grow
   }
 });
 
-test('the Terminal button stays reachable with many tabs, a split, a closed pane and the Dashboard', async () => {
+test('the Terminal button stays reachable with many tabs, a split and a closed pane', async () => {
   test.setTimeout(90_000);
   const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
   const { window } = booted;
@@ -688,27 +674,15 @@ test('the Terminal button stays reachable with many tabs, a split, a closed pane
     await button.click();
     await expect(pane).not.toHaveClass(/closed/);
 
-    // The Dashboard body: the button closes the area, then brings that body back.
-    const dashboard = window.locator('.terminal-tab-dashboard');
-    await dashboard.click();
-    await expect(pane).toHaveClass(/dashboard-active/);
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
-    await button.click();
-    await expect(pane).toHaveClass(/closed/);
-    await expect(dashboard).toHaveAttribute('aria-pressed', 'false');
-    await button.click();
-    await expect(pane).toHaveClass(/dashboard-active/);
-    await dashboard.click();
-    await expect(pane).toHaveClass(/closed/);
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
-    await button.click();
-
     // Split: one button, in the left column.
     await window.evaluate((id) => {
-      const key = 'condash:term:meta:v1';
-      const meta = JSON.parse(localStorage.getItem(key) ?? '{}');
-      meta[id] = { ...meta[id], label: 'right', column: 'right' };
-      localStorage.setItem(key, JSON.stringify(meta));
+      // The app writes its own copy as the page goes; this one has to come after.
+      window.addEventListener('pagehide', () => {
+        const key = 'condash:term:meta:v1';
+        const meta = JSON.parse(localStorage.getItem(key) ?? '{}');
+        meta[id] = { ...meta[id], label: 'right', column: 'right' };
+        localStorage.setItem(key, JSON.stringify(meta));
+      });
     }, ids[13]);
     await window.reload();
     await expect(window.locator('.terminal-column')).toHaveCount(2);
@@ -798,7 +772,7 @@ test('with no conception open the top bar is absent and every other button is di
     await expect(window.locator('.status-bar')).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Projects', exact: true })).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
-    await expect(window.locator('.rail-item')).toHaveCount(7);
+    await expect(window.locator('.rail-item')).toHaveCount(6);
     for (const label of [...BAR_LABELS, 'Terminal']) {
       await expect(navButton(window, label)).toBeDisabled();
     }

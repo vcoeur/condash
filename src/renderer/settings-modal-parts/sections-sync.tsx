@@ -167,7 +167,7 @@ export function SyncSection(props: SyncSectionProps): JSX.Element {
         </label>
       </div>
 
-      <div class="settings-dashboard-test">
+      <div class="settings-sync-actions">
         <Button type="button" variant="default" disabled={busy()} onClick={() => void commitNow()}>
           {busy() ? 'Committing…' : 'Commit & push now'}
         </Button>
@@ -190,7 +190,7 @@ export function SyncSection(props: SyncSectionProps): JSX.Element {
               </Show>
               <Show when={current.blockedEpisode} keyed>
                 {(episode) => (
-                  <span class="settings-dashboard-test-error">
+                  <span class="settings-sync-error">
                     {' · Integration needed: '}
                     {episode.waitingCommits ?? 'unknown'} waiting commits
                     {' · first detected '}
@@ -202,15 +202,15 @@ export function SyncSection(props: SyncSectionProps): JSX.Element {
                 )}
               </Show>
               <Show when={current.lastResult?.diverged && !current.blockedEpisode}>
-                <span class="settings-dashboard-test-error">
+                <span class="settings-sync-error">
                   {' · Integration needed — settle work, then reconcile upstream and sync again'}
                 </span>
               </Show>
               <Show when={current.lastResult?.integrateError} keyed>
-                {(error) => <span class="settings-dashboard-test-error"> · ✗ {error}</span>}
+                {(error) => <span class="settings-sync-error"> · ✗ {error}</span>}
               </Show>
               <Show when={current.lastError} keyed>
-                {(error) => <span class="settings-dashboard-test-error"> · ✗ {error}</span>}
+                {(error) => <span class="settings-sync-error"> · ✗ {error}</span>}
               </Show>
             </span>
           )}

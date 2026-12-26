@@ -30,8 +30,7 @@
 }
 :root[data-ui-weight-card-title] .row .title,
 :root[data-ui-weight-card-title] .project-title,
-:root[data-ui-weight-card-title] .knowledge-card-title,
-:root[data-ui-weight-card-title] .tasks-row-name {
+:root[data-ui-weight-card-title] .knowledge-card-title {
   font-weight: var(--ui-weight-card-title);
 }
 :root[data-ui-size-card-title] .project-title {
@@ -40,9 +39,6 @@
 :root[data-ui-size-card-title] .row .title,
 :root[data-ui-size-card-title] .knowledge-card-title {
   font-size: calc(var(--text-lg) * var(--ui-size-card-title));
-}
-:root[data-ui-size-card-title] .tasks-row-name {
-  font-size: calc(var(--text-md) * var(--ui-size-card-title));
 }
 
 /* ---- Pane & modal headings ---- */
@@ -69,14 +65,12 @@
 }
 
 /* ---- Code & IDs ---- */
-:root[data-ui-weight-code] .tasks-agent,
 :root[data-ui-weight-code] .repo-name,
 :root[data-ui-weight-code] .repo-dirname,
 :root[data-ui-weight-code] .branch-name,
 :root[data-ui-weight-code] .deliverables-group-title {
   font-weight: var(--ui-weight-code);
 }
-:root[data-ui-size-code] .tasks-agent,
 :root[data-ui-size-code] .repo-dirname,
 :root[data-ui-size-code] .deliverables-group-title {
   font-size: calc(var(--text-2xs) * var(--ui-size-code));

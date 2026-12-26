@@ -9,15 +9,17 @@ import { appendFileSync } from 'node:fs';
 const lines = JSON.parse(process.env.PATH_LINES ?? '[]');
 const inputLog = process.env.PATH_INPUT_LOG;
 function paint() {
-  process.stdout.write('\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h');
-  process.stdout.write(['Synthetic plain paths', ...lines].join('\r\n'));
+  const text = ['Synthetic plain paths', ...lines].join('\r\n');
+  process.stdout.write(`\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h${text}`);
 }
 process.stdin.setRawMode(true);
 process.stdin.on('data', (data) => {
   if (inputLog) appendFileSync(inputLog, data);
-  if (data.toString() === 'r') paint();
-  if (data.toString() === 'q') process.exit(3);
-  if (data.toString() === 's') process.stdout.write('\x1b[?1000l\x1b[?1006l');
+  // On a slow machine a key arrives in the same chunk as mouse reports.
+  const keys = data.toString().replace(/\x1b\[<[\d;]*[Mm]/g, '');
+  if (keys.includes('r')) paint();
+  if (keys.includes('q')) process.exit(3);
+  if (keys.includes('s')) process.stdout.write('\x1b[?1000l\x1b[?1006l');
 });
 process.stdout.on('resize', paint);
 paint();

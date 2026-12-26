@@ -40,20 +40,18 @@ describe('scopeArgv', () => {
       context.skip();
       return;
     }
-    for (const kind of ['term', 'task'] as const) {
-      const command =
-        'VALUE=from-shell; printf "%s\\n" "PID:$$" "$VALUE" "${VALUE:-fallback}" "$(printf substitution)"';
-      const argv = scopeArgv(
-        '/bin/bash',
-        ['-c', command],
-        { high: '64M', max: '128M', swapMax: '0' },
-        scopeUnitName(kind, `t-test-${process.pid}`),
-        help.stdout.includes('--expand-environment='),
-      );
-      const result = spawnSync('systemd-run', argv, { encoding: 'utf8', timeout: 5000 });
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toMatch(/^PID:\d+\nfrom-shell\nfrom-shell\nsubstitution\n$/);
-    }
+    const command =
+      'VALUE=from-shell; printf "%s\\n" "PID:$$" "$VALUE" "${VALUE:-fallback}" "$(printf substitution)"';
+    const argv = scopeArgv(
+      '/bin/bash',
+      ['-c', command],
+      { high: '64M', max: '128M', swapMax: '0' },
+      scopeUnitName(`t-test-${process.pid}`),
+      help.stdout.includes('--expand-environment='),
+    );
+    const result = spawnSync('systemd-run', argv, { encoding: 'utf8', timeout: 5000 });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^PID:\d+\nfrom-shell\nfrom-shell\nsubstitution\n$/);
   });
   it('applies the default limits when prefs are absent', () => {
     const argv = scopeArgv(
@@ -102,9 +100,9 @@ describe('scopeArgv', () => {
 });
 
 describe('scopeUnitName', () => {
-  it.each(['term', 'task'] as const)('preserves dollar syntax for %s shells', (kind) => {
+  it('preserves dollar syntax for the shell', () => {
     const command = 'printf "%s\\n" "$$" "$HOME" "${VALUE:-fallback}" "$(printf substitution)"';
-    const argv = scopeArgv('/bin/bash', ['-c', command], undefined, scopeUnitName(kind, 't-test'));
+    const argv = scopeArgv('/bin/bash', ['-c', command], undefined, scopeUnitName('t-test'));
     expect(argv).toContain('--expand-environment=no');
     expect(argv.slice(argv.indexOf('--') + 1)).toEqual(['/bin/bash', '-c', command]);
   });
@@ -115,13 +113,8 @@ describe('scopeUnitName', () => {
     expect(argv.slice(argv.indexOf('--') + 1)).toEqual(['/bin/bash', '-c', 'echo $$ $HOME']);
   });
 
-  it('namespaces by kind so a tab and a scheduled run cannot collide', () => {
-    // Both id generators mint `t-<8 hex>` from independent random sources, so
-    // the kind is the only thing keeping the unit names apart. A collision would
-    // make `systemd-run --unit` fail and the second spawn die outright.
-    expect(scopeUnitName('term', 't-abc123')).toBe('condash-term-t-abc123.scope');
-    expect(scopeUnitName('task', 't-abc123')).toBe('condash-task-t-abc123.scope');
-    expect(scopeUnitName('term', 't-abc123')).not.toBe(scopeUnitName('task', 't-abc123'));
+  it('names the scope after the session id', () => {
+    expect(scopeUnitName('t-abc123')).toBe('condash-term-t-abc123.scope');
   });
 });
 
@@ -129,17 +122,7 @@ describe('wrapWithMemoryScope', () => {
   it('passes the spawn through unchanged when explicitly disabled', () => {
     // enabled:false short-circuits before any host probing, so this is
     // deterministic regardless of platform.
-    expect(
-      wrapWithMemoryScope(
-        '/bin/bash',
-        ['-i'],
-        { enabled: false },
-        {
-          kind: 'term',
-          sessionId: 't-01',
-        },
-      ),
-    ).toEqual({
+    expect(wrapWithMemoryScope('/bin/bash', ['-i'], { enabled: false }, 't-01')).toEqual({
       program: '/bin/bash',
       argv: ['-i'],
     });

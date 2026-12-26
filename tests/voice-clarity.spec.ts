@@ -202,7 +202,7 @@ async function buildVoiceFixture(directory: string) {
   return bundle;
 }
 
-test('successful voice reports never replay after leaving the target tab or Dashboard', async ({}, testInfo) => {
+test('successful voice reports never replay after leaving the target tab or column', async ({}, testInfo) => {
   test.setTimeout(90_000);
   const directory = await mkdtemp(join(tmpdir(), 'condash-banner-lifecycle-'));
   const bundle = await buildVoiceFixture(directory);
@@ -237,6 +237,21 @@ test('successful voice reports never replay after leaving the target tab or Dash
     const target = await page.evaluate(() =>
       window.condash.termSpawn({ side: 'my', command: 'sleep 600' }),
     );
+    const otherColumn = await page.evaluate(() =>
+      window.condash.termSpawn({ side: 'my', command: 'sleep 600' }),
+    );
+    await expect(page.locator('.terminal-tab[data-sid]')).toHaveCount(3);
+    const moved = page.locator(`.terminal-tab[data-sid="${otherColumn.id}"]`);
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    await moved.dispatchEvent('dragstart', { dataTransfer });
+    await page.locator('.terminal-split-dropzone').dispatchEvent('drop', { dataTransfer });
+    await expect(page.locator('.terminal-column')).toHaveCount(2);
+    // A terminal shown in a column takes the focus back once its repaint ends,
+    // and the voice controls follow the focused column.
+    const settle = () => page.waitForTimeout(700);
+    await settle();
+    await page.locator(`.terminal-tab[data-sid="${target.id}"]`).click();
+    await settle();
     await app.evaluate(
       (_electron, { path, sid }) => {
         const harness = process.getBuiltinModule('module').createRequire(path)(path);
@@ -247,25 +262,20 @@ test('successful voice reports never replay after leaving the target tab or Dash
     );
     const report = page.locator('[data-test-voice-status]');
     const dictate = page.locator('[data-label="dictate"]');
-    for (const destination of [
-      `.terminal-tab[data-sid="${other.id}"]`,
-      '.terminal-tab-dashboard',
+    for (const [destination, screenshot] of [
+      [other.id, 'banner-tab-return-clear.png'],
+      [otherColumn.id, 'banner-column-return-clear.png'],
     ]) {
       await dictate.click();
       await expect(page.locator('.voice-caption-text')).toHaveText('Synthetic live caption');
       await dictate.click();
       await expect(report).toContainText('Text inserted into the tab.');
-      await page.locator(destination).click();
+      await page.locator(`.terminal-tab[data-sid="${destination}"]`).click();
       await page.locator(`.terminal-tab[data-sid="${target.id}"]`).click();
-      await expect(report).toHaveCount(0);
-      await page.screenshot({
-        path: evidencePath(
-          testInfo,
-          destination.includes('dashboard')
-            ? 'banner-dashboard-return-clear.png'
-            : 'banner-tab-return-clear.png',
-        ),
-      });
+      // Sooner than the 5 s after which a report clears itself.
+      await expect(report).toHaveCount(0, { timeout: 1_000 });
+      await page.screenshot({ path: evidencePath(testInfo, screenshot) });
+      await settle();
     }
     await page.clock.install();
     await page.clock.fastForward(5000);

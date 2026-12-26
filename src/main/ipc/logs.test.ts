@@ -391,8 +391,7 @@ describe('logsReadSession', () => {
   it('rejects a file that is already missing when the request arrives', async () => {
     // The complement of the mid-read deletion above: `requirePathUnder`
     // realpaths the request before anything else runs, so an absent file never
-    // reaches the ENOENT-tolerant read. It throws, and the caller
-    // (`task-running.tsx`) is the one that decides to swallow it.
+    // reaches the ENOENT-tolerant read. It throws.
     const absent = join(condashLogsRoot(tmp), '2026', '08', '04', '120200-t-never.txt');
     await expect(handlers.logsReadSession(trustedEvent, absent)).rejects.toThrow(
       /path does not resolve/,

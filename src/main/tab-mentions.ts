@@ -25,8 +25,8 @@
  * The matched text never leaves this module — callers get a slug and nothing
  * else. The renderer displays the tab's output already (it is the terminal
  * emulator), but it has no business receiving a *snippet the machine picked out*
- * as interesting: that is how the dashboard summarizer's redaction problem
- * started, and not surfacing the match keeps this feature outside it.
+ * as interesting: a snippet can hold a secret, and not surfacing the match keeps
+ * this feature free of redaction.
  */
 
 import type { Project } from '../shared/types';

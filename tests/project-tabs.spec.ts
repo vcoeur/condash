@@ -25,10 +25,7 @@ const TERMINAL_SETTLE_MS = 700;
 async function bootWithTerminal(prepare = seedProjects): Promise<BootedApp> {
   const booted = await bootApp({
     prepare,
-    globalConfig: {
-      layout: { terminal: true },
-      agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo' }],
-    },
+    globalConfig: { layout: { terminal: true } },
   });
   await booted.window.evaluate(() =>
     window.condash.termSpawn({ side: 'my', command: 'sleep 120' }),
@@ -43,18 +40,6 @@ async function expectTabKeepsFocus(page: Page, title: string): Promise<void> {
   await expect(page.locator('.terminal-pane.closed')).toHaveCount(0);
   await page.waitForTimeout(TERMINAL_SETTLE_MS);
   await expect(tabs(page).filter({ hasText: title })).toBeFocused();
-}
-
-/** One automation, for its unsaved edits. */
-async function seedAutomation(root: string): Promise<void> {
-  await seedProjects(root);
-  const dir = join(root, 'tasks', 'fixture');
-  await mkdir(dir, { recursive: true });
-  await writeFile(
-    join(dir, 'task.json'),
-    JSON.stringify({ name: 'Fixture task', agent: 'fixture' }),
-  );
-  await writeFile(join(dir, 'prompt.md'), 'Review');
 }
 
 /** Five projects, tall enough to scroll, each with a note. */
@@ -298,116 +283,16 @@ test('Escape cancels a step edit or closes a menu, and never closes the project'
   }
 });
 
-test('unsaved automation edits are asked about before a project takes the pane', async () => {
-  const booted = await bootApp({
-    globalConfig: { agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo' }] },
-    prepare: seedAutomation,
-  });
+test('a project opened by search over a pane keeps the focus', async () => {
+  const booted = await bootWithTerminal();
   try {
     const page = booted.window;
-    const prompt = page.getByRole('alertdialog', { name: 'Discard automation edits?' });
-    await railButton(page, 'Automations').click();
-    await page.locator('.tasks-row').click();
-    const name = page.locator('.tasks-editor input[type="text"]').first();
-    await name.fill('Unsaved edit');
-
-    // The editor covers the window, so the card is clicked from script.
-    const clickCard = (): Promise<void> =>
-      card(page, 'Alpha').evaluate((element: HTMLElement) => element.click());
-    await clickCard();
-    await prompt.getByRole('button', { name: 'Keep editing', exact: true }).click();
-    await expect(name).toHaveValue('Unsaved edit');
-    await expect(page.locator('.project-tab')).toHaveCount(0);
-
-    await clickCard();
-    await prompt.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(shownTitle(page)).toHaveText('Alpha');
-    await expect(page.locator('.tasks-editor')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Back to Automations' }).click();
-    await expect(page.locator('.tasks-pane')).toBeVisible();
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('a project opened by search over Automations keeps the focus', async () => {
-  const booted = await bootWithTerminal(seedAutomation);
-  try {
-    const page = booted.window;
-    const searchFor = async (title: string): Promise<void> => {
-      await sendMenu(booted.app, 'search');
-      await page.locator('.search-modal-input').fill(`${title} goal`);
-      await page.locator('.search-row', { hasText: title }).first().click();
-    };
-    await railButton(page, 'Automations').click();
-    await expect(page.locator('.tasks-row')).toBeVisible();
-    await searchFor('Alpha');
+    await railButton(page, 'Logs').click();
+    await expect(page.locator('.logs-pane')).toBeVisible();
+    await sendMenu(booted.app, 'search');
+    await page.locator('.search-modal-input').fill('Alpha goal');
+    await page.locator('.search-row', { hasText: 'Alpha' }).first().click();
     await expectTabKeepsFocus(page, 'Alpha');
-
-    // The same once unsaved edits have been asked about.
-    await page.getByRole('button', { name: 'Back to Automations' }).click();
-    await page.locator('.tasks-row').click();
-    await page.locator('.tasks-editor input[type="text"]').first().fill('Unsaved edit');
-    await searchFor('Bravo');
-    await page
-      .getByRole('alertdialog', { name: 'Discard automation edits?' })
-      .getByRole('button', { name: 'Discard', exact: true })
-      .click();
-    await expectTabKeepsFocus(page, 'Bravo');
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('the terminal waits for the answer about unsaved edits, and only then changes', async () => {
-  const booted = await bootWithTerminal(seedAutomation);
-  try {
-    const page = booted.window;
-    const hidden = page.locator('.terminal-pane.closed');
-    const prompt = page.getByRole('alertdialog', { name: 'Discard automation edits?' });
-    const answer = async (name: string): Promise<void> => {
-      await prompt.getByRole('button', { name, exact: true }).click();
-      await expect(prompt).toHaveCount(0);
-    };
-    await railButton(page, 'Automations').click();
-    await page.locator('.tasks-row').click();
-    const editor = page.locator('.tasks-editor');
-    await editor.locator('input[type="text"]').first().fill('Unsaved edit');
-    await expect(hidden).toHaveCount(1);
-
-    // The window closes and the project exists even when the edits are kept.
-    await sendMenu(booted.app, 'new-project');
-    const form = page.locator('.new-project-modal');
-    await form.locator('input[type="text"]').first().fill('Fresh project');
-    await form.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(prompt).toBeVisible();
-    await expect(form).toHaveCount(0);
-    await answer('Keep editing');
-    await expect(editor).toBeVisible();
-    await expect(card(page, 'Fresh project')).toHaveCount(1);
-    await expect(page.locator('.project-tab')).toHaveCount(0);
-    await expect(hidden).toHaveCount(1);
-
-    // A pane change leaves alone a terminal the user has shown over the editor.
-    await sendMenu(booted.app, 'toggle-terminal');
-    await expect(hidden).toHaveCount(0);
-    for (const name of ['Keep editing', 'Discard']) {
-      await sendMenu(booted.app, 'show-code');
-      await expect(prompt).toBeVisible();
-      await expect(hidden).toHaveCount(0);
-      await answer(name);
-      await expect(hidden).toHaveCount(0);
-    }
-    await expect(editor).toHaveCount(0);
-
-    // Hidden by the editor again, it returns once a pane change discards the edits.
-    await railButton(page, 'Automations').click();
-    await page.locator('.tasks-row').click();
-    await editor.locator('input[type="text"]').first().fill('Unsaved edit');
-    await expect(hidden).toHaveCount(1);
-    await sendMenu(booted.app, 'show-code');
-    await answer('Discard');
-    await expect(hidden).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

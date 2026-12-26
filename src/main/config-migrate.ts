@@ -36,6 +36,10 @@ import {
  *   into the `uiFonts.cardTitle` category when the picker generalised to
  *   per-category fonts. Migrated into `uiFonts` (unless already present) then
  *   dropped, so an older global `settings.json` keeps saving.
+ * - `dashboard` — dropped with the terminal-tab summaries it configured. Its API
+ *   key goes with it: the value is deleted, never moved or reported.
+ * - `taskConfig` and `cardMinWidth.tasks` — dropped with the Automations pane.
+ *   The task files under `<conception>/tasks/` are not touched.
  * - `cardMinWidth.projects` — dropped: the Projects pane is always one column.
  * - `terminal.launchers` / `terminal.launcher_command` — legacy tab-strip
  *   launcher keys. Removed silently so existing `settings.json` / `condash.json`
@@ -58,8 +62,9 @@ import {
  *   carried no data beyond the pointer itself, so dropping the key is the
  *   whole migration; `projects` visibility never depended on it.
  * - `layout.projects: false` and `layout.working: none` remain valid hidden states.
- * - `layout.working`: an unknown surface and the old `null` hide state fall
- *   back to Code, so a value written by a newer condash stays readable.
+ * - `layout.working`: an unknown surface (the removed `automations` among them)
+ *   and the old `null` hide state fall back to Code, so a value written by a
+ *   newer condash stays readable.
  * - `terminal.logging.maxFileMb` and `terminal.logging.ansiPolicy` —
  *   dropped in v2.23.0 when the rotation machinery and ANSI stripping
  *   were retired. Strip silently so existing `.condash/settings.json`
@@ -71,11 +76,19 @@ export function migrateRawSettings(parsed: unknown): unknown {
   const root = parsed as Record<string, unknown>;
   // The reframe dropped `resources_path` / `skills_path` in favour of the
   // DEFAULT_RESOURCES_PATH / DEFAULT_SKILLS_PATH constants; `skillsActiveTab` is
-  // a defunct UI-state key with no remaining reader. Strip all three at the top
-  // level (before the terminal early-return below) so the strict schema accepts
-  // older files — otherwise every Settings save throws `Unrecognized key` and
-  // the user can't persist any change. The next write drops them from disk.
-  for (const defunctKey of ['resources_path', 'skills_path', 'skillsActiveTab']) {
+  // a defunct UI-state key with no remaining reader; `dashboard` configured the
+  // removed terminal-tab summaries, `taskConfig` the removed Automations. Strip
+  // them all at the top level (before the terminal early-return below) so the
+  // strict schema accepts older files — otherwise every Settings save throws
+  // `Unrecognized key` and the user can't persist any change. The next write
+  // drops them from disk.
+  for (const defunctKey of [
+    'resources_path',
+    'skills_path',
+    'skillsActiveTab',
+    'dashboard',
+    'taskConfig',
+  ]) {
     if (defunctKey in root) delete root[defunctKey];
   }
   // v4.86.0 → v4.87.0: the single `projectCardTitleFont` scalar became the
@@ -92,7 +105,9 @@ export function migrateRawSettings(parsed: unknown): unknown {
     delete root.projectCardTitleFont;
   }
   if (root.cardMinWidth && typeof root.cardMinWidth === 'object') {
-    delete (root.cardMinWidth as Record<string, unknown>).projects;
+    const cardMinWidth = root.cardMinWidth as Record<string, unknown>;
+    delete cardMinWidth.projects;
+    delete cardMinWidth.tasks;
   }
   if (root.layout && typeof root.layout === 'object') {
     const layout = root.layout as Record<string, unknown>;

@@ -23,9 +23,7 @@ const devMode = watchMode || process.argv.includes('--dev');
 /** Modules that must NOT be bundled — they need to live in node_modules at
  *  runtime (Electron-internal wiring or native bindings). The shared list
  *  lives in `scripts/shared/externals.mjs`; per-target additions go here. */
-// No per-target externals today: the dashboard summarizer used to dynamically
-// import the pi coding-agent SDK (kept external to protect its ESM init), but it
-// now POSTs directly to the OpenAI-compatible endpoint, so the SDK is gone.
+// No per-target externals today.
 const EXTERNAL = [...SHARED_EXTERNALS];
 
 /** @type {import('esbuild').BuildOptions} */

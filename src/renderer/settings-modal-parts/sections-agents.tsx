@@ -63,14 +63,13 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
           Terminal launchers listed in the tab-strip spawn dropdown — personal tools, the same in
           every conception. Each is a <code>label</code> shown in the menu plus a{' '}
           <code>command</code> run in a fresh tab; <code>id</code> is a stable identity referenced
-          by tasks and project actions. Point <code>command</code> at a wrapper on your{' '}
-          <code>PATH</code> (e.g. <code>claude-kimi</code>) or inline it (e.g. <code>claude</code>).
-          The command inherits the terminal's environment — condash injects no provider env or
-          tokens. Mark agents <em>Favourite</em> to show them directly in the new-tab menu; the rest
-          move under a <code>More ▸</code> fly-out (with none marked, every agent is listed inline).
-          Enable <em>Seed prompt via flags</em> when the command speaks agedum's <code>--run</code>{' '}
-          / <code>--prompt</code> so tasks pass the prompt in argv instead of typing it into the
-          live TUI.
+          by project actions. Point <code>command</code> at a wrapper on your <code>PATH</code>{' '}
+          (e.g. <code>claude-kimi</code>) or inline it (e.g. <code>claude</code>). The command
+          inherits the terminal's environment — condash injects no provider env or tokens. Mark
+          agents <em>Favourite</em> to show them directly in the new-tab menu; the rest move under a{' '}
+          <code>More ▸</code> fly-out (with none marked, every agent is listed inline). Enable{' '}
+          <em>Seed prompt via flags</em> when the command speaks agedum's <code>--prompt</code> so
+          project actions pass the prompt in argv instead of typing it into the live TUI.
         </p>
       }
     >
@@ -185,8 +184,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                     }
                   />
                   <span>
-                    Seed prompt via <code>--run</code> / <code>--prompt</code> (command must accept
-                    them, e.g. agedum)
+                    Seed prompt via <code>--prompt</code> (command must accept it, e.g. agedum)
                   </span>
                 </label>
               </div>

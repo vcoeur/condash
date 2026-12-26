@@ -5,9 +5,7 @@ import type {
   CardMinWidthPrefs,
   AppScopeMemoryPrefs,
   AutoSyncSettings,
-  DashboardSettings,
   LayoutState,
-  TaskConfigEntry,
   Theme,
   TerminalLoggingPrefs,
   TerminalMemoryPrefs,
@@ -78,7 +76,7 @@ export { migrateRawSettings };
  *     shell/dotfile config and stay snake.
  *   - **camelCase** for app/UI preference keys — everything else
  *     (`cardMinWidth`, `leftView`, `treeExpansion`, `retentionDays`,
- *     `runMode`, `newProjectActions`, …).
+ *     `newProjectActions`, …).
  *
  * A new key must match one of the two casings (the test guard rejects any
  * top-level key that is neither pure snake_case nor pure camelCase), and a
@@ -344,7 +342,7 @@ const actionTemplateSchema = z
   .strict();
 
 /** One terminal-launcher agent. `id` is the stable identity referenced by
- *  tasks and action templates; `label` is the spawn-dropdown display name;
+ *  action templates; `label` is the spawn-dropdown display name;
  *  `command` is the shell command run on launch. All three accept empty
  *  strings so a freshly-added blank row in the Settings editor survives the
  *  round-trip to disk and stays visible for the user to fill in; `listAgents`
@@ -399,7 +397,7 @@ export const layoutSchema = z
 // One entry per card grid. The `satisfies Record<keyof CardMinWidthPrefs, …>`
 // makes this list exhaustive at compile time: adding a pane to CardMinWidthPrefs
 // without adding it here is a tsc error, not a silent `Unrecognized key` at save
-// time. This is the guard that was missing when logs/tasks/deliverables shipped.
+// time. This is the guard that was missing when logs/deliverables shipped.
 const cardMinWidthSchema = z
   .object({
     code: z.number().int().positive().optional(),
@@ -407,7 +405,6 @@ const cardMinWidthSchema = z
     resources: z.number().int().positive().optional(),
     skills: z.number().int().positive().optional(),
     logs: z.number().int().positive().optional(),
-    tasks: z.number().int().positive().optional(),
     deliverables: z.number().int().positive().optional(),
   } satisfies Record<keyof CardMinWidthPrefs, z.ZodTypeAny>)
   .strict();
@@ -445,58 +442,6 @@ const uiFontsSchema = z
     code: uiFontCategorySchema.optional(),
     terminal: uiFontCategorySchema.optional(),
   } satisfies Record<keyof UiFontPrefs, z.ZodTypeAny>)
-  .strict();
-
-/**
- * Live terminal-tab summarization ("Dashboard"). Opt-in: a periodic main-process
- * loop summarizes the active terminal tabs by POSTing directly to an
- * OpenAI-compatible LLM endpoint (DeepSeek by default) — no SDK — and surfaces
- * the result as tab titles, a hover popover, and the Dashboard body in the
- * bottom band.
- *
- * Per-machine in `settings.json` — `apiKey` is a secret and MUST live in the
- * global file, never a versioned conception `condash.json`. All fields are
- * optional; the engine applies defaults (provider `deepseek`, model
- * `deepseek-v4-flash`, interval 120s clamped 30–300, activity-gated, 20 events).
- */
-const dashboardSettings = z
-  .object({
-    /** Master switch. Off by default — nothing runs and no data leaves the machine. */
-    enabled: z.boolean().optional(),
-    /** LLM provider. DeepSeek only for now; an enum so others can be added later. */
-    provider: z.enum(['deepseek']).optional(),
-    /** Provider API key. GLOBAL settings only — never commit it to a conception file. */
-    apiKey: z.string().optional(),
-    /** OpenAI-compatible API base URL. Blank → the provider's built-in endpoint
-     *  (`https://api.deepseek.com`). Set it to point at a self-hosted /
-     *  OpenAI-compatible gateway (e.g. an opencode-go server) with any `model` id. */
-    baseUrl: z.string().optional(),
-    /** Per-tab "card" model (cheap tier; default `deepseek-v4-flash`). Without a
-     *  `baseUrl` it must be a built-in provider model; with a `baseUrl` it can be
-     *  any id the endpoint serves. Legacy single-tier configs that set only
-     *  `model` get it as the card model. */
-    model: z.string().optional(),
-    /** Per-card "writer" model (richer tier; default `deepseek-v4-pro`) —
-     *  composes each tab's published title + subtitle from the card facts.
-     *  There is no cross-tab synthesis (removed in v4.55.0). */
-    writerModel: z.string().optional(),
-    /** Whether the card model reasons (default false — mechanical extraction). */
-    cardReasoning: z.boolean().optional(),
-    /** Whether the writer model reasons (default false — a bake-off found
-     *  reasoning-on returns an empty reply on a non-trivial fraction of writer
-     *  calls, unacceptable now this tier owns the title). */
-    writerReasoning: z.boolean().optional(),
-    /** Chars of recent tab output fed to the card model (default 16000). */
-    cardInputChars: z.number().int().positive().optional(),
-    /** Summarization cadence in seconds. Clamped to 30–300 at read time. */
-    intervalSec: z.number().int().positive().optional(),
-    /** Skip a cycle when no open tab produced new output (reuses the growth gate). */
-    gateOnActivity: z.boolean().optional(),
-    /** Skip idle tabs that have produced no new output, even when gateOnActivity is false. */
-    skipIdle: z.boolean().optional(),
-    /** Max retained events per tab and globally. */
-    historyLimit: z.number().int().positive().optional(),
-  } satisfies Record<keyof DashboardSettings, z.ZodTypeAny>)
   .strict();
 
 /**
@@ -563,7 +508,7 @@ const autoSyncSettings = z
 /**
  * Fields owned by the per-conception `.condash/settings.json` — the things
  * that describe **this one tree**: where its repos live, the repo list, the
- * defunct handles its closed projects reference, and its task config. Every
+ * defunct handles its closed projects reference, and its starred projects. Every
  * other setting is personal/per-machine and lives in the global file.
  *
  * `$schema_doc` is a documentation pointer (not a setting); it is allowed in
@@ -580,29 +525,6 @@ const conceptionOnlyFields = {
   /** Branch names that `condash worktrees remove` must never delete. Supports
    *  glob wildcards `*` and `?`. Defaults to `["main", "master"]` when unset. */
   long_lived_branches: z.array(z.string().min(1)).optional(),
-  /** Per-task config keyed by task slug (capability 1). `schedule` is an
-   *  opt-in cadence (`30s`/`2m`/`1h`/`7d`) that arms the headless scheduler;
-   *  absent = not scheduled. `timeout` is the per-task run-timeout override
-   *  (same cadence syntax; absent = the scheduler's 10m default).
-   *  `excludeFromLogs` is the per-task default for routing a manual run out of
-   *  `.condash/logs/` into `.condash/manual/<slug>/`, overridable per run.
-   *  `runMode` is the per-task default for how a `promptFlags` agent is driven
-   *  (`interactive` → agedum `--prompt`, `oneshot` → `--run`), overridable per
-   *  run. No default entries — a task is inert until added. */
-  taskConfig: z
-    .record(
-      z.string(),
-      z
-        .object({
-          schedule: z.string().optional(),
-          timeout: z.string().optional(),
-          excludeFromLogs: z.boolean().optional(),
-          runMode: z.enum(['interactive', 'oneshot']).optional(),
-          gateOnUpdatedTabs: z.boolean().optional(),
-        } satisfies Record<keyof TaskConfigEntry, z.ZodTypeAny>)
-        .strict(),
-    )
-    .optional(),
   /** Slugs of the projects starred on the Projects pane. A starred card shows
    *  a filled star and sorts ahead of unstarred cards inside its status
    *  section. Conception-scoped and gitignored on purpose: starring is a
@@ -636,10 +558,6 @@ const globalOnlyFields = {
   /** Terminal preferences (device/input, `xterm`, on-disk `logging`, and the
    *  project-workflow action templates). Per-machine — one whole global key. */
   terminal: terminalSettings.optional(),
-  /** Live terminal-tab summarization. The `apiKey` secret keeps this global;
-   *  it reads the same terminal-capture pipeline as `terminal.logging`. See
-   *  {@link dashboardSettings}. */
-  dashboard: dashboardSettings.optional(),
   /** Push-to-talk dictation + readback. The key fields are secrets and keep
    *  this global; see {@link voiceSettings}. */
   voice: voiceSettings.optional(),

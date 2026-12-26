@@ -36,7 +36,7 @@ function railButton(page: Page, name: string): Locator {
 
 const PANES: [string, string][] = [
   ['Code (Ctrl+Shift+C)', '.pane-working .empty-cta'],
-  ['Automations', '.pane-working .tasks-pane'],
+  ['Logs', '.pane-working .logs-pane'],
 ];
 
 async function switchConception(app: ElectronApplication, path: string): Promise<void> {
@@ -77,7 +77,7 @@ test('choosing a pane in the right bar puts Welcome away until a restart', async
     // Nothing was saved, and the pane restored at boot does not hide Welcome.
     await expect(window.locator('.welcome-screen')).toBeVisible();
     const saved = await readFile(join(booted.userDataDir, 'condash', 'settings.json'), 'utf8');
-    expect(JSON.parse(saved).layout.working).toBe('automations');
+    expect(JSON.parse(saved).layout.working).toBe('logs');
     expect(JSON.parse(saved).welcome?.dismissed).toBeUndefined();
 
     // The choice holds for another empty conception opened in this session.
@@ -97,7 +97,7 @@ test('a pane chosen while the projects load keeps Welcome away, the saved one do
   test.setTimeout(60_000);
   const booted = await bootApp({
     prepare: emptyTree,
-    globalConfig: { layout: { working: 'automations' } },
+    globalConfig: { layout: { working: 'logs' } },
   });
   const { app, window } = booted;
   const welcome = window.locator('.welcome-screen');
@@ -116,7 +116,7 @@ test('a pane chosen while the projects load keeps Welcome away, the saved one do
     for (const choose of [false, true]) {
       await app.evaluate(() => void delete (globalThis as any).releaseProjects);
       await window.reload();
-      await expect(window.locator('.pane-working .tasks-pane')).toBeVisible();
+      await expect(window.locator('.pane-working .logs-pane')).toBeVisible();
       await expect
         .poll(() => app.evaluate(() => typeof (globalThis as any).releaseProjects))
         .toBe('function');

@@ -25,7 +25,6 @@ export const CONCEPTION_ONLY_KEYS = [
   'repositories',
   'retired_apps',
   'long_lived_branches',
-  'taskConfig',
   'starredProjects',
 ] as const;
 
@@ -36,7 +35,6 @@ export const GLOBAL_ONLY_KEYS = [
   'open_with',
   'pdf_viewer',
   'terminal',
-  'dashboard',
   'voice',
   'autoSync',
   'theme',

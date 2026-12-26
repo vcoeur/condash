@@ -43,7 +43,6 @@ const ALL_SECTIONS = [
   'terminal',
   'agents',
   'open-with',
-  'dashboard',
   'workspace',
   'repositories',
 ] as const;
@@ -303,10 +302,8 @@ test('settings modal: the UI-font sizes scale each surface from its own default 
         ['card-title', '<div class="row"><h3 class="title" data-probe></h3></div>'],
         ['card-title', '<h2 class="project-title" data-probe></h2>'],
         ['card-title', '<h3 class="knowledge-card-title" data-probe></h3>'],
-        ['card-title', '<span class="tasks-row-name" data-probe></span>'],
         ['heading', '<h2 class="about-app-name" data-probe></h2>'],
         ['heading', '<section class="settings-section"><h2 data-probe></h2></section>'],
-        ['code', '<span class="tasks-agent" data-probe></span>'],
         ['code', '<span class="repo-name app-pill" data-probe></span>'],
         ['code', '<span class="repo-dirname" data-probe></span>'],
         ['terminal', '<input class="terminal-tab-rename" data-probe>'],

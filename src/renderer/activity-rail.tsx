@@ -2,7 +2,6 @@ import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js'
 import { Portal } from 'solid-js/web';
 import type { WorkingSurface } from '@shared/types';
 import {
-  AutomationsIcon,
   CodeIcon,
   DiagnosticsIcon,
   KnowledgeIcon,
@@ -24,7 +23,6 @@ const RAIL_ITEMS: RailItemDef[] = [
   { key: 'knowledge', title: 'Knowledge', icon: KnowledgeIcon },
   { key: 'resources', title: 'Resources', icon: ResourcesIcon },
   { key: 'skills', title: 'Skills', icon: SkillsIcon },
-  { key: 'automations', title: 'Automations', icon: AutomationsIcon },
   { key: 'logs', title: 'Logs', icon: LogsIcon },
   { key: 'diagnostics', title: 'Diagnostics', icon: DiagnosticsIcon },
 ];
@@ -50,7 +48,7 @@ export interface ActivityRailProps {
   /** The surface currently filling the working pane. */
   workingSurface: WorkingSurface | 'none';
   disabled: boolean;
-  /** A pane or conception change is waiting: clicks do nothing until it ends. */
+  /** The conception is changing: clicks do nothing until it ends. */
   busy: boolean;
   onToggleWorking: (next: WorkingSurface) => void;
 }

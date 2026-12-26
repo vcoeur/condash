@@ -1,13 +1,13 @@
 ---
 title: The Logs pane · condash guide
-description: Browse saved terminal-session transcripts by day, read them in the virtualised viewer with search, and switch to the segregated task-run store.
+description: Browse saved terminal-session transcripts by day, and read them in the virtualised viewer with search.
 ---
 
 # The Logs pane
 
 > **Audience.** Daily user.
 
-**When to read this.** A terminal tab did something interesting yesterday and it is long gone from the scrollback — or a scheduled task ran overnight and you want to see what it said.
+**When to read this.** A terminal tab did something interesting yesterday and it is long gone from the scrollback.
 
 > **Current route.** Click **Logs** in the right bar. It fills the working pane, beside Projects and above the terminal; a second click hides it. It has no native View command. Logs remain outside the default search index.
 
@@ -20,7 +20,7 @@ It browses `<conception>/.condash/logs/`, where one plain-text `.txt` is written
 
 ## The toolbar
 
-Across the top: the pane title, a **Sessions | Task runs** switch, a count of whatever the active view holds (`142 sessions` / `7 runs`), and a **Refresh** button. Refresh re-reads the day list and every day already loaded; **View → Refresh** (`F5`) does the same thing.
+Across the top: the pane title, the number of sessions (`142 sessions`), and a **Refresh** button. Refresh re-reads the day list and every day already loaded; **View → Refresh** (`F5`) does the same thing.
 
 ## Sessions
 
@@ -65,12 +65,6 @@ Search sits above the transcript:
 
 Matching is case-insensitive substring, computed once per query across every line; the active hit is highlighted differently from the rest and scrolled to the middle of the viewport.
 
-## Task runs
-
-The **Task runs** switch flips to the segregated store under `.condash/scheduled/<slug>/` and `.condash/manual/<slug>/` — the console output of scheduled task runs, plus manual runs you flagged *Keep out of logs*. Runs are grouped by task slug with a `scheduled` / `manual` badge and a run count; each row shows the run's day, time, session id, and size, and opens in the same viewer.
-
-These runs never appear in the Sessions list, in search, or in reports. When there are none the pane says so and explains what lands there. See [The Tasks pane → Keep runs out of the logs](tasks-pane.md#keep-runs-out-of-the-logs).
-
 ## Finding a session by content
 
 Logs are a source of the global search modal (`Ctrl+K`), but they are large and rarely searched, so they are scanned **only** when you pick the **Logs** filter pill — never in the default **All** view. Activating a log hit opens the viewer directly on that session. The `# condash:` header and footer lines are stripped before matching, so a snippet shows transcript text rather than metadata JSON. See [Search → Source filters](search.md#source-filters).
@@ -84,5 +78,4 @@ Turning logging off does **not** delete past transcripts; the pane keeps browsin
 ## See also
 
 - **[Embedded terminal → Session logging](terminal.md#session-logging)** — what gets captured, the file format, and the privacy trade-offs.
-- **[The Tasks pane](tasks-pane.md)** — where the task-run store comes from.
 - **[Search](search.md)** — the Logs filter pill.

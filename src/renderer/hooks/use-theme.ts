@@ -71,8 +71,8 @@ export function useTheme(deps: UseThemeDeps): UseTheme {
   //   in JS rather than left to a `@media` arm, so exactly one selector paints
   //   and a third preset can't be outranked by the OS block's specificity.
   // - `data-theme-kind` — `dark` or `light`. Everything that only cares whether
-  //   the surface is dark keys on this (hljs, app pills, the settings modal,
-  //   the dashboard pane), so a new dark preset needs no new selectors. It also
+  //   the surface is dark keys on this (hljs, app pills, the settings modal),
+  //   so a new dark preset needs no new selectors. It also
   //   fixes those rules under `system`: they used to key on `[data-theme=dark]`,
   //   which `system` never set, so a dark-OS user on the default theme got
   //   light app-pill and code-block colours.

@@ -101,7 +101,7 @@ export interface TranscriptDelta {
 /**
  * Render one neutral message frame as a transcript line. Single-sourced so the
  * in-band OSC extractor and the file-based sidecar reader format messages
- * identically (`[role] text`), keeping the summarizer's input shape stable
+ * identically (`[role] text`), keeping the shape callers read stable
  * regardless of which transport delivered the frame.
  *
  * @param role - The frame's `role` (`user` / `reasoning` / anything else → `assistant`).
@@ -111,28 +111,6 @@ export interface TranscriptDelta {
 export function transcriptLine(role: string | undefined, text: string): string {
   const who = role === 'user' ? 'user' : role === 'reasoning' ? 'reasoning' : 'assistant';
   return `[${who}] ${text}`;
-}
-
-/** Role tag of the LAST message in rendered transcript text, or null when the
- * text carries no `[role]` markers (e.g. a plain-shell grid fallback, where the
- * summarizer reads cleaned buffer rather than a transcript). Reads back the
- * `[user]`/`[assistant]`/`[reasoning]` shape {@link transcriptLine} writes.
- *
- * The dashboard uses this to detect a mid-turn agent: the OSC emitter frames a
- * chunk only on `UserPromptSubmit` and each assistant `Stop`, so a `[user]` tail
- * means the user's request was the last framed message and no assistant turn has
- * completed since — the agent is working on it, not waiting on the user.
- *
- * @param text - Rendered transcript text (one `[role] …` line per message start).
- * @returns The last message's role, or null when no marker is present.
- */
-export function lastTranscriptRole(text: string): 'user' | 'assistant' | 'reasoning' | null {
-  const marker = /^\[(user|assistant|reasoning)\] /gm;
-  let role: 'user' | 'assistant' | 'reasoning' | null = null;
-  for (const match of text.matchAll(marker)) {
-    role = match[1] as 'user' | 'assistant' | 'reasoning';
-  }
-  return role;
 }
 
 export class OscTranscriptExtractor {
@@ -167,7 +145,7 @@ export class OscTranscriptExtractor {
 
   /** Like {@link feed}, but also returns every transcript frame this chunk
    * completed. Lets the main process scan the pty bytes **once** — the
-   * session-wide dashboard extractor does the scan — and hand the already
+   * session-wide extractor does the scan — and hand the already
    * decoded frames to the disk logger's separate extractor via
    * {@link applyDecodedFrame}, so the same bytes are never OSC-scanned twice. */
   feedCapturingFrames(data: string): { clean: string; frames: TranscriptFrame[] } {

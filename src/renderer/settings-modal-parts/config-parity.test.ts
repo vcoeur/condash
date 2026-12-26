@@ -21,7 +21,6 @@ import { RAW_CONFIG_KEYS, SECTION_KEYS } from './data';
 // A new schema key must either appear in RawConfig or be justified here.
 const SCHEMA_KEYS_NOT_IN_RAWCONFIG = new Map<string, string>([
   ['retired_apps', 'edited via `condash applications`, not the Settings modal'],
-  ['taskConfig', 'edited in the Tasks pane, not Settings'],
   ['layout', 'UI-state condash manages itself (pane visibility + sizes)'],
   ['welcome', 'first-launch dismissed flag, set programmatically'],
   ['treeExpansion', 'UI-state (per-pane expanded directories)'],

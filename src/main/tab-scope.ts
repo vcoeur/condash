@@ -219,24 +219,17 @@ export function scopeArgv(
   ];
 }
 
-/** What kind of run a scope contains. Interactive tabs and headless scheduled
- *  runs both mint ids of the form `t-<8 hex>` from independent generators, so
- *  the kind is what keeps their unit names in separate namespaces — a collision
- *  would make `systemd-run --unit` fail and the second spawn die outright. */
-export type ScopeKind = 'term' | 'task';
-
 /**
- * The transient unit name for a run's memory scope.
+ * The transient unit name for a tab's memory scope.
  *
- * Session ids are `t-<8 hex>` (see `makeId` / `makeSid`), so the result is
+ * Session ids are `t-<8 hex>` (see `makeId`), so the result is
  * always a valid systemd unit name without escaping.
  *
- * @param kind Whether this is an interactive tab or a scheduled task run.
  * @param sessionId The session id.
  * @returns The `.scope` unit name to pass to `systemd-run --unit`.
  */
-export function scopeUnitName(kind: ScopeKind, sessionId: string): string {
-  return `condash-${kind}-${sessionId}.scope`;
+export function scopeUnitName(sessionId: string): string {
+  return `condash-term-${sessionId}.scope`;
 }
 
 /** How long to wait for `systemd-run` to migrate the child into its scope. The
@@ -432,14 +425,14 @@ export interface WrappedSpawn {
  * @param program The program to run (shell, agedum, …).
  * @param argv Its arguments.
  * @param prefs The effective `terminal.memory` prefs (may be undefined).
- * @param run Which run the scope contains — names the transient unit.
+ * @param sessionId The session the scope contains — names the transient unit.
  * @returns The program + argv to spawn — wrapped, or verbatim.
  */
 export function wrapWithMemoryScope(
   program: string,
   argv: string[],
   prefs: TerminalMemoryPrefs | undefined,
-  run: { kind: ScopeKind; sessionId: string },
+  sessionId: string,
 ): WrappedSpawn {
   // Enabled unless explicitly turned off — robustness by default on capable
   // hosts.
@@ -459,7 +452,7 @@ export function wrapWithMemoryScope(
     return { program, argv };
   }
   const max = prefs?.max ?? DEFAULT_MEMORY_MAX;
-  const unitName = scopeUnitName(run.kind, run.sessionId);
+  const unitName = scopeUnitName(sessionId);
   return {
     program: 'systemd-run',
     argv: scopeArgv(program, argv, prefs, unitName, supportsExpansionControl),

@@ -3,7 +3,6 @@ import type {
   Agent,
   AutoSyncSettings,
   CardMinWidthPrefs,
-  DashboardSettings,
   Platform,
   TerminalPrefs,
   TerminalXtermPrefs,
@@ -33,7 +32,6 @@ export type Section =
   | 'terminal'
   | 'agents'
   | 'open-with'
-  | 'dashboard'
   | 'voice'
   | 'auto-sync'
   | 'workspace'
@@ -58,7 +56,6 @@ export const SECTIONS: SectionMeta[] = [
   { id: 'terminal', label: 'Terminal', scope: 'global' },
   { id: 'agents', label: 'Launchers', scope: 'global' },
   { id: 'open-with', label: 'Open with', scope: 'global' },
-  { id: 'dashboard', label: 'Dashboard', scope: 'global' },
   { id: 'voice', label: 'Voice', scope: 'global' },
   { id: 'auto-sync', label: 'Auto-commit', scope: 'global' },
   // This conception — .condash/settings.json.
@@ -78,7 +75,6 @@ export const SECTION_KEYS: Record<Section, readonly (keyof RawConfig)[]> = {
   terminal: ['terminal'],
   agents: ['agents'],
   'open-with': ['open_with'],
-  dashboard: ['dashboard'],
   voice: ['voice'],
   'auto-sync': ['autoSync'],
   workspace: ['workspace_path', 'worktrees_path', 'long_lived_branches'],
@@ -199,7 +195,7 @@ export const UI_FONT_CATEGORY_FIELDS = [
   {
     key: 'cardTitle',
     label: 'Card & list titles',
-    hint: 'Project, knowledge, and task card titles.',
+    hint: 'Project and knowledge card titles.',
   },
   {
     key: 'heading',
@@ -210,7 +206,7 @@ export const UI_FONT_CATEGORY_FIELDS = [
   {
     key: 'code',
     label: 'Code & IDs',
-    hint: 'Task ids, code-pane names, deliverables, and code blocks.',
+    hint: 'Code-pane names, deliverables, and code blocks.',
   },
   {
     key: 'terminal',
@@ -288,13 +284,13 @@ export const TERMINAL_STRING_FIELDS: TerminalStringField[] = [
   },
   {
     key: 'move_tab_left_shortcut',
-    label: 'Move tab left',
+    label: 'Previous tab',
     placeholder: { default: 'Ctrl+Left' },
     kind: 'shortcut',
   },
   {
     key: 'move_tab_right_shortcut',
-    label: 'Move tab right',
+    label: 'Next tab',
     placeholder: { default: 'Ctrl+Right' },
     kind: 'shortcut',
   },
@@ -328,8 +324,8 @@ export function pick(
  * from `src/main/config-schema.ts` — one RawConfig shape carries whichever
  * file's keys a save touches (the two schemas are disjoint, so there is no
  * overlap to reconcile). Schema keys the modal never edits (UI-state such as
- * `layout` / `treeExpansion` / `selectedBranches`, and `retired_apps` /
- * `taskConfig`) are intentionally omitted; the parity test in
+ * `layout` / `treeExpansion` / `selectedBranches`, and
+ * `retired_apps`) are intentionally omitted; the parity test in
  * `config-parity.test.ts` allowlists each with a reason so a NEW schema key
  * can't silently go missing from Settings.
  */
@@ -346,9 +342,6 @@ export interface RawConfig {
   uiFonts?: UiFontPrefs;
   cardMinWidth?: CardMinWidthPrefs;
   terminal?: TerminalPrefs;
-  /** Live terminal-tab summarization. Personal/global key (the `apiKey`
-   *  secret never lands in a tree's settings file). */
-  dashboard?: DashboardSettings;
   /** Push-to-talk dictation + readback. Personal/global key (the provider
    *  key fields are secrets and never land in a tree's settings file). */
   voice?: VoicePrefs;
@@ -382,7 +375,6 @@ export const RAW_CONFIG_KEYS = [
   'uiFonts',
   'cardMinWidth',
   'terminal',
-  'dashboard',
   'voice',
   'autoSync',
   'lastConceptionPath',

@@ -4,10 +4,9 @@ import { join } from 'node:path';
 import type { TermLogSessionMeta, TermLogSessionRead } from '../../shared/types';
 import { splitContent, type FooterJson, type HeaderJson } from '../logs-format';
 import { readHeadTailMeta } from '../logs-query';
-import { condashDir, condashLogsRoot } from '../condash-dir';
+import { condashLogsRoot } from '../condash-dir';
 import { requirePathUnder } from '../path-bounds';
 import { readSettings } from '../settings';
-import { isTaskRunPath, listTaskRuns } from '../task-runs';
 import { runWithConcurrency } from '../search/concurrency';
 import { requireMainWindowSender } from './utils';
 
@@ -50,16 +49,6 @@ export function registerLogsIpc(): void {
     requireMainWindowSender(event);
     return deleteSession(filePath);
   });
-  ipcMain.handle('logsListTaskRuns', async (event) => {
-    requireMainWindowSender(event);
-    return listTaskRunsForActiveConception();
-  });
-}
-
-async function listTaskRunsForActiveConception(): ReturnType<typeof listTaskRuns> {
-  const conception = await activeConceptionPath();
-  if (!conception) return [];
-  return listTaskRuns(conception);
 }
 
 interface DayEntry {
@@ -197,20 +186,11 @@ function composeCmdLabel(header: HeaderJson | null): string | undefined {
 async function readSession(filePath: string): Promise<TermLogSessionRead> {
   const conception = await activeConceptionPath();
   if (!conception) return { text: '', meta: null };
-  // Task-run files (capabilities 1 + 4) live under `.condash/{scheduled,
-  // manual}/<slug>/`, outside the normal logs root — bound those reads to the
-  // `.condash/` dir (realpath-checked, so `..` traversal is still rejected);
-  // everything else stays bounded to the logs root. Everything downstream —
-  // the `.txt` check, the read, the day/file-name derivation — runs on the
-  // returned realpath, so a symlink inside the root pointing outside it is
+  // Everything downstream — the `.txt` check, the read, the day/file-name
+  // derivation — runs on the returned realpath, so a symlink inside the root pointing outside it is
   // rejected up front and no TOCTOU window opens between the bounds check
   // and the file use (contract: path-bounds.ts).
-  let realPath: string;
-  if (isTaskRunPath(conception, filePath)) {
-    realPath = await requirePathUnder(filePath, condashDir(conception));
-  } else {
-    realPath = await requirePathUnder(filePath, condashLogsRoot(conception));
-  }
+  const realPath = await requirePathUnder(filePath, condashLogsRoot(conception));
   if (!realPath.endsWith('.txt')) {
     throw new Error('logsReadSession: only .txt files');
   }

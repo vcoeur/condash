@@ -2,8 +2,7 @@
  * The auto-sync engine — a GUI-driven clock that runs `syncRun` on a timer
  * while a conception is open. Every hard part (lock, quiet period, per-group
  * commits, push-retry, mid-op refusal) already lives in {@link syncRun}; this
- * file is only scheduling + status, and mirrors the dashboard engine's
- * arm/re-point/teardown + generation-guard idioms.
+ * file is only scheduling + status.
  */
 import { BrowserWindow } from 'electron';
 import { EVENT_CHANNELS } from '../../shared/ipc-channels';
@@ -38,7 +37,7 @@ let status: AutoSyncStatus = disabledStatus();
 /** Bumped on every re-point / teardown; a cycle captures it at entry and
  *  re-checks after each await, so a sweep straddling a conception switch cannot
  *  publish or mutate state for the wrong tree, nor unlatch a new cycle's
- *  `inFlight`. Same idiom as the dashboard engine + task scheduler. */
+ *  `inFlight`. */
 let generation = 0;
 
 function disabledStatus(): AutoSyncStatus {
@@ -100,7 +99,7 @@ export function getAutoSyncStatus(): AutoSyncStatus {
 /**
  * Arm (or re-point) the engine for `conceptionPath`, or tear it down with
  * `null`. Clears the prior interval and resets the cadence so a stale clock
- * from the old tree can't carry over. Mirrors the dashboard-engine lifecycle.
+ * from the old tree can't carry over.
  */
 export async function setSyncConception(conceptionPath: string | null): Promise<void> {
   if (current?.path === conceptionPath) return;

@@ -137,7 +137,6 @@ import {
   killAll,
   listTerminalSessions,
   spawnTerminal,
-  tabsBytes,
   trackedSessionIds,
   terminalDocument,
   terminalLinks,
@@ -290,13 +289,11 @@ afterEach(async () => {
 });
 
 describe('terminals spawn wiring (M8c)', () => {
-  it('fans onData out to the rolling buffer and the byte counter', async () => {
+  it('fans onData out to the rolling buffer', async () => {
     const wc = makeWebContents();
     const { id, pty } = await spawnSession(wc);
     pty.onDataCb!('hello ');
     pty.onDataCb!('world');
-    // bytesSeen is monotonic (drives the scheduler growth-gate).
-    expect(tabsBytes().get(id)).toBe(11);
     // The rolling buffer captured it — a fresh renderer replays it on re-attach.
     const attach = attachTerminal(id, makeWebContents() as unknown as WebContents);
     expect(attach?.output).toContain('hello world');

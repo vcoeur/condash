@@ -6,15 +6,7 @@ import { bootApp } from './fixtures/electron-app';
  * list from the right side, and none of it resizes the terminal.
  */
 
-const PANES = [
-  'Code',
-  'Knowledge',
-  'Resources',
-  'Skills',
-  'Automations',
-  'Logs',
-  'Diagnostics',
-] as const;
+const PANES = ['Code', 'Knowledge', 'Resources', 'Skills', 'Logs', 'Diagnostics'] as const;
 
 const showPane = async (page: Page, pane: string): Promise<void> => {
   const button = page.locator(`.rail-item[aria-label^="${pane}"]`);
@@ -134,7 +126,7 @@ test('on the ground, a control and an empty text take the shared frame and inset
   const booted = await bootApp({
     globalConfig: {
       theme: 'light',
-      layout: { working: 'automations', projects: true, terminal: true },
+      layout: { working: 'logs', projects: true, terminal: true },
     },
   });
   try {
@@ -153,14 +145,11 @@ test('on the ground, a control and an empty text take the shared frame and inset
       await expect(control, selector).toHaveCSS('border-top-width', '1px');
     };
 
-    await showPane(page, 'Automations');
-    const inset = await page.locator('.tasks-pane-empty').evaluate((text) => {
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      const pane = text.closest('.pane')!.getBoundingClientRect();
-      return range.getBoundingClientRect().left - pane.left;
-    });
-    expect(inset).toBeCloseTo(16, 0);
+    const empty = page.locator('.logs-pane .pane-empty');
+    await expect(empty).toHaveText('No sessions captured yet.');
+    // The inset itself: the text is centred between its two sides.
+    await expect(empty).toHaveCSS('padding-left', '16px');
+    await expect(empty).toHaveCSS('padding-right', '16px');
 
     await framed('.terminal-tab-dropdown');
     await showPane(page, 'Skills');

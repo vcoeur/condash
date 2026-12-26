@@ -23,7 +23,7 @@ export type ActiveByColumn = Record<Column, string | null>;
 
 /**
  * The set of tab ids that should be live DOM Terminals: each column's active
- * tab. The pane-closed / dashboard-shown case (hide every terminal without
+ * tab. The pane-closed case (hide every terminal without
  * disposing) is handled by the caller and never reaches here.
  *
  * @param active The active id per column.

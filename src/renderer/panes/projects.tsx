@@ -53,7 +53,7 @@ export function ProjectsView(props: {
    * action. */
   onToggleStar: (project: Project) => void;
   /** Focus a linked terminal tab from a card row's arrow. Goes through the
-   * terminal bridge (switchTo + band flip), never "Work on". */
+   * terminal bridge (switchTo + open the pane), never "Work on". */
   onFocusTab: (sid: string) => void;
   projectActions?: ActionTemplate[];
   onProjectAction?: (project: Project, action: ActionTemplate) => void;

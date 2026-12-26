@@ -120,7 +120,6 @@ The terminal pane spawns and drives node-pty sessions. Lifecycle: `termSpawn` �
 | `onTermData(cb)` | Subscribe to stdout/stderr bytes — single channel, multiplexed by session id. |
 | `onTermExit(cb)` | Subscribe to session-exit events. |
 | `onTermSessions(cb)` | Sessions changed (spawn / exit / close). Receives the full snapshot. |
-| `termTabsContext()` | The open, live tabs as `[{sid,cwd,repo,cmd}]` — the `{TABS}` provided-var payload (capability 2), used to seed a manual task run. A manual run seeds `{UPDATED_TABS}` from the same list (no per-run watermark to diff against). |
 | `perfVitals()` | Read main-process performance vitals (recording state, write-failure latch, live event-loop delay, heap) without disturbing the recording window. Cheap enough for the Terminal diagnostics view (the prototype's Performance surface) to poll. |
 | `perfSetEnabled(enabled)` | Flip `terminal.perf.enabled`, re-open the recorder against the active conception, and return the resulting vitals. Merges over the current terminal prefs — `setTerminalPrefs` replaces the whole block. |
 | `perfRendererReport(report)` | Ship one window of renderer counters (loop delay, frames, spans, counters, peaks) into the main-process perf record. Sent once per 2.5 s drain while recording and only when the window holds something — never per frame. The reply `{recording}` is authoritative: the renderer stops sampling on a `false`. |
@@ -151,37 +150,14 @@ Per-session terminal capture (when `terminal.logging.enabled` is true) lands at 
 | `logsReadSession(filePath)` | Read one session file. Returns `TermLogSessionRead` — `{ text, meta }` with metadata header / footer stripped from the body. |
 | `logsDeleteDay(day)` | Delete an entire day directory. Returns `{ deleted: boolean }` — not a count. |
 | `logsDeleteSession(filePath)` | Delete one session file. Returns `{ deleted: boolean }`. Refuses paths outside `.condash/logs/` and files that don't end in `.txt`. |
-| `logsListTaskRuns()` | Enumerate the segregated task-run store under `.condash/{scheduled,manual}/<slug>/` (capabilities 1 + 4). One `TaskRunGroup` per `<trigger>/<slug>`, runs newest-first. Never reads `.condash/logs/`; the Logs surface's **Task runs** view renders it. |
-| `listRunningTaskRuns()` | Snapshot of the headless scheduled runs currently in flight (capability 1) — `RunningTaskRun[]` of `{ slug, sid, startedAt, logPath }`. Feeds the Automations surface's **Running** section (the prototype's Tasks surface). |
-| `killTaskRun(sid)` | Kill (SIGKILL) and discard the live run with this `sid`. Returns `false` when none is live. |
 
-## Agents + tasks
+## Agents
 
-Agents are terminal launchers (`ipc/agents.ts`); tasks are reusable parameterised prompts stored under `<conception>/tasks/<slug>/` (`ipc/tasks.ts`). Per-task scheduling / log-routing lives in the `taskConfig` config key, keyed by slug.
+Agents are terminal launchers (`ipc/agents.ts`).
 
 | Verb | What it does |
 |---|---|
 | `listAgents()` | List the configured `agents` (`{id,label,command}` launchers) from the global `settings.json`. Empty when no conception or no agents. |
-| `listTasks()` | List tasks under `<conception>/tasks/*`, each with its referenced agent, agent-presence flag, and parsed markers. Empty when no conception. |
-| `readTask(slug)` | Read one task by slug (`name` / `agent` / `submit` / `prompt`). `null` when absent. |
-| `writeTask(slug, def, previousSlug?)` | Create / update a task directory (`task.json` + `prompt.md`). When `previousSlug` differs from `slug`, the old directory is removed (rename). Returns the resolved slug. |
-| `deleteTask(slug)` | Delete a task directory by slug. |
-| `getTaskConfig()` | Per-task config map keyed by slug (`{schedule?, timeout?, runMode?, excludeFromLogs?, gateOnUpdatedTabs?}`) from the effective config. Empty when no conception. |
-| `setTaskConfig(slug, entry)` | Persist one task's config entry into the conception's `taskConfig`. An entry with no scheduling / routing fields is removed. |
-| `onTaskRuns(cb)` | Subscribe to the live headless task-run roster, pushed on each run start / exit so the Automations surface's **Running** section updates without polling. Initial state seeded by `listRunningTaskRuns()`. Returns an unsubscribe function. |
-
-## Dashboard (live tab summaries)
-
-The opt-in dashboard engine (`ipc/dashboard.ts`) periodically summarizes the open terminal tabs by POSTing to an OpenAI-compatible endpoint. State pushes over the `dashboard-tab-summaries` / `dashboard-state` channels; secrets never cross the boundary (the config view carries only `hasApiKey`).
-
-| Verb | What it does |
-|---|---|
-| `dashboardGetState()` | Latest dashboard snapshot (per-tab cards + rolling history), or `null` when the engine hasn't produced one yet. Read on Dashboard-pane mount so it shows the last state without waiting for the next cycle. |
-| `dashboardGetConfigView()` | Resolved dashboard config **minus** the secret `apiKey` (plus a `hasApiKey` boolean). Drives the pane's off / no-key / waiting empty states. |
-| `dashboardTestConnection(settings)` | Run a one-shot completion against the given (unsaved-draft) settings to verify the key / base URL / card model. Resolves `{ ok, error? }`; never rejects. |
-| `dashboardRefreshTab(sid)` | Force an immediate re-summarization of one tab card (the per-card **Update** button), bypassing the interval and activity gate. No-ops when the engine is off / unkeyed / mid-cycle or `sid` isn't a live tab. |
-| `onDashboardState(cb)` | Subscribe to full dashboard-state snapshots pushed after each engine cycle. Returns an unsubscribe function. |
-| `onDashboardTabSummaries(cb)` | Subscribe to the per-tab summaries pushed each cycle (tab titles + hover popovers). Returns an unsubscribe function. |
 
 ## Tree mutations (Knowledge / Resources panes)
 
@@ -222,9 +198,9 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 | Verb | What it does |
 |---|---|
 | `getTheme()` / `setTheme(theme)` | Persist `'system'` or a preset id — `'light'` \| `'dark'` — in `settings.json`. The accepted set is `THEME_VALUES` in `src/shared/themes.ts`; adding a preset there widens this verb. |
-| `getLayout()` / `setLayout(layout)` | Read or write the global composite-layout snapshot (`projects: bool`; `working`: `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'automations' \| 'logs' \| 'diagnostics' \| 'none'`; `terminal: bool`; `projectsSplit: number`). Hidden visibility persists. See [Config — LayoutState](config.md#layoutstate). |
+| `getLayout()` / `setLayout(layout)` | Read or write the global composite-layout snapshot (`projects: bool`; `working`: `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'logs' \| 'diagnostics' \| 'none'`; `terminal: bool`; `projectsSplit: number`). Hidden visibility persists. See [Config — LayoutState](config.md#layoutstate). |
 | `getWelcomeDismissed()` / `setWelcomeDismissed(value)` | Persistent first-launch welcome-screen flag (`welcome.dismissed` in `settings.json`). |
-| `getCardMinWidth()` / `setCardMinWidth(prefs)` | Read or write the per-pane card-grid min-width block (`projects`, `code`, `knowledge`, `resources`, `skills`, `logs`, `tasks`, `deliverables`). See [Config — CardMinWidth](config.md#cardminwidth). |
+| `getCardMinWidth()` / `setCardMinWidth(prefs)` | Read or write the per-pane card-grid min-width block (`projects`, `code`, `knowledge`, `resources`, `skills`, `logs`, `deliverables`). See [Config — CardMinWidth](config.md#cardminwidth). |
 | `getTreeExpansion()` / `setTreeExpansion(prefs)` | Read or write the per-pane set of expanded directory `relPath`s (`knowledge`, `resources`, `skills` for the conception scope, `skillsUser` for the Skills pane's user scope). Empty values mean every directory is collapsed — the on-purpose first-load state. |
 | `getSelectedBranches()` / `setSelectedBranches(list)` | Read or write the Code-pane top-of-pane branch filter selection. Honoured only when `branchFilterStickyAll` is false. |
 | `getBranchFilterStickyAll()` / `setBranchFilterStickyAll(value)` | Read or write the "All (sticky)" mode flag for the Code-pane branch filter — when true, every branch is shown and new branches auto-pin. |
@@ -243,9 +219,9 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 
 The main process pushes to the renderer over several one-way channels, **all** delivered through the shared `safeSend` guard (`src/main/safe-send.ts`), which drops a payload whose target frame is gone and reports whether it landed. Every channel name lives once, in `EVENT_CHANNELS` (`src/shared/ipc-channels.ts`), because a push channel has no typed anchor tying the `webContents.send` end to the `ipcRenderer.on` end.
 
-The PTY (`onTermData` / `onTermExit` / `onTermSessions`), dashboard (`onDashboardState` / `onDashboardTabSummaries`), auto-sync (`onAutoSyncStatus`, channel `auto-sync-status`), task-run (`onTaskRuns`), and perf (`onPerfState`) channels are documented in their own sections above; the file-watcher and status channels follow. A single chokidar watcher rooted at `<conception>/`, debounced 250 ms, drives `onTreeEvents` and `onRepoEvents`.
+The PTY (`onTermData` / `onTermExit` / `onTermSessions`), auto-sync (`onAutoSyncStatus`, channel `auto-sync-status`), and perf (`onPerfState`) channels are documented in their own sections above; the file-watcher and status channels follow. A single chokidar watcher rooted at `<conception>/`, debounced 250 ms, drives `onTreeEvents` and `onRepoEvents`.
 
-That watcher covers `projects/`, `knowledge/`, `tasks/`, the resources and skills roots, the three conception-config candidates, and the conception-level `AGENTS.md` / `CLAUDE.md`. It does **not** cover the per-machine `settings.json`, user-scope skills, or `.condash/logs/` — a hand-edit there produces no tree event.
+That watcher covers `projects/`, `knowledge/`, the resources and skills roots, the three conception-config candidates, and the conception-level `AGENTS.md` / `CLAUDE.md`. It does **not** cover the per-machine `settings.json`, user-scope skills, or `.condash/logs/` — a hand-edit there produces no tree event.
 
 ### `onTreeEvents(cb)`
 
@@ -255,14 +231,13 @@ Per-path tree events on the existing `tree-events` channel. Classification:
 - `knowledge` — any `.md` under `knowledge/`. Coarse — renderer bumps `refreshKey`.
 - `resources` — any file under `<conception>/resources/`. Coarse.
 - `skills` — any file under `<conception>/.agents/skills/`, the [agedum](skill.md#the-harness-launcher-agedum) source tree the Skills pane reads. Coarse.
-- `tasks` — `{ kind: 'tasks' }`, emitted for file/directory changes under `tasks/`. Invalidates the visible Automations definition list once per batch, not its open drafts or run subscriptions.
 - `logs` — retained in the shared type for compatibility; the conception watcher does not emit it or watch session logs. An open transcript uses explicit `logsReadSession` Reload only.
 - `config` — `.condash/settings.json` (canonical), `condash.json` (legacy), or `configuration.json` (legacy²) at the conception root. Refreshes renderer config-backed consumers, not the watcher: the Resources/Skills watch roots and ignore policy are fixed.
 - `unknown` — any classification failure. Forces a full re-render.
 - `projects-reload` — project directory structure changed; reload only Projects. A pathless ancestor removal cannot identify an open child document.
 - `ignore` — generated project indexes or excluded scratch paths; no renderer invalidation.
 
-Each captured 250 ms batch waits for its incremental search-index completion, including initial-build replay, before ordered publication. A failed update clears stale RAM so the existing search disk fallback is used. Config edits keep the same live watcher, index and pending stability checks, including real changes not yet delivered by chokidar; no synthetic unknown or routine close/reopen is needed. Received pending/captured exact-path and task events survive the separate one-shot error repair under conception-root ownership; genuine root departure suppresses them. Watcher-instance ownership separately rejects obsolete callbacks and reattachment. Error repair clears RAM before replacement, leaving disk fallback available until the new index builds. Unknown events coalesce to one backstop **beside**, never instead of, retained typed events. Unknown alone does not request task definitions or guess changed-document paths. These payload additions use the existing subscription and introduce no new IPC method/channel.
+Each captured 250 ms batch waits for its incremental search-index completion, including initial-build replay, before ordered publication. A failed update clears stale RAM so the existing search disk fallback is used. Config edits keep the same live watcher, index and pending stability checks, including real changes not yet delivered by chokidar; no synthetic unknown or routine close/reopen is needed. Received pending/captured exact-path events survive the separate one-shot error repair under conception-root ownership; genuine root departure suppresses them. Watcher-instance ownership separately rejects obsolete callbacks and reattachment. Error repair clears RAM before replacement, leaving disk fallback available until the new index builds. Unknown events coalesce to one backstop **beside**, never instead of, retained typed events. Unknown alone does not guess changed-document paths. These payload additions use the existing subscription and introduce no new IPC method/channel.
 
 ### `onRepoEvents(cb)`
 
@@ -286,12 +261,10 @@ open-folder            show-code              help-welcome
 open-conception        show-knowledge         help-quick-start
 open-settings          show-resources         help-shortcuts
 new-project            show-skills            help-configuration
-request-quit                                  help-cli
-                       show-dashboard
-                       refresh
+request-quit           refresh                help-cli
 ```
 
-Every entry maps one-to-one to a menu item — except `show-dashboard`: its View-menu accelerator was removed and the strip's Dashboard pseudo-tab calls `selectBottomBand` directly, so the command currently has no dispatcher (the handler in `menu-commands.ts` stays for menu parity). The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Automations, Logs, and Diagnostics are right-bar panes with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
+Every entry maps one-to-one to a menu item. The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Logs and Diagnostics are right-bar panes with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
 
 ## What is intentionally **not** here
 

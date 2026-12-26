@@ -25,12 +25,7 @@ import {
   type KnownDay,
 } from './logs-parts/data';
 import { DaySessionGrid } from './logs-parts/day-session-grid';
-import { TaskRunGroupView } from './logs-parts/task-run-group';
 import './logs-pane.css';
-
-/** Which list the Logs pane shows: the normal day-grouped sessions, or the
- *  segregated task-run store under `.condash/{scheduled,manual}/` (caps 1+4). */
-type LogsViewMode = 'sessions' | 'taskruns';
 
 /**
  * Logs pane — browse `<conception>/.condash/logs/`.
@@ -95,12 +90,6 @@ export function LogsView(props: {
   createEffect(() => props.onChildOpen?.(activePath() !== null || pendingDelete() !== null));
   onCleanup(() => props.onChildOpen?.(false));
 
-  // "Task runs" view — the segregated `.condash/{scheduled,manual}/` store.
-  const [view, setView] = createSignal<LogsViewMode>('sessions');
-  const [taskRuns, { refetch: refetchTaskRuns }] = createResource(() =>
-    window.condash.logsListTaskRuns(),
-  );
-
   // External "open this log" requests from the global-search modal.
   createEffect(() => {
     const req = props.openRequest?.();
@@ -119,7 +108,6 @@ export function LogsView(props: {
     requestedDays.clear();
     loadDays(previously);
     void refetchDays();
-    void refetchTaskRuns();
   };
 
   // External refresh from View → Refresh. `defer: true` skips the run on mount
@@ -145,10 +133,6 @@ export function LogsView(props: {
   // the headline total is correct even before older months are expanded.
   const totalSessionCount = createMemo<number>(() =>
     (days() ?? []).reduce((n, d) => n + d.sessions, 0),
-  );
-
-  const taskRunCount = createMemo<number>(() =>
-    (taskRuns() ?? []).reduce((n, g) => n + g.runs.length, 0),
   );
 
   // Today + the start of the 7-day "recent" window (today and the 6 prior
@@ -177,35 +161,8 @@ export function LogsView(props: {
     <div class="logs-pane">
       <div class="logs-toolbar">
         <div class="logs-toolbar-row">
-          <div class="seg seg--sm" role="tablist" aria-label="Logs view">
-            <button
-              type="button"
-              role="tab"
-              class="seg-item"
-              classList={{ 'seg-item--active': view() === 'sessions' }}
-              aria-selected={view() === 'sessions'}
-              onClick={() => setView('sessions')}
-            >
-              Sessions
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="seg-item"
-              classList={{ 'seg-item--active': view() === 'taskruns' }}
-              aria-selected={view() === 'taskruns'}
-              onClick={() => setView('taskruns')}
-            >
-              Task runs
-            </button>
-          </div>
           <span class="logs-toolbar-count">
-            <Show
-              when={view() === 'sessions'}
-              fallback={`${taskRunCount()} run${taskRunCount() === 1 ? '' : 's'}`}
-            >
-              {totalSessionCount()} session{totalSessionCount() === 1 ? '' : 's'}
-            </Show>
+            {totalSessionCount()} session{totalSessionCount() === 1 ? '' : 's'}
           </span>
           <span class="logs-toolbar-spacer" />
           <button type="button" class="logs-refresh btn btn--sm" onClick={refreshAll}>
@@ -239,108 +196,84 @@ export function LogsView(props: {
         )}
       </Show>
 
-      <Show when={view() === 'taskruns'}>
-        <section class="logs-list logs-taskruns">
-          <Show when={!taskRuns.loading} fallback={<div class="empty pane-empty">Loading…</div>}>
-            <Show
-              when={(taskRuns() ?? []).length > 0}
-              fallback={
-                <div class="empty pane-empty">
-                  No task runs yet. Scheduled runs and manual runs flagged “Keep out of logs” land
-                  here, kept separate from the normal session logs.
-                </div>
-              }
-            >
-              <For each={taskRuns()}>
-                {(group) => (
-                  <TaskRunGroupView group={group} onOpen={setActivePath} onReveal={reveal} />
-                )}
-              </For>
-            </Show>
-          </Show>
-        </section>
-      </Show>
-
-      <Show when={view() === 'sessions'}>
-        <section class="logs-list">
-          <Show when={!days.loading} fallback={<div class="empty pane-empty">Loading…</div>}>
-            <Show
-              when={(days() ?? []).length > 0}
-              fallback={<div class="empty pane-empty">No sessions captured yet.</div>}
-            >
-              {/* Recent band: one group per day for the last 7 days. Today is
+      <section class="logs-list">
+        <Show when={!days.loading} fallback={<div class="empty pane-empty">Loading…</div>}>
+          <Show
+            when={(days() ?? []).length > 0}
+            fallback={<div class="empty pane-empty">No sessions captured yet.</div>}
+          >
+            {/* Recent band: one group per day for the last 7 days. Today is
                 always expanded and non-collapsible; the other days are
                 collapsible and default to collapsed. */}
-              <For each={recentDays()}>
-                {(d) => (
-                  <Show
-                    when={d.day !== today}
-                    fallback={
-                      <div class="logs-day-group logs-day-today">
-                        <div class="logs-day-header logs-day-header-static">
-                          <span class="logs-day-label">Today · {dayLabel(d.day)}</span>
-                          <span class="logs-group-count">{d.sessions}</span>
-                        </div>
+            <For each={recentDays()}>
+              {(d) => (
+                <Show
+                  when={d.day !== today}
+                  fallback={
+                    <div class="logs-day-group logs-day-today">
+                      <div class="logs-day-header logs-day-header-static">
+                        <span class="logs-day-label">Today · {dayLabel(d.day)}</span>
+                        <span class="logs-group-count">{d.sessions}</span>
+                      </div>
+                      <DaySessionGrid
+                        sessions={sessionsFor(d.day)}
+                        onOpen={setActivePath}
+                        onReveal={reveal}
+                      />
+                    </div>
+                  }
+                >
+                  <details class="logs-day-group">
+                    <summary class="logs-day-header">
+                      <Caret />
+                      <span class="logs-day-label">{dayLabel(d.day)}</span>
+                      <span class="logs-group-count">{d.sessions}</span>
+                    </summary>
+                    <DaySessionGrid
+                      sessions={sessionsFor(d.day)}
+                      onOpen={setActivePath}
+                      onReveal={reveal}
+                    />
+                  </details>
+                </Show>
+              )}
+            </For>
+
+            {/* Older band: collapsible per-month groups, default collapsed,
+                with a light day sub-header inside each month. */}
+            <For each={monthGroups()}>
+              {(month) => (
+                <details
+                  class="logs-month-group"
+                  onToggle={(e) => {
+                    if (e.currentTarget.open) loadDays(month.days.map((d) => d.day));
+                  }}
+                >
+                  <summary class="logs-month-header">
+                    <Caret />
+                    <span class="logs-month-label">{monthLabel(month.key)}</span>
+                    <span class="logs-group-count">
+                      {month.days.reduce((n, d) => n + d.sessions, 0)}
+                    </span>
+                  </summary>
+                  <For each={month.days}>
+                    {(d) => (
+                      <div class="logs-day-subgroup">
+                        <div class="logs-day-subheader">{dayLabel(d.day)}</div>
                         <DaySessionGrid
                           sessions={sessionsFor(d.day)}
                           onOpen={setActivePath}
                           onReveal={reveal}
                         />
                       </div>
-                    }
-                  >
-                    <details class="logs-day-group">
-                      <summary class="logs-day-header">
-                        <Caret />
-                        <span class="logs-day-label">{dayLabel(d.day)}</span>
-                        <span class="logs-group-count">{d.sessions}</span>
-                      </summary>
-                      <DaySessionGrid
-                        sessions={sessionsFor(d.day)}
-                        onOpen={setActivePath}
-                        onReveal={reveal}
-                      />
-                    </details>
-                  </Show>
-                )}
-              </For>
-
-              {/* Older band: collapsible per-month groups, default collapsed,
-                with a light day sub-header inside each month. */}
-              <For each={monthGroups()}>
-                {(month) => (
-                  <details
-                    class="logs-month-group"
-                    onToggle={(e) => {
-                      if (e.currentTarget.open) loadDays(month.days.map((d) => d.day));
-                    }}
-                  >
-                    <summary class="logs-month-header">
-                      <Caret />
-                      <span class="logs-month-label">{monthLabel(month.key)}</span>
-                      <span class="logs-group-count">
-                        {month.days.reduce((n, d) => n + d.sessions, 0)}
-                      </span>
-                    </summary>
-                    <For each={month.days}>
-                      {(d) => (
-                        <div class="logs-day-subgroup">
-                          <div class="logs-day-subheader">{dayLabel(d.day)}</div>
-                          <DaySessionGrid
-                            sessions={sessionsFor(d.day)}
-                            onOpen={setActivePath}
-                            onReveal={reveal}
-                          />
-                        </div>
-                      )}
-                    </For>
-                  </details>
-                )}
-              </For>
-            </Show>
+                    )}
+                  </For>
+                </details>
+              )}
+            </For>
           </Show>
-        </section>
-      </Show>
+        </Show>
+      </section>
     </div>
   );
 }

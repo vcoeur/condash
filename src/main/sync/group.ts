@@ -24,7 +24,7 @@ export const INDEX_COMMIT_SUBJECT = 'indexes: sync';
 
 /**
  * Subject of the single commit carrying every tracked non-tree change —
- * `AGENTS.md`, `.agents/**`, config files, `resources/`, `tasks/`, …
+ * `AGENTS.md`, `.agents/**`, config files, `resources/`, …
  */
 export const META_COMMIT_SUBJECT = 'meta: sync';
 
@@ -40,7 +40,7 @@ export type PathKind =
    *  what lets the sweeper defer one tree's indexes without stalling the
    *  other's. */
   | { kind: 'index'; tree: SyncTree }
-  /** Any tracked path outside both trees — root files, config, `resources/`, `tasks/`. */
+  /** Any tracked path outside both trees — root files, config, `resources/`. */
   | { kind: 'meta' }
   /** Under `projects/` or `knowledge/` but matching no known shape. */
   | { kind: 'unresolved' };

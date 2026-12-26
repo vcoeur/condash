@@ -309,7 +309,14 @@ test('the name in the terminal bar never changes the size of the terminal', asyn
       }
       return measured;
     };
+    const tabWidths = () =>
+      page
+        .locator('.terminal-tabs .terminal-tab')
+        .evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().width),
+        );
     const unlinked = await sweep();
+    const widths = await tabWidths();
     expect(new Set(unlinked.map(String)).size).toBeGreaterThan(1);
 
     await link(page, 'Alpha');
@@ -319,8 +326,10 @@ test('the name in the terminal bar never changes the size of the terminal', asyn
     await expect(linkedName(page)).toHaveText(LONG_TITLE);
     await expect(linkedName(page)).toHaveAttribute('title', new RegExp(LONG_TITLE));
     expect(await sweep()).toEqual(unlinked);
+    // Another tab is selected too, which must not change where the tabs wrap.
     await select(ids[0]);
     await expect(linkedName(page)).toHaveCount(0);
+    expect(await tabWidths()).toEqual(widths);
     expect(await sweep()).toEqual(unlinked);
 
     // Two columns: the name shows in the active one only.

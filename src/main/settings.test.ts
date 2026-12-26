@@ -84,7 +84,7 @@ describe('read-path legacy migration', () => {
     expect(settings.layout?.working).toBe('code');
   });
 
-  it.each(['knowledge', 'resources', 'skills', 'automations', 'logs', 'diagnostics'])(
+  it.each(['knowledge', 'resources', 'skills', 'logs', 'diagnostics'])(
     'keeps working: %s persisted (the rail re-map widened the union)',
     async (leftView) => {
       await fs.writeFile(
@@ -102,6 +102,54 @@ describe('read-path legacy migration', () => {
       expect((await readSettings()).layout?.working).toBe(leftView);
     },
   );
+});
+
+describe('a settings.json with the removed `dashboard` block', () => {
+  it('loads without it, and the next save removes it from the file', async () => {
+    await fs.writeFile(
+      settingsFile,
+      JSON.stringify({ theme: 'dark', dashboard: { enabled: true, apiKey: 'sk-fixture' } }),
+    );
+    const { readSettings, updateSettings } = await loadSettingsModule();
+    const settings = await readSettings();
+    expect(settings.theme).toBe('dark');
+    expect('dashboard' in settings).toBe(false);
+
+    await updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } }));
+    const onDisk = await fs.readFile(settingsFile, 'utf8');
+    expect(JSON.parse(onDisk)).toMatchObject({ theme: 'dark', welcome: { dismissed: true } });
+    expect(onDisk).not.toContain('dashboard');
+    expect(onDisk).not.toContain('sk-fixture');
+  });
+});
+
+describe('a settings.json from a version with the Automations pane', () => {
+  it('loads on the default pane, and the next save removes only the Automations keys', async () => {
+    const layout = { projects: true, working: 'automations', terminal: false, projectsSplit: 0.45 };
+    await fs.writeFile(
+      settingsFile,
+      JSON.stringify({
+        theme: 'dark',
+        layout,
+        cardMinWidth: { tasks: 400, logs: 420 },
+        taskConfig: { review: { schedule: '5m' } },
+      }),
+    );
+    const { readSettings, updateSettings } = await loadSettingsModule();
+    const settings = await readSettings();
+    expect(settings.layout).toEqual({ ...layout, working: 'code' });
+    expect(settings.cardMinWidth).toEqual({ logs: 420 });
+    expect('taskConfig' in settings).toBe(false);
+
+    await updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } }));
+    expect(JSON.parse(await fs.readFile(settingsFile, 'utf8'))).toMatchObject({
+      theme: 'dark',
+      layout: { ...layout, working: 'code' },
+      cardMinWidth: { logs: 420 },
+      welcome: { dismissed: true },
+    });
+    expect(await fs.readFile(settingsFile, 'utf8')).not.toMatch(/taskConfig|tasks|automations/);
+  });
 });
 
 describe('degenerate settings.json roots', () => {

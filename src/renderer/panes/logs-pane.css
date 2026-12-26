@@ -29,34 +29,6 @@
 
 /* The Refresh button is the shared compact button `.btn.btn--sm` (actions.css). */
 
-/* Sessions | Task runs view switcher is the shared compact segmented control
- * .seg.seg--sm / .seg-item (actions.css). */
-
-/* scheduled / manual trigger badge in the Task runs view. */
-.logs-taskrun-trigger {
-  font-size: var(--text-3xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 0.05rem 0.4rem;
-  border-radius: 3px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-}
-
-/* Tinted-chip tokens (the standard chip pattern) so both triggers hold contrast
- * in light and dark, instead of the former hardcoded light-only hex. */
-.logs-taskrun-trigger[data-trigger='scheduled'] {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-.logs-taskrun-trigger[data-trigger='manual'] {
-  color: var(--col-later);
-  background: color-mix(in srgb, var(--col-later) 12%, transparent);
-  border-color: color-mix(in srgb, var(--col-later) 30%, transparent);
-}
-
 .logs-list {
   container: logs-list / inline-size;
   flex: 1 1 auto;

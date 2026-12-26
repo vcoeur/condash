@@ -443,7 +443,7 @@ export interface ExportAppsRegistryResult {
  * Write the committed registry file (`condash-apps.json`, at the conception
  * root) from the current settings registry — the one-command adoption of the
  * committed-source mode. Only the two registry keys are exported: per-machine
- * keys (`workspace_path`, tasks, paths) never enter a committed file. The
+ * keys (`workspace_path`, `worktrees_path`, …) never enter a committed file. The
  * serialised body is validated with the same schema `sync-docs` reads the
  * file with before it lands, so an export can never produce a file the next
  * sync-docs refuses.

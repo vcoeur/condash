@@ -182,8 +182,6 @@ function installGlobals(): void {
         return () => (dataListener = null);
       },
       onTermExit: () => () => undefined,
-      onDashboardTabSummaries: () => () => undefined,
-      dashboardGetState: () => Promise.resolve(null),
       termList: () => Promise.resolve([]),
       termAttach: (id: string) => Promise.resolve({ output: `<attach ${id}>` }),
       termGeometry: () => Promise.resolve(ptyGeometry),
@@ -233,7 +231,6 @@ interface Harness {
     registerHost(col: Column, el: HTMLDivElement): void;
   };
   setOpen(open: boolean): void;
-  setBottomView(view: 'terminal' | 'dashboard'): void;
   touchLayout(): void;
   dispose(): void;
 }
@@ -249,7 +246,6 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
   let harness!: Harness;
   const dispose = createRoot((disposeRoot) => {
     const [open, setOpen] = createSignal(true);
-    const [bottomView, setBottomView] = createSignal<'terminal' | 'dashboard'>('terminal');
     // `equals: false` reproduces the real prop: `layout` is a memo over an object
     // `updateLayout` reallocates on every patch, so the effect re-runs even when
     // the boolean it reads is unchanged.
@@ -262,12 +258,7 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
       },
       onToggle: () => {},
       toggleDisabled: false,
-      get bottomView() {
-        layoutTick();
-        return bottomView();
-      },
-      onSelectBand: () => {},
-      onShowTerminalBand: () => {},
+      onEnsureOpen: () => {},
       registerHandle: () => {},
       agents: [],
       autoRefreshOnTabSwitch: opts.autoRefreshOnTabSwitch,
@@ -306,7 +297,6 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
       activeIdWrites,
       controller,
       setOpen,
-      setBottomView,
       touchLayout: () => setLayoutTick((n) => n + 1),
       dispose: disposeRoot,
     };
@@ -477,7 +467,7 @@ describe('controller: bulk restore (F1 — one repaint, no demote mid-nudge)', (
   });
 });
 
-describe('controller: the band-flip repaint (F2 — only on a real transition)', () => {
+describe('controller: the reopening repaint (F2 — only on a real transition)', () => {
   it('does not repaint on an unrelated layout patch', async () => {
     const harness = await createHarness();
     harness.sessions(['a']);
@@ -485,22 +475,22 @@ describe('controller: the band-flip repaint (F2 — only on a real transition)',
     const before = harness.term('a')!.resizes.length;
 
     // A sidebar toggle / splitter commit / modal open: `layout` is reallocated,
-    // so the effect re-runs, but the band did not come into view.
+    // so the effect re-runs, but the pane did not come into view.
     harness.touchLayout();
     await settle();
 
     expect(harness.term('a')!.resizes.slice(before)).toEqual([]);
   });
 
-  it('repaints when the band actually comes back into view', async () => {
+  it('repaints when the pane actually comes back into view', async () => {
     const harness = await createHarness();
     harness.sessions(['a']);
     await settle();
-    harness.setBottomView('dashboard');
+    harness.setOpen(false);
     await settle();
     const before = harness.term('a')!.resizes.length;
 
-    harness.setBottomView('terminal');
+    harness.setOpen(true);
     await settle();
 
     expect(

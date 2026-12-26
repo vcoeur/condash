@@ -285,7 +285,6 @@ async function bootTargets(prepare?: (root: string) => Promise<void>): Promise<T
   const booted = await bootApp({
     globalConfig: {
       layout: { terminal: true },
-      agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo' }],
       terminal: { shell: '/bin/bash', memory: { enabled: false } },
     },
     prepare: async (conception) => {
@@ -473,40 +472,45 @@ test('a relative path follows the folder of the terminal, then its linked projec
   }
 });
 
-test('a project name asks about unsaved automation edits before it opens', async () => {
+test('a project name opens its project over the log viewer, which closes', async () => {
   test.setTimeout(120_000);
   const fixture = await bootTargets(async (root) => {
-    const dir = join(root, 'tasks', 'fixture');
+    // Of today: the app deletes old logs when it starts.
+    const now = new Date();
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+    const dir = join(root, '.condash', 'logs', ...day.map((part) => String(part).padStart(2, '0')));
     await mkdir(dir, { recursive: true });
+    const header = { sid: 'fixture', cmd: 'fixture', started: now.toISOString() };
     await writeFile(
-      join(dir, 'task.json'),
-      JSON.stringify({ name: 'Fixture task', agent: 'fixture' }),
+      join(dir, '100000-fixture.txt'),
+      `# condash: ${JSON.stringify(header)}\n\nBody\n`,
     );
-    await writeFile(join(dir, 'prompt.md'), 'Review');
   });
   const { window, app } = fixture.booted;
+  const viewer = window.locator('.logs-modal');
+  const prompt = window.getByRole('alertdialog', { name: 'Delete session log' });
   try {
     const { id } = await printLines(fixture, [`Project: ${PROJECT}`]);
-    await window.locator('.rail').getByRole('button', { name: 'Automations', exact: true }).click();
-    await window.locator('.tasks-row').click();
-    const name = window.locator('.tasks-editor input[type="text"]').first();
-    await name.fill('Unsaved edit');
-    // The user can show the terminal again over the editor.
-    await sendMenu(app, 'toggle-terminal');
-    await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
-    const prompt = window.getByRole('alertdialog', { name: 'Discard automation edits?' });
-    const answer = async (choice: string): Promise<void> => {
+    for (const dialog of ['viewer', 'delete confirmation']) {
+      await window.locator('.rail').getByRole('button', { name: 'Logs', exact: true }).click();
+      await window.locator('.logs-session-card').first().click();
+      await expect(viewer).toBeVisible();
+      if (dialog === 'delete confirmation') {
+        await viewer.getByRole('button', { name: 'Delete this session' }).click();
+        await expect(prompt).toBeVisible();
+      }
+      // The user can show the terminal again over the dialog.
+      await sendMenu(app, 'toggle-terminal');
+      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
       await ready(window, id, PROJECT);
       // From another row: xterm ignores a pointer that returns to the same cell.
       await hoverLabel(window, id, 'Synthetic');
       await clickLabel(window, id, PROJECT);
-      await prompt.getByRole('button', { name: choice, exact: true }).click();
-    };
-    await answer('Keep editing');
-    await expect(name).toHaveValue('Unsaved edit');
-    await expect(window.locator('.project-tab')).toHaveCount(0);
-    await answer('Discard');
-    await expect(openTab(window)).toHaveText('Example');
+      await expect(openTab(window), dialog).toHaveText('Example');
+      await expect(viewer).toHaveCount(0);
+      await expect(prompt).toHaveCount(0);
+      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
+    }
   } finally {
     await fixture.booted.cleanup();
   }

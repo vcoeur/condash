@@ -5,9 +5,7 @@ import type {
   Agent,
   AutoSyncSettings,
   CardMinWidthPrefs,
-  DashboardSettings,
   LayoutState,
-  TaskConfigEntry,
   TerminalPrefs,
   Theme,
   TreeExpansionPrefs,
@@ -22,12 +20,12 @@ import { withFileQueue } from './mutate-shared';
 /**
  * Single read surface over the two settings files. Reads the per-machine
  * `settings.json` (personal/app settings) and the per-conception settings
- * file (this tree's paths, repos, tasks), then spreads them into one view.
+ * file (this tree's paths, repos, starred projects), then spreads them into one view.
  *
  * The two schemas are **disjoint** (`SCOPE_OF` in `config-schema.ts`): no
  * setting key lives in both files, so the spread can never collide and there
  * is no precedence to reason about. The override model — top-level replace
- * plus the one-level-deep `terminal` / `dashboard` merges — was removed when
+ * plus the one-level-deep `terminal` merge — was removed when
  * every key was given exactly one home.
  *
  * `lastConceptionPath` and `recentConceptionPaths` live exclusively on the
@@ -52,9 +50,7 @@ export interface EffectiveConfig extends ConfigShape {
   layout?: LayoutState;
   treeExpansion?: TreeExpansionPrefs;
   agents?: Agent[];
-  taskConfig?: Record<string, TaskConfigEntry>;
   starredProjects?: string[];
-  dashboard?: DashboardSettings;
   autoSync?: AutoSyncSettings;
 }
 
@@ -201,8 +197,8 @@ const GLOBAL_ONLY_KEYS = new Set(['lastConceptionPath', 'recentConceptionPaths',
 
 // Mtime+size-keyed read memo for the merged effective config (review finding B4).
 //
-// The dashboard engine (15 s), the task scheduler (20 s), and several IPC getters
-// all call `getEffectiveConceptionConfig`, each an unconditional read + JSON.parse
+// Terminal spawns and several IPC getters all call
+// `getEffectiveConceptionConfig`, each an unconditional read + JSON.parse
 // + migrate of BOTH the global `settings.json` and the conception config file.
 // With N idle terminal tabs those ticks re-derive an identical object every few
 // seconds. The memo turns an unchanged pair of files into two `fs.stat`s: on a hit
@@ -226,12 +222,12 @@ const GLOBAL_ONLY_KEYS = new Set(['lastConceptionPath', 'recentConceptionPaths',
 //
 // The cached object is returned BY REFERENCE, not cloned: no caller mutates the
 // result — every reader (`repos.ts`, `worktree-ops.ts`, `launchers.ts`,
-// `audit.ts`, `terminals.ts`, `path-bounds.ts`, the dashboard/scheduler ticks, the
+// `audit.ts`, `terminals.ts`, `path-bounds.ts`, the
 // IPC getters, the CLI `config` verbs) either reads scalar fields, spreads them
 // into a fresh object, or serialises the result over IPC (audited across the
 // codebase). Same read-only sharing contract as the settings.ts / parseReadme
 // memos. Treat the result as immutable — INCLUDING nested objects (`terminal`,
-// `repositories[]` entries, `taskConfig`): mutating a nested leaf silently
+// `repositories[]` entries): mutating a nested leaf silently
 // poisons the cache for every reader until the next file change. To change
 // config, go through updateSettings / mutateConceptionConfig, never by editing
 // what this returns.

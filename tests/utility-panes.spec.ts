@@ -4,17 +4,6 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
-/** Seed a local, harmless automation; no external agent or provider is launched. */
-async function seedTask(root: string): Promise<void> {
-  const dir = join(root, 'tasks', 'fixture');
-  await mkdir(dir, { recursive: true });
-  await writeFile(
-    join(dir, 'task.json'),
-    JSON.stringify({ name: 'Fixture task', agent: 'fixture' }),
-  );
-  await writeFile(join(dir, 'prompt.md'), 'Review {TOPIC:docs}');
-}
-
 type Probe = {
   calls: Record<string, unknown[][]>;
   held: Set<string>;
@@ -100,9 +89,6 @@ async function seedLogs(root: string, label: string): Promise<string> {
   const older = join(root, '.condash', 'logs', '2024', '01', '02');
   await mkdir(older, { recursive: true });
   await writeFile(join(older, `091203-t-older-${label}.txt`), content);
-  const runs = join(root, '.condash', 'manual', label);
-  await mkdir(runs, { recursive: true });
-  await writeFile(join(runs, `20260102-091203-t-run-${label}.txt`), content);
   return file;
 }
 
@@ -115,17 +101,9 @@ async function secondTree(): Promise<string> {
     join(root, 'projects', '2026-10', '2026-10-02-second', 'README.md'),
     '# Second\n\n**Status**: now\n**Kind**: project\n',
   );
-  await seedTask(root);
   await seedLogs(root, 'second-tree');
   return root;
 }
-
-const FIXTURE_AGENT = {
-  id: 'fixture',
-  label: 'Fixture',
-  command: '/bin/echo',
-  promptFlags: true,
-};
 
 /** A bar button, activated from script: an open dialog covers the bar itself. */
 async function activate(page: Page, name: string): Promise<void> {
@@ -211,25 +189,21 @@ function recordedFocusMove(page: Page): Promise<RepaintSeams['focusMove']> {
   return page.evaluate(() => (window as unknown as RepaintSeams).focusMove);
 }
 
-/** Open the automation editor from its card with the keyboard. */
-async function openEditorFromCard(page: Page): Promise<void> {
-  await railButton(page, 'Automations').click();
-  await page.locator('.tasks-row').focus();
+/** Open the log viewer from its card with the keyboard. */
+async function openViewerFromCard(page: Page): Promise<void> {
+  await railButton(page, 'Logs').click();
+  await page.locator('.logs-session-card').first().focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.tasks-editor-modal')).toBeVisible();
+  await expect(page.locator('.logs-modal')).toBeVisible();
   await expect(page.locator('.terminal-pane')).toHaveClass(/closed/);
 }
 
 test('every right-bar button shows its pane next to Projects and hides it again', async () => {
-  const booted = await bootApp({
-    prepare: seedTask,
-    globalConfig: { layout: { terminal: true }, agents: [FIXTURE_AGENT] },
-  });
+  const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
   const { window } = booted;
   try {
     const band = (await window.locator('.top-band').boundingBox())!;
     for (const [label, content] of [
-      ['Automations', '.tasks-pane'],
       ['Logs', '.logs-pane'],
       ['Diagnostics', '.perf-view'],
     ]) {
@@ -256,86 +230,13 @@ test('every right-bar button shows its pane next to Projects and hides it again'
   }
 });
 
-test('unsaved automation edits survive every way out of the pane until discarded', async () => {
-  test.setTimeout(60_000);
-  const booted = await bootApp({
-    prepare: async (root) => {
-      await seedTask(root);
-      await seedLogs(root, 'guarded');
-    },
-    globalConfig: { agents: [FIXTURE_AGENT], terminal: { logging: { retentionDays: 0 } } },
-  });
-  const { window, app } = booted;
-  try {
-    const prompt = window.getByRole('alertdialog', { name: 'Discard automation edits?' });
-    const keepEditing = prompt.getByRole('button', { name: 'Keep editing', exact: true });
-    const settings = window.locator('.settings-modal');
-    await railButton(window, 'Automations').click();
-    await window.locator('.tasks-row').click();
-    const name = window.locator('.tasks-editor input[type="text"]').first();
-    await name.fill('Unsaved edit');
-
-    const openLogFromSearch = async (): Promise<void> => {
-      await sendMenu(app, 'search');
-      await window.locator('.search-modal-input').fill('searchable');
-      await window.getByRole('radio', { name: 'Logs' }).click();
-      await window.locator('.search-row').first().click();
-    };
-    const departures: Record<string, () => Promise<void>> = {
-      'its own button': () => activate(window, 'Automations'),
-      'another button': () => activate(window, 'Logs'),
-      'the View menu': () => sendMenu(app, 'show-knowledge'),
-      'a log found by search': openLogFromSearch,
-      'a project card': () =>
-        window.locator('article.row').evaluate((card: HTMLElement) => card.click()),
-      quitting: () => sendMenu(app, 'request-quit'),
-    };
-    for (const [departure, leave] of Object.entries(departures)) {
-      await leave();
-      await expect(prompt, departure).toBeVisible();
-      await keepEditing.click();
-      await expect(prompt).toHaveCount(0);
-      await expect(name, departure).toHaveValue('Unsaved edit');
-      await expect(railButton(window, 'Automations')).toHaveAttribute('aria-pressed', 'true');
-    }
-
-    // Settings only covers the editor; the prompt still shows above it.
-    await sendMenu(app, 'open-settings');
-    await expect(settings).toBeVisible();
-    await expect(prompt).toHaveCount(0);
-    await sendMenu(app, 'show-code');
-    await keepEditing.click();
-    await window.keyboard.press('Escape');
-    await expect(settings).toHaveCount(0);
-    await expect(name).toHaveValue('Unsaved edit');
-
-    // Discarding goes through with the change that asked.
-    await openLogFromSearch();
-    await prompt.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(window.locator('.logs-modal')).toBeVisible();
-    await expect(railButton(window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
-    await window.keyboard.press('Escape');
-
-    // The refused request above was not kept for later.
-    await railButton(window, 'Automations').click();
-    await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
-    await railButton(window, 'Logs').click();
-    await expect(window.locator('.logs-session-card').first()).toBeVisible();
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
-  } finally {
-    await booted.cleanup();
-  }
-});
-
 test('dialogs of a pane take focus, keep Tab inside, close child first and give focus back', async () => {
   test.setTimeout(90_000);
   const booted = await bootApp({
     prepare: async (root) => {
-      await seedTask(root);
       await seedLogs(root, 'keyboard');
     },
     globalConfig: {
-      agents: [FIXTURE_AGENT],
       layout: { terminal: true },
       terminal: { logging: { retentionDays: 0 } },
     },
@@ -351,57 +252,7 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
       }
     };
 
-    await railButton(window, 'Automations').click();
-    const card = window.locator('.tasks-row');
-    const editor = window.locator('.tasks-editor-modal');
     const confirm = window.getByRole('alertdialog');
-    await card.focus();
-    await window.keyboard.press('Enter');
-    await expect(editor).toBeVisible();
-    await expect(terminal).toHaveClass(/closed/);
-    expect(await focusIsInside(editor)).toBe(true);
-    await tabStaysInside(editor);
-
-    const remove = window.locator('.tasks-editor-delete');
-    await remove.focus();
-    await window.keyboard.press('Enter');
-    await expect(confirm).toBeVisible();
-    await tabStaysInside(confirm);
-    await window.keyboard.press('Escape');
-    await expect(confirm).toHaveCount(0);
-    await expect(editor).toBeVisible();
-    await expect(remove).toBeFocused();
-
-    const name = window.locator('.tasks-editor input[type="text"]').first();
-    await name.fill('Renamed');
-    await window.keyboard.press('Escape');
-    await expect(confirm).toContainText('Discard automation edits?');
-    await tabStaysInside(confirm);
-    await window.keyboard.press('Escape');
-    await expect(confirm).toHaveCount(0);
-    await expect(name).toBeFocused();
-    const saveSettle = await repaintsStarted(window);
-    await window.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(editor).toHaveCount(0);
-    await expect(window.locator('.tasks-row-name')).toHaveText('Renamed');
-    await expect(terminal).not.toHaveClass(/closed/);
-    await settleFocus(window, saveSettle);
-    await expect(card).toBeFocused();
-
-    // A backdrop click asks the same question as Escape.
-    const run = window.locator('.tasks-run');
-    await run.click();
-    const fill = window.locator('.tasks-fill-modal');
-    await expect(fill).toBeVisible();
-    await tabStaysInside(fill);
-    await window.locator('.tasks-fill-scroll input').fill('typed run fields');
-    const fillSettle = await repaintsStarted(window);
-    await fill.locator('..').click({ position: { x: 3, y: 3 } });
-    await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(fill).toHaveCount(0);
-    await settleFocus(window, fillSettle);
-    await expect(run).toBeFocused();
-
     await railButton(window, 'Logs').click();
     const session = window.locator('.logs-session-card').first();
     await session.focus();
@@ -427,24 +278,27 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
 
 test('focus moved while the terminal repaints after a dialog close stays where it went', async () => {
   const booted = await bootApp({
-    prepare: seedTask,
-    globalConfig: { agents: [FIXTURE_AGENT], layout: { terminal: true } },
+    prepare: async (root) => {
+      await seedLogs(root, 'focus');
+    },
+    globalConfig: { layout: { terminal: true } },
   });
   const { window } = booted;
   try {
     await startTerminal(booted);
-    await openEditorFromCard(window);
-    await moveFocusDuringNextNudge(window.locator('.tasks-run'));
+    await openViewerFromCard(window);
+    const refresh = window.locator('.logs-pane').getByRole('button', { name: 'Refresh' });
+    await moveFocusDuringNextNudge(refresh);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
-    await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
+    await expect(window.locator('.logs-modal')).toHaveCount(0);
     await settleFocus(window, closeSettle);
     expect(await recordedFocusMove(window)).toEqual({
-      from: expect.stringContaining('tasks-row-clickable'),
+      from: expect.stringContaining('logs-session-card'),
       landed: true,
       repaintPending: true,
     });
-    await expect(window.locator('.tasks-run')).toBeFocused();
+    await expect(refresh).toBeFocused();
   } finally {
     await booted.cleanup();
   }
@@ -452,17 +306,19 @@ test('focus moved while the terminal repaints after a dialog close stays where i
 
 test('a terminal tab clicked after a dialog close focuses the terminal', async () => {
   const booted = await bootApp({
-    prepare: seedTask,
-    globalConfig: { agents: [FIXTURE_AGENT], layout: { terminal: true } },
+    prepare: async (root) => {
+      await seedLogs(root, 'focus');
+    },
+    globalConfig: { layout: { terminal: true } },
   });
   const { window } = booted;
   try {
     await startTerminal(booted);
-    await openEditorFromCard(window);
+    await openViewerFromCard(window);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
     await settleFocus(window, closeSettle);
-    await expect(window.locator('.tasks-row')).toBeFocused();
+    await expect(window.locator('.logs-session-card').first()).toBeFocused();
     await window.locator('.terminal-tab[data-sid]').click();
     await expect(window.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
   } finally {
@@ -493,7 +349,7 @@ test('a session opened after focus moved during a dialog close repaint focuses i
     await sendMenu(app, 'open-settings');
     await expect(window.locator('.settings-modal')).toBeVisible();
     await expect(window.locator('.terminal-pane')).toHaveClass(/closed/);
-    const barButton = railButton(window, 'Automations');
+    const barButton = railButton(window, 'Logs');
     await moveFocusDuringNextNudge(barButton);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
@@ -594,18 +450,9 @@ for (const { name, command, dialog, opener } of [
 test('the panes stay whole at the smallest working-pane width', async () => {
   const booted = await bootApp({
     prepare: async (root) => {
-      await seedTask(root);
-      const wide = join(root, 'tasks', 'long-name');
-      await mkdir(wide, { recursive: true });
-      await writeFile(
-        join(wide, 'task.json'),
-        JSON.stringify({ name: 'Summarise what every repository changed', agent: 'missing-agent' }),
-      );
-      await writeFile(join(wide, 'prompt.md'), 'Check {APP} for {A_RATHER_LONG_FIELD_NAME:x}');
       await seedLogs(root, 'a-command-with-a-rather-long-name');
     },
     globalConfig: {
-      agents: [FIXTURE_AGENT],
       layout: { projectsSplit: 0.9 },
       terminal: { logging: { retentionDays: 0 } },
     },
@@ -615,7 +462,6 @@ test('the panes stay whole at the smallest working-pane width', async () => {
     await mkdir('tests/screenshots-out/utility-panes', { recursive: true });
     await window.setViewportSize({ width: 1000, height: 900 });
     for (const [label, content] of [
-      ['Automations', '.tasks-row'],
       ['Logs', '.logs-session-card'],
       ['Diagnostics', '.perf-vital'],
     ]) {
@@ -655,106 +501,6 @@ test('the panes stay whole at the smallest working-pane width', async () => {
   }
 });
 
-test('dirty conception switches require a decision and delayed task reads cannot resurrect old drafts', async () => {
-  const second = await secondTree();
-  const booted = await bootApp({
-    prepare: seedTask,
-    globalConfig: {
-      agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo', promptFlags: true }],
-    },
-  });
-  const { window, app } = booted;
-  try {
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await window.locator('.tasks-row').click();
-    const name = window.locator('.tasks-editor input').first();
-    await name.fill('must keep');
-    await switchConception(app, second);
-    await expect(window.getByRole('alertdialog')).toBeVisible();
-    expect(await window.evaluate(() => window.condash.getConceptionPath())).toBe(
-      booted.conceptionDir,
-    );
-    await window.getByRole('button', { name: 'Keep editing', exact: true }).click();
-    await expect(name).toHaveValue('must keep');
-    await switchConception(app, second);
-    await window.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(window.locator('.status-bar-path')).toHaveText(second);
-    // The pane stays selected and starts afresh on the new conception.
-    await expect(window.locator('.tasks-row')).toHaveCount(1);
-    await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
-    await switchConception(app, booted.conceptionDir);
-    await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
-    await probeIpc(app, ['readTask'], ['readTask']);
-    await window.locator('.tasks-row').click();
-    await expect.poll(async () => (await calls(app, 'readTask')).length).toBe(1);
-    await switchConception(app, second);
-    await expect(window.locator('.status-bar-path')).toHaveText(second);
-    await release(app, 'readTask');
-    await expect(window.locator('.tasks-row')).toHaveCount(1);
-    await expect(window.locator('.tasks-editor-modal, .tasks-fill-modal')).toHaveCount(0);
-    // A held switch: the pane goes blank, fill editing cannot start during it,
-    // and an overlapping switch request is refused until the path agrees.
-    await probeIpc(app, ['openConception'], ['openConception']);
-    const overlap = switchConception(app, booted.conceptionDir);
-    await expect.poll(async () => (await calls(app, 'openConception')).length).toBe(1);
-    await expect(window.locator('.tasks-pane')).toHaveCount(0);
-    await expect(window.locator('.pane-working')).toBeVisible();
-    await window.evaluate(() =>
-      (document.querySelector('.tasks-run') as HTMLElement | null)?.click(),
-    );
-    await expect(window.locator('.tasks-fill-modal')).toHaveCount(0);
-    const secondOverlap = switchConception(app, second);
-    await expect.poll(async () => (await calls(app, 'openConception')).length).toBe(1);
-    await release(app, 'openConception');
-    await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
-    await secondOverlap;
-    await overlap;
-    // The refused overlapping request for `second` leaves the committed
-    // destination — the first tree — in place.
-    await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
-    await window.locator('.tasks-run').click();
-    await expect(window.locator('.tasks-fill-modal')).toBeVisible();
-    await window.locator('.tasks-fill-scroll input').fill('keep run');
-    await switchConception(app, booted.conceptionDir);
-    await window.getByRole('button', { name: 'Keep editing', exact: true }).click();
-    await expect(window.locator('.tasks-fill-scroll input')).toHaveValue('keep run');
-    await window.keyboard.press('Escape');
-    await window.getByRole('button', { name: 'Discard', exact: true }).click();
-    await expect(window.locator('.tasks-fill-modal')).toHaveCount(0);
-    // A held rename commit still lands its destination config and clears the
-    // old slug before the editor closes or departure proceeds.
-    await window.locator('.tasks-row').click();
-    await window.locator('.tasks-editor input').first().fill('Renamed local fixture');
-    await window
-      .locator('.tasks-editor label', { hasText: 'Slug' })
-      .locator('input')
-      .fill('renamed-fixture');
-    await probeIpc(app, ['writeTask', 'setTaskConfig'], ['writeTask']);
-    await window.locator('.tasks-editor-actions button', { hasText: 'Save' }).click();
-    await expect.poll(async () => (await calls(app, 'writeTask')).length).toBe(1);
-    await expect(
-      window.locator('.tasks-editor-actions button', { hasText: 'Cancel' }),
-    ).toBeDisabled();
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.tasks-editor-modal')).toBeVisible();
-    await release(app, 'writeTask');
-    await expect.poll(async () => (await calls(app, 'setTaskConfig')).length).toBe(2);
-    await expect(window.locator('.tasks-editor-modal')).toHaveCount(0);
-    const renamedDefinition = JSON.parse(
-      await readFile(join(booted.conceptionDir, 'tasks', 'renamed-fixture', 'task.json'), 'utf8'),
-    );
-    expect(renamedDefinition.name).toBe('Renamed local fixture');
-    const storedConfig = await window.evaluate(() => window.condash.getTaskConfig());
-    expect(storedConfig.renamedFixture?.schedule).toBeUndefined();
-    expect(storedConfig.fixture).toBeUndefined();
-    await expect(window.locator('.tasks-row')).toHaveCount(1);
-    await expect(window.locator('.tasks-row')).toContainText('Renamed local fixture');
-  } finally {
-    await booted.cleanup();
-    await rm(second, { recursive: true, force: true });
-  }
-});
-
 test('Logs keeps lazy archives and child-first viewer deletion, consumes search once and drops delayed old-tree results', async () => {
   const second = await secondTree();
   let firstLog = '';
@@ -766,7 +512,7 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
   });
   const { window, app } = booted;
   try {
-    await probeIpc(app, ['logsListSessions', 'logsReadSession', 'logsListTaskRuns']);
+    await probeIpc(app, ['logsListSessions', 'logsReadSession']);
     await window.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(window.locator('.logs-session-card')).toHaveCount(1);
     expect(await calls(app, 'logsListSessions')).toHaveLength(1);
@@ -786,8 +532,6 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await window.keyboard.press('Escape');
     await expect(window.locator('.logs-modal')).toHaveCount(0);
     await expect(window.locator('.logs-pane')).toBeVisible();
-    await window.getByRole('tab', { name: 'Task runs', exact: true }).click();
-    await expect(window.locator('.logs-taskruns')).toContainText('first-tree');
     await sendMenu(app, 'search');
     await window.locator('.search-modal-input').fill('searchable');
     await window.getByRole('radio', { name: 'Logs' }).click();
@@ -803,7 +547,7 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await expect(window.locator('.logs-session-card')).toHaveCount(1);
     await probeIpc(
       app,
-      ['logsDeleteSession', 'logsListDays', 'logsListSessions', 'logsListTaskRuns'],
+      ['logsDeleteSession', 'logsListDays', 'logsListSessions'],
       ['logsDeleteSession'],
     );
     await window.locator('.logs-session-card').first().click();
@@ -825,14 +569,9 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
     await window.evaluate(() => window.condash.getConceptionPath());
     expect(await calls(app, 'logsListDays')).toHaveLength(0);
     expect(await calls(app, 'logsListSessions')).toHaveLength(0);
-    expect(await calls(app, 'logsListTaskRuns')).toHaveLength(0);
-    // The deletion probe above already wraps `logsDeleteSession`; re-wrap the
-    // read/task-run pair for this second held-response stage.
-    await probeIpc(
-      app,
-      ['logsReadSession', 'logsListTaskRuns'],
-      ['logsReadSession', 'logsListTaskRuns'],
-    );
+    // The deletion probe above already wraps `logsDeleteSession`; wrap the
+    // read alone for this second held-response stage.
+    await probeIpc(app, ['logsReadSession'], ['logsReadSession']);
     await window.getByRole('button', { name: 'Logs', exact: true }).click();
     await expect(window.locator('.logs-month-header')).toHaveCount(1);
     await window.locator('.logs-month-header').click();
@@ -846,13 +585,9 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
       .poll(async () => window.evaluate(() => window.condash.getConceptionPath()))
       .toBe(second);
     await release(app, 'logsReadSession');
-    await release(app, 'logsListTaskRuns');
     await expect(window.locator('.logs-pane')).toContainText('second-tree');
     await expect(window.locator('.logs-pane')).not.toContainText('first-tree');
     await expect(window.locator('.logs-modal')).toHaveCount(0);
-    await window.getByRole('tab', { name: 'Task runs', exact: true }).click();
-    await expect(window.locator('.logs-taskruns')).toContainText('second-tree');
-    await expect(window.locator('.logs-taskruns')).not.toContainText('first-tree');
     expect(await calls(app, 'logsReadSession')).toHaveLength(1);
     expect(
       await window.evaluate(
@@ -961,104 +696,41 @@ test('Diagnostics is on-demand and retains Terminal identity and recorder state'
   }
 });
 
-test('Automations closes roster polling and running tails without stopping a real scheduled run', async () => {
-  test.setTimeout(60_000);
+test('settings and files of the removed Automations pane boot on Code and stay on disk', async () => {
+  const prompt = 'Review {TOPIC:docs}';
   const booted = await bootApp({
     prepare: async (root) => {
-      await seedTask(root);
-      await writeFile(
-        join(root, 'fixture-agent.sh'),
-        '#!/bin/sh\nprintf "local scheduled fixture\\n"\nsleep 55\n',
-      );
+      await mkdir(join(root, 'tasks', 'fixture'), { recursive: true });
+      await writeFile(join(root, 'tasks', 'fixture', 'prompt.md'), prompt);
     },
-    extraConfig: { taskConfig: { fixture: { schedule: '1h', timeout: '1m', runMode: 'oneshot' } } },
-  });
-  const { window, app } = booted;
-  try {
-    // Set a harmless local command before the scheduler's first 20s tick.
-    const original = await window.evaluate(() => window.condash.getGlobalSettingsRaw());
-    const settings = JSON.parse(original);
-    settings.agents = [
-      {
-        id: 'fixture',
-        label: 'Fixture',
-        command: `/bin/sh '${join(booted.conceptionDir, 'fixture-agent.sh')}'`,
-        promptFlags: true,
-      },
-    ];
-    settings.terminal = {
-      ...settings.terminal,
-      memory: { enabled: false, appScope: { enabled: false } },
-    };
-    await window.evaluate(
-      ({ original, raw }) => window.condash.writeGlobalSettings(original, raw),
-      { original, raw: JSON.stringify(settings) },
-    );
-    await sendMenu(app, 'refresh');
-    await probeIpc(app, ['listRunningTaskRuns', 'logsReadSession', 'termSpawn']);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await expect.poll(async () => (await calls(app, 'listRunningTaskRuns')).length).toBe(1);
-    await expect(window.locator('.tasks-run-row')).toHaveCount(1, { timeout: 30_000 });
-    await window.locator('.tasks-run-head').click();
-    await expect(window.locator('.tasks-run-log')).toContainText('local scheduled fixture', {
-      timeout: 12_000,
-    });
-    await railButton(window, 'Automations').click();
-    await window.clock.install();
-    const rosterCalls = (await calls(app, 'listRunningTaskRuns')).length;
-    const tailCalls = (await calls(app, 'logsReadSession')).length;
-    await window.clock.runFor(31_000);
-    expect(await calls(app, 'listRunningTaskRuns')).toHaveLength(rosterCalls);
-    expect(await calls(app, 'logsReadSession')).toHaveLength(tailCalls);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await expect(window.locator('.tasks-run-row')).toHaveCount(1);
-    expect(await calls(app, 'listRunningTaskRuns')).toHaveLength(rosterCalls + 1);
-    await window.locator('.tasks-run-kill').click();
-    await expect(window.locator('.tasks-run-row')).toHaveCount(0);
-    await window.locator('.tasks-row .tasks-run').click();
-    await window.locator('.tasks-fill-scroll input').fill('typed local run');
-    await window.locator('.tasks-fill-run').click();
-    await expect(window.locator('.tasks-fill-modal')).toHaveCount(0);
-    await expect.poll(async () => (await calls(app, 'termSpawn')).length).toBe(1);
-    expect((await calls(app, 'termSpawn'))[0][0]).toMatchObject({
-      command: expect.stringContaining('Review typed local run'),
-    });
-    const manual = await window.evaluate(() => window.condash.termList());
-    expect(manual).toHaveLength(1);
-    await expect(window.locator(`.terminal-tab[data-sid="${manual[0].id}"]`)).toBeVisible();
-    await expect
-      .poll(async () =>
-        window.evaluate(
-          (id) => window.condash.termAttach(id).then((session) => session?.output),
-          manual[0].id,
-        ),
-      )
-      .toContain('local scheduled fixture');
-    await window.evaluate((id) => window.condash.termClose(id), manual[0].id);
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('a surface saved by another version boots as Code without changing task files', async () => {
-  const booted = await bootApp({
-    prepare: seedTask,
+    extraConfig: { taskConfig: { fixture: { schedule: '1h' } } },
     globalConfig: {
-      layout: { projects: true, working: 'unknown', terminal: false, projectsSplit: 0.43 },
+      layout: { projects: true, working: 'automations', terminal: false, projectsSplit: 0.43 },
+      cardMinWidth: { tasks: 300, knowledge: 310 },
     },
   });
   try {
-    const promptFile = join(booted.conceptionDir, 'tasks', 'fixture', 'prompt.md');
-    const before = await readFile(promptFile, 'utf8');
     expect(await booted.window.evaluate(() => window.condash.getLayout())).toEqual({
       projects: true,
       working: 'code',
       terminal: false,
       projectsSplit: 0.43,
     });
-    await railButton(booted.window, 'Automations').click();
-    await expect(booted.window.locator('.tasks-row')).toHaveCount(1);
-    expect(await readFile(promptFile, 'utf8')).toBe(before);
+    await expect(railButton(booted.window, 'Code (Ctrl+Shift+C)')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await railButton(booted.window, 'Logs').click();
+    const settingsFile = join(booted.userDataDir, 'condash', 'settings.json');
+    await expect
+      .poll(async () => JSON.parse(await readFile(settingsFile, 'utf8')).layout.working)
+      .toBe('logs');
+    expect(JSON.parse(await readFile(settingsFile, 'utf8')).cardMinWidth).toEqual({
+      knowledge: 310,
+    });
+    expect(
+      await readFile(join(booted.conceptionDir, 'tasks', 'fixture', 'prompt.md'), 'utf8'),
+    ).toBe(prompt);
   } finally {
     await booted.cleanup();
   }

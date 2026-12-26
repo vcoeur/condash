@@ -43,8 +43,8 @@ const MAX_CLIP_BASE64_CHARS = Math.ceil(MAX_RECORDING_BYTES / 3) * 4;
  *  an unbounded payload per call, same reasoning as the clip cap. */
 const MAX_STREAM_CHUNK_BASE64_CHARS = 1_000_000;
 
-/** Chars of recent pane output fed to the TTS readback. The same spirit as
- *  the dashboard's slice, tuned shorter: this text is billed per character
+/** Chars of recent pane output fed to the TTS readback. Kept short: this
+ *  text is billed per character
  *  on the speech endpoints and read aloud verbatim. */
 const TTS_INPUT_CHARS = 4000;
 

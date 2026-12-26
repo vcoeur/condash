@@ -3,8 +3,6 @@ import type {
   ActionTemplate,
   Project,
   RepoEntry,
-  RunMode,
-  TaskRunContext,
   TerminalPrefs,
   Worktree,
 } from '@shared/types';
@@ -19,10 +17,6 @@ export interface TerminalBridgeDeps {
   /** Open the terminal pane if it isn't already (visual-only; the pane stays
    *  mounted whenever a session exists). */
   ensureTerminalOpen: () => void;
-  /** Flip the bottom band to the terminal body (and open the pane) — the
-   *  focus-linked-tab path, because `ensureTerminalOpen` alone can leave the
-   *  Dashboard body up. */
-  showTerminalBand: () => void;
   /** Read terminal preferences (for the screenshot directory). */
   terminalPrefs: () => TerminalPrefs | undefined;
   /** Read the configured agents (the `agents` settings list), for action
@@ -54,8 +48,7 @@ export interface TerminalBridge {
   handleOpenInTerm: (repo: RepoEntry, worktree: Worktree) => Promise<void>;
   /** Focus the terminal tab with session `sid` from a card's linked-tab row:
    *  `switchTo('my', sid)` (a no-op when the tab died meanwhile — prune has
-   *  already cleared the row), then open the pane and flip the band to the
-   *  terminal body. Never "Work on", which types into the focused tab instead
+   *  already cleared the row), then open the pane. Never "Work on", which types into the focused tab instead
    *  of targeting a specific one. */
   handleFocusLinkedTab: (sid: string) => Promise<void>;
   /** Paste the most recent screenshot path (under `screenshot_dir`) into
@@ -70,20 +63,6 @@ export interface TerminalBridge {
    *  (typed + Enter). Used by the status-bar "Install skills" action to run
    *  `condash skills install` visibly in its own tab. */
   runShellCommand: (command: string, title?: string) => Promise<boolean>;
-  /** Run a Tasks-pane task: spawn a fresh tab running the agent with `agentId`
-   *  and deliver the already-substituted `text`. The tab title is pinned to
-   *  `<agent label>•<taskName>`. A `promptFlags` agent is seeded via the run's
-   *  `runMode` — `--prompt` (interactive, session stays open) or `--run`
-   *  (one-shot, exits when done); an opaque agent is spawned bare, then the
-   *  prompt is keystroke-injected and submitted once the TUI settles. When
-   *  `opts` requests it, the run's log is routed to `.condash/manual/<slug>/`
-   *  instead of the normal logs (capability 4). */
-  runTask: (
-    agentId: string,
-    text: string,
-    taskName: string,
-    opts?: { taskSlug: string; excludeFromLogs: boolean; runMode: RunMode },
-  ) => Promise<void>;
 }
 
 /** Upper bound on frames waited for the pane to mount after
@@ -219,10 +198,10 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
    *  failed delivery is reported — a call site cannot forget to, which is the
    *  mistake this whole class of defect keeps being made of.
    *
-   *  The band flip and `switchTo` are for the user: together they put the tab
-   *  they are about to work in on screen. It is not what makes the delivery correct; `typeInto` is, because
-   *  it addresses the sid rather than whatever is active. That distinction
-   *  matters because there is no window in which the renderer promises to
+   *  Opening the pane and `switchTo` are for the user: together they put the tab
+   *  they are about to work in on screen. It is not what makes the delivery
+   *  correct; `typeInto` is, because it addresses the sid rather than whatever
+   *  is active. That distinction matters because there is no window in which the renderer promises to
    *  leave focus alone: `focusSpawnedTab` returns the moment the spawned tab
    *  joins the roster, while the reconcile pass that inserted it is still
    *  suspended in its dynamic xterm import, and when that pass resumes it can
@@ -262,14 +241,11 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
       deps.flashToast('That terminal tab is no longer live — nothing was sent.', 'error');
       return { delivered: false, submitted: false };
     }
-    // The other half of "put the tab on screen": `switchTo` only sets the
-    // active id and column, and with the bottom band showing the Dashboard body
-    // every xterm is display:none — so without this the text is delivered
-    // correctly to a tab the user cannot see, which, now that these surfaces
-    // wait seconds and disable themselves while they do, reads as a hang. After
-    // the write, not before, so a refused delivery does not rearrange the
-    // layout on its way to saying it failed.
-    deps.showTerminalBand();
+    // `switchTo` only sets the active id and column, and the pane can have been
+    // closed while this waited: open it again, or the text lands in a tab the
+    // user cannot see. After the write, not before, so a refused delivery does
+    // not rearrange the layout on its way to saying it failed.
+    deps.ensureTerminalOpen();
     if (!submit) return { delivered: true, submitted: true };
     // Small delay so the terminal has time to ingest the typed text before the
     // Enter key arrives.
@@ -342,8 +318,6 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
    *  unit tests (jsdom env has no rAF). */
   const spawnAgentTab = async (
     agent: Agent,
-    title?: string,
-    taskContext?: TaskRunContext,
     /** False when the prompt rides in argv, so nothing will be typed into this
      *  tab afterwards. Changes what a focus failure means: the agent is running
      *  either way, so there is no lost text to report and no reason to hand the
@@ -359,17 +333,7 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     deps.ensureTerminalOpen();
     let sid: string;
     try {
-      // Keep the call shape minimal: bare 2-arg for an untitled spawn, 3-arg
-      // when a title is set, and only widen to 4-arg when a task context must
-      // ride along (capability 4). Preserves the shapes existing callers
-      // assert on.
-      if (taskContext !== undefined) {
-        sid = await handle.spawnUserShell(agent, 'my', title, taskContext);
-      } else if (title === undefined) {
-        sid = await handle.spawnUserShell(agent, 'my');
-      } else {
-        sid = await handle.spawnUserShell(agent, 'my', title);
-      }
+      sid = await handle.spawnUserShell(agent, 'my');
     } catch (err) {
       deps.flashToast(`Could not spawn ${agent.label}: ${(err as Error).message}`, 'error');
       return null;
@@ -388,48 +352,38 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
       // whether or not its tab reached the renderer in time — "nothing was
       // sent" would be false, and an error is the wrong register for something
       // that worked. Two things reach here: a tab genuinely slow to appear, and
-      // a `--run` one-shot that finished and closed inside the wait, so the
+      // an agent that finished and closed inside the wait, so the
       // wording covers both. The target still comes back so the caller does not
       // read the action as failed; the link is not written either way, because
       // `linkTargetToProject` refuses a tab the roster does not hold, which is
-      // exactly the condition that got us here. No band flip either: focus
-      // never landed, so bringing the terminal up would show whatever tab was
+      // exactly the condition that got us here. The pane is not opened again
+      // either: focus never landed, so it would show whatever tab was
       // already active and imply it is the agent's.
       deps.flashToast(`${agent.label} started, but its tab never appeared.`, 'info');
       return { handle, sid };
     }
     // Only for a prompt delivered in argv: nothing further happens for this
     // tab, so this is its last chance to reach the screen — switching to it
-    // does not by itself bring the terminal body up. Every other path reaches
-    // `sendToTarget`, which flips the band *after* its write, so a refused
-    // delivery does not rearrange the layout on its way to saying it failed.
-    if (!deliversText) deps.showTerminalBand();
+    // does not by itself open the pane. Every other path reaches `sendToTarget`,
+    // which opens it *after* its write.
+    if (!deliversText) deps.ensureTerminalOpen();
     return { handle, sid };
   };
 
-  /** Run `text` through `agent` in a fresh tab. For a `promptFlags` agent, `mode`
-   *  picks how the prompt is delivered in argv: `interactive` seeds it via
-   *  `--prompt` and the session stays open for follow-ups; `oneshot` uses `--run`,
-   *  which runs the prompt once and exits (the tab closes when the agent is done).
-   *  Either way the prompt is delivered at launch, so nothing is typed. For an
-   *  opaque agent (no `promptFlags`) the prompt is keystroke-injected into the
-   *  live TUI (always interactive — `mode` is moot there); `submit` adds the Enter
-   *  keystroke. Project / new-project actions default to `interactive`; a task run
-   *  passes the task's chosen mode. */
-  const runAgentTask = async (
+  /** Run `text` through `agent` in a fresh tab. A `promptFlags` agent gets the
+   *  prompt in argv, through `--prompt`: the session stays open for follow-ups and
+   *  nothing is typed. For an opaque agent (no `promptFlags`) the prompt is
+   *  keystroke-injected into the live TUI; `submit` adds the Enter keystroke. */
+  const runInAgentTab = async (
     agent: Agent,
     text: string,
     submit: boolean,
-    title?: string,
-    taskContext?: TaskRunContext,
-    mode: RunMode = 'interactive',
   ): Promise<ActionTarget | null> => {
     if (agent.promptFlags) {
-      const flag = mode === 'oneshot' ? '--run' : '--prompt';
-      const command = `${agent.command} ${flag} ${quoteForShell(text, promptShellFamily())}`;
-      return spawnAgentTab({ ...agent, command }, title, taskContext, false);
+      const command = `${agent.command} --prompt ${quoteForShell(text, promptShellFamily())}`;
+      return spawnAgentTab({ ...agent, command }, false);
     }
-    const target = await spawnAgentTab(agent, title, taskContext);
+    const target = await spawnAgentTab(agent);
     if (!target) return null;
     // A tab that took none of the prompt is not a tab the action landed in —
     // callers use this return to link the project to it. A prompt that was
@@ -473,7 +427,7 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     // tab, spawning a plain shell only if none exists.
     const agent = findAgentById(deps.agents(), action.agent);
     if (agent) {
-      const spawned = await runAgentTask(agent, text, action.submit === true);
+      const spawned = await runInAgentTab(agent, text, action.submit === true);
       // An agent-bound action links the tab the agent runs in, not the one
       // that held focus at click time — that is where the work happens.
       if (spawned && action.link) linkTargetToProject(spawned, project);
@@ -491,7 +445,7 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     const text = substitute(action.template, ctx);
     const agent = findAgentById(deps.agents(), action.agent);
     if (agent) {
-      await runAgentTask(agent, text, action.submit === true);
+      await runInAgentTab(agent, text, action.submit === true);
       return;
     }
     const target = await ensureTermAndShell();
@@ -501,16 +455,14 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
 
   /** Focus a linked terminal tab from a card row's arrow. `switchTo` is the
    *  exposed jump-to-tab primitive and no-ops when the tab died meanwhile
-   *  (prune has already cleared the row by then); the band flip is what makes
-   *  the focus visible — `ensureTerminalOpen` alone would leave the Dashboard
-   *  body up. Deliberately not the "open a shell if none active" dance: the
-   *  tab being focused exists, and this action must never spawn one. */
+   *  (prune has already cleared the row by then). Deliberately not the "open a
+   *  shell if none active" dance: the tab being focused exists, and this action
+   *  must never spawn one. */
   const handleFocusLinkedTab = async (sid: string): Promise<void> => {
     const handle = deps.terminalHandle();
     if (!handle) return;
     handle.switchTo('my', sid);
     deps.ensureTerminalOpen();
-    deps.showTerminalBand();
   };
 
   const handleOpenInTerm = async (repo: RepoEntry, worktree: Worktree): Promise<void> => {
@@ -649,39 +601,6 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     return sent.delivered && sent.submitted;
   };
 
-  const runTask = async (
-    agentId: string,
-    text: string,
-    taskName: string,
-    opts?: { taskSlug: string; excludeFromLogs: boolean; runMode: RunMode },
-  ): Promise<void> => {
-    const agent = findAgentById(deps.agents(), agentId);
-    if (!agent) {
-      deps.flashToast(`Task agent not found: ${agentId}`, 'error');
-      return;
-    }
-    // A manual task run that opts out of the normal logs carries a task
-    // context so the SessionLogger routes its `.txt` to
-    // `.condash/manual/<slug>/` (capability 4). Without the flag the run logs
-    // normally, as today.
-    const taskContext: TaskRunContext | undefined =
-      opts?.excludeFromLogs && opts.taskSlug
-        ? { taskSlug: opts.taskSlug, trigger: 'manual' }
-        : undefined;
-    // Same spawn-and-deliver path as an agent-bound project action. `submit: true`
-    // presses Enter on the opaque keystroke path; a promptFlags agent is seeded via
-    // the task's chosen mode (`--run` one-shot or `--prompt` interactive). The tab
-    // is named `<agent label>•<task title>` so a running task is spotted at a glance.
-    await runAgentTask(
-      agent,
-      text,
-      true,
-      `${agent.label}•${taskName}`,
-      taskContext,
-      opts?.runMode ?? 'interactive',
-    );
-  };
-
   return {
     handleWorkOn,
     handleProjectAction,
@@ -691,6 +610,5 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     handleScreenshotPaste,
     handlePasteToTerm,
     runShellCommand,
-    runTask,
   };
 }

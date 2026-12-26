@@ -104,7 +104,7 @@ details[open] > summary .caret-icon svg {
 }
 
 /* Card base. The one secondary-card silhouette shared by every card pane
- * (Code repos, Knowledge, Resources, Skills, Tasks, Logs, Deliverables):
+ * (Code repos, Knowledge, Resources, Skills, Logs, Deliverables):
  * elevated fill, strong hairline, large radius, resting card shadow, and the
  * bg + lift hover. Panes keep their identity (stripes, tints, density) on
  * their own class; the Projects `.row` deliberately keeps its own

@@ -129,7 +129,7 @@ async function replaceWatchedConception(
     resources: toPosix(join(conceptionPath, resources)),
     skills: toPosix(join(conceptionPath, skills)),
   };
-  // `resources/local/` is gitignored agent/task scratch — the storm source of
+  // `resources/local/` is gitignored agent scratch — the storm source of
   // B2b. Excluded from the watch set outright (saves the inotify watches too);
   // `classify` also no-ops any stray event under it.
   const resourcesLocal = `${roots.resources}/local`;
@@ -172,7 +172,6 @@ async function replaceWatchedConception(
     [
       join(conceptionPath, 'projects'),
       join(conceptionPath, 'knowledge'),
-      join(conceptionPath, 'tasks'),
       join(conceptionPath, resources),
       join(conceptionPath, skills),
       // Canonical per-conception config plus the two legacy names — the single

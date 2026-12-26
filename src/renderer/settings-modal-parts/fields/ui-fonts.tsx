@@ -157,7 +157,7 @@ function UiFontsPreview(props: {
           A line of body &amp; UI text in the interface.
         </div>
         <div class="settings-fonts-preview-code" style={style('code')}>
-          task-slug-123 · main
+          repo-name · main
         </div>
       </div>
       <div class="settings-fonts-preview-terminal" style={style('terminal')}>

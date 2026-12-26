@@ -395,15 +395,15 @@ describe('config set', () => {
     const { stdout, threw } = await captureStdout(() =>
       runConfig(
         'set',
-        { noun: 'config', verb: 'set', positional: ['dashboard.enabled', 'true'], flags: {} },
+        { noun: 'config', verb: 'set', positional: ['voice.enabled', 'true'], flags: {} },
         jsonCtx(),
         conceptionPath,
       ),
     );
     expect(threw).toBeUndefined();
     const written = JSON.parse(await fs.readFile(join(xdgTmp, 'condash', 'settings.json'), 'utf8'));
-    expect(written.dashboard.enabled).toBe(true);
-    expect(typeof written.dashboard.enabled).toBe('boolean');
+    expect(written.voice.enabled).toBe(true);
+    expect(typeof written.voice.enabled).toBe('boolean');
     expect(parseJsonEnvelope(stdout).warnings).toEqual([]);
   });
 

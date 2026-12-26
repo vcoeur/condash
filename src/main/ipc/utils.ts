@@ -72,7 +72,7 @@ export function requireRecord(channel: string, value: unknown): Record<string, u
 
 /**
  * Like `requireRecord` but tolerates an absent argument (`undefined` / `null` →
- * `undefined`), for optional object payloads such as the dashboard settings
+ * `undefined`), for optional object payloads such as the settings
  * patch a handler defaults to `{}`.
  */
 export function requireOptionalRecord(

@@ -5,7 +5,7 @@
  * `starredProjects` is conception-owned, so the write must land in
  * `<conception>/.condash/settings.json` and never in the per-machine global
  * `settings.json` — a key in the wrong file is rejected by that file's strict
- * schema on the next save (the same trap `setTaskConfig` fell into). Second, the
+ * schema on the next save. Second, the
  * empty case: unstarring the last project must remove the key rather than leave
  * `"starredProjects": []` behind in an otherwise-untouched config. Third,
  * `pruneStarredProjects`, which enforces "a done item carries no star": it has

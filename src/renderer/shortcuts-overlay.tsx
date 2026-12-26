@@ -53,7 +53,7 @@ const GROUPS: ShortcutGroup[] = [
   {
     title: 'Terminal',
     entries: [
-      { keys: 'Ctrl + Left/Right', description: 'Move active tab between columns' },
+      { keys: 'Ctrl + Left/Right', description: 'Previous or next tab in the column' },
       { keys: 'Ctrl + F', description: 'Search the active terminal buffer' },
     ],
   },

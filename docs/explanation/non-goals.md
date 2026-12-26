@@ -83,7 +83,28 @@ The sync lock is a pid-based file under the git dir (`condash-sync.lock`) — it
 
 **Why**: a cross-machine lock is a distributed-systems problem; each collaborator rebasing their own checkout is a solved one. A second writer on a shared checkout would also reintroduce the three-way corruption the sweeper exists to dissolve.
 
+## Removed features
+
+Two features were built, shipped, and then removed because they were not used. **`v4.147.1` is the last version that has both.** To look at one again, read the old file from the tag: `git show v4.147.1:<path>`.
+
+- **The Dashboard** was the first tab of the terminal pane. A language model wrote a summary of each terminal and a title for its tab. Code: `src/main/dashboard/`, `src/renderer/panes/dashboard.tsx`. Guide: `docs/guides/dashboard.md`.
+- **Automations** was a working pane of saved agent prompts with fields to fill in, run by hand or on a schedule without a tab. Code: `src/main/tasks.ts`, `src/main/task-scheduler.ts`, `src/renderer/panes/tasks.tsx`. Guide: `docs/guides/tasks-pane.md`.
+
+Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`) are dropped from an older file when it is read. Their files stay where they are, and condash no longer reads, changes or deletes them (auto-commit still commits `tasks/`, like any other file of the tree):
+
+| Path in the conception | What it holds | Can be deleted |
+|---|---|---|
+| `.condash/dashboard/` | Old summaries of terminal output | Yes |
+| `.condash/scheduled/<slug>/`, `.condash/manual/<slug>/` | Recorded runs of Automations | Yes |
+| `tasks/<slug>/` | Your prompts (`task.json`, `prompt.md`) | Yes, if you no longer want them |
+
+**Why**: each one cost a scheduler or a model call in the background, its own settings and its own stored files. An unused feature still has to be maintained. For a prompt you run often, use a [project action](../reference/config.md#terminalprojectactions) bound to an agent; for a schedule, use your system's timer.
+
 ## Revision log
+
+### 2026-12-26 — the Dashboard and Automations removed
+
+Both are gone from the app, and [Removed features](#removed-features) says where to find them.
 
 ### 2026-10-01 — opt-in isolated divergence recovery
 

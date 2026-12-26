@@ -3,8 +3,8 @@
 // `FitAddon.proposeDimensions()` sizes the grid from the terminal host's
 // computed width/height. When a fit runs before that host is laid out at its
 // real size — a freshly-mounted tab whose flex box has not resolved, a host
-// still `display:none` / 0-sized from a visibility transition, a dashboard→
-// terminal view flip whose CSS has not reflowed — proposeDimensions returns
+// still `display:none` / 0-sized from a visibility transition, a
+// reopened pane whose CSS has not reflowed — proposeDimensions returns
 // `undefined` (no laid-out parent) or a NaN axis, so `fit()` is a no-op and the
 // grid is stranded at the constructor default (80×24) inside a much larger pane:
 // the "terminal renders into a small box" bug. Nothing re-fits once the host

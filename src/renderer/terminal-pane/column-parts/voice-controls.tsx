@@ -79,7 +79,7 @@ export function VoiceControls(props: VoiceControlsProps) {
 
   // Push-to-talk: register this column with the global registry for the
   // lifetime of the controls. The chord only engages when this is the active
-  // column with a live tab — pressing it over the Dashboard band must not
+  // column with a live tab — pressing it with no live tab must not
   // flash the microphone.
   onMount(() => {
     const unregister = registerVoicePtt({
