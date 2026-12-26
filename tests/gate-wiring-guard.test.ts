@@ -185,19 +185,32 @@ describe('the pre-push hook gates only main and tags', () => {
 describe('the full Playwright suite gates pull requests and releases', () => {
   const workflow = (name: string) =>
     parse(readFileSync(join(ROOT, '.github', 'workflows', name), 'utf8'));
-  const ci = workflow('ci.yml').jobs;
+  const { on: triggers, jobs: ci } = workflow('ci.yml');
 
   it('both workflows call the shared lane', () => {
     expect(ci.playwright.uses).toBe('./.github/workflows/_playwright.yml');
-    expect(ci.playwright.needs).toBe('changes');
-    expect(ci.playwright.if).toBe(
-      "github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'",
-    );
-    // Unit tests read the docs, so the fast lane must not be filtered.
     expect(ci.fast).toEqual({ uses: './.github/workflows/_fast.yml' });
     const release = workflow('release.yml').jobs;
     expect(release.playwright.uses).toBe('./.github/workflows/_playwright.yml');
     expect(release.build.needs).toBe('playwright');
+  });
+
+  it('every pull request runs both lanes, whatever files it changes', () => {
+    expect(Object.keys(ci)).toEqual(['fast', 'playwright', 'ci-light-gate']);
+    expect(ci.playwright).toEqual({
+      if: "github.event_name == 'pull_request'",
+      uses: './.github/workflows/_playwright.yml',
+    });
+    expect(triggers).toEqual({
+      pull_request: { branches: ['main'] },
+      push: { branches: ['main'] },
+    });
+  });
+
+  it('ci-light-gate always reports, on both lanes', () => {
+    expect(ci['ci-light-gate'].name).toBe('ci-light-gate');
+    expect(ci['ci-light-gate'].if).toBe('${{ always() }}');
+    expect(ci['ci-light-gate'].needs).toEqual(['fast', 'playwright']);
   });
 
   it('the release publishes only installer artifacts', () => {
@@ -219,35 +232,16 @@ describe('the full Playwright suite gates pull requests and releases', () => {
     expect(run.run).toContain('--shard=${{ matrix.shard }}/${{ strategy.job-total }}');
   });
 
-  const codePr = { event: 'pull_request', code: 'true' };
-  const docsPr = { event: 'pull_request', code: 'false' };
-  const mainPush = { event: 'push', code: 'true' };
-  const green = { changes: 'success', fast: 'success', playwright: 'success' };
-  const skipped = { ...green, playwright: 'skipped' };
+  const results = ['success', 'failure', 'cancelled', 'skipped'];
+  const combinations = ['pull_request', 'push'].flatMap((event) =>
+    results.flatMap((fast) => results.map((playwright) => ({ event, fast, playwright }))),
+  );
+  const accepted = ['pull_request success success', 'push success success', 'push success skipped'];
 
-  it.each([
-    ['a code PR, all green', { ...codePr, ...green }, 0],
-    ['a docs PR without Playwright', { ...docsPr, ...skipped }, 0],
-    ['a push to main without Playwright', { ...mainPush, ...skipped }, 0],
-    ['a code PR without Playwright', { ...codePr, ...skipped }, 1],
-    ['a failed Playwright', { ...codePr, ...green, playwright: 'failure' }, 1],
-    ['a cancelled Playwright', { ...codePr, ...green, playwright: 'cancelled' }, 1],
-    ['a failed Playwright on a docs PR', { ...docsPr, ...green, playwright: 'failure' }, 1],
-    ['a failed fast lane', { ...codePr, ...green, fast: 'failure' }, 1],
-    ['a cancelled fast lane', { ...codePr, ...green, fast: 'cancelled' }, 1],
-    ['a skipped fast lane', { ...docsPr, ...skipped, fast: 'skipped' }, 1],
-    [
-      'a failed changes job',
-      { event: 'pull_request', code: '', ...skipped, changes: 'failure' },
-      1,
-    ],
-  ])('ci-light-gate: %s', (_name, run, status) => {
+  it.each(combinations)('ci-light-gate: $event, fast $fast, playwright $playwright', (run) => {
     const gate = ci['ci-light-gate'];
-    expect(gate.needs).toEqual(['changes', 'fast', 'playwright']);
     const values: Record<string, string> = {
       'github.event_name': run.event,
-      'needs.changes.outputs.code': run.code,
-      'needs.changes.result': run.changes,
       'needs.fast.result': run.fast,
       'needs.playwright.result': run.playwright,
     };
@@ -255,6 +249,7 @@ describe('the full Playwright suite gates pull requests and releases', () => {
       /\$\{\{ ([\w.]+) \}\}/g,
       (_match: string, expression: string) => values[expression],
     );
-    expect(spawnSync('bash', ['-c', script]).status).toBe(status);
+    const green = accepted.includes(`${run.event} ${run.fast} ${run.playwright}`);
+    expect(spawnSync('bash', ['-c', script]).status).toBe(green ? 0 : 1);
   });
 });

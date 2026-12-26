@@ -2,13 +2,7 @@ name: ci
 
 # Gate on every PR (including drafts) and every push to main.
 # Both run the fast lane (format-check + typecheck + build + vitest + knip);
-# a PR also runs the full Playwright suite, in parallel with it, unless it only
-# touches docs. The fast lane has no such filter: unit tests read the docs.
-#
-# Path filtering is done at the JOB level (via the `changes` job), not with
-# a workflow-level `paths-ignore`, so that `ci-light-gate` reports on every PR:
-# a check whose workflow never triggers stays "Expected" forever, and would
-# block docs-only PRs if branch protection required it.
+# every PR, docs included, also runs the full Playwright suite in parallel.
 
 on:
   pull_request:
@@ -28,87 +22,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: changes
-    runs-on: ubuntu-latest
-    # A hard `needs:` of `playwright` and `ci-light-gate`, and it does a
-    # full-history checkout — exactly the network call that stalls. With no
-    # ceiling a stall parks a PR's gate for six hours and holds
-    # the `ci-${{ github.ref }}` concurrency group with it.
-    timeout-minutes: 10
-    outputs:
-      code: ${{ steps.f.outputs.code }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: f
-        name: Detect non-docs changes
-        run: |
-          set -euo pipefail
-          if [[ '${{ github.event_name }}' == 'pull_request' ]]; then
-            base='${{ github.event.pull_request.base.sha }}'
-          else
-            base='${{ github.event.before }}'
-          fi
-          # On the first push to a branch (or after a force-push) `before` is
-          # the zero SHA — or a SHA that no longer exists locally. `git diff`
-          # would fail under pipefail and wedge the gate; treat an unusable
-          # base as "code changed" so the lane runs (safe default).
-          if [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base" 2>/dev/null; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "Base SHA unavailable (first push / force-push) -- Playwright is not filtered out."
-          # code = any changed file outside docs/, assets/, or *.md.
-          elif git diff --name-only "$base" HEAD | grep -qEv '^(docs/|assets/)|\.md$'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "Code changes detected -- Playwright is not filtered out."
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "Docs/assets-only change -- Playwright skipped."
-          fi
-
   fast:
     uses: ./.github/workflows/_fast.yml
 
   playwright:
-    needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_playwright.yml
 
   ci-light-gate:
     # The one check that sums up this workflow: it must be green before a merge.
     # Always runs so it always reports. If branch protection ever requires a
-    # check, require THIS one: the inner `playwright / ...` checks don't report
-    # on a docs-only PR.
+    # check, require THIS one: its name does not depend on the shard count.
     name: ci-light-gate
-    needs: [changes, fast, playwright]
+    needs: [fast, playwright]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     # Aggregator only; it evaluates job results and exits.
     timeout-minutes: 10
     steps:
-      - name: Require every lane green, or Playwright skipped on purpose
+      - name: Require every lane green (Playwright may be skipped outside a PR)
         run: |
           set -euo pipefail
-          changes='${{ needs.changes.result }}'
           fast='${{ needs.fast.result }}'
           playwright='${{ needs.playwright.result }}'
           event='${{ github.event_name }}'
-          code='${{ needs.changes.outputs.code }}'
-          if [[ "$changes" != "success" ]]; then
-            echo "changes job did not succeed ($changes)." >&2
-            exit 1
-          fi
           if [[ "$fast" != "success" ]]; then
             echo "fast lane did not succeed ($fast)." >&2
             exit 1
           fi
-          expected='success'
-          if [[ "$event" != "pull_request" || "$code" != "true" ]]; then
-            expected='skipped'
-          fi
-          if [[ "$playwright" != "success" && "$playwright" != "$expected" ]]; then
+          if [[ "$playwright" != "success" ]] &&
+            [[ "$event" == "pull_request" || "$playwright" != "skipped" ]]; then
             echo "Playwright lane did not succeed ($playwright)." >&2
             exit 1
           fi

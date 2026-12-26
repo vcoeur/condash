@@ -1,7 +1,7 @@
 name: _playwright
 
 # Reusable Electron Playwright lane (Ubuntu + xvfb), split over four machines.
-# Called by ci.yml (every PR that changes code) and by release.yml (second
+# Called by ci.yml (every PR) and by release.yml (second
 # stage of the real gate at tag time). Never publishes anything.
 
 on:
