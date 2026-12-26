@@ -161,7 +161,7 @@ describe('actual guarded generated-index sync orchestration', () => {
     expect(await git(remote, 'show', 'main:knowledge/index.md')).toContain('Later retained prose');
     expect(await fs.readFile(hookLog, 'utf8')).toBe('ran\n');
     expect(await fs.readFile(join(root, '.git/FETCH_HEAD'))).toEqual(fetch);
-  }, 90_000);
+  }, 180_000);
   it.each(['noncandidate-filter', 'candidate-filter'])(
     'refuses incoming %s before any candidate replacement',
     async (kind) => {

@@ -357,6 +357,161 @@ test('links stay inside the conception and open the right viewer on top', async 
   }
 });
 
+test('a Run link opens its interactive part over the note, and closing returns to it', async () => {
+  const outsideDir = await mkdtemp(join(tmpdir(), 'condash-test-outside-'));
+  await writeFile(join(outsideDir, 'part.html'), '<p>outside</p>');
+  const booted = await bootWithNotes({
+    'load.html': `<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="color-scheme" content="light dark"><title>Load</title>
+      <style>html { background: Canvas }</style>
+      <input id="load" type="range" value="20"><output id="shown">20</output>
+      <script>load.oninput = () => { shown.textContent = load.value; };</script></html>`,
+    'run.note.html': `<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="condash-note" content="note"><title>Load and delay</title>
+      <h1>Above 80 % load, the wait explodes</h1>
+      <fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset>
+      <div style="height: 1500px"></div>
+      <figure><svg viewBox="0 0 1000 120" role="img" aria-label="A curve that turns up">
+        <path class="arrow" d="M20 100C600 95 900 80 980 10"/></svg>
+      <figcaption>The wait for each load. <a class="run" href="load.html">Run</a></figcaption></figure>
+      <p><a href="../../${basename(outsideDir)}/part.html">outside</a> <a href="gone.html">gone</a>
+        <a class="run" href="https://example.com/">Web part</a></p>
+      <div style="height: 1500px"></div></html>`,
+  });
+  const { app, window, conceptionDir } = booted;
+  try {
+    const inPart = (code: string) =>
+      app.evaluate(
+        ({ webContents }, script) =>
+          webContents
+            .getAllWebContents()
+            .find((contents) => contents.getType() === 'webview')
+            ?.executeJavaScript(script),
+        code,
+      );
+    const modal = await openResource(booted, 'run.note.html');
+    const preview = window.locator('.html-modal');
+    const frame = modal.locator('.html-note-frame');
+    const run = modal.getByRole('link', { name: 'Run' });
+    const scrollTop = () => frame.evaluate((element) => element.scrollTop);
+    await expect(modal.locator('.html-note-issues')).toHaveCount(0);
+    await modal.locator('textarea').fill('typed');
+    await run.scrollIntoViewIfNeeded();
+    await modal.screenshot({ path: join(SHOTS, 'run-light.png') });
+    const place = await scrollTop();
+    expect(place).toBeGreaterThan(0);
+
+    await run.click();
+    await expect(preview.locator('.modal-title')).toHaveText('load.html');
+    await expect
+      .poll(() =>
+        inPart("load.value = 70; load.dispatchEvent(new Event('input')); shown.textContent"),
+      )
+      .toBe('70');
+    await window.screenshot({ path: join(SHOTS, 'run-open-light.png') });
+    await window.keyboard.press('Escape');
+    await expect(preview).toHaveCount(0);
+    await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+    await expect(modal.locator('textarea')).toHaveValue('typed');
+    expect(await scrollTop()).toBe(place);
+
+    // From the keyboard, and closed with the button.
+    await window.emulateMedia({ colorScheme: 'dark' });
+    await modal.screenshot({ path: join(SHOTS, 'run-dark.png') });
+    await run.press('Enter');
+    await expect(preview).toBeVisible();
+    await window.screenshot({ path: join(SHOTS, 'run-open-dark.png') });
+    await preview.getByRole('button', { name: 'Close' }).click();
+    await expect(preview).toHaveCount(0);
+    await expect(modal.locator('textarea')).toHaveValue('typed');
+    expect(await scrollTop()).toBe(place);
+
+    const error = modal.locator('.modal-error');
+    await modal.getByRole('link', { name: 'outside' }).click();
+    await expect(error).toContainText('outside the conception');
+    await modal.getByRole('link', { name: 'gone' }).click();
+    await expect(error).toContainText('does not exist');
+    await expect(preview).toHaveCount(0);
+
+    // On paper the picture stays and the button goes, unless its address works there.
+    await window.emulateMedia({ media: 'print' });
+    await expect(run).toBeHidden();
+    await expect(modal.getByRole('link', { name: 'Web part' })).toBeVisible();
+    await expect(modal.locator('figure svg')).toBeVisible();
+    await window.emulateMedia({ media: null });
+    expect(await readFile(join(conceptionDir, 'resources', 'run.note.html'), 'utf8')).toContain(
+      '<textarea></textarea>',
+    );
+  } finally {
+    await booted.cleanup();
+    await rm(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('keys stay out of the note under a preview, and Escape in a part closes only the preview', async () => {
+  const part = (script: string) =>
+    `<!doctype html><meta charset="utf-8"><style>body { height: 90vh }</style><input id="field"><script>${script}</script>`;
+  const booted = await bootWithNotes({
+    'plain.html': part(''),
+    'blocking.html': part("addEventListener('keydown', (event) => event.preventDefault(), true);"),
+    // Later than the click, which Playwright expects the page to answer.
+    'hanging.html': part(
+      "addEventListener('click', () => setTimeout(() => { while (true); }, 100));",
+    ),
+    'keys.note.html': `<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="condash-note" content="note"><title>Keys</title><h1>Keys</h1>
+      <fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset>
+      <p><a class="run" href="plain.html">plain</a> <a class="run" href="blocking.html">blocking</a>
+      <a class="run" href="hanging.html">hanging</a></p></html>`,
+  });
+  const { app, window } = booted;
+  try {
+    const modal = await openResource(booted, 'keys.note.html');
+    const preview = window.locator('.html-modal');
+    const answer = modal.locator('textarea');
+    const focusedText = () =>
+      window.evaluate(() => {
+        let focused = document.activeElement;
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        return focused?.textContent;
+      });
+    await answer.fill('typed');
+    for (const name of ['plain', 'blocking', 'hanging']) {
+      await answer.focus();
+      await modal.getByRole('link', { name }).click();
+      await expect(preview.locator('.html-webview')).toBeVisible();
+      await expect(preview.getByRole('button', { name: 'Close' })).toBeFocused();
+      await window.keyboard.type('stray');
+      await expect(answer).toHaveValue('typed');
+
+      await expect
+        .poll(() =>
+          app.evaluate(({ webContents }) => {
+            const page = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+            return !!page && !page.isLoading();
+          }),
+        )
+        .toBe(true);
+      await preview.locator('.html-webview').click();
+      await expect
+        .poll(() => window.evaluate(() => document.activeElement?.localName))
+        .toBe('webview');
+      if (name === 'hanging') await window.waitForTimeout(500);
+      await app.evaluate(({ webContents }) => {
+        const page = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+        page?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      });
+      await expect(preview).toHaveCount(0);
+      await expect(modal).toBeVisible();
+      await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+      await expect(answer).toHaveValue('typed');
+      await expect.poll(focusedText).toBe(name);
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a note that changed on disk is reloaded with the unsaved answers', async () => {
   const note = (questions: string) =>
     `<!doctype html>\n<meta charset="utf-8">\n<title>Changing</title>\n${questions}`;

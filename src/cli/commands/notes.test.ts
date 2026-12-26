@@ -99,6 +99,13 @@ describe('notes check', () => {
     ]);
   });
 
+  it('checks the link of an interactive part like any other', async () => {
+    await writeNote('load.html', '<!doctype html>');
+    const link = (href: string) => `<a class="run" href="${href}">Run</a>`;
+    const note = await writeNote('01-a.note.html', VALID + link('load.html') + link('gone.html'));
+    expect(await warningsOf(note)).toEqual(['link not found: "gone.html"']);
+  });
+
   it('warns about an image outside the conception, but not about a link', async () => {
     const outside = await makeTmpConception();
     await fs.writeFile(join(outside, 'a.png'), '');
