@@ -92,6 +92,9 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           path: release-staging
+          # A rerun after a failed Playwright shard still holds that shard's
+          # failure artefacts; they must not reach the Release.
+          pattern: installers-*
           # merge-multiple flattens installers-<os>/ into one directory so
           # the upload glob is a single flat dir.
           merge-multiple: true
