@@ -1,51 +1,88 @@
-import { createSignal, For, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { Project } from '@shared/types';
 import { Caret } from '../../icons';
-import { readCollapseMap, writeCollapseEntry } from './data';
-import { otherChildrenLabel } from './tree';
+import { nextIndicator } from './data';
+import { NextIcon } from './icons';
+import {
+  type ChildGroup,
+  type FamilyIndex,
+  groupLabel,
+  groupWaitsForUser,
+  type SectionTree,
+} from './tree';
 
-/** The fold that ends a family: its direct children absent from the section.
- *  Closed at first; its state is stored per section, like the sections' own. */
-export function OtherChildren(props: {
-  parentSlug: string;
-  section: string;
-  items: readonly Project[];
+/** Counts the children of a project by status. Each count opens and closes its own. */
+export function ChildrenLine(props: {
+  groups: readonly ChildGroup[];
+  nodes: SectionTree['nodes'];
+  isOpen: (group: ChildGroup) => boolean;
+  isHeldOpen: (group: ChildGroup) => boolean;
+  onToggle: (group: ChildGroup) => void;
+}) {
+  return (
+    <div class="children-line">
+      <For each={props.groups.map((group) => group.key)}>
+        {(key) => {
+          const group = (): ChildGroup => props.groups.find((other) => other.key === key)!;
+          return (
+            <button
+              type="button"
+              class="child-count"
+              classList={{ 'held-open': props.isHeldOpen(group()) }}
+              data-status={key}
+              aria-expanded={props.isOpen(group())}
+              aria-disabled={props.isHeldOpen(group()) ? 'true' : undefined}
+              title={props.isHeldOpen(group()) ? 'Held open by the filter' : undefined}
+              onClick={() => props.onToggle(group())}
+            >
+              <Caret expanded={props.isOpen(group())} />
+              <span class="child-count-dot" aria-hidden="true" />
+              {groupLabel(group())}
+              <Show when={!props.isOpen(group()) && groupWaitsForUser(group(), props.nodes)}>
+                <NextIcon
+                  state="user"
+                  label="One of them waits for you"
+                  tooltip="One of them waits for you"
+                />
+              </Show>
+            </button>
+          );
+        }}
+      </For>
+    </div>
+  );
+}
+
+/** Children that are no cards of this section, one short line each. */
+export function ChildLines(props: {
+  projects: readonly Project[];
+  bySlug: FamilyIndex['bySlug'];
   onOpen: (project: Project) => void;
 }) {
-  const storageKey = `others.${props.section}.${props.parentSlug}`;
-  const [expanded, setExpanded] = createSignal(readCollapseMap()[storageKey] === true);
-  const toggle = (): void => {
-    setExpanded(!expanded());
-    writeCollapseEntry(storageKey, expanded());
-  };
   return (
     <div class="other-children">
-      <button
-        type="button"
-        class="project-line other-children-toggle"
-        aria-expanded={expanded()}
-        onClick={toggle}
-      >
-        <Caret expanded={expanded()} />
-        <span class="project-line-label">{otherChildrenLabel(props.section, props.items)}</span>
-      </button>
-      <Show when={expanded()}>
-        <div class="other-children-rows">
-          <For each={props.items}>
-            {(child) => (
-              <button
-                type="button"
-                class="project-line other-child"
-                title={`Open ${child.title}`}
-                onClick={() => props.onOpen(child)}
-              >
-                <span class="project-line-label">{child.title}</span>
-                <LineStatus status={child.status} />
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
+      <For each={props.projects}>
+        {(child) => (
+          <button
+            type="button"
+            class="project-line other-child"
+            title={`Open ${child.title}`}
+            onClick={() => props.onOpen(child)}
+          >
+            <span class="project-line-label">{child.title}</span>
+            <Show when={nextIndicator(child, props.bySlug)}>
+              {(indicator) => (
+                <NextIcon
+                  state={indicator().state}
+                  label={indicator().label}
+                  tooltip={indicator().tooltip}
+                />
+              )}
+            </Show>
+            <LineStatus status={child.status} />
+          </button>
+        )}
+      </For>
     </div>
   );
 }

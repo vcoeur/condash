@@ -35,7 +35,7 @@ The incident is in the **NOW** section of the Projects pane — click its card a
 ![The search modal open over the dashboard: the query "fuzzy" matched across projects and knowledge, with per-source filter pills counting the hits and a snippet under each result](../assets/screenshots/item-fuzzy-search-light.png#only-light)
 ![The search modal open over the dashboard: the query "fuzzy" matched across projects and knowledge, with per-source filter pills counting the hits and a snippet under each result](../assets/screenshots/item-fuzzy-search-dark.png#only-dark)
 
-An incident card looks like a project card. What marks it as one is the **kind glyph** at the head of the title — every card whose kind parsed carries one, a small monochrome outline (a triangle for an incident, a diamond for a project, a page for a document; hover it for the word). `Environment` and `Severity` are frontmatter fields you set when creating the item; they live in the README, not on the card.
+An incident card looks like a project card. What marks it as one is the **coloured tile** at its left: a triangle for an incident, a diamond for a project, a page for a document; hover it for the word. `Environment` and `Severity` are frontmatter fields you set when creating the item; they live in the README, not on the card.
 
 Read the README. The Description points at a specific test corpus, and `notes/stack-trace.md` has the traceback from the reporter.
 
@@ -105,7 +105,7 @@ Then declare it: add a Markdown link under the README's `## Deliverables` headin
 ![The open item: title and status in the header, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-light.png#only-light)
 ![The open item: title and status in the header, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-dark.png#only-dark)
 
-Clicking the entry opens the PDF in an in-app modal hosting a Chromium `<webview>` — no OS handler involved. The **Files** panel next to Steps is a live tree of the item's own directory, with `+ Add note` / `+ New file` / `+ New folder` to grow it without leaving the app. There is no deliverable badge on the card itself; the card carries the kind glyph and title on its first row, and a meta row with app pills, the dated slug, branch, open-PR badges, a warn glyph for a non-canonical status, the step progress, and the last-activity date. See [Deliverables and PDFs](../guides/deliverables.md).
+Clicking the entry opens the PDF in an in-app modal hosting a Chromium `<webview>` — no OS handler involved. The **Files** panel next to Steps is a live tree of the item's own directory, with `+ Add note` / `+ New file` / `+ New folder` to grow it without leaving the app. There is no deliverable badge on the card itself; the card carries the tile of its kind, its title, its apps, its open-PR badges and its step progress; the slug, the branch and the last-activity date are in its tooltip. See [Deliverables and PDFs](../guides/deliverables.md).
 
 ## 6. Push a PR
 

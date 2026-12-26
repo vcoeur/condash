@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Project, Step, StepMarker, TimelineEntry } from '../../../shared/types';
 import {
   applyProjectFilter,
+  cardTooltip,
   collectAppHandles,
   doneMonth,
   EMPTY_PROJECT_FILTER,
@@ -62,6 +63,21 @@ function projectAt(slug: string, status: string, path = `/p/${slug}`): Project {
     timeline: [],
   } as Project;
 }
+
+describe('cardTooltip', () => {
+  it('gives the slug and the last activity, and the branch when there is one', () => {
+    const plain = { ...projectAt('2026-05-28-x', 'now'), lastActivity: '2026-06-02' };
+    expect(cardTooltip(plain)).toBe('Slug: 2026-05-28-x\nLast activity: 2026-06-02');
+    expect(cardTooltip({ ...plain, branch: 'fix-x' })).toBe(
+      'Slug: 2026-05-28-x\nLast activity: 2026-06-02\nBranch: fix-x',
+    );
+  });
+
+  it('gives the closing month of a done project', () => {
+    const done = { ...projectAt('2026-05-28-x', 'done'), closedAt: '2026-07-03' };
+    expect(cardTooltip(done)).toContain('\nClosed: 2026-07');
+  });
+});
 
 describe('nextOpenStep', () => {
   it('returns the first todo step when nothing has started', () => {

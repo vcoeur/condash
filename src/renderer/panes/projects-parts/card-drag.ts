@@ -25,7 +25,6 @@ const DRAG_THRESHOLD_PX = 4;
 export function createCardDrag(options: {
   /** The card's element, cloned under the cursor. */
   card: () => HTMLElement | undefined;
-  isDraggable: () => boolean;
   /** What keeps its own click behaviour, so a press on it starts no drag. */
   exclude: string;
   /** Called with the status of the section the card is released on. */
@@ -57,7 +56,7 @@ export function createCardDrag(options: {
     // A plain fixed-position clone we own renders exactly as styled (unlike a
     // setDragImage clone, whose opacity Chromium ignores).
     ghost = card.cloneNode(true) as HTMLElement;
-    ghost.querySelectorAll('.title-actions, .row-relations').forEach((el) => el.remove());
+    ghost.querySelectorAll('.title-actions, .card-tabs').forEach((el) => el.remove());
     // Pure visual feedback — keep the clone (and its cloned buttons) out of
     // the accessibility tree.
     ghost.setAttribute('aria-hidden', 'true');
@@ -94,9 +93,7 @@ export function createCardDrag(options: {
   onCleanup(endGesture);
 
   const handlePointerDown = (event: PointerEvent) => {
-    if (!options.isDraggable() || event.button !== 0) return;
-    // Let interactive children (work-on dropdown, PR badge)
-    // keep their own click behaviour — same exclusion set as the card open.
+    if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest(options.exclude)) {
       return;
     }
@@ -131,6 +128,8 @@ export function createCardDrag(options: {
     window.addEventListener('pointermove', handleMove, { signal });
     window.addEventListener('pointerup', handleUp, { signal });
     window.addEventListener('pointercancel', handleCancel, { signal });
+    // On macOS, Ctrl+click starts a press and then opens the menu of the card.
+    window.addEventListener('contextmenu', endGesture, { signal });
   };
 
   return handlePointerDown;

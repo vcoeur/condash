@@ -35,6 +35,29 @@ interface ActionDropdownButtonProps {
   onScreen?: boolean;
 }
 
+/** What a menu entry says about a configured action: its name, the launcher it
+ *  starts, and whether it submits. */
+export function ActionMenuLabel(props: { item: DropdownActionItem }): JSX.Element {
+  return (
+    <>
+      <span class="action-dropdown-menu-label">{props.item.label}</span>
+      <Show when={props.item.launcher}>
+        <span
+          class="action-dropdown-menu-launcher"
+          title={`Spawns a fresh ${props.item.launcher} tab`}
+        >
+          → {props.item.launcher}
+        </span>
+      </Show>
+      <Show when={props.item.submit}>
+        <span class="action-dropdown-menu-submit" aria-hidden="true">
+          ⏎
+        </span>
+      </Show>
+    </>
+  );
+}
+
 /** Single-button dropdown trigger. The whole trigger opens the menu — there
  *  is no separate "primary" hit zone. Row 1 of the menu is the built-in
  *  default action; rows 2+ are user-configured items. */
@@ -106,20 +129,7 @@ export function ActionDropdownButton(props: ActionDropdownButtonProps): JSX.Elem
                   <span class="action-dropdown-menu-bullet" aria-hidden="true">
                     ▸
                   </span>
-                  <span class="action-dropdown-menu-label">{item.label}</span>
-                  <Show when={item.launcher}>
-                    <span
-                      class="action-dropdown-menu-launcher"
-                      title={`Spawns a fresh ${item.launcher} tab`}
-                    >
-                      → {item.launcher}
-                    </span>
-                  </Show>
-                  <Show when={item.submit}>
-                    <span class="action-dropdown-menu-submit" aria-hidden="true">
-                      ⏎
-                    </span>
-                  </Show>
+                  <ActionMenuLabel item={item} />
                 </button>
               )}
             </For>

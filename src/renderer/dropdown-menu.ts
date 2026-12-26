@@ -26,7 +26,7 @@ interface DropdownMenu {
    *  outside-click / Escape dismissal as the trigger-anchored path.
    *  `focusOnClose` gets the focus back when the menu closes; it is not a
    *  trigger, so a click on it still closes the menu. `fromKeyboard` puts the
-   *  focus on the first entry. */
+   *  focus on the first entry, and needs a `focusOnClose` to return to. */
   openAt: (x: number, y: number, focusOnClose?: HTMLElement, fromKeyboard?: boolean) => void;
   /** Close programmatically (e.g. after picking a menu item). */
   close: () => void;
@@ -164,6 +164,12 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     list[next]?.focus();
   };
 
+  /** What needs the menu on screen: its real size, and its entries. */
+  const settleMenu = (): void => {
+    positionMenu();
+    if (focusFirstEntry) moveFocus('Home');
+  };
+
   // Capture phase + stopPropagation, so that neither a modal under the menu nor
   // a terminal that still has the focus gets the key too.
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -173,7 +179,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     };
     if (!openSig()) {
       // The Enter that chose an entry, still held down, would open the menu again.
-      if (e.key === 'Enter' && e.repeat && triggerEl?.contains(e.target as Node)) consume();
+      if (e.key === 'Enter' && e.repeat && focusOnClose()?.contains(e.target as Node)) consume();
       return;
     }
     // Without it, keyboard-only users could not cancel the menu.
@@ -193,12 +199,12 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       focusOnClose()?.focus();
       return;
     }
-    if (options.arrowKeys === false) return;
     // The Enter that opened the menu, still held down, would press its first entry.
     if (e.key === 'Enter' && e.repeat) {
       consume();
       return;
     }
+    if (options.arrowKeys === false) return;
     if (e.shiftKey || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     consume();
     moveFocus(e.key);
@@ -232,10 +238,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       // the trigger when the menu would otherwise spill below the
       // viewport (e.g. card sitting near the bottom of the page).
       if (!el) return;
-      requestAnimationFrame(() => {
-        positionMenu();
-        if (focusFirstEntry) moveFocus('Home');
-      });
+      requestAnimationFrame(settleMenu);
     },
     toggle: (e: MouseEvent): void => {
       e.stopPropagation();
@@ -257,11 +260,13 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       setOpen(true);
     },
     openAt: (x, y, focusOnCloseElement, fromKeyboard = false): void => {
+      const wasOpen = openSig();
       cursorPoint = { x, y };
       cursorFocusOnClose = focusOnCloseElement;
       focusFirstEntry = fromKeyboard;
       positionMenu();
       setOpen(true);
+      if (wasOpen) requestAnimationFrame(settleMenu);
     },
     close: closeMenu,
   };

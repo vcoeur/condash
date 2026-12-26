@@ -1,6 +1,6 @@
 ---
 title: The Projects pane · condash guide
-description: Your items grouped by status — the section stack, the three ways to change status, the create-item modal, and how closing and reopening an item work.
+description: Your items grouped by status — the section stack, the ways to change status, the create-item modal, and how closing and reopening an item work.
 ---
 
 # The Projects pane
@@ -21,13 +21,25 @@ Items form **one scrolling stack of status sections, in the fixed order** `now`,
 Two sections start collapsed:
 
 - **`backlog`** — the default for an item with no `status:` line at all.
-- **`done`** — each closed row carries its close month as a small right-aligned label, so a long history stays scannable without subgroup chrome.
+- **`done`** — sorted by close date; the tooltip of a card gives the month it was closed.
 
 The status values and their meanings are defined in [Status model](../reference/conception-convention.md#status-model).
 
 ## What a card carries
 
-Each card is its own box, on a surface set apart from the pane behind it; it changes tint and its border strengthens under the pointer. It has two lines. The first is the **title line**: the item's **kind glyph** — a small monochrome outline marking the kind (diamond = project, triangle = incident, page = document; a README whose `kind:` didn't parse gets none), hover it for the word — followed by the **title**, which stays on one line and ellipsises when it runs out of room. On the same line at the right edge sits the card's action cluster — the work-on dropdown, the **Link** button, and the **star** (absent on a `done` card, which cannot be starred) — which **reveals on hover or keyboard focus** (it is never hover-only: tabbing or clicking the card reveals it too); until then the title uses its room. Two of them stay visible at rest because they tell you something: the star of a starred card, and a **Link (suggested)** button. Below that, one **meta line that never wraps**: a coloured **dot mark per app** (the `#app` handle in faint mono beside its dot), the item's **dated slug** — its directory name verbatim, `YYYY-MM-DD-` prefix included; hover it when the card is too narrow to show it all — the `branch:`, a badge per open PR on that branch, a warn glyph for a non-canonical status, then right-aligned the step progress and the **date** of the item's last timeline entry. (Commands take the short form — the slug with that date prefix dropped — which is what `condash projects <verb> <slug>` resolves and what the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions) expands to.)
+Each card is its own box, on a surface set apart from the pane behind it; it changes tint and its border strengthens under the pointer. From left to right:
+
+- **The kind** — a coloured tile with a diamond for a project, a triangle for an incident, a page for a document. Hover it for the word. A README whose `kind:` was not understood has none, and its place stays empty.
+- **The title**, on one line, cut with an ellipsis when it is too long.
+- **The apps**, under the title: one coloured label per app, without the `#`. After them come a badge per open pull request on the item's branch, the red badge of an unknown status, and the count of steps done.
+- **What the item waits for**, at the right end: [one icon](#next), only when the README says so.
+- **The linked terminal tabs**, on a line of their own, only when there are some ([below](#card-tab-links)).
+
+Three things show only when you ask for them:
+
+- **Under the pointer, or with the focus in the card**: the **Link** button and the **star**. A starred card always shows its star, and a **Link (suggested)** button is always there. A `done` card has no star.
+- **In the tooltip of the card**: its slug, the date of its last activity, its branch, and the month it was closed. Commands take the slug without its date (`condash projects <verb> <slug>`), as does the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions).
+- **In the right-click menu**: every action, see [The menu of a card](#card-menu).
 
 The cards sit in **one column**, whatever the width of the pane, which is never narrower than 400px: when the window cannot hold that beside a right side of 200px, the pane gives way. The status is shown by the section header (dot and label), not on the card.
 
@@ -42,9 +54,22 @@ Clicking a card opens the item on the **right side**, in front of the pane that 
 
 A document opens in a window over the item; closing it returns you to the same place, with the focus on what opened it.
 
+### The menu of a card { #card-menu }
+
+Right-click a card, or press `Shift+F10` or the menu key when the focus is in it:
+
+- **Work on**, then your [project actions](../reference/config.md#terminalprojectactions): start work on the item in the terminal.
+- **Status**: the five values, the current one marked.
+- **Link to the focused tab**, and one **Unlink** entry per linked tab.
+- **Copy slug** and **Copy path**, the path being that of the README.
+
+### With the keyboard { #card-keyboard }
+
+`Up` and `Down` go from card to card, `Enter` opens the item and leaves the focus on its card, and `Tab` also stops on the buttons. See [the shortcuts](../reference/shortcuts.md#project-cards).
+
 ### Who moves the project next { #next }
 
-When an item's README says [who or what moves it next](../reference/readme-format.md#next), its card shows one icon at the right end of the title line. Hover it for the reason and the items that block this one, those already done marked as such.
+When an item's README says [who or what moves it next](../reference/readme-format.md#next), its card shows one icon at the right end. Hover it for the reason and the items that block this one, those already done marked as such.
 
 | Icon | Meaning |
 |---|---|
@@ -63,35 +88,36 @@ An item whose README names a [`parent:`](../reference/readme-format.md#parent-su
 
 A family is often spread over several statuses:
 
-- **The parent is in the section.** Its children of the same section are under it. A button under them counts the others, such as **and 2 in review, 1 in done**. It is closed at first; opened, it lists them with their status, and a click opens one. Its state is remembered.
-- **The parent is in another section.** Its children here stay together under a **Parent:** line with its title and status, which opens it, followed by the same button. Children never move up to a grandparent.
+- **The parent is in the section.** A line just under it counts its children by status, such as **3 in now**, **2 in review**, **1 in done**. Each count opens and closes its own children: those of the same section are cards, open at first; the others are short lines with their status, closed at first. A click on a line opens the item. Each parent remembers what you opened and closed. A closed count shows a person when one of the items it hides [waits for you](#next).
+- **The parent is in another section.** Its children here stay together under a **Parent:** line with its title and status, which opens it, and the same line of counts. Children never move up to a grandparent.
 - **No item has that slug.** The line shows the raw slug and opens nothing.
 
 A family takes the place of its best-placed member in the section: starred items first, then the newest. The same rule orders the children of a parent.
 
-An item hidden by a [filter](#filter) counts as if it were in another section; the button then says **1 hidden by the filter** for a child of the section's own status. Dragging a card or changing its status moves that item only, and the section counts are counts of items.
+An item hidden by a [filter](#filter) counts as if it were in another section; the line then says **1 hidden by the filter** for a child of the section's own status. When an item that matches is behind a closed count, the filter opens that count, and holds it open until you remove the filter. Dragging a card or changing its status moves that item only, and the section counts are counts of items.
 
 ### Linking a card to terminal tabs { #card-tab-links }
 
-Cards can be **linked** to the embedded terminal's tabs (see [Use the embedded terminal](terminal.md)): click the **Link** button in the card's chrome to bind the card to the currently focused tab. Each click adds one relation — many-to-many, never a replace, so one card can link any number of tabs and one tab any number of cards. The button is **disabled until a tab is focused** — linking never spawns a tab you didn't ask for; open one first — and it **disappears once the focused tab is already linked** to this card: a second link of the same pair would change nothing, and undoing the link lives on the Linked-tabs fold, which is exactly where the eye already is in that state.
+Cards can be **linked** to the embedded terminal's tabs (see [Use the embedded terminal](terminal.md)): click the **Link** button of the card, or the same entry of its [menu](#card-menu), to bind the card to the currently focused tab. Each click adds one relation — many-to-many, never a replace, so one card can link any number of tabs and one tab any number of cards. The button is **disabled until a tab is focused** — linking never spawns a tab you didn't ask for; open one first — and it **disappears once the focused tab is already linked** to this card: a second link of the same pair would change nothing. The menu of the card undoes a link.
 
-A link can also be written **for you, by a project action**. The built-in **Work on `<slug>`** row always links the tab it types into — starting work on a project is exactly the moment its tab belongs to it — and any entry in [`terminal.projectActions`](../reference/config.md#terminalprojectactions) does the same when its **Link tab** flag is set. Unlike the Link button, these can link a tab they spawned: Work-on opens a shell when the pane is empty, and an agent-bound action links the tab the agent runs in, not the one that held focus when you clicked. Linking stays additive, so firing the same action twice changes nothing.
+A link can also be written **for you, by a project action**. The built-in **Work on** entry always links the tab it types into — starting work on a project is exactly the moment its tab belongs to it — and any entry in [`terminal.projectActions`](../reference/config.md#terminalprojectactions) does the same when its **Link tab** flag is set. Unlike the Link button, these can link a tab they spawned: Work-on opens a shell when the pane is empty, and an agent-bound action links the tab the agent runs in, not the one that held focus when you clicked. Linking stays additive, so firing the same action twice changes nothing.
 
 The button can also **suggest** the link. condash scans each tab's recent output for project slugs, short slugs and branch names, and when the focused tab keeps naming one project the card's button reads **Link (suggested)**, filled with the accent colour — the strongest treatment on the card frame short of a real relation — so a tab that is plainly working on a project offers the link instead of waiting to be told. Only non-`done` projects are recognised, a window that names several projects at once (a listing, a tree-wide grep) is treated as evidence for nothing, and an ambiguous window suggests nothing rather than guessing. A suggestion is **not** a link: it decorates only the button, it drives neither the card highlight nor the Active-tab filter, and clicking writes exactly the ordinary relation the plain button writes. The scan keeps up with brand-new projects too — a tab that printed a project's slug before that project existed (the `condash projects create` case, where the tab goes quiet the moment the command returns) is re-scored the moment the needle set learns the slug. Nothing is scanned or stored beyond the app, and the matched text is never shown.
 
-A linked card shows a **"Linked tabs" fold** at its bottom — a caret + a terminal icon + "Linked tabs" + the tab count, **collapsed by default**, its open/closed state remembered per card. Expanding it lists the linked tabs (one row per tab, the label captured at link time), each with a **focus** arrow — activates that tab in the terminal — and an **×** that unlinks exactly that one. The header is tinted with the link accent and carries a **full-width accent underline** — **subtle** (a washed-out underline) while any linked tab is live, **stronger** (a solid underline, accent-filled count) while the currently focused tab is among them. While the focused tab is linked, the whole card also wears a **plain accent state** — a 1px accent inset ring around the card, the background left neutral — which stays distinct from hover, the keyboard focus ring, and the star, and disappears the moment the focused tab is not among the linked ones (or the last tab unlinks, from the fold or the tab's context menu, or because the tab closed).
+A linked card **lists its tabs** on a third line. Each is a button that brings that tab to the front; the one that has the focus in the terminal is marked. After three tabs, a count such as **+2** opens the others; whether it is open is not remembered. The count is marked when it hides the focused tab. While the focused tab is linked, the card also has an accent outline.
 
-Links are **session-lifetime**: they are stored locally (a versioned `localStorage` key, never the tree or `settings.json`), they survive an app reload while their tabs are alive, and they **die with their tab** — closing a tab removes every relation of it, so the fold rows and the decoration clear reactively (re-linking is one click). Restarting a tab re-points its links onto the new session. A card row's label is captured when the link is made and stays until the pair is unlinked and re-linked; the tab itself always shows its true name. On the tab side, the linked projects appear in the tab's hover popover and can be unlinked from its context menu — the tab itself is never decorated. See [Use the embedded terminal → Tab links](terminal.md#tab-links).
+Links are **session-lifetime**: they are stored locally (a versioned `localStorage` key, never the tree or `settings.json`), they survive an app reload while their tabs are alive, and they **die with their tab** — closing a tab removes every relation of it, so it leaves the card at once (re-linking is one click). Restarting a tab re-points its links onto the new session. The label on the card is captured when the link is made and stays until the pair is unlinked and re-linked; the tab itself always shows its true name. On the tab side, the linked projects appear in the tab's hover popover and can be unlinked from its context menu — the tab itself is never decorated. See [Use the embedded terminal → Tab links](terminal.md#tab-links).
 
 ## Change an item's status
 
-Three ways, all equivalent:
+Four ways, all equivalent:
 
 1. **Drag the card** to another section — while you drag, the section under the pointer is tinted and draws an accent rule under its header. The card lands where the section's sort order puts it, not at the pointer.
 2. **`Ctrl`/`Cmd`+`1`…`5`** with the card focused — the shortcut row for `now`, `review`, `later`, `backlog`, `done`.
-3. Click the **status** in the open item's header and pick a value.
+3. **Right-click the card** and pick a value under **Status**.
+4. Click the **status** in the open item's header and pick a value.
 
-All three rewrite the README's `status:` line in place — `status:` for YAML-frontmatter READMEs, `**Status**:` for the legacy bold-prose form. That one-line edit is the whole mutation: the card lands in its new section because the parser re-reads the file, not because condash keeps a record elsewhere. Every write condash is capable of is enumerated in [Mutation model](../reference/mutations.md).
+All of them rewrite the README's `status:` line in place — `status:` for YAML-frontmatter READMEs, `**Status**:` for the legacy bold-prose form. That one-line edit is the whole mutation: the card lands in its new section because the parser re-reads the file, not because condash keeps a record elsewhere. Every write condash is capable of is enumerated in [Mutation model](../reference/mutations.md).
 
 ## Search and filter the pane { #filter }
 
@@ -111,7 +137,7 @@ The single row at the top of the pane holds, from left to right, the status swit
 - **Active tab** — a toggle: only items [linked to the currently focused terminal tab](#card-tab-links). Disabled while no tab is focused (the **Link** button never spawns a tab, so with none open there is nothing to filter by); with the toggle on and an unlinked tab focused, everything hides — **0 of N** is a true result, not a bug, and the usual **Clear filters** affordance resets it.
 - **Apps** — a multiselect over every app handle the current items mention, **any-of**: an item tagged with any selected app passes. The trigger shows how many are picked; **Clear apps** inside the menu resets it.
 
-While a filter is active the row shows **N of M** (from 900px up) and a **Clear filters** button (an **×** on a compact row). Every section stays in place — one that filtered down to nothing shows as its empty header, still a drop lane for a card you drag — and any section that has matches is forced open — including the collapsed-by-default `backlog` and `done` — so a match is never behind a fold; its header stops being a toggle for the duration. Drop the filter and the folds you set come back exactly as they were. The filter is a lens on the current session: it is not persisted, and it never touches the tree.
+While a filter is active the row shows **N of M** (from 900px up) and a **Clear filters** button (an **×** on a compact row). Every section stays in place — one that filtered down to nothing shows as its empty header, still a drop lane for a card you drag — and any section that has matches is forced open — including the collapsed-by-default `backlog` and `done` — so a match is never behind a fold, nor behind a closed count of [children](#families); its header stops being a toggle for the duration. Drop the filter and the folds you set come back exactly as they were. The filter is a lens on the current session: it is not persisted, and it never touches the tree.
 
 Need notes and knowledge too, or a ranked result with snippets? That is the [search modal](search.md).
 
@@ -152,7 +178,7 @@ condash writes `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/README.md` from the canon
 
 Closing is a **status flip, not a move** — a `done` item stays in its `YYYY-MM/` folder forever; nothing is archived or renamed. Two ways to close:
 
-- the status menu of the open item, picking `done`, or
+- pick `done` in the status menu of the open item or in the menu of its card, or
 - from a shell: `condash projects close <slug>` — which appends a dated `Closed.` timeline entry (annotated with `--summary "<text>"` if you give one).
 
 A closed item that needs work again moves back with `condash projects reopen <slug>` (or the status pill), which appends a `Reopened.` entry. `status set`, `close`, and `reopen` share the timeline-append behaviour — see [CLI → projects](../reference/cli.md#projects).

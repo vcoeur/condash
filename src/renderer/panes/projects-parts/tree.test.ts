@@ -1,24 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../../../shared/types';
 import { applyProjectFilter, EMPTY_PROJECT_FILTER, groupByStatus } from './data';
-import { buildFamilyIndex, buildSectionTree, otherChildrenLabel, type SectionTree } from './tree';
+import {
+  buildFamilyIndex,
+  buildSectionTree,
+  type ChildGroup,
+  groupLabel,
+  groupWaitsForUser,
+  type SectionTree,
+} from './tree';
 
 function item(slug: string, status: string, parent: string | null = null): Project {
   return { slug, path: slug, title: slug, status, parent, apps: [] } as unknown as Project;
 }
 
 /** The tree as nested text: a card is its slug, an absent parent is `^slug`, and
- *  the fold ends its family as `+slug+slug`. */
+ *  a group of short lines is `key: slug slug`. */
 function outline(tree: SectionTree, keys = tree.rootKeys): unknown[] {
   return keys.map((key) => {
     const node = tree.nodes.get(key)!;
     const name = node.project
       ? node.project.slug
       : `${node.absentParent!.project ? '^' : '^missing:'}${node.absentParent!.slug}`;
-    const inner = outline(tree, node.childKeys);
-    if (node.otherChildren.length > 0) {
-      inner.push(node.otherChildren.map((child) => `+${child.slug}`).join(''));
-    }
+    const inner = node.groups.flatMap((group) =>
+      group.cardKeys.length > 0
+        ? outline(tree, group.cardKeys)
+        : [`${group.key}: ${group.lines.map((child) => child.slug).join(' ')}`],
+    );
     return inner.length > 0 ? [name, inner] : name;
   });
 }
@@ -37,7 +45,10 @@ function section(
 function cards(tree: SectionTree, keys = tree.rootKeys): string[] {
   return keys.flatMap((key) => {
     const node = tree.nodes.get(key)!;
-    return [...(node.project ? [node.project.slug] : []), ...cards(tree, node.childKeys)];
+    return [
+      ...(node.project ? [node.project.slug] : []),
+      ...node.groups.flatMap((group) => cards(tree, group.cardKeys)),
+    ];
   });
 }
 
@@ -47,15 +58,16 @@ describe('buildSectionTree', () => {
     expect(outline(section(items, 'now'))).toEqual([['1', [['2', ['3']]]]]);
   });
 
-  it('folds the direct children of other sections, in section order then newest first', () => {
+  it('groups the direct children by section, in section order then newest first', () => {
     const items = [
       item('1', 'now'),
       item('2', 'done', '1'),
       item('3', 'review', '1'),
       item('4', 'review', '1'),
       item('5', 'review', '2'),
+      item('6', 'now', '1'),
     ];
-    expect(outline(section(items, 'now'))).toEqual([['1', ['+4+3+2']]]);
+    expect(outline(section(items, 'now'))).toEqual([['1', ['6', 'review: 4 3', 'done: 2']]]);
   });
 
   it('groups the children of an absent parent under one link, with its other children', () => {
@@ -65,14 +77,14 @@ describe('buildSectionTree', () => {
       item('3', 'now', '1'),
       item('4', 'done', '1'),
     ];
-    expect(outline(section(items, 'now'))).toEqual([['^1', ['3', '2', '+4']]]);
+    expect(outline(section(items, 'now'))).toEqual([['^1', ['3', '2', 'done: 4']]]);
   });
 
   it('never hangs a child from its grandparent when the middle is absent', () => {
     const items = [item('1', 'now'), item('2', 'review', '1'), item('3', 'now', '2')];
     expect(outline(section(items, 'now'))).toEqual([
       ['^2', ['3']],
-      ['1', ['+2']],
+      ['1', ['review: 2']],
     ]);
   });
 
@@ -109,20 +121,24 @@ describe('buildSectionTree', () => {
       item('4', 'done', '1'),
     ];
     const hiding = (slug: string) => ({ visible: (project: Project) => project.slug !== slug });
-    expect(outline(section(items, 'now', hiding('1')))).toEqual([['^1', ['3', '2', '+4']]]);
-    expect(outline(section(items, 'now', hiding('3')))).toEqual([['1', ['2', '+3+4']]]);
+    expect(outline(section(items, 'now', hiding('1')))).toEqual([['^1', ['3', '2', 'done: 4']]]);
+    expect(outline(section(items, 'now', hiding('3')))).toEqual([
+      ['1', ['2', 'hidden: 3', 'done: 4']],
+    ]);
   });
 
   it('treats a picked status like any other filter', () => {
     const buckets = groupByStatus([item('1', 'now'), item('2', 'review', '1')]);
     const filter = { ...EMPTY_PROJECT_FILTER, status: 'now' };
     const shown = applyProjectFilter(buckets, filter, new Set(), null, new Set()).get('now')!;
-    expect(outline(buildSectionTree(shown, buildFamilyIndex(buckets)))).toEqual([['1', ['+2']]]);
+    expect(outline(buildSectionTree(shown, buildFamilyIndex(buckets)))).toEqual([
+      ['1', ['review: 2']],
+    ]);
   });
 
   it('keeps a slug that no project has, and groups its children', () => {
     const items = [item('2', 'now', 'gone'), item('3', 'now', 'gone'), item('4', 'done', 'gone')];
-    expect(outline(section(items, 'now'))).toEqual([['^missing:gone', ['3', '2', '+4']]]);
+    expect(outline(section(items, 'now'))).toEqual([['^missing:gone', ['3', '2', 'done: 4']]]);
   });
 
   it('nests two unknown statuses, which share one section', () => {
@@ -139,8 +155,8 @@ describe('buildSectionTree', () => {
 
   it('survives a loop spread over sections', () => {
     const items = [item('1', 'now', '3'), item('2', 'review', '1'), item('3', 'now', '2')];
-    expect(outline(section(items, 'now'))).toEqual([['^2', [['3', [['1', ['+2']]]]]]]);
-    expect(outline(section(items, 'review'))).toEqual([['^1', [['2', ['+3']]]]]);
+    expect(outline(section(items, 'now'))).toEqual([['^2', [['3', [['1', ['review: 2']]]]]]]);
+    expect(outline(section(items, 'review'))).toEqual([['^1', [['2', ['now: 3']]]]]);
   });
 
   it('shows two projects of the same slug', () => {
@@ -184,18 +200,52 @@ describe('buildSectionTree', () => {
   });
 });
 
-describe('otherChildrenLabel', () => {
+/** The groups under one project, by key. */
+function groupsOf(tree: SectionTree, key: string): Record<string, ChildGroup> {
+  return Object.fromEntries(tree.nodes.get(key)!.groups.map((group) => [group.key, group]));
+}
+
+describe('groupLabel', () => {
   it('counts by section, and names the filter for the section itself', () => {
-    const others = [
+    const items = [
       item('1', 'now'),
-      item('2', 'review'),
-      item('3', 'review'),
-      item('4', 'done'),
-      item('5', 'wip'),
+      item('2', 'now', '1'),
+      item('3', 'now', '1'),
+      item('4', 'review', '1'),
+      item('5', 'review', '1'),
+      item('6', 'wip', '1'),
     ];
-    expect(otherChildrenLabel('now', others)).toBe(
-      'and 1 hidden by the filter, 2 in review, 1 in done, 1 in ?',
-    );
-    expect(otherChildrenLabel('?', [item('1', 'wip')])).toBe('and 1 hidden by the filter');
+    const tree = section(items, 'now', { visible: (project) => project.slug !== '3' });
+    expect(tree.nodes.get('1')!.groups.map(groupLabel)).toEqual([
+      '1 in now',
+      '1 hidden by the filter',
+      '2 in review',
+      '1 in ?',
+    ]);
+  });
+});
+
+describe('groupWaitsForUser', () => {
+  const waiting = (slug: string, status: string, parent: string): Project => ({
+    ...item(slug, status, parent),
+    next: 'user',
+  });
+
+  it('finds a waiting project among the short lines, but not a done one', () => {
+    const items = [item('1', 'now'), waiting('2', 'review', '1'), waiting('3', 'done', '1')];
+    const tree = section(items, 'now');
+    const groups = groupsOf(tree, '1');
+    expect(groupWaitsForUser(groups.review, tree.nodes)).toBe(true);
+    expect(groupWaitsForUser(groups.done, tree.nodes)).toBe(false);
+  });
+
+  it('finds one at any depth under the cards', () => {
+    const calm = [item('1', 'now'), item('2', 'now', '1'), item('3', 'now', '2')];
+    const tree = section(calm, 'now');
+    expect(groupWaitsForUser(groupsOf(tree, '1').now, tree.nodes)).toBe(false);
+    for (const deepest of [waiting('4', 'now', '3'), waiting('4', 'review', '3')]) {
+      const deep = section([...calm, deepest], 'now');
+      expect(groupWaitsForUser(groupsOf(deep, '1').now, deep.nodes)).toBe(true);
+    }
   });
 });

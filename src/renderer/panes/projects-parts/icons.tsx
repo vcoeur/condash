@@ -154,15 +154,10 @@ export function StepProgress(props: { counts: StepCounts }) {
 /* Icon system — Projects pane.
  *
  * All icons share a 16×16 viewBox, currentColor stroke, round caps and joins.
- * Stroke weights come from CSS (.kind-glyph svg vs .meta vs .row-action) so
- * the icons read consistently in every container.
+ * Stroke weights come from CSS, so the icons read consistently in every container.
  *
- * Kind glyphs are deliberately quiet: outline only, no duotone washes, no
- * filled cores — with standalone cards now neutral, a saturated or two-tone
- * icon would be the loudest thing on the card. Shape alone carries
- * the meaning (diamond / triangle / page), and the ink is the muted text
- * token (see .kind-glyph in styles.css). Each icon is hand-tuned rather than
- * a stock library glyph — see the comments above each definition. */
+ * Each kind has its own shape (diamond / triangle / page), so that the colour of
+ * the tile on a card is never the only sign. */
 
 type KindEntry = { label: string; icon: () => JSX.Element };
 
@@ -180,8 +175,6 @@ type KindEntry = { label: string; icon: () => JSX.Element };
 const KIND: Record<Exclude<ItemKind, 'unknown'>, KindEntry> = {
   // Project — gem-cut diamond outline with a single soft horizontal facet
   // line. Reads as "waypoint with depth" rather than a flat rhombus.
-  // Leftmost path point at viewBox x=2.5 to align with the step icon's rect
-  // (also x=2.5) and the other kind icons.
   project: {
     label: 'Project',
     icon: () => (
@@ -198,9 +191,7 @@ const KIND: Record<Exclude<ItemKind, 'unknown'>, KindEntry> = {
       </svg>
     ),
   },
-  // Incident — alert triangle outline with a clean exclamation glyph (line +
-  // dot). Leftmost path point at x=2.5 (base's bottom-left) to match the rest
-  // of the icon set.
+  // Incident — alert triangle outline with an exclamation glyph.
   incident: {
     label: 'Incident',
     icon: () => (
@@ -212,15 +203,13 @@ const KIND: Record<Exclude<ItemKind, 'unknown'>, KindEntry> = {
         stroke-linejoin="round"
         aria-hidden="true"
       >
-        <path d="M8 3L13.5 13.5h-11z" />
-        <path d="M8 6.75v3" />
-        <circle cx="8" cy="11.5" r="0.7" fill="currentColor" stroke="none" />
+        <path d="M8 2.6L14 13.5H2z" />
+        <path d="M8 6.6v3.2" />
+        <circle cx="8" cy="11.6" r="0.8" fill="currentColor" stroke="none" />
       </svg>
     ),
   },
-  // Document — page outline with a corner fold and two text lines, the
-  // second shorter for natural text rhythm. Leftmost path point at x=2.5,
-  // matching the rest of the icon set.
+  // Document — page outline with a cut corner and two text lines.
   document: {
     label: 'Document',
     icon: () => (
@@ -232,23 +221,20 @@ const KIND: Record<Exclude<ItemKind, 'unknown'>, KindEntry> = {
         stroke-linejoin="round"
         aria-hidden="true"
       >
-        <path d="M2.5 2h6L12 5.5v9H2.5z" />
-        <path d="M8.5 2L12 5.5h-3.5z" />
-        <path d="M4.75 9h4.5M4.75 11.5h2.75" />
+        <path d="M3.5 1.8h5.7L12.8 5.4v8.8H3.5z" />
+        <path d="M5.8 7.6h4.6M5.8 10.4h3" />
       </svg>
     ),
   },
 };
 
-/* Kind glyph — small monochrome outline icon that marks a card or an
+/* Kind glyph — outline icon that marks a card, on a coloured tile, or an
  * open project with its kind (project / incident / document). No text label: the icon
  * carries the meaning, named by `aria-label` for a screen reader and `title`
  * for a tooltip. `role="img"` is what makes that `aria-label` count: a bare
  * span computes as `role=generic`, where ARIA prohibits the attribute and
  * assistive tech may drop it — leaving a card whose own label (`<title>,
- * <status>`) never says whether it is a project or an incident. Sits at the
- * start of the title on every card whose kind is known, and of the line under an
- * open project's title. A kind the record doesn't know renders
+ * <status>`) never says whether it is a project or an incident. A kind the record doesn't know renders
  * nothing — never an unnamed image.
  *
  * Read through an accessor + `Show`, never `const entry = KIND[props.kind]` in

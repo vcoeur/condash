@@ -8,7 +8,7 @@ import { bootApp, sendMenu } from './fixtures/electron-app';
  * `createDropdownMenu`: real key presses, one test per kind of menu.
  */
 
-const PROJECT_ACTIONS = [
+const ACTIONS = [
   { label: 'First action', template: 'one', submit: false },
   { label: 'Second action', template: 'two', submit: false },
 ];
@@ -63,11 +63,10 @@ async function expectArrowsWalk(page: Page, entries: Locator): Promise<void> {
 }
 
 test('action button menu: keyboard, mouse, Tab, Escape and a held Enter', async () => {
-  const booted = await bootApp({ extraConfig: { terminal: { projectActions: PROJECT_ACTIONS } } });
+  const booted = await bootApp({ extraConfig: { terminal: { newProjectActions: ACTIONS } } });
   try {
     const page = booted.window;
-    const card = page.locator('.row', { hasText: 'Sample project' }).first();
-    const trigger = card.locator('.action-dropdown-button');
+    const trigger = page.locator('.new-project-button');
     const menu = page.locator('.action-dropdown-menu');
     const entries = menu.locator('button');
 
@@ -112,7 +111,7 @@ test('action button menu: keyboard, mouse, Tab, Escape and a held Enter', async 
     await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
     await expect(menu).toBeVisible();
-    await expect(page.locator('.terminal-tab')).toHaveCount(0);
+    await expect(page.locator('.new-project-modal')).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }
@@ -309,6 +308,16 @@ test('New shell moves its highlight by one entry per key press', async () => {
     await page.keyboard.press('Tab');
     await expect(menu).toHaveCount(0);
     await expect(trigger).toBeFocused();
+
+    // The Enter that opened the menu, still down, starts no terminal.
+    await page.keyboard.down('Enter');
+    await expect(menu).toBeVisible();
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await settleFocus(page);
+    await expect(menu).toBeVisible();
+    await expect(page.locator('.terminal-tab')).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

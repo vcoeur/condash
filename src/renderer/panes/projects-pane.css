@@ -631,7 +631,7 @@
 .group-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   /* The bottom inset keeps the last row's shadow inside the section's paint
    * containment. */
   padding: 8px 0 4px;
@@ -643,7 +643,7 @@
  * corner. */
 .project-node,
 .project-children {
-  --family-gap: 6px;
+  --family-gap: 5px;
   display: flex;
   flex-direction: column;
   gap: var(--family-gap);
@@ -657,7 +657,7 @@
 
 .project-children > * {
   /* Where the line meets the child: the middle of a two-line card. */
-  --elbow: 25px;
+  --elbow: 23px;
   position: relative;
 }
 
@@ -694,8 +694,8 @@
   border-bottom-left-radius: 6px;
 }
 
-/* A family's lines of text: the link to an absent parent, the fold of absent
- * children and its rows. */
+/* A family's lines of text: the link to an absent parent, and the children that
+ * are no cards of the section. */
 .project-line {
   display: flex;
   align-items: center;
@@ -740,16 +740,59 @@ button.project-line:focus-visible {
   white-space: nowrap;
 }
 
-.project-line.other-children-toggle {
-  width: auto;
-  max-width: 100%;
+/* The counts are the parent's, not a child: no line of the tree goes to them. */
+.project-children > .children-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 22px;
+  margin-left: -14px;
 }
 
-.other-children-rows {
+.project-children > .children-line::before,
+.project-children > .children-line::after {
+  display: none;
+}
+
+.child-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.child-count:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.child-count.held-open {
+  cursor: default;
+}
+
+.child-count:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.child-count-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--col-status);
+}
+
+.other-children {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding-left: 16px;
 }
 
 .other-child .project-line-label {
@@ -757,7 +800,6 @@ button.project-line:focus-visible {
 }
 
 .project-line-status {
-  --col-status: var(--warn);
   flex-shrink: 0;
   padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--col-status) 45%, transparent);
@@ -766,19 +808,26 @@ button.project-line:focus-visible {
   font-size: var(--text-2xs);
 }
 
-.project-line-status[data-status='now'] {
+.project-line-status,
+.child-count {
+  --col-status: var(--warn);
+}
+.child-count[data-status='hidden'] {
+  --col-status: var(--text-faint);
+}
+:is(.project-line-status, .child-count)[data-status='now'] {
   --col-status: var(--col-now);
 }
-.project-line-status[data-status='review'] {
+:is(.project-line-status, .child-count)[data-status='review'] {
   --col-status: var(--col-review);
 }
-.project-line-status[data-status='later'] {
+:is(.project-line-status, .child-count)[data-status='later'] {
   --col-status: var(--col-later);
 }
-.project-line-status[data-status='backlog'] {
+:is(.project-line-status, .child-count)[data-status='backlog'] {
   --col-status: var(--col-backlog);
 }
-.project-line-status[data-status='done'] {
+:is(.project-line-status, .child-count)[data-status='done'] {
   --col-status: var(--col-done);
 }
 
@@ -815,16 +864,6 @@ body[data-dragging='project'] .group-block.drag-over > .group-header {
   background: var(--accent);
 }
 
-.row.draggable {
-  /* The whole card is click-to-open, so the resting cursor stays the pointer
-   * (click affordance wins); the grabbing cursor appears only once a drag
-   * actually starts (body[data-dragging] below). */
-  cursor: pointer;
-  /* Pointer-drag uses mousedown+move; suppress text selection so a drag
-   * doesn't paint a selection across the card. */
-  user-select: none;
-}
-
 /* While a card is being dragged, show the grabbing cursor across the pane
  * regardless of which lane the pointer is over. */
 body[data-dragging='project'],
@@ -832,22 +871,27 @@ body[data-dragging='project'] .row {
   cursor: grabbing;
 }
 
-/* Card: a neutral box on its own surface. Two lines — kind glyph + title, then one never-wrapping meta
- * line — plus the Linked-tabs fold when there is one. */
+/* Card: a neutral box on its own surface. The tile of its kind on the left, then
+ * two lines, the title and the meta line, and a third for its linked tabs. */
 .row {
   --row-border: var(--border-strong);
   --text-faint: var(--text-faint-on-card);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 7px 8px 7px 10px;
+  gap: 2px;
+  padding: 4px 9px 5px 50px;
   background: var(--bg-card);
   border: 1px solid var(--row-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
   min-width: 0;
+  /* The whole card opens the project; the grabbing cursor comes with a drag. */
   cursor: pointer;
+  /* A drag must not paint a selection across the card. */
+  user-select: none;
+  /* A card reached with an arrow key stays clear of the sticky section header. */
+  scroll-margin: 36px 0 8px;
   contain: layout paint;
   transition:
     background-color 140ms ease,
@@ -892,9 +936,7 @@ body[data-dragging='project'] .row {
     var(--shadow-card);
 }
 
-/* Focus ring on cards. The card is tabIndex={0} so the user can land on
- * one with Tab or click and then drive status with Cmd/Ctrl+1..N. The ring
- * is the "you're operating on this card" contract for the keyboard path. */
+/* The ring says which card the keyboard acts on. */
 .row:focus {
   outline: none;
 }
@@ -910,18 +952,50 @@ body[data-dragging='project'] .row {
   margin-bottom: 8px;
 }
 
-/* Title line — kind glyph + title on the left, the action cluster on
- * the same line at the right edge. The title is the one flexible item: it
- * ellipsises (single-hierarchy row) before anything else moves.
- * Centre alignment, not baseline: the cluster's icon-only buttons carry no
- * text, so flex baseline would key on their bottom edges and inflate the
- * line box. */
+/* The kind, on a tile of its colour. Centred on the two lines; with linked tabs
+ * it stays beside them, at the top. */
+.row > .kind-glyph {
+  --kind: var(--kind-project);
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--kind) 16%, transparent);
+  color: var(--kind);
+}
+
+.row > .kind-glyph[data-kind='incident'] {
+  --kind: var(--kind-incident);
+}
+
+.row > .kind-glyph[data-kind='document'] {
+  --kind: var(--kind-document);
+}
+
+.row > .kind-glyph svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.4;
+}
+
+.row:has(> .card-tabs) > .kind-glyph {
+  top: 8px;
+  margin-top: 0;
+}
+
+/* Title line. The title is the one flexible item: it ellipsises before anything
+ * else moves. Centred, not on the baseline: the icon buttons carry no text, so
+ * their bottom edges would inflate the line. */
 .row .title-line {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  min-height: 21px;
 }
 
 /* Never clamped to less than one line: a long title ellipsises instead of
@@ -942,18 +1016,11 @@ body[data-dragging='project'] .row {
   word-break: break-word;
 }
 
-/* Inline rather than a flex sibling, so it ellipsises with the title; the
- * −2px nudge centres it on the title's cap height. */
-.row .title .kind-glyph {
-  vertical-align: -2px;
-  margin-right: 8px;
-}
-
 .row .title-text {
   min-width: 0;
 }
 
-/* The action cluster (work-on · Link · star) reveals on hover or keyboard
+/* The action cluster (Link · star) reveals on hover or keyboard
  * focus. `opacity` (not `visibility`) keeps the buttons focusable, and it sits
  * on each button rather than the cluster so the two that carry state — a
  * starred star, a suggested Link — can stay visible at rest. */
@@ -991,50 +1058,49 @@ body[data-dragging='project'] .row {
 }
 
 .row:not(:hover, :focus-within) .title-line:has(.starred):not(:has(.suggested)) .title {
-  margin-right: 27px;
+  margin-right: 25px;
 }
 
-.row:not(:hover, :focus-within) .title-actions:has(.suggested) > .work-on {
-  position: absolute;
-  right: calc(100% + 6px);
-}
-
-/* Who or what moves the project next. It stays at the end of the line while the
- * actions come and go before it; hidden, they wait before it too. Every state
- * has the box of the badge, so that nothing shifts from one to another. */
-.row .next-icon {
+/* Who or what moves the project next. Every state has the box of the badge, so
+ * that nothing shifts from one to another. */
+.next-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   width: 20px;
   height: 20px;
-  margin-left: auto;
   color: var(--text-muted);
 }
 
-.row .next-icon svg {
+.next-icon svg {
   width: 16px;
   height: 16px;
 }
 
-.row .next-icon[data-next='user'] {
+.next-icon[data-next='user'] {
   border-radius: 50%;
   background: var(--accent);
   color: var(--accent-ink);
 }
 
-.row .next-icon[data-next='user'] svg {
+.next-icon[data-next='user'] svg {
   width: 13px;
   height: 13px;
 }
 
-.row .next-icon:is([data-next='working'], [data-next='lifted']) {
+.next-icon:is([data-next='working'], [data-next='lifted']) {
   color: var(--success);
 }
 
-.row .next-icon[data-next='blocked'] {
+.next-icon[data-next='blocked'] {
   color: var(--warn);
+}
+
+/* On a card it stays at the end of the line while the actions come and go before
+ * it; hidden, they wait before it too. */
+.row .next-icon {
+  margin-left: auto;
 }
 
 .row:is(:hover, :focus-within) .title-actions + .next-icon,
@@ -1043,13 +1109,29 @@ body[data-dragging='project'] .row {
 }
 
 .row:not(:hover, :focus-within) .title-line:has(.next-icon) .title-actions:not(:has(.suggested)) {
-  right: 30px;
+  right: 28px;
 }
 
-/* Star flag. Quieter than `.row-action`'s boxed chrome on purpose: only the
- * glyph at rest, so it does not compete with the title. Gold (`--col-soon`,
- * this app's general gold token) when starred, faint outline when not. The
- * negative margin lines the glyph up with the date below it. */
+.child-count .next-icon,
+.other-child .next-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.child-count .next-icon svg,
+.other-child .next-icon[data-next='user'] svg {
+  width: 11px;
+  height: 11px;
+}
+
+.other-child .next-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Star flag. Only the glyph at rest, so it does not compete with the title. Gold
+ * (`--col-soon`, this app's general gold token) when starred, faint outline when
+ * not. The negative margin lines the glyph up with the count below it. */
 .row .star-toggle {
   display: inline-flex;
   align-items: center;
@@ -1084,43 +1166,9 @@ body[data-dragging='project'] .row {
   transform: scale(0.9);
 }
 
-/* The dated slug on the meta line, in faint mono — the item's directory name
- * verbatim, which is also what you type into a command. A long slug ellipsises
- * instead of wrapping (see .meta), and the tooltip carries the full text. */
-.row .slug {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--text-faint);
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-/* The one meta line: hash-dot app marks · slug · branch · PR badges · warn ·
- * spacer · step bar + n/m · date (· close month on Done rows). Never wraps,
- * and under width pressure it collapses in one stated order:
- *
- *   1. the app marks, the slug and the branch give way together, each in
- *      proportion to its width and each ending in an ellipsis;
- *   2. the step bar yields next, down to its floors (.progress-track /
- *      .step-progress-inner); below ≈190px of card width (measured: the
- *      line is exactly full at 195px, its floors bind at 190px) even those
- *      floors no longer fit beside the flex-none tail, and the line's own
- *      clip trims from the right — count, then date. The bar sits left of
- *      the clip, so it never drops entirely: the trimmed thing is the date,
- *      and only in that extreme;
- *   3. the date, the month and the count are flex-none: they never shrink
- *      and never wrap.
- *
- * overflow: hidden is the last resort that keeps every stage inside the card
- * (the line clips, .row stays visible for its other effects). The clip edge
- * is the line's content edge; the last meta-icon's negative margin overhangs
- * it by 4px, but that overhang is the icon's own transparent right padding —
- * the clipped strip is invisible, and the icon's text ends exactly at the
- * edge, so the flex-none tail is never visibly cut at a normal width. */
+/* The one meta line: app labels · PR badges · warn · spacer · step bar + n/m. It
+ * never wraps: the labels give way first, each ending in an ellipsis, then the
+ * bar down to its floors, and the line's own clip is the last resort. */
 .row .meta {
   display: flex;
   align-items: center;
@@ -1129,6 +1177,7 @@ body[data-dragging='project'] .row {
   color: var(--text-muted);
   white-space: nowrap;
   min-width: 0;
+  min-height: 17px;
   overflow: hidden;
 }
 
@@ -1137,56 +1186,31 @@ body[data-dragging='project'] .row {
   min-width: 0;
 }
 
-/* Hash-dot app mark — the pill's colour kept, its chip mass removed.
- * The dot wears the app's hash hue (the pill palette's own foreground pair,
- * via the shared `app-pill-<n>` class); the handle stays plain faint mono. */
-.row .meta-apps {
-  /* Plain inline text, not a flex row: `text-overflow` draws no ellipsis in a
-   * flex container. The trailing marks are the ones cut. */
+.row .card-apps {
+  display: flex;
   flex: 0 1 auto;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
 
-.row .app-mark {
-  color: var(--text-faint);
-}
-
-.row .app-mark + .app-mark {
-  margin-left: 8px;
-}
-
-.row .app-mark-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  vertical-align: middle;
-  border-radius: 50%;
-  background: var(--app-pill-fg, var(--text-faint));
-}
-
-.row .meta-icon.branch {
-  /* Block, not the shared inline-flex, so the ellipsis is drawn. */
-  display: block;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--text-faint);
-  letter-spacing: 0.01em;
+/* The colours come from the shared `app-pill-<n>` class. */
+.row .card-app {
+  min-width: 0;
+  padding: 0 7px;
   overflow: hidden;
+  border-radius: 5px;
+  background: var(--app-pill-bg);
+  color: var(--app-pill-fg);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 16px;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 220px;
-  flex-shrink: 1;
 }
 
 /* Open-PR badge on the meta line — one per matching open PR for the
- * project's branch. Clickable (opens the PR in the browser); the accent
- * lifts it out of the faint branch/slug meta text, and a draft PR reads a
- * touch fainter so a ready-for-review PR stands out. */
+ * project's branch. A draft PR reads fainter, so that one ready for review
+ * stands out. */
 .row .meta-icon.pr-badge {
   cursor: pointer;
   color: var(--accent);
@@ -1204,76 +1228,6 @@ body[data-dragging='project'] .row {
 .row .meta-icon.pr-badge.draft {
   color: var(--text-faint);
   font-style: italic;
-}
-
-.row .row-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  /* Resting state: just a tinted fill on transparent border so the action
-   * button stays quiet at rest. Border (and per-action colour cue) returns
-   * on hover. */
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  color: var(--text-faint);
-  cursor: pointer;
-}
-
-.row .row-action svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.7;
-}
-
-.row .row-action:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--text-faint);
-}
-
-.row .row-action:active {
-  transform: scale(0.96);
-}
-
-/* The card's work-on control takes its height from this padding, not from the
- * 26px box `.row .row-action` declares: `.action-dropdown-button.row-action.work-on`
- * (action-dropdown-button.css) resets that box to `width/height: auto` with
- * `border: none` at a higher specificity, which is why the button measured 23px
- * — the 15px glyph plus 2×4px padding, no border term. Trimming the padding is
- * therefore the only thing that shortens the chrome row.
- *
- * 2px, not less: the title line already floors on the title's line box
- * (taller than this control), so a 1px padding would buy no height at all and
- * only shrink the hit area — the same test that keeps the star at 20px. A
- * `done` card renders no star, so there the floor is the 19px Link button and
- * this control matches it exactly.
- *
- * `padding-block`, not the `padding` shorthand: the shorthand would also cut
- * the 6px horizontal padding this rule has no argument for touching, narrowing
- * the hit area on an axis that contributes nothing to row height. */
-.row .title-actions .action-dropdown-button.row-action {
-  padding-block: 2px;
-}
-
-/* Verb→colour matches the actions.css tone palette: work = green (go live),
- * open = accent, add = accent. */
-.row .row-action.work-on:hover {
-  color: var(--col-running);
-  border-color: var(--col-running);
-}
-
-.row .row-action.open:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.row .row-action.new-note:hover {
-  color: var(--accent);
-  border-color: var(--accent);
 }
 
 .row .meta-icon {
@@ -1311,15 +1265,9 @@ body[data-dragging='project'] .row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  /* Second in the meta line's collapse order (see .meta): the shrink share is
-   * deliberately tiny (a flex item's deficit share is weighted by
-   * flex-shrink × basis, and the slug/branch/apps bases all dwarf this one)
-   * so the bar barely moves while the slug, branch and marks are still
-   * collapsing, then gives way to its floors. Without a floor Chrome derives
-   * the inner's automatic minimum from the track's specified width (56px),
-   * so the inner would never yield and narrow rows push the date and the
-   * Done month label past the card's right edge. 52px = the track's 28px
-   * floor + the 6px gap + the count. */
+  /* The labels give way before the bar, which then shrinks to its floor: the
+   * track's 28px, the gap and the count. Without a floor of its own the box would
+   * keep the track's full width. */
   flex-shrink: 0.25;
   min-width: 52px;
 }
@@ -1468,88 +1416,77 @@ body[data-dragging='project'] .row {
   line-height: 1;
 }
 
-/* The Linked-tabs fold's place at the bottom of a card, set off by a hairline. */
-.row .row-relations {
+/* The linked tabs, on one line until "+2" is opened. */
+.row .card-tabs {
   display: flex;
-  flex-direction: column;
   gap: 4px;
-  margin-top: 2px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border-strong);
+  min-width: 0;
+  margin-top: 3px;
 }
 
-/* Linked-tabs fold — the card's link signal AND control. Collapsed by
- * default, persisted per card (key `links.<slug>`). The header carries a full-width
- * accent underline; expanded, it opens to one .link-row per linked tab.
- * Strength follows the .row.linked-any / .row.linked-active classes:
- * subtle = washed-out underline + plain count, strong = solid underline +
- * accent-filled count. */
-.row .linked-tabs-banner {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.row .card-tabs.open {
+  flex-wrap: wrap;
 }
 
-/* Fold header — full-width so the underline spans the card. The bottom
- * border IS the accent underline, a constant 2px in BOTH strengths so the
- * strong state never shifts the expanded rows below by a weight delta —
- * the subtle/strong pair is carried by underline saturation and the count
- * fill instead. */
-.row .linked-tabs-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  padding: 2px 4px 4px 2px;
-  border: none;
-  border-bottom: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition: background 100ms ease;
-}
-.row .linked-tabs-toggle:hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-.row .linked-tabs-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.row .linked-tabs-toggle > svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 1.5;
-}
-/* The count is a fixed 16px-tall flex box in BOTH strengths — the strong
- * state's pill reuses this height, so the row's total height never shifts
- * when focus crosses a linked tab. justify-content centers the pill's digits
- * (a no-op in the subtle state, where the box hugs its content). */
-.row .linked-tabs-toggle-count {
+.row .card-tab {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  height: 16px;
-  font-variant-numeric: tabular-nums;
-}
-.row.linked-active .linked-tabs-toggle {
-  border-bottom-color: var(--accent);
-}
-.row.linked-active .linked-tabs-toggle-count {
-  min-width: 16px;
-  padding: 0 4px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--bg-elevated);
-  font-size: var(--text-3xs);
-  font-weight: 700;
+  gap: 4px;
+  min-width: 0;
+  max-width: 150px;
+  padding: 1px 7px 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-body);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 16px;
 }
 
-/* Whole-card signal for the active-tab relation: one plain accent hairline,
- * background left neutral, because the fold's underline and count pill above
- * already carry the strong accent. A box-shadow, not an outline, so the
- * keyboard focus ring can land on the same card. */
+.row .card-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .card-tab svg {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.4;
+  color: var(--text-muted);
+}
+
+.row .card-tab:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.row .card-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.row .card-tab.focused {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.row .card-tab.focused svg {
+  color: var(--accent);
+}
+
+.row .card-tabs-more {
+  flex-shrink: 0;
+  padding-left: 7px;
+}
+
+/* Whole-card signal of the link to the active tab: one plain accent hairline. A
+ * box-shadow, not an outline, so the keyboard focus ring can land on the same
+ * card. */
 .row.linked-active {
   box-shadow:
     inset 0 0 0 1px var(--accent),
@@ -1557,8 +1494,7 @@ body[data-dragging='project'] .row {
 }
 
 /* The Link button in the title-actions cluster: a quiet text action that
- * reads as part of the card chrome (like the work-on glyph beside it), not a
- * full toolbar button. Disabled without a focused tab — the hint lives in the
+ * reads as part of the card chrome, not a full toolbar button. Disabled without a focused tab — the hint lives in the
  * title. */
 .row .link-button {
   border: 1px solid var(--border-strong);
@@ -1596,65 +1532,57 @@ body[data-dragging='project'] .row {
   filter: brightness(1.06);
 }
 
-/* Linked-tab rows in the fold — the shared row language (design contract):
- * ≥ 24px rows, accent hover, ellipsised label, ≥ 20px action hit areas,
- * :focus-visible rings. The .link-row* vocabulary is unchanged — the rows
- * changed container, not class names. The accent strength is driven by
- * .row.linked-any / .row.linked-active above. */
-.row .link-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 24px;
-  padding: 2px 6px;
-  border-radius: 6px;
+/* The right-click menu of a card. Above the panes, like the other portal'd menus. */
+.card-menu {
+  position: fixed;
+  z-index: 1000;
 }
-.row .link-row:hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+
+.action-dropdown-menu.card-menu {
+  min-width: 230px;
+  max-width: 420px;
 }
-.row .link-row-glyph {
-  flex-shrink: 0;
-  display: inline-flex;
+
+.card-menu .action-dropdown-menu-item:focus-visible,
+.card-menu-status > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.card-menu .action-dropdown-menu-item:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.card-menu-heading {
+  flex-basis: 100%;
+  padding: 2px 4px 0;
   color: var(--text-muted);
-}
-.row .link-row-glyph svg {
-  width: 14px;
-  height: 14px;
-}
-.row .link-row-label {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  color: var(--text-body);
   font-size: var(--text-2xs);
 }
-.row .link-row-focus,
-.row .link-row-unlink {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
+
+.card-menu-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0 6px 2px;
+}
+
+.card-menu-status > button {
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
   color: var(--text-muted);
-  font: inherit;
   font-size: var(--text-xs);
-  line-height: 1;
-  cursor: pointer;
 }
-.row .link-row-focus:hover,
-.row .link-row-unlink:hover {
+
+.card-menu-status > button:hover {
   background: var(--bg-hover);
-  color: var(--text);
 }
-.row .link-row-focus:focus-visible,
-.row .link-row-unlink:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+
+.card-menu-status > button[aria-checked='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
 }

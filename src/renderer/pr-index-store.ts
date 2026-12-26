@@ -9,7 +9,7 @@ import { rendererPerf } from './perf-renderer';
 // branch-bearing projects (keyed by the `apps:` token, resolved server-side),
 // holds them in a module-scoped reactive signal, and exposes a pure matcher so
 // each card can look up its own branch for free — no per-card IPC. Module
-// scope mirrors the `overStatus` drag signal in projects-parts/cards.tsx: a
+// scope mirrors the `overStatus` drag signal in projects-parts/card-drag.ts: a
 // cross-cutting card concern read directly by the leaf, not threaded as a prop
 // through GroupBlock / SubGroup / Card.
 

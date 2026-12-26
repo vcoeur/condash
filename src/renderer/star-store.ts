@@ -8,7 +8,7 @@ import type { Project } from '@shared/types';
 // because the sweeper commits every settled README change and starring is
 // transient attention rather than project history. Module scope mirrors
 // `pr-index-store.ts` (and the `overStatus` drag signal in
-// projects-parts/cards.tsx): the *read* is a cross-cutting card concern taken
+// projects-parts/card-drag.ts): the *read* is a cross-cutting card concern taken
 // directly by the leaf rather than threaded through GroupBlock / SubGroup /
 // Card. The *write* stays a threaded `onToggleStar` prop like every other card
 // action, so its failure toast lives beside the sibling optimistic mutations in

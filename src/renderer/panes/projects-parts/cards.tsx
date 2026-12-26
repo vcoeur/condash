@@ -1,23 +1,29 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
-import type { ActionTemplate, Project } from '@shared/types';
+import type { Project } from '@shared/types';
 import { Caret } from '../../icons';
 import { Card, type OpenProject } from './card';
 import { overStatus } from './card-drag';
-import { LineStatus, OtherChildren } from './children-line';
+import type { CardMenuRequest } from './card-menu';
+import { ChildLines, ChildrenLine, LineStatus } from './children-line';
 import { type Group, readCollapseMap, writeCollapseEntry } from './data';
-import { buildSectionTree, type FamilyIndex, type SectionTree, type TreeNode } from './tree';
+import {
+  buildSectionTree,
+  type ChildGroup,
+  type FamilyIndex,
+  type SectionTree,
+  type TreeNode,
+} from './tree';
 
 /** What every card of the pane shares: the open project and the actions. */
 interface CardContext {
   openProject: OpenProject | null;
   onOpen: (project: Project) => void;
-  onDropProject: (path: string, newStatus: string) => void;
-  onWorkOn: (project: Project) => void;
+  onChangeStatus: (path: string, newStatus: string) => void;
   onToggleStar: (project: Project) => void;
-  /** Focus a linked terminal tab from a card row's arrow. */
   onFocusTab: (sid: string) => void;
-  projectActions?: ActionTemplate[];
-  onProjectAction?: (project: Project, action: ActionTemplate) => void;
+  onMenu: (request: CardMenuRequest) => void;
+  /** What the filter lets through, or null without a filter. */
+  matches: ReadonlySet<Project> | null;
 }
 
 export function GroupBlock(
@@ -102,7 +108,7 @@ function SectionBody(props: { group: Group; family: FamilyIndex; cards: CardCont
   const cards = (): HTMLElement[] => [...(body?.querySelectorAll<HTMLElement>('.row') ?? [])];
   const tree = createMemo<SectionTree | undefined>((previous) => {
     focused = document.activeElement;
-    focusedCard = cards().find((card) => card.contains(focused))?.title;
+    focusedCard = cards().find((card) => card.contains(focused))?.dataset.path;
     return buildSectionTree(props.group.items, props.family, previous);
   });
   // A card that changes place is moved, or mounted again under another parent:
@@ -112,7 +118,7 @@ function SectionBody(props: { group: Group; family: FamilyIndex; cards: CardCont
     if (!focusedCard || document.activeElement !== document.body) return;
     const target = focused?.isConnected
       ? (focused as HTMLElement)
-      : cards().find((card) => card.title === focusedCard);
+      : cards().find((card) => card.dataset.path === focusedCard);
     target?.focus({ preventScroll: true });
   });
   return (
@@ -163,38 +169,95 @@ function TreeEntry(props: {
             bySlug={props.bySlug}
             openProject={props.cards.openProject}
             onOpen={props.cards.onOpen}
-            onWorkOn={props.cards.onWorkOn}
             onToggleStar={props.cards.onToggleStar}
             onFocusTab={props.cards.onFocusTab}
-            onChangeStatus={props.cards.onDropProject}
-            projectActions={props.cards.projectActions}
-            onProjectAction={props.cards.onProjectAction}
+            onChangeStatus={props.cards.onChangeStatus}
+            onMenu={props.cards.onMenu}
           />
         )}
       </Show>
-      <Show when={node().childKeys.length > 0 || node().otherChildren.length > 0}>
-        <div class="project-children" role="group" aria-label={`Subprojects of ${title()}`}>
-          <For each={node().childKeys}>
-            {(key) => (
-              <TreeEntry
-                nodeKey={key}
-                tree={props.tree}
-                section={props.section}
-                bySlug={props.bySlug}
-                cards={props.cards}
-              />
-            )}
-          </For>
-          <Show when={node().otherChildren.length > 0}>
-            <OtherChildren
-              parentSlug={slug()}
-              section={props.section}
-              items={node().otherChildren}
-              onOpen={props.cards.onOpen}
-            />
-          </Show>
-        </div>
+      <Show when={node().groups.length > 0}>
+        <Children
+          groups={node().groups}
+          parentSlug={slug()}
+          parentTitle={title()}
+          tree={props.tree}
+          section={props.section}
+          bySlug={props.bySlug}
+          cards={props.cards}
+        />
       </Show>
+    </div>
+  );
+}
+
+/** The children of one parent: the line that counts them, then the open groups. */
+function Children(props: {
+  groups: readonly ChildGroup[];
+  parentSlug: string;
+  parentTitle: string;
+  tree: SectionTree;
+  section: string;
+  bySlug: FamilyIndex['bySlug'];
+  cards: CardContext;
+}) {
+  const storageKey = (group: ChildGroup): string =>
+    `children.${props.section}.${props.parentSlug}.${group.key}`;
+  const [folds, setFolds] = createSignal(readCollapseMap());
+  // The filter shows what it matches, and leaves the stored fold alone.
+  const isHeldOpen = (group: ChildGroup): boolean => {
+    const matches = props.cards.matches;
+    if (!matches) return false;
+    return group.cardKeys.length > 0 || group.lines.some((child) => matches.has(child));
+  };
+  const isOpen = (group: ChildGroup): boolean =>
+    isHeldOpen(group) || (folds()[storageKey(group)] ?? group.key === props.section);
+  const toggle = (group: ChildGroup): void => {
+    if (isHeldOpen(group)) return;
+    const key = storageKey(group);
+    const opens = !isOpen(group);
+    writeCollapseEntry(key, opens);
+    setFolds({ ...folds(), [key]: opens });
+  };
+  const openGroups = () => props.groups.filter(isOpen);
+  return (
+    <div class="project-children" role="group" aria-label={`Subprojects of ${props.parentTitle}`}>
+      <ChildrenLine
+        groups={props.groups}
+        nodes={props.tree.nodes}
+        isOpen={isOpen}
+        isHeldOpen={isHeldOpen}
+        onToggle={toggle}
+      />
+      <For each={openGroups().map((group) => group.key)}>
+        {(groupKey) => {
+          const group = (): ChildGroup => props.groups.find((other) => other.key === groupKey)!;
+          return (
+            <Show
+              when={group().cardKeys.length > 0}
+              fallback={
+                <ChildLines
+                  projects={group().lines}
+                  bySlug={props.bySlug}
+                  onOpen={props.cards.onOpen}
+                />
+              }
+            >
+              <For each={group().cardKeys}>
+                {(key) => (
+                  <TreeEntry
+                    nodeKey={key}
+                    tree={props.tree}
+                    section={props.section}
+                    bySlug={props.bySlug}
+                    cards={props.cards}
+                  />
+                )}
+              </For>
+            </Show>
+          );
+        }}
+      </For>
     </div>
   );
 }
