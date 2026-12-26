@@ -211,6 +211,19 @@ describe('an older condash, with skills shared through git', () => {
     expect(report.newer!.left).toEqual([]);
     expect(await snapshot()).toEqual(before);
   });
+
+  it('--prune keeps the record of a whole file that only the newer condash ships', async () => {
+    await initGit();
+    await install(NEW);
+    const path = join(dest, MANIFEST);
+    const manifest = JSON.parse(await fs.readFile(path, 'utf8'));
+    manifest.files['.claude/hooks/later.sh'] = { region: 'x', sha256: 'x', shippedVersion: NEW };
+    await put(path, JSON.stringify(manifest, null, 2) + '\n');
+    const before = await snapshot();
+    const { report } = await install(OLD, { prune: true });
+    expect(report.pruned!.files).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+  });
 });
 
 describe('an older condash, with files that belong to this machine', () => {
