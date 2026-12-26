@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { addVersionLine } from '../cli/commands/files';
 import { conceptionConfigCandidates } from './condash-dir';
 import { pathExists } from './fs-helpers';
 
@@ -91,15 +92,18 @@ export async function detectConceptionState(path: string): Promise<ConceptionIni
  * already substitutes them per-conception; init used to copy bytes
  * verbatim, so every fresh tree opened with literal placeholders.
  *
- * Returns the list of paths that were created (relative to `targetPath`).
+ * @param targetPath The conception root, created when missing.
+ * @param version The running version, which AGENTS.md names when it is a release.
+ * @returns The paths that were created, relative to `targetPath`.
  */
-export async function initConception(targetPath: string): Promise<string[]> {
+export async function initConception(targetPath: string, version: string): Promise<string[]> {
   const src = await templateRoot();
   await ensureDir(targetPath);
   const created: string[] = [];
   const tokens: TemplateTokens = {
     name: basename(targetPath),
     description: `Conception at ${targetPath} — projects and knowledge managed by condash.`,
+    version,
   };
   await copyTreeRespecting(src, targetPath, '', created, tokens);
   return created;
@@ -129,10 +133,11 @@ export async function assertInitTargetAllowed(
   }
 }
 
-/** Per-conception values for the `{{ token }}` substitutions in AGENTS.md. */
+/** Per-conception values for the `{{ token }}` substitutions in AGENTS.md, and its version line. */
 interface TemplateTokens {
   name: string;
   description: string;
+  version: string;
 }
 
 /**
@@ -172,7 +177,10 @@ async function copyTreeRespecting(
       const text = await fs.readFile(srcAbs, 'utf8');
       await fs.writeFile(
         dstAbs,
-        substituteTemplateTokens(text, tokens.name, tokens.description),
+        addVersionLine(
+          substituteTemplateTokens(text, tokens.name, tokens.description),
+          tokens.version,
+        ),
         'utf8',
       );
     } else {

@@ -137,7 +137,7 @@ The opt-in [auto-commit engine](config.md#auto-commit) runs [`condash sync run`]
 | `autoSyncNow()` | Run one sweep now regardless of the cadence — the **Commit & push now** button and the status bar's **Sync now**. Resolves the resulting status; no-ops when the engine is unarmed or already mid-sweep. |
 | `onAutoSyncStatus(cb)` | Subscribe to engine status pushed on every state change (channel `auto-sync-status`). Returns an unsubscribe function. |
 | `syncStatusSnapshot()` | Read-only git snapshot of the conception checkout: uncommitted-file count, unpushed-commit count, and the recent commits (each flagged pushed / unpushed) behind the status bar's click-to-open list. Zeroed when no conception is active or git can't be read. |
-| `skillsSyncStatus()` | Aggregate shipped-skills state for the status bar: whether condash-shipped skills are installed, and how many files are missing or outdated. Defaults to not-installed when no conception is active. |
+| `skillsSyncStatus()` | Aggregate shipped-skills state for the status bar: whether condash-shipped skills are installed, and how many files are missing or outdated. `newer` holds both versions when a newer condash installed them or wrote the head of `AGENTS.md`. When it installed them, only a missing file that an install would write counts. Defaults to not-installed when no conception is active. |
 
 ## Terminal log surfaces
 

@@ -390,7 +390,7 @@ condash logs tail --repo condash
 Install (or refresh) what condash ships into a conception. condash does three things with agent config:
 
 - **Ship skill sources** under `<conception>/.agents/skills/<name>/` — `SKILL.md` plus any task `.md` files and an optional `SKILL.<harness>.md` overlay, placed verbatim with refuse-on-edit. condash does **not** compile skills to per-harness directories; the harness launcher renders them per agent at run time.
-- **Maintain the `AGENTS.md` marker region** at the conception root — regenerate everything from line 1 through `<!-- end condash agents -->`, preserve the `## Specifics` tail verbatim.
+- **Maintain the `AGENTS.md` marker region** at the conception root — regenerate everything from line 1 through `<!-- end condash agents -->`, preserve the `## Specifics` tail verbatim. The line above the marker, `<!-- condash version: X.Y.Z -->`, names the last release that wrote this part. A condash that ships the same text leaves the file untouched, except that a release adds the line when it is missing.
 - **Ship one hook script**, `.claude/hooks/knowledge-retrieve-reminder.sh`, as a whole file with refuse-on-edit.
 
 The conception's `.gitignore` is entirely user-owned: condash does not ship one.
@@ -399,14 +399,31 @@ The conception's `.gitignore` is entirely user-owned: condash does not ship one.
 |---|---|
 | `list` | Print every shipped skill, with install status |
 | `install [<skill\|file\|AGENTS.md>…]` | Copy shipped skill sources into `.agents/skills/`, install the hook script and regenerate the `AGENTS.md` head. With no positionals, installs everything. Refuses on locally-edited sources without `--force`. Deletes a file that a skill no longer ships, unless you edited it, or edited another file of that skill so that it is refused. With no positionals, also deletes a skill that is no longer shipped, then its folder. All its files stay while you have an edited one among them (even with `--force`), or while the skill that replaces it is refused. A file you added stays without holding back the others. An old folder that the manifest does not know, as in a conception made by `condash init`, is reported and never deleted. The output says what stays and what to do |
-| `status` | Per-skill install state (tracked, edited, missing on source) |
+| `status` | Per-skill install state (tracked, edited, missing on source, or `newer`: installed by a [newer condash](#skills-from-a-newer-condash)) |
 | `validate [<skill>…]` | Lint shipped skills — each must have a `SKILL.md` carrying a `description` |
 
 A file that is already present and has never been tracked by condash — the state every conception is in the first time a file joins the shipped set — is reported as *left alone* and the install still exits 0; `--diff` compares it with the shipped copy and `--force` adopts it. A file condash *has* tracked and the user then edited is refused, which does fail the install until `--force` or a reconcile.
 
-Install flags: `--dest <path>` (retarget the install dir; default the resolved conception or cwd), `--force` (override refuse-on-edit), `--diff` (show a unified diff per refused item), `--dry-run` (report without writing), `--prune` (stop tracking what is no longer shipped but stayed because you edited it; with a skill name, only for that skill. Harness views are left alone: they are rendered from these sources at launch, so retiring the source retires the view).
+Install flags: `--dest <path>` (retarget the install dir; default the resolved conception or cwd), `--force` (overwrite edited files, and the files of a newer condash), `--diff` (show a unified diff per refused item), `--dry-run` (report without writing), `--prune` (stop tracking what is no longer shipped but stayed because you edited it; with a skill name, only for that skill. Harness views are left alone: they are rendered from these sources at launch, so retiring the source retires the view).
 
 Skill sources and the hook script flow through one manifest at `.agents/.condash-skills.json` (v3 schema: `skills.<name>.source` per source file, `files.<path>` per other shipped file; a `files` entry condash no longer ships, such as a `.gitignore` from condash ≤ 4.0.1, is cleared by `--prune`), tracking the shipped version and SHA256 per file so a re-install can detect local edits. A per-skill entry left by an earlier schema (one with no `source` map) is re-seeded on read, so upgrading condash never crashes the install. `AGENTS.md` is deterministic (the marker is the boundary) and not manifest-tracked.
+
+#### Skills from a newer condash
+
+The highest version in the manifest says which condash installed the skills and the hook script. `AGENTS.md` names its own version, because git may share it without the manifest; if a merge left several version lines, the highest counts. When the version is higher than the running one, `install` looks at each target: a skill file, a file to delete, the hook script, or the head of `AGENTS.md` when its text differs.
+
+| Target | `install` | `install --force` |
+|---|---|---|
+| Shared through git (not ignored) | Left as it is and listed; the command exits 3 | Installed |
+| Ignored by git, or no git repository | Installed, with a warning | Installed |
+
+A target that is already identical is unchanged, and does not make the command fail. Git is asked from the folder of the file, so a repository inside the conception answers for its own files. A file that git cannot judge, for example because git is not installed, counts as shared. `--dry-run` reports the same without writing, and `--prune` keeps the entries of the files left. `--force` also overwrites the files you changed by hand.
+
+The number of files left counts only those of the newer condash. A file you changed is refused as usual. When this condash does not ship it, it is listed apart and always stays, even with `--force`.
+
+`status` and `install` both print `Skills are from condash X, this is Y: update condash`, as a warning on stderr or in `warnings` with `--json`. The JSON data has the two versions in `newer`, which is `null` when there is nothing to update; `install` adds the paths `left` and `edited`.
+
+A manifest or an `AGENTS.md` without a readable version is updated as before, and a development build (`dev`, `0.0.0`) counts as the newest. A build that is not a release writes no version in `AGENTS.md`; the next release adds its own. Versions of condash released before this rule do not follow it.
 
 ### `mdx`
 

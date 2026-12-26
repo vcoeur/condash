@@ -23,7 +23,8 @@
  *     (inclusive) and regenerates it on every install; everything after the
  *     marker is the conception's own content, preserved verbatim. Not
  *     manifest-tracked — the marker is the boundary, so there is no hash to
- *     reconcile.
+ *     reconcile. The head itself names the last release that wrote it, since
+ *     git may share this file and not the manifest.
  *
  * Manifest entries written by older condash versions used the `templates`
  * namespace; the v2 → v3 manifest migration renames it to `files`. Region
@@ -34,6 +35,7 @@
 import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import { CliError, ExitCodes } from '../output';
+import { highestVersion, isReleaseVersion } from '../../shared/shipped-version';
 import {
   cheapDiff,
   sha256,
@@ -408,6 +410,9 @@ const AGENTS_MD_SOURCE = 'AGENTS.md';
  * preserved verbatim. An HTML comment so it's invisible in rendered markdown.
  */
 export const AGENTS_MD_MARKER = '<!-- end condash agents -->';
+/** The line of the head that names the last release that wrote it. */
+const AGENTS_MD_VERSION_RE = /^<!-- condash version: (\S+) -->$/;
+const AGENTS_MD_MARKER_LINE_RE = new RegExp(`^${AGENTS_MD_MARKER}$`, 'm');
 
 export interface AgentsMdOutcome {
   path: string;
@@ -416,9 +421,18 @@ export interface AgentsMdOutcome {
    * `updated` — regenerated the head, preserved the existing tail.
    * `migrated` — a marker-less file: prepended the head and pushed the whole
    *   existing file below the marker (non-destructive).
-   * `unchanged` — head + tail already byte-identical to what we'd write.
+   * `unchanged` — the head has the shipped text, and names a release if this is one.
    */
   state: 'created' | 'updated' | 'migrated' | 'unchanged';
+}
+
+/** What an install would do with `AGENTS.md`. */
+export interface AgentsMdPlan {
+  state: AgentsMdOutcome['state'];
+  /** The whole file to write. */
+  content: string;
+  /** The version that the head to replace names. Null when it names none, or stays. */
+  replacedVersion: string | null;
 }
 
 const VARIABLE_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
@@ -441,7 +455,7 @@ function splitAtMarker(content: string): { head: string; tail: string; markerIdx
 }
 
 /**
- * Maintain the conception-root `AGENTS.md` marker region.
+ * Decide what the conception-root `AGENTS.md` becomes, without writing it.
  *
  * The shipped `conception-template/AGENTS.md` carries the condash-owned head
  * (H1 preamble + `## General` body), the `<!-- end condash agents -->` marker,
@@ -449,16 +463,26 @@ function splitAtMarker(content: string): { head: string; tail: string; markerIdx
  *
  *   - **Fresh** (no file): write the substituted head + the shipped stub.
  *   - **Marker present**: regenerate the head, keep everything after the
- *     on-disk marker verbatim.
+ *     on-disk marker verbatim. A head that already has the shipped text stays,
+ *     with the version it names, so an upgrade makes no change in git. When it
+ *     names none, a release adds its own, or an older condash would replace it.
  *   - **Marker absent** (legacy / hand-made): prepend the head and push the
  *     entire existing file below the marker — non-destructive.
  *
  * `{{ conception_name }}` / `{{ description }}` in the head are substituted
- * per-conception. Idempotent: an unchanged head + unchanged tail rewrites the
- * same bytes and reports `unchanged`.
+ * per-conception. Only a release names its version: a text without one is
+ * replaced by any condash, so a development build never holds back a release.
+ *
+ * @param dest The conception root.
+ * @param shippedVersion The running version.
+ * @param templateRoot The bundled `conception-template/`.
  */
-export async function installAgentsMd(dest: string, dryRun: boolean): Promise<AgentsMdOutcome> {
-  const shipped = await fs.readFile(join(locateShippedFilesRoot(), AGENTS_MD_SOURCE), 'utf8');
+export async function planAgentsMd(
+  dest: string,
+  shippedVersion: string,
+  templateRoot: string = locateShippedFilesRoot(),
+): Promise<AgentsMdPlan> {
+  const shipped = await fs.readFile(join(templateRoot, AGENTS_MD_SOURCE), 'utf8');
   const shippedSplit = splitAtMarker(shipped);
   if (shippedSplit.markerIdx === -1) {
     throw new CliError(
@@ -470,31 +494,71 @@ export async function installAgentsMd(dest: string, dryRun: boolean): Promise<Ag
     conception_name: basename(dest),
     description: await readConceptionDescription(dest),
   };
-  const head = substituteVariables(shippedSplit.head, variables);
-  const shippedStub = shippedSplit.tail.replace(/\s+$/, '');
+  const text = substituteVariables(shippedSplit.head, variables);
+  const head = addVersionLine(text, shippedVersion);
 
-  const targetPath = join(dest, AGENTS_MD_PATH);
-  const onDisk = await readFileOrNull(targetPath);
-
-  let newContent: string;
-  let state: AgentsMdOutcome['state'];
+  const onDisk = await readFileOrNull(join(dest, AGENTS_MD_PATH));
   if (onDisk === null) {
-    newContent = `${head}\n${shippedStub}\n`;
-    state = 'created';
-  } else {
-    const onDiskSplit = splitAtMarker(onDisk);
-    if (onDiskSplit.markerIdx === -1) {
-      // Marker-less legacy file: push the whole thing below the marker.
-      newContent = `${head}\n\n${onDisk.replace(/^\s+/, '').replace(/\s+$/, '')}\n`;
-      state = 'migrated';
-    } else {
-      newContent = `${head}\n${onDiskSplit.tail.replace(/\s+$/, '')}\n`;
-      state = onDisk === newContent ? 'unchanged' : 'updated';
-    }
+    const shippedStub = shippedSplit.tail.replace(/\s+$/, '');
+    return {
+      state: 'created',
+      content: `${head}\n${shippedStub}\n`,
+      replacedVersion: null,
+    };
   }
+  const onDiskSplit = splitAtMarker(onDisk);
+  if (onDiskSplit.markerIdx === -1) {
+    // Marker-less legacy file: push the whole thing below the marker.
+    return {
+      state: 'migrated',
+      content: `${head}\n\n${onDisk.replace(/^\s+/, '').replace(/\s+$/, '')}\n`,
+      replacedVersion: null,
+    };
+  }
+  const { text: onDiskText, version } = splitVersion(onDiskSplit.head);
+  if (onDiskText === text && (version !== null || !isReleaseVersion(shippedVersion))) {
+    return { state: 'unchanged', content: onDisk, replacedVersion: null };
+  }
+  return {
+    state: 'updated',
+    content: `${head}\n${onDiskSplit.tail.replace(/\s+$/, '')}\n`,
+    replacedVersion: version,
+  };
+}
 
+/**
+ * Name the running condash above the marker line, when it is a release.
+ *
+ * @param content A head, or a whole `AGENTS.md`, without a version line.
+ * @param version The running version.
+ */
+export function addVersionLine(content: string, version: string): string {
+  if (!isReleaseVersion(version)) return content;
+  return content.replace(
+    AGENTS_MD_MARKER_LINE_RE,
+    `<!-- condash version: ${version} -->\n${AGENTS_MD_MARKER}`,
+  );
+}
+
+/** Take the version lines out of a head. A bad merge can leave several: the highest counts. */
+function splitVersion(head: string): { text: string; version: string | null } {
+  const versions: string[] = [];
+  const lines = head.split('\n').filter((line) => {
+    const match = AGENTS_MD_VERSION_RE.exec(line);
+    if (match) versions.push(match[1]);
+    return !match;
+  });
+  return { text: lines.join('\n'), version: highestVersion(versions) };
+}
+
+/** Write what `planAgentsMd` decided. */
+export async function installAgentsMd(
+  dest: string,
+  { state, content }: AgentsMdPlan,
+  dryRun: boolean,
+): Promise<AgentsMdOutcome> {
   if (!dryRun && state !== 'unchanged') {
-    await writeFileMkdir(targetPath, Buffer.from(newContent, 'utf8'));
+    await writeFileMkdir(join(dest, AGENTS_MD_PATH), Buffer.from(content, 'utf8'));
   }
   return { path: AGENTS_MD_PATH, state };
 }
@@ -536,6 +600,8 @@ export type FileStatusState =
   | 'missing-heading'
   | 'orphan'
   | 'outdated'
+  /** Installed by a newer condash, with content that this one does not ship. */
+  | 'newer'
   | 'source-missing';
 
 export interface FileStatusRow {
@@ -690,9 +756,12 @@ export function listShippedFiles(manifest: Manifest | null): FileListRow[] {
 /**
  * Drop manifest entries whose shipped source is gone from the bundle. Used
  * by `condash skills install --prune`. Returns the dropped entries so the
- * caller can report them.
+ * caller can report them. `isPrunable` is false for an entry to keep.
  */
-export function pruneSourceMissingFileEntries(manifest: Manifest): {
+export function pruneSourceMissingFileEntries(
+  manifest: Manifest,
+  isPrunable: (path: string) => boolean,
+): {
   path: string;
   region: string;
   shippedVersion: string;
@@ -701,7 +770,7 @@ export function pruneSourceMissingFileEntries(manifest: Manifest): {
   const shippedSet = knownShippedFilePaths();
   const dropped: { path: string; region: string; shippedVersion: string }[] = [];
   for (const [path, entry] of Object.entries(manifest.files)) {
-    if (shippedSet.has(path)) continue;
+    if (shippedSet.has(path) || !isPrunable(path)) continue;
     dropped.push({
       path,
       region: migrateLegacyRegion(entry.region),

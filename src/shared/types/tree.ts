@@ -112,6 +112,12 @@ export interface SkillShippedInfo {
   shippedVersion?: string;
 }
 
+/** The condash that installed the skills, and the older one that runs. */
+export interface NewerSkills {
+  installed: string;
+  running: string;
+}
+
 /**
  * Aggregate sync state of the condash-shipped skills for one conception —
  * what the status-bar shipped-skills indicator renders. Computed by comparing
@@ -119,19 +125,24 @@ export interface SkillShippedInfo {
  * `<conception>/.agents/skills/` and the install manifest.
  */
 export interface SkillsSyncStatus {
+  /** Set when a newer condash installed the skills or wrote the head of
+   *  `AGENTS.md`: this one must be updated. */
+  newer: NewerSkills | null;
   /** A manifest exists, or at least one shipped file is present on disk —
    *  i.e. `condash skills install` has run here at least once. */
   installed: boolean;
   /** Total shipped skill files the running condash would lay down. */
   shippedTotal: number;
   /** Files that are missing on disk, or superseded by a newer shipped
-   *  version (outdated). This is the count that drives the Install action. */
+   *  version (outdated). This is the count that drives the Install action.
+   *  With `newer`, only the missing files that an install would write. */
   needsInstall: number;
   /** Locally edited shipped files (diverged from the installed version).
    *  Informational: `condash skills install` would overwrite them, so this
    *  alone does not mark the skills out of sync. */
   edited: number;
-  /** True when installed and nothing needs installing (`needsInstall === 0`). */
+  /** True when installed, nothing needs installing (`needsInstall === 0`) and
+   *  no newer condash installed the skills. */
   synced: boolean;
 }
 

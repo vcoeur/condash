@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { bootApp } from './fixtures/electron-app';
+import { bootApp, sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 
 /**
@@ -163,6 +163,7 @@ test('a prior conception\u2019s held snapshot replies never paint after a concep
       recentCommits: [],
     });
     await skills.releaseWithValue(0, {
+      newer: null,
       installed: true,
       shippedTotal: 4,
       needsInstall: 0,
@@ -193,6 +194,78 @@ test('a prior conception\u2019s held snapshot replies never paint after a concep
       .locator('.status-bar')
       .screenshot({ path: testInfo.outputPath('status-old-root-discarded.png') });
     await sync.uninstall();
+    await skills.uninstall();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('skills from a newer condash ask for an update, in the bar and in the Skills pane', async ({}, testInfo) => {
+  const booted = await bootApp();
+  try {
+    // The app under test is a development build, which never compares: answer for it.
+    await booted.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('skillsSyncStatus');
+      ipcMain.handle('skillsSyncStatus', async () => ({
+        newer: { installed: '4.10.0', running: '4.9.0' },
+        installed: true,
+        shippedTotal: 4,
+        needsInstall: 0,
+        edited: 0,
+        synced: false,
+      }));
+    });
+    await booted.window.reload();
+
+    const message = 'Skills are from condash 4.10.0, this is 4.9.0: update condash';
+    const pill = booted.window.locator('.status-bar .status-pill--static');
+    await expect(pill).toHaveText('Skills: update condash');
+    await expect(pill).toHaveAttribute('title', message);
+    await expect(booted.window.getByRole('button', { name: 'Install', exact: true })).toHaveCount(
+      0,
+    );
+
+    await sendMenu(booted.app, 'show-skills');
+    const notice = booted.window.locator('.skills-newer');
+    await expect(notice).toHaveText(message);
+    await booted.window.screenshot({ path: testInfo.outputPath('skills-newer.png') });
+    await booted.window.getByRole('button', { name: 'User', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await booted.window.getByRole('button', { name: 'Conception', exact: true }).click();
+    await expect(notice).toHaveText(message);
+
+    // Gone with its conception, before the next one has answered.
+    const nextDir = booted.conceptionDir + '-next';
+    const project = join(nextDir, 'projects', '2026-01', '2026-01-05-other');
+    await mkdir(project, { recursive: true });
+    // Without a project, the welcome screen would take the place of the pane.
+    await writeFile(
+      join(project, 'README.md'),
+      '---\ndate: 2026-01-05\nkind: project\nstatus: now\n---\n\n# Other\n',
+      'utf8',
+    );
+    await mkdir(join(nextDir, '.condash'), { recursive: true });
+    await writeFile(join(nextDir, '.condash', 'settings.json'), '{}\n', 'utf8');
+    const skills = await holdFirstCalls(booted.app, 'skillsSyncStatus', 1);
+    await booted.app.evaluate(({ BrowserWindow }, path) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
+    }, nextDir);
+    await expect.poll(() => skills.count(), { timeout: 15_000 }).toBe(1);
+    await expect(booted.window.locator('.skills-tree')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await expect(pill).toHaveText('Skills');
+
+    // A missing file that an install would write keeps the button.
+    await skills.releaseWithValue(0, {
+      newer: { installed: '4.10.0', running: '4.9.0' },
+      installed: true,
+      shippedTotal: 4,
+      needsInstall: 1,
+      edited: 0,
+      synced: false,
+    });
+    await expect(pill).toHaveText('Skills: update condash');
+    await expect(booted.window.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
     await skills.uninstall();
   } finally {
     await booted.cleanup();
