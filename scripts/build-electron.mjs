@@ -30,7 +30,7 @@ const EXTERNAL = [...SHARED_EXTERNALS];
 const shared = {
   bundle: true,
   platform: 'node',
-  target: 'node20',
+  target: 'node24',
   format: 'cjs',
   external: EXTERNAL,
   sourcemap: devMode ? 'inline' : false,

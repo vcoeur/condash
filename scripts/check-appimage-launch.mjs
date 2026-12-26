@@ -35,7 +35,6 @@ function isolatedEnvironment(home) {
     XDG_CACHE_HOME: join(home, '.cache'),
     TMPDIR: join(home, 'tmp'),
     XDG_SESSION_TYPE: 'x11',
-    ELECTRON_OZONE_PLATFORM_HINT: 'x11',
     // The runtime would otherwise need libfuse2, which CI images may lack.
     APPIMAGE_EXTRACT_AND_RUN: '1',
   };

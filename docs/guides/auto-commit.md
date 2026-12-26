@@ -65,7 +65,7 @@ Full key detail: [Config files → Auto-commit](../reference/config.md#auto-comm
 
 The Settings section carries a **Commit & push now** button and a live status line beside it: the phase (*Off* / *Waiting for first sweep* / *Idle* / *Committing…* / *Integration needed* / *Last sweep failed*), when the next sweep is due, the last result (`3 commits, pushed · 4 min ago`), and the last error if there was one. A manual sweep also defers the next automatic one by a full interval.
 
-The first blocked integration in an episode sends a desktop notification with waiting commits **recounted after local commits**, or “count unknown”, and the first detection time. The same evidence remains in Settings and the status tooltip even as the scheduling phase cycles through idle/syncing or auto-sync is disabled/re-enabled. Notifications are best-effort and never fail a sweep. Suppression is session-scoped; only verified reconciliation or a conception change clears the episode, not a skipped integration.
+The first blocked integration in an episode sends a desktop notification with waiting commits **recounted after local commits**, or “count unknown”, and the first detection time. The same evidence remains in Settings and the status tooltip even as the scheduling phase cycles through idle/syncing or auto-sync is disabled/re-enabled. Notifications are best-effort and never fail a sweep; macOS shows them only for a signed app, which condash is not. Suppression is session-scoped; only verified reconciliation or a conception change clears the episode, not a skipped integration.
 
 The status bar carries the same engine, condensed:
 

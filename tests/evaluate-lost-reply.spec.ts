@@ -69,7 +69,9 @@ test.afterAll(async () => {
   await booted?.cleanup();
 });
 
-test('the load used here loses the replies of recorded calls too', async () => {
+// Electron 33 lost every one of these replies; its V8 is the reason for
+// `makeEvaluateReliable`, which is of no use while this test passes.
+test('no reply is lost under the load used here', async () => {
   let lost = 0;
   const evaluate = (pageFunction: () => unknown, arg: unknown) =>
     nativeMethods(booted.app)
@@ -83,7 +85,7 @@ test('the load used here loses the replies of recorded calls too', async () => {
   for (let call = 1; call <= CALLS; call++) {
     expect(await counted.evaluate(() => (globalThis as any).__countRun('counted'))).toBe(call);
   }
-  expect(lost).toBeGreaterThan(0);
+  expect(lost).toBe(0);
 });
 
 test('calls made before the first window run once and are answered', () => {

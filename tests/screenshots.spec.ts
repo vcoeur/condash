@@ -73,6 +73,7 @@ import { mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { SOFTWARE_WEBGL_SWITCHES } from './fixtures/electron-app';
 import { makeEvaluateReliable } from './fixtures/reliable-evaluate';
 
 const execFileAsync = promisify(execFile);
@@ -355,7 +356,12 @@ async function boot(theme: Theme): Promise<Booted> {
   );
 
   const app = await electron.launch({
-    args: ['.', '--no-sandbox', `--force-device-scale-factor=${DEVICE_SCALE}`],
+    args: [
+      '.',
+      '--no-sandbox',
+      `--force-device-scale-factor=${DEVICE_SCALE}`,
+      ...SOFTWARE_WEBGL_SWITCHES,
+    ],
     cwd: repoRoot,
     env: {
       ...process.env,

@@ -10,12 +10,6 @@
 //
 // The v2.x `condash-cli` deprecated alias was removed in v3.0.0.
 //
-// On Linux we additionally wrap the Electron binary itself with a bash
-// launcher that exports ELECTRON_OZONE_PLATFORM_HINT=wayland on Wayland
-// sessions before the C++ early-init reads it (otherwise the AppImage
-// falls back to XWayland and renders blurry on fractional-scaled
-// monitors — see projects/2026-04/2026-04-29-condash-appimage-wayland-env/).
-//
 // Layout produced per platform:
 //
 // Linux (.deb / AppImage):
@@ -64,9 +58,6 @@ run_cli() {
 }
 
 run_gui() {
-  if [ "\${XDG_SESSION_TYPE:-}" = "wayland" ] && [ -z "\${ELECTRON_OZONE_PLATFORM_HINT:-}" ]; then
-    export ELECTRON_OZONE_PLATFORM_HINT=wayland
-  fi
   if [ -n "\${APPDIR:-}" ] && [ "$(readlink -f -- "$APPDIR")" = "$DIR" ]; then
     set -- --no-sandbox "$@"
   fi
