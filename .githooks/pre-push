@@ -1,12 +1,41 @@
 #!/bin/sh
 # Pre-push fast gate: runs `make gate` (the local mirror of the CI _fast.yml
-# lane, under CI's umask 022) before anything is pushed. See
+# lane, under CI's umask 022) before a push to main or of a tag. Other branches
+# are checked on GitHub, by their pull request. See
 # docs/guides/dev-launch.md#pre-push-gate for the full semantics.
 
-# Explicit opt-out for the rare push that must not pay the minutes (e.g. a
-# docs-only branch where the failure is known and unrelated). `--no-verify`
+# Explicit opt-out for the rare gated push that must not pay the minutes (e.g.
+# the failure is known and unrelated). `--no-verify`
 # exists too but skips every hook, not just this gate.
 if [ "${CONDASH_SKIP_GATE:-}" = "1" ]; then
+  exit 0
+fi
+
+# Git writes one line per pushed ref to stdin. A deletion carries an all-zero
+# local sha (40-zero SHA-1 / 64-zero SHA-256) and a no-op a local sha equal to
+# the remote one: neither sends anything. The gate runs as soon as one line
+# sends commits to main or a tag, so a mixed push (`git push origin main
+# my-branch`) is gated.
+needs_gate=0
+sends_branch=0
+# `read` fails on a last line without a newline, yet fills the variables.
+while read -r _local_ref local_oid remote_ref remote_oid || [ -n "$_local_ref" ]; do
+  case $local_oid in
+    0000000000000000000000000000000000000000 | \
+      0000000000000000000000000000000000000000000000000000000000000000 | \
+      "$remote_oid")
+      continue
+      ;;
+  esac
+  case $remote_ref in
+    refs/heads/main | refs/tags/*) needs_gate=1 ;;
+    *) sends_branch=1 ;;
+  esac
+done
+if [ "$needs_gate" -eq 0 ]; then
+  if [ "$sends_branch" -eq 1 ]; then
+    echo "pre-push: no local gate for a branch — its pull request runs the checks on GitHub." >&2
+  fi
   exit 0
 fi
 
@@ -36,31 +65,6 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
   GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_GRAFT_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT \
   GIT_PREFIX
-
-# Consume the ref lines git writes to stdin and skip the gate only when
-# every line is a no-op or deletion: a deletion carries an all-zero local
-# sha (40-zero SHA-1 / 64-zero SHA-256), a no-op carries a local sha equal
-# to the remote one. Any line that sends a commit runs the gate — a mixed
-# push (`git push origin main :fix-branch`) sends commits to main and must
-# not be skipped just because another line deletes a branch.
-sends_commits=0
-while read -r _local_ref local_oid _remote_ref remote_oid; do
-  case $local_oid in
-    0000000000000000000000000000000000000000 | \
-      0000000000000000000000000000000000000000000000000000000000000000)
-      # Deletion: nothing sent.
-      ;;
-    "$remote_oid")
-      # No-op: local sha equals the remote sha.
-      ;;
-    *)
-      sends_commits=1
-      ;;
-  esac
-done
-if [ "$sends_commits" -eq 0 ]; then
-  exit 0
-fi
 
 if ! (cd "$repo_root" && make gate); then
   echo "pre-push: gate failed — fix the failing step above (format-check, typecheck, build, test-unit or deadcode), then push again." >&2

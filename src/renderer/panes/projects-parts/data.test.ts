@@ -7,6 +7,7 @@ import {
   EMPTY_PROJECT_FILTER,
   groupByStatus,
   lastDate,
+  nextIndicator,
   nextOpenStep,
   projectFilterActive,
   projectsTabGroups,
@@ -27,6 +28,9 @@ function project(steps: Step[]): Project {
     branch: null,
     base: null,
     parent: null,
+    next: null,
+    nextReason: null,
+    nextBlockedBy: [],
     steps,
     stepCounts: { todo: 0, doing: 0, done: 0, blocked: 0, dropped: 0 },
     deliverables: [],
@@ -47,6 +51,9 @@ function projectAt(slug: string, status: string, path = `/p/${slug}`): Project {
     branch: null,
     base: null,
     parent: null,
+    next: null,
+    nextReason: null,
+    nextBlockedBy: [],
     steps: [],
     stepCounts: { todo: 0, doing: 0, done: 0, blocked: 0, dropped: 0 },
     deliverables: [],
@@ -376,5 +383,60 @@ describe('filter bar — collectAppHandles + applyProjectFilter', () => {
 
   it('projectFilterActive counts linkedOnly', () => {
     expect(projectFilterActive({ ...EMPTY_PROJECT_FILTER, linkedOnly: true })).toBe(true);
+  });
+});
+
+describe('nextIndicator', () => {
+  const others = new Map(
+    [
+      { ...projectAt('2026-01-01-api', 'done'), title: 'The API' },
+      { ...projectAt('2026-01-02-schema', 'now'), title: 'The schema' },
+    ].map((other) => [other.slug, other]),
+  );
+  const indicate = (fields: Partial<Project>) =>
+    nextIndicator({ ...projectAt('2026-02-01-cart', 'now'), ...fields }, others);
+
+  it('is null when nothing is stated', () => {
+    expect(indicate({})).toBeNull();
+  });
+
+  it('names each state, and gives the reason in the tooltip', () => {
+    expect(indicate({ next: 'user', nextReason: 'Pick A or B' })).toEqual({
+      state: 'user',
+      label: 'Waiting for you',
+      tooltip: 'Waiting for you\nPick A or B',
+    });
+    expect(indicate({ next: 'agent' })?.tooltip).toBe('Ready for an agent');
+    expect(indicate({ next: 'working' })?.tooltip).toBe('Agent working');
+    expect(indicate({ next: 'blocked', nextReason: 'Parts' })?.tooltip).toBe('Blocked\nParts');
+  });
+
+  it('is null on a project just moved to done, whose fields are not reloaded yet', () => {
+    expect(indicate({ status: 'done', next: 'user', nextReason: 'Pick A or B' })).toBeNull();
+  });
+
+  it('shows an unknown value as written', () => {
+    expect(indicate({ next: 'reviewer' })).toEqual({
+      state: 'unknown',
+      label: 'Unknown state: reviewer',
+      tooltip: 'Unknown state: reviewer',
+    });
+  });
+
+  it('lists the blocking projects by title, done, open or missing', () => {
+    const nextBlockedBy = ['2026-01-01-api', '2026-01-02-schema', '2026-01-03-gone'];
+    expect(indicate({ next: 'blocked', nextBlockedBy })).toEqual({
+      state: 'blocked',
+      label: 'Blocked',
+      tooltip: 'Blocked by:\n• The API (done)\n• The schema\n• 2026-01-03-gone (not found)',
+    });
+  });
+
+  it('is lifted once every blocking project is done', () => {
+    expect(indicate({ next: 'blocked', nextBlockedBy: ['2026-01-01-api'] })).toMatchObject({
+      state: 'lifted',
+      label: 'No longer blocked',
+      tooltip: 'No longer blocked\nWas blocked by:\n• The API (done)',
+    });
   });
 });

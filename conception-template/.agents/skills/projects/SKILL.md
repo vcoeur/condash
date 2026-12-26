@@ -17,7 +17,7 @@ The skill is editorial only. **Every mechanical step shells out to `condash`.** 
 
 | Action     | Trigger                                                                     | Details file               |
 |------------|-----------------------------------------------------------------------------|----------------------------|
-| `list`     | `/projects list [kind=<k>] [status=<s>] [apps=<a>] [branch=<b>] [parent=<slug>]` | [retrieve.md](retrieve.md) |
+| `list`     | `/projects list [kind=<k>] [status=<s>] [apps=<a>] [branch=<b>] [parent=<slug>] [next=<n>]` | [retrieve.md](retrieve.md) |
 | `read`     | `/projects read <slug>`                                                     | [retrieve.md](retrieve.md) |
 | `search`   | `/projects search <keyword>`                                                | [retrieve.md](retrieve.md) |
 | `validate` | `/projects validate [<slug>]` — header sanity check                         | [retrieve.md](retrieve.md) |
@@ -47,6 +47,10 @@ apps:
 branch: branch-name   # optional
 base: branch-name     # optional
 parent: 2026-07-15-plan-slug   # optional — the plan this project spins off from
+next: blocked         # optional — user | agent | working | blocked
+next_reason: "One line that says why"   # optional
+next_blocked_by:      # optional, only with blocked — projects that must be done first
+  - 2026-07-15-other-slug
 ---
 
 # <Title>
@@ -67,6 +71,15 @@ Kind-specific additions (incidents only): `environment: <PROD/STAGING/DEV>`, `se
 `apps` is a YAML list (one entry per line). `branch`'s value is authoritative. `date` always matches the month directory — changing it requires a `git mv`, which is the user's step (agents run no `git` in the conception checkout).
 
 `parent` links a spin-off implementation project to the plan it derives from — its value is the parent item's slug (short or full dated form; `condash projects create --parent <slug>` resolves and stores the canonical dated slug, rejecting a slug that doesn't resolve). The reverse edge is never stored: a plan's subprojects are derived by scanning, shown in the dashboard as a "Subprojects" section on the parent and a "Part of …" banner on each child. List a plan's children with `condash projects list --parent <slug>`.
+
+`next` says who or what moves the project next, which `status` does not:
+
+- `user` — only the user can: a decision, a test, an approval, a release. Needs a reason.
+- `agent` — nothing blocks it; an agent could start or continue. **It does not authorise you to start.**
+- `working` — an agent is on the project's steps now, not just adding a note. The reason names what is still open, if anything.
+- `blocked` — something else must come first. Name the blocking projects when it waits only for projects; otherwise give a reason alone that names everything. Once all the blocking projects are `done`, condash shows the block as lifted, whatever the reason says; the README does not change.
+
+condash ignores the three fields on a `done` project, and shows them again once it is reopened. Write them only with `condash projects next set` / `clear`, never by hand: an unquoted colon in the reason makes condash lose the whole header. When to set them: [update.md](update.md).
 
 ## Deliverables
 

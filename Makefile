@@ -29,7 +29,7 @@ help:
 	@echo "  test-headless build then run the suite (headless; xvfb wrap as defence in depth)"
 	@echo "  test-visible  build then run the suite with the window visible (CONDASH_TEST_HEADED=1)"
 	@echo "  test-unit    run vitest unit suite"
-	@echo "  gate         run the full fast lane locally before push (mirrors _fast.yml, umask 022)"
+	@echo "  gate         run the full fast lane locally (mirrors _fast.yml, umask 022); pre-push runs it for main and tags"
 	@echo "  hooks        point core.hooksPath at .githooks (one-time wiring for the pre-push gate)"
 	@echo "  deadcode     run knip — fail on dead files / deps / duplicate exports"
 	@echo "  kill         free dev port $(DEV_PORT)"
@@ -88,7 +88,7 @@ test-unit:
 deadcode:
 	npx knip
 
-# Local CI-parity fast gate, run by .githooks/pre-push before every push. The
+# Local CI-parity fast gate, run by .githooks/pre-push for main and tags. The
 # goal list delegates to the same five targets the _fast.yml steps call, so the
 # lane lives in exactly one place — this line. The umask is the point, not a
 # nicety: a local gate that runs the suites under the dev host's ambient

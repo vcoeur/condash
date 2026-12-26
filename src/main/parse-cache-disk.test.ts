@@ -238,6 +238,21 @@ describe('parseReadmesWithDiskCache', () => {
     expect(result.project.stepCounts.done).toBe(1);
   });
 
+  it.each([
+    ['header', 'nextBlockedBy'],
+    ['header', 'nextMistyped'],
+    ['project', 'nextBlockedBy'],
+  ] as const)('skips an entry whose %s.%s is not a list', async (part, field) => {
+    await parseReadmesWithDiskCache(root, [readme]);
+    const key = toPosix(readme);
+    const file = JSON.parse(await readFile(parseCacheFilePath(root), 'utf8'));
+    for (const value of [undefined, 'text']) {
+      file.entries[key][part][field] = value;
+      await writeFile(parseCacheFilePath(root), JSON.stringify(file), 'utf8');
+      expect((await loadParseCache(root)).has(key)).toBe(false);
+    }
+  });
+
   it('pins the persisted {project, header} shape to PARSE_CACHE_VERSION (F2 drift guard)', async () => {
     const richProjectDir = join(root, 'projects', '2026-07', '2026-07-01-rich');
     await mkdir(richProjectDir, { recursive: true });
@@ -251,7 +266,7 @@ describe('parseReadmesWithDiskCache', () => {
     // serve the old shape. In the SAME commit: bump PARSE_CACHE_VERSION (so those
     // caches are discarded) and update EXPECTED below to the new fingerprint.
     const EXPECTED =
-      '{"header":{"apps":["string"],"base":"string","branch":"string","date":"string","extra":{},"kind":"string","parent":"null","status":"string","title":"string"},"project":{"apps":["string"],"base":"string","branch":"string","closedAt":"string","deliverableCount":"number","deliverables":[{"description":"string","kind":"string","label":"string","path":"string"}],"kind":"string","lastActivity":"string","parent":"null","path":"string","slug":"string","status":"string","stepCounts":{"blocked":"number","doing":"number","done":"number","dropped":"number","todo":"number"},"steps":[{"lineIndex":"number","marker":"string","section":"string","text":"string"}],"summary":"string","timeline":[{"date":"string","text":"string"}],"title":"string"}}';
+      '{"header":{"apps":["string"],"base":"string","branch":"string","date":"string","extra":{},"kind":"string","next":"null","nextBlockedBy":[],"nextMistyped":[],"nextReason":"null","parent":"null","status":"string","title":"string"},"project":{"apps":["string"],"base":"string","branch":"string","closedAt":"string","deliverableCount":"number","deliverables":[{"description":"string","kind":"string","label":"string","path":"string"}],"kind":"string","lastActivity":"string","next":"null","nextBlockedBy":[],"nextReason":"null","parent":"null","path":"string","slug":"string","status":"string","stepCounts":{"blocked":"number","doing":"number","done":"number","dropped":"number","todo":"number"},"steps":[{"lineIndex":"number","marker":"string","section":"string","text":"string"}],"summary":"string","timeline":[{"date":"string","text":"string"}],"title":"string"}}';
     expect({ fingerprint, version: PARSE_CACHE_VERSION }).toEqual({
       fingerprint: EXPECTED,
       version: PARSE_CACHE_VERSION,

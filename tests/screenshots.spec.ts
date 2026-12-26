@@ -18,7 +18,7 @@
  * a dark-mode reader was served a light screenshot until a review caught it; the
  * script's byte-identical-pair check is that failure, made unshippable.
  * (ImageMagick and pngquant are local docs-authoring tools only — the harness
- * itself has no such dependency, so the tag-time CI run stays clean.)
+ * itself has no such dependency, so the CI runs stay clean.)
  *
  * The window is composed at 1600×1250 logical px and captured at
  * `deviceScaleFactor: 2`, so the raw PNGs are 3200×2500. The height is picked
@@ -73,6 +73,7 @@ import { mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { makeEvaluateReliable } from './fixtures/reliable-evaluate';
 
 const execFileAsync = promisify(execFile);
 
@@ -363,6 +364,7 @@ async function boot(theme: Theme): Promise<Booted> {
       CONDASH_FORCE_PROD: '1',
     },
   });
+  makeEvaluateReliable(app);
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   // Emulate the viewport rather than resizing the window: the Xvfb display is

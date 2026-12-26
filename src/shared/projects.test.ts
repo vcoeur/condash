@@ -3,6 +3,7 @@ import {
   applyStarredSlug,
   compareByStatusThenSlug,
   countSteps,
+  isBlockLifted,
   normaliseStarredSlugs,
   pruneStarredSlugs,
   shortSlug,
@@ -152,5 +153,28 @@ describe('shortSlug', () => {
 
   it('strips only the leading date, not a date inside the slug', () => {
     expect(shortSlug('2026-08-18-bump-2026-08-01-report')).toBe('bump-2026-08-01-report');
+  });
+});
+
+describe('isBlockLifted', () => {
+  const statuses = new Map([
+    ['a', 'done'],
+    ['b', 'done'],
+    ['c', 'review'],
+  ]);
+  const lifted = (next: string | null, ...nextBlockedBy: string[]): boolean =>
+    isBlockLifted({ next, nextBlockedBy }, (slug) => statuses.get(slug));
+
+  it('needs every blocking project to exist and be done', () => {
+    expect(lifted('blocked', 'a')).toBe(true);
+    expect(lifted('blocked', 'a', 'b')).toBe(true);
+    expect(lifted('blocked', 'a', 'c')).toBe(false);
+    expect(lifted('blocked', 'a', 'missing')).toBe(false);
+  });
+
+  it('is false without a blocking project, or in another state', () => {
+    expect(lifted('blocked')).toBe(false);
+    expect(lifted('agent', 'a')).toBe(false);
+    expect(lifted(null)).toBe(false);
   });
 });

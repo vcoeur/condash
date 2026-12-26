@@ -106,6 +106,41 @@ describe('planFileRewrites (pure planner)', () => {
     expect(plan?.edits.map((e) => e.line)).toEqual([3, 3, 5]);
   });
 
+  it.each(['\n', '\r\n'])('rewrites next_blocked_by in every form (line end %j)', (eol) => {
+    const content = (slug: string): string =>
+      [
+        '---',
+        'next_blocked_by:',
+        '  - 2026-10-01-first',
+        `  - ${slug}`,
+        `  - ${OLD}-bar`,
+        `  - "${slug}"`,
+        '---',
+        '---',
+        'next_blocked_by:',
+        `- ${slug}`,
+        '---',
+        `next_blocked_by: [2026-10-01-first, ${slug}]`,
+        `**Next_blocked_by**: \`2026-10-01-first\`, \`${slug}\``,
+      ].join(eol);
+    const plan = planFileRewrites('a.md', content(OLD), OLD, NEW);
+    expect(plan?.content).toBe(content(NEW));
+    expect(plan?.edits.map((edit) => edit.line)).toEqual([4, 6, 10, 12, 13]);
+  });
+
+  it('leaves the slug alone outside next_blocked_by', () => {
+    const content = [
+      '---',
+      'next_blocked_by:',
+      '  - 2026-10-01-first',
+      'related:',
+      `  - ${OLD}`,
+      '---',
+      `- ${OLD}`,
+    ].join('\n');
+    expect(planFileRewrites('a.md', content, OLD, NEW)).toBeNull();
+  });
+
   it('returns null for content without matches', () => {
     expect(planFileRewrites('a.md', 'nothing here', OLD, NEW)).toBeNull();
   });

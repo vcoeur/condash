@@ -1,5 +1,5 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
@@ -443,6 +443,15 @@ async function closeOwner(page: Page, name: PromptName): Promise<void> {
   await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
 }
 
+async function holdEnter(page: Page): Promise<void> {
+  for (let i = 0; i < 9; i++) {
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(40);
+  }
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(200);
+}
+
 test('Enter presses the button a prompt focuses first', async () => {
   test.setTimeout(60_000);
   const { booted, calls } = await bootWithPrompts();
@@ -482,18 +491,10 @@ test('holding Enter on the button that opens a prompt deletes and discards nothi
   const { window } = booted;
   try {
     const prompt = window.getByRole('alertdialog');
-    const holdEnter = async (): Promise<void> => {
-      for (let i = 0; i < 9; i++) {
-        await window.keyboard.down('Enter');
-        await window.waitForTimeout(40);
-      }
-      await window.keyboard.up('Enter');
-      await window.waitForTimeout(200);
-    };
     for (const name of ['delete log', 'delete task', 'discard'] as const) {
       await test.step(name, async () => {
         await (await promptOpener(window, name))!.focus();
-        await holdEnter();
+        await holdEnter(window);
         expect(await calls()).toEqual([]);
         if (name === 'discard') {
           await expect(window.locator('.tasks-editor input[type="text"]').first()).toHaveValue(
@@ -513,7 +514,7 @@ test('holding Enter on the button that opens a prompt deletes and discards nothi
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     await note.getByRole('button', { name: 'Close', exact: true }).focus();
-    await holdEnter();
+    await holdEnter(window);
     await expect(note.locator('.cm-content')).toContainText('unsaved');
     if (await prompt.count()) await window.keyboard.press('Escape');
     await expect(prompt).toHaveCount(0);
@@ -607,3 +608,161 @@ test('Quit over a log viewer or a clean automation editor takes the keyboard', a
     await booted.cleanup();
   }
 });
+
+test('Quit over a note with its Find bar open takes the keyboard', async () => {
+  test.setTimeout(60_000);
+  const { booted, calls } = await bootWithPrompts();
+  const { app, window } = booted;
+  try {
+    const prompt = window.getByRole('alertdialog', { name: 'Quit Condash?' });
+    const quit = prompt.getByRole('button', { name: 'Quit', exact: true });
+    const note = window.locator('.note-modal');
+    const find = note.locator('.find-input');
+    await sendMenu(app, 'show-knowledge');
+    await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
+    await expect(note.locator('.md-rendered')).toContainText('Save probe');
+    await window.keyboard.press('Control+f');
+    await expect(find).toBeFocused();
+
+    await sendMenu(app, 'request-quit');
+    await expect(quit).toBeFocused();
+    await test.step('Ctrl+F and Ctrl+E leave the note alone', async () => {
+      await window.keyboard.press('Control+f');
+      await window.keyboard.press('Control+e');
+      await window.waitForTimeout(200);
+      await expect.soft(quit).toBeFocused();
+      await expect.soft(note.locator('.cm-host')).toHaveCount(0);
+    });
+    await test.step('Enter quits', async () => {
+      await quit.focus();
+      await window.keyboard.press('Enter');
+      await expect(prompt).toHaveCount(0);
+      expect(await calls()).toEqual(['quitApp']);
+    });
+
+    await window.keyboard.press('Control+f');
+    await expect(find).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('holding Enter on "Discard changes" presses nothing in the pane behind', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  const { app, window, conceptionDir } = booted;
+  try {
+    // An empty Resources pane, whose only control opens the file manager.
+    await rm(join(conceptionDir, 'resources'), { recursive: true });
+    const calls = await recordCalls(app, ['openConceptionDirectory']);
+    await sendMenu(app, 'show-knowledge');
+    await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
+    const note = window.locator('.note-modal');
+    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await note.locator('.cm-content').click();
+    await window.keyboard.type('unsaved');
+    // The card that opened the note leaves with its pane.
+    await sendMenu(app, 'show-resources');
+    const openFolder = window.getByRole('button', { name: 'Open in file manager' });
+    await expect(openFolder).toBeVisible();
+
+    await note.getByRole('button', { name: 'Close', exact: true }).click();
+    await window.getByRole('button', { name: 'Discard changes' }).focus();
+    await holdEnter(window);
+    await expect(note).toHaveCount(0);
+    expect(await calls()).toEqual([]);
+
+    // The keyboard goes on from the pane.
+    await expect(window.locator('.pane-working')).toBeFocused();
+    await window.keyboard.press('Tab');
+    await expect(openFolder).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('with no pane on screen, a held Enter on "Discard changes" stays out of the terminal', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  const { app, window, conceptionDir } = booted;
+  try {
+    const typed = join(conceptionDir, 'typed.txt');
+    const terminalInput = await startTerminal(booted, `cat > ${typed}`);
+    const note = window.locator('.note-modal');
+    const workspace = window.locator('.workspace');
+    await sendMenu(app, 'show-knowledge');
+    await railButton(window, 'Knowledge').click();
+    await expect(window.locator('.right-side')).toBeHidden();
+    const openFromSearch = async (): Promise<void> => {
+      await sendMenu(app, 'search');
+      await window.locator('.search-modal-input').fill('Save probe');
+      await window.locator('.search-row', { hasText: 'probe' }).first().click();
+      await expect(note).toBeVisible();
+    };
+
+    await openFromSearch();
+    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await note.locator('.cm-content').click();
+    await window.keyboard.type('unsaved');
+    await note.getByRole('button', { name: 'Close', exact: true }).click();
+    await window.getByRole('button', { name: 'Discard changes' }).focus();
+    await holdEnter(window);
+    await expect(note).toHaveCount(0);
+    await window.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect.soft(workspace).toBeFocused();
+    await window.keyboard.type('letters');
+
+    await test.step('Escape on an unedited note', async () => {
+      await openFromSearch();
+      await window.keyboard.press('Escape');
+      await expect(note).toHaveCount(0);
+      await window.waitForTimeout(TERMINAL_SETTLE_MS);
+      await expect.soft(workspace).toBeFocused();
+    });
+    await test.step('Tab goes on inside', async () => {
+      await window.keyboard.press('Tab');
+      await expect.soft(window.locator('.pane-projects :focus')).toHaveCount(1);
+    });
+
+    // A line of its own proves that the terminal still writes what it receives.
+    await terminalInput.focus();
+    await window.keyboard.type('end');
+    await window.keyboard.press('Enter');
+    await expect.poll(() => readFile(typed, 'utf8')).toContain('end\n');
+    expect(await readFile(typed, 'utf8')).toBe('end\n');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const [holder, paneShown] of [
+  ['.pane-working', true],
+  ['.workspace', false],
+] as const) {
+  test(`Settings gives the focus back to ${holder}`, async () => {
+    test.setTimeout(60_000);
+    const booted = await boot();
+    const { app, window } = booted;
+    try {
+      await sendMenu(app, 'show-knowledge');
+      await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
+      await expect(window.locator('.note-modal')).toBeVisible();
+      if (!paneShown)
+        await railButton(window, 'Knowledge').evaluate((el) => (el as HTMLElement).click());
+      await window.keyboard.press('Escape');
+      await expect(window.locator(holder)).toBeFocused();
+
+      const settings = window.locator('.settings-modal');
+      await sendMenu(app, 'open-settings');
+      await expectFocusInside(settings);
+      await window.keyboard.press('Escape');
+      await expect(settings).toHaveCount(0);
+      await expect.soft(window.locator(holder)).toBeFocused();
+      await window.keyboard.press('Enter');
+      await window.waitForTimeout(200);
+      await expect(settings).toHaveCount(0);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}

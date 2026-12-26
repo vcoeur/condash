@@ -4,7 +4,7 @@
  * thing that varied was whether a particular caller had a `Project` already
  * or only its `status` string.
  */
-import { KNOWN_STATUSES, type Step, type StepCounts, type StepMarker } from './types';
+import { KNOWN_STATUSES, type Project, type Step, type StepCounts, type StepMarker } from './types';
 
 /**
  * Index of `status` in `KNOWN_STATUSES`, with unknown statuses sorted last.
@@ -44,6 +44,25 @@ export function compareByStatusThenSlug(
  */
 export function shortSlug(slug: string): string {
   return slug.replace(/^\d{4}-\d{2}-\d{2}-/, '');
+}
+
+/**
+ * Whether a blocked project could go on: it names the projects that block it,
+ * and all of them are done. Always computed when reading, never stored. A slug
+ * that matches no project still blocks.
+ *
+ * @param project the project that may be blocked
+ * @param statusOf the status of the project with that slug, if there is one
+ */
+export function isBlockLifted(
+  project: Pick<Project, 'next' | 'nextBlockedBy'>,
+  statusOf: (slug: string) => string | undefined,
+): boolean {
+  return (
+    project.next === 'blocked' &&
+    project.nextBlockedBy.length > 0 &&
+    project.nextBlockedBy.every((slug) => statusOf(slug) === 'done')
+  );
 }
 
 /** Tally `[ ] / [~] / [x] / [!] / [-]` markers in the README's `## Steps`
