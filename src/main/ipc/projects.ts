@@ -165,8 +165,8 @@ export function registerProjectsIpc(): void {
       newMarker: StepMarker,
     ) => {
       requireMainWindowSender(event);
-      await assertUnderConception(path);
-      return toggleStep(path, lineIndex, expectedMarker, newMarker);
+      // Not awaited here: two quick clicks must enter the file's queue in order.
+      return toggleStep(path, lineIndex, expectedMarker, newMarker, assertUnderConception);
     },
   );
 
