@@ -126,37 +126,19 @@ function resolveCliBundlePath(): string | null {
 
 // Wayland fractional-scaling fix.
 //
-// Without these flags, Electron renders at integer scale (1x) and the Wayland
-// compositor up-scales the pixel buffer to the real fractional scale (1.25,
-// 1.5, …) — text and icons end up blurry. The fix is twofold:
-//
-// 1. Force the Wayland Ozone backend so Chromium talks the Wayland protocols
-//    directly (vs. running through XWayland, which always blits at 1x).
-// 2. Enable WaylandFractionalScaleV1 + WaylandPerSurfaceScale so Chromium
-//    negotiates wp_fractional_scale_v1 with the compositor and renders the
-//    real scale per-surface.
-//
-// We only apply this when XDG_SESSION_TYPE=wayland — on X11 Linux sessions,
-// forcing the Wayland backend would crash. The flags MUST be appended before
-// app.whenReady(); putting them at module-top makes that obvious.
+// At integer scale (1x) the Wayland compositor up-scales the pixel buffer to the
+// real fractional scale (1.25, 1.5, …), and text and icons end up blurry.
+// Electron uses Wayland by itself in a Wayland session; this feature makes
+// Chromium negotiate wp_fractional_scale_v1 with the compositor and render at
+// the real scale. The flag MUST be appended before app.whenReady(); putting it
+// at module-top makes that obvious.
 //
 // Override hatch: CONDASH_FORCE_DEVICE_SCALE_FACTOR=<n> falls back to a fixed
 // integer scale (Chromium then renders at that scale and the compositor
 // down-scales) — useful as a last-ditch escape if a specific compositor still
 // renders blurry.
 if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') {
-  // Strongly prefer native Wayland over XWayland — XWayland always blits at
-  // integer scale, which produces blurry text on fractional-scaled monitors
-  // (1.25, 1.5, …). The `wayland` hint (vs. `auto`) is more reliable in
-  // Electron 33 when both DISPLAY and WAYLAND_DISPLAY are exported. We also
-  // set ELECTRON_OZONE_PLATFORM_HINT in package.json's dev script as a
-  // belt-and-suspenders — some Electron paths read the env earlier than the
-  // cmdline switch.
-  app.commandLine.appendSwitch('ozone-platform-hint', 'wayland');
-  app.commandLine.appendSwitch(
-    'enable-features',
-    'UseOzonePlatform,WaylandFractionalScaleV1,WaylandWindowDecorations',
-  );
+  app.commandLine.appendSwitch('enable-features', 'WaylandFractionalScaleV1');
 }
 const forcedScale = process.env.CONDASH_FORCE_DEVICE_SCALE_FACTOR;
 if (forcedScale) {
@@ -173,7 +155,9 @@ if (forcedScale) {
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'condash-file',
-    privileges: { standard: true, supportFetchAPI: true, secure: true, bypassCSP: false },
+    // No `supportFetchAPI`: nothing fetches this scheme, and on Electron 33 it let
+    // a page read files of another origin (GHSA-v3j7-r9gq-3gjw).
+    privileges: { standard: true, secure: true, bypassCSP: false },
   },
 ]);
 
@@ -452,7 +436,8 @@ async function confirmExternalAddress(
   address: string,
   webview: Electron.WebContents,
 ): Promise<{ accepted: boolean; block: boolean }> {
-  const window = BrowserWindow.fromWebContents(webview.hostWebContents);
+  const host = webview.hostWebContents;
+  const window = host && BrowserWindow.fromWebContents(host);
   if (!window) return { accepted: false, block: false };
   const cancelButton = 0;
   const openButton = 1;
@@ -488,16 +473,15 @@ function hardenWebviewPreferences(
 
 /**
  * Take Escape before the page, which may block keys or hang, and press it in the
- * app, which closes its top dialog. The PDF viewer keeps its keys: it runs in
- * contents of its own, inside the webview, that do not emit this event.
+ * app, which closes its top dialog. This covers the PDF viewer too.
  */
 function takeEscapeFromWebview(webview: Electron.WebContents): void {
   webview.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.key !== 'Escape') return;
     event.preventDefault();
     const host = webview.hostWebContents;
-    host.focus();
-    host.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    host?.focus();
+    host?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   });
 }
 

@@ -18,6 +18,9 @@ Download the latest release for your OS from
 | macOS | `condash-<version>-arm64.dmg` (added after the other files) |
 | Windows | `condash.Setup.<version>.exe` |
 
+condash needs a 64-bit system: macOS 13 or later, Windows 10 or later, or a
+Linux distribution that its maintainer still supports.
+
 Debian/Ubuntu users can install from the signed apt repository instead:
 
 ```bash

@@ -159,6 +159,8 @@ test('a note cannot cover or restyle the app, nor show an image from outside', a
     const cover = modal.locator('.cover');
     await expect(cover).toHaveCSS('position', 'fixed');
     await expect(cover).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+    // The click left the pointer over the card, which can keep its hover colour.
+    await window.mouse.move(0, 0);
     expect(await appLook()).toEqual(lookBefore);
     const drawn = await modal.evaluate((element) => {
       const frame = element.querySelector('.html-note-frame')!;

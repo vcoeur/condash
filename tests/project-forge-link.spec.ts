@@ -135,6 +135,7 @@ test('late link replies cannot reclaim a different project or conception', async
     await gate.releaseWithOriginal(0);
     await expect(copy).toBeVisible();
     await copy.click();
+    await expect(page.getByText('Link copied', { exact: true })).toBeVisible();
     expect(await booted.app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
       'https://github.com/owner/conception/tree/conception%2Ftopic/projects/2026-10/2026-10-26-other',
     );

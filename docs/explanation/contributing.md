@@ -13,7 +13,7 @@ If you want the design rationale rather than the workflow, read [Values](values.
 
 ## Prerequisites
 
-- **Node.js 20+** — exact minor doesn't matter; CI tests against 20.x.
+- **Node.js 22.12+** — the Electron installer and `@electron/rebuild` need it; CI runs on 22.x.
 - **`git`** on `PATH`. condash shells out for status / worktree info; the build also uses it.
 - **A C/C++ toolchain** for native modules (currently `node-pty`):
   - Linux — `build-essential python3 libxkbfile-dev libsecret-1-dev`.
@@ -28,7 +28,7 @@ That's it. No framework boilerplate, no per-developer config.
 ```bash
 git clone https://github.com/vcoeur/condash.git
 cd condash
-make install      # one-off — npm install; its postinstall runs electron-rebuild
+make install      # one-off — npm install; its postinstall downloads Electron and runs electron-rebuild
 make dev          # watch mode: esbuild + vite + electron with --no-sandbox
 ```
 
@@ -108,7 +108,7 @@ For a feature that touches the dashboard's behaviour, prefer Playwright. The e2e
 
 Driving the real Electron app means the suite opens an on-screen window unless it runs against a virtual display. On Linux, `make test` wraps the suite in `xvfb-run` when it's installed, so the window never appears or steals focus — the same thing CI does. `make test-headless` forces that wrap (and errors if `xvfb-run` is missing); `make test-visible` runs with the window visible when you want to watch a run. On macOS/Windows (no `xvfb`), `make test` runs visibly.
 
-On a Wayland session there's a catch: the shell exports `ELECTRON_OZONE_PLATFORM_HINT=wayland` and `WAYLAND_DISPLAY`, and Electron honours those over the virtual X `DISPLAY` that `xvfb-run` provides — so the window would still open on the real compositor and steal focus despite the wrap. The wrapped targets therefore drop `WAYLAND_DISPLAY` and pin `ELECTRON_OZONE_PLATFORM_HINT=x11` for the run, forcing Electron to render into Xvfb. `make test-visible` keeps Wayland on purpose.
+On a Wayland session there's a catch: Electron picks Wayland when `XDG_SESSION_TYPE` is `wayland`, over the virtual X `DISPLAY` that `xvfb-run` provides — so the window would still open on the real compositor and steal focus despite the wrap. The wrapped targets therefore set `XDG_SESSION_TYPE=x11` and drop `WAYLAND_DISPLAY` for the run, forcing Electron to render into Xvfb. (Electron 38 and later ignore `ELECTRON_OZONE_PLATFORM_HINT`.) `make test-visible` keeps Wayland on purpose.
 
 ## Style and conventions
 

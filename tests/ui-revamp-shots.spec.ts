@@ -36,6 +36,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { THEME_PRESETS } from '../src/shared/themes';
+import { SOFTWARE_WEBGL_SWITCHES } from './fixtures/electron-app';
 import { makeEvaluateReliable } from './fixtures/reliable-evaluate';
 import { VIEWPORT, DEVICE_SCALE } from './viewport';
 
@@ -99,7 +100,7 @@ async function boot(theme: string): Promise<Booted> {
   );
 
   const app = await electron.launch({
-    args: ['.', '--no-sandbox', '--force-device-scale-factor=2'],
+    args: ['.', '--no-sandbox', '--force-device-scale-factor=2', ...SOFTWARE_WEBGL_SWITCHES],
     cwd: repoRoot,
     env: {
       ...process.env,

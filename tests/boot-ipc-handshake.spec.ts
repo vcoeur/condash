@@ -15,7 +15,12 @@ test('boot handshake stages every gate before app readiness and holds real initi
         const host = globalThis as any;
         if (!host.__condashBootHandshake.held || app.isReady()) throw new Error('boot escaped');
         if (BrowserWindow.getAllWindows().length) throw new Error('window escaped');
-        if ((ipcMain as any)._invokeHandlers.size) throw new Error('registration escaped');
+        // Electron registers this one itself, before any app code runs.
+        const electronChannel = 'IMPORT_SHARED_TEXTURE_RELEASE_RENDERER_TO_MAIN';
+        const channels = [...(ipcMain as any)._invokeHandlers.keys()];
+        if (channels.some((channel) => channel !== electronChannel)) {
+          throw new Error('registration escaped');
+        }
         host.__bootHandshakeProof = { pid: process.pid };
       });
       await certified.dispose();

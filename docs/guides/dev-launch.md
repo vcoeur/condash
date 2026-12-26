@@ -17,7 +17,7 @@ cd condash
 make install
 ```
 
-`make install` is just `npm install` — `electron-rebuild` then fires from the package's `postinstall` hook, rebuilding native modules against the bundled Electron's Node ABI. That distinction matters when you're debugging a failed rebuild: re-running `npm install` re-runs it; nothing in the Makefile does.
+`make install` is just `npm install` — the package's `postinstall` hook then downloads the Electron binary (`install-electron`; the `electron` package no longer does it itself) and fires `electron-rebuild`, rebuilding native modules against the bundled Electron's Node ABI. That distinction matters when you're debugging a failed rebuild: re-running `npm install` re-runs it; nothing in the Makefile does.
 
 The rebuild step is the one that fails on a missing C/C++ toolchain — see [Contributing — prerequisites](../explanation/contributing.md#prerequisites) for the per-OS package list.
 

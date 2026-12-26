@@ -32,3 +32,24 @@ test('terminal pane opens and a My-terms shell tab spawns a session', async () =
     await booted.cleanup();
   }
 });
+
+test('the suite draws terminals with WebGL, as the app does on a real screen', async () => {
+  const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
+  try {
+    await booted.window.evaluate(() =>
+      window.condash.termSpawn({ side: 'my', command: 'sleep 30' }),
+    );
+    // A canvas gives back only the kind of context it already has.
+    await expect
+      .poll(() =>
+        booted.window.evaluate(() =>
+          [...document.querySelectorAll<HTMLCanvasElement>('.xterm-screen canvas')].some(
+            (canvas) => canvas.getContext('webgl2') !== null,
+          ),
+        ),
+      )
+      .toBe(true);
+  } finally {
+    await booted.cleanup();
+  }
+});

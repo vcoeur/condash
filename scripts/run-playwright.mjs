@@ -7,7 +7,7 @@
  * to XWayland via DISPLAY — and steals focus mid-run. Electron also cannot
  * attach to Playwright under a true offscreen backend (`--ozone-platform=
  * headless`), so the reliable recipe is a throwaway Xvfb display with the
- * Wayland socket dropped and the X11 Ozone backend pinned. This wrapper applies
+ * session declared as X11 and the Wayland socket dropped. This wrapper applies
  * that recipe to the whole run, so `npm run test` / `make test` stay headless
  * regardless of how they were invoked. (The globalSetup guard in
  * tests/fixtures/headless-guard.ts catches a *direct* `npx playwright test`
@@ -31,9 +31,10 @@ if (process.env.CONDASH_TEST_HEADED === '1' || process.platform !== 'linux') {
   result = run(npx, ['playwright', 'test', ...args]);
 } else {
   // Headless on Linux: render into a throwaway Xvfb display, never the live
-  // compositor. `env -u WAYLAND_DISPLAY ELECTRON_OZONE_PLATFORM_HINT=x11` stops
-  // Electron falling back onto Wayland; CONDASH_TEST_XVFB tells the globalSetup
-  // guard this run is safely wrapped.
+  // compositor. Electron picks Wayland from XDG_SESSION_TYPE alone, and then finds
+  // the compositor's default socket even without WAYLAND_DISPLAY, so the session
+  // type is what keeps it on Xvfb. CONDASH_TEST_XVFB tells the globalSetup guard
+  // this run is safely wrapped.
   result = run(
     'xvfb-run',
     [
@@ -41,7 +42,7 @@ if (process.env.CONDASH_TEST_HEADED === '1' || process.platform !== 'linux') {
       'env',
       '-u',
       'WAYLAND_DISPLAY',
-      'ELECTRON_OZONE_PLATFORM_HINT=x11',
+      'XDG_SESSION_TYPE=x11',
       npx,
       'playwright',
       'test',
