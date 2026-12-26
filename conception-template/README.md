@@ -12,7 +12,7 @@ them, and it never overwrites what you write by hand.
 - `knowledge/` — durable reference material: conventions, internal notes, and
   topics, each self-describing through its `index.md`.
 - `.agents/skills/` — the condash skills (`projects`, `knowledge`, `pr`,
-  `applications`, `visual`) as agent-facing instruction files, refreshed by
+  `applications`, `notes`) as agent-facing instruction files, refreshed by
   `condash skills install`.
 - `AGENTS.md` — instructions for AI coding agents working in this tree. condash
   owns the `## General` section and rewrites it on skill installs; your own

@@ -1,6 +1,6 @@
 ---
 title: Extend the management skills · condash guide
-description: How to fork or wrap the five shipped management skills — /projects, /knowledge, /pr, /applications, /visual — with team-specific behaviour.
+description: How to fork or wrap the five shipped management skills — /projects, /knowledge, /pr, /applications, /notes — with team-specific behaviour.
 ---
 
 # Extend the management skills
@@ -21,9 +21,9 @@ condash ships **five** skills:
 # After running `condash skills install`
 <conception>/.agents/skills/applications/
 <conception>/.agents/skills/knowledge/
+<conception>/.agents/skills/notes/
 <conception>/.agents/skills/pr/
 <conception>/.agents/skills/projects/
-<conception>/.agents/skills/visual/
 ```
 
 Each directory contains a `SKILL.md` (the entry point) plus per-action detail files (e.g. `create.md`, `close.md` for `/projects`) and, where a harness needs its own frontmatter, an optional `SKILL.<harness>.md` overlay (e.g. `SKILL.claude.md`). The sources are placed verbatim — the harness launcher renders them per agent at run time.

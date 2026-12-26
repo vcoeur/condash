@@ -1,6 +1,6 @@
 ---
 title: Management skills · condash reference
-description: Reference for the five shipped skills for AI coding agents — /projects, /knowledge, /pr, /applications, /visual — and how they shell out to the condash CLI.
+description: Reference for the five shipped skills for AI coding agents — /projects, /knowledge, /pr, /applications, /notes — and how they shell out to the condash CLI.
 ---
 
 # Management skills
@@ -17,7 +17,7 @@ condash ships five skills for AI coding agents, in the [Claude Code](https://doc
 | **`/knowledge`** | knowledge tree | Retrieve, update, index, and verify durable reference material in `<conception>/knowledge/`. Audits (orphans, dangling links, cross-repo refs, worktree drift, LFS coverage, large binaries, stale stamps) flow through `verify`; the whole-tree improvement pass is `garden`. |
 | **`/pr`** | git | Open a GitHub PR from the current branch with the project README's timeline-append rule applied. |
 | **`/applications`** | app registry | Manage the `#handle` app registry (list / add / set / rename / sync-docs / validate) — the single source of truth for how apps are referenced across the tree. |
-| **`/visual`** | visual notes (`.note.html`) | Write HTML pages with diagrams, comparisons, screens and questions that open in the in-app viewer. One skill, four kinds: **design**, **plan**, **review**, **note**. Wraps [`condash notes`](cli.md#notes). Also covers small changes to older `.mdx` notes, a frozen format. |
+| **`/notes`** | notes of an item (`.md`, `.note.html`) | Write a note in Markdown, or in HTML when it needs diagrams, comparisons, screens or questions. An HTML note has one of four kinds: **design**, **plan**, **review**, **note**. Wraps [`condash notes`](cli.md#notes). Also covers small changes to older `.mdx` notes, a frozen format. |
 
 The skills are **editorial only**. Every mechanical step shells out to `condash`, so the dashboard, the CLI, and the skills always see the same canonical view of the tree. A skill never re-implements parsing or validation in `bash + grep + sed`.
 
@@ -67,7 +67,7 @@ and pushes the tree; every other piece leaves git alone.
 | Durable reference notes in `knowledge/` | `/knowledge` | [The knowledge tree](../guides/knowledge-tree.md) |
 | App identity / `#handle` registry | `/applications` | [Applications and handles](../guides/applications-and-handles.md) |
 | Open a PR | `/pr` | your `/git pr` rules (body shape — [the `/pr` section](#pr)) |
-| Visual notes (plans / reviews / designs) | `/visual` | [Visual notes (plans, reviews, designs)](../guides/plan-documents.md) |
+| Notes of an item (findings / plans / reviews / designs) | `/notes` | [Visual notes (plans, reviews, designs)](../guides/plan-documents.md) |
 
 Two *tooling* surfaces sit beside the slash commands: the **Skills pane** (a read-only viewer of everything under `.agents/skills/`) and the CLI (`condash skills install` / `status` / `validate`). The pane is for browsing; the CLI installs, reports install state, and lints.
 
@@ -109,14 +109,16 @@ Every body file carries a `**Verified:** YYYY-MM-DD` stamp; `verify` flags ones 
 
 Open a GitHub PR from the current branch with condash's standard PR shape: title stating the objective, a short Summary, a Changes list, and the optional Impact / Watchpoints sections when relevant. Project-level wrappers (e.g. conception's `/pr`) defer body shape to this skill — read it before drafting.
 
-## `/visual`
+## `/notes`
 
-Write a **visual note**: one HTML file, `notes/NN-<slug>.note.html`, with ordinary elements, a few shared classes, inline SVG diagrams and questions that the reader answers in the viewer. There is no hosted service and nothing leaves the machine.
+Write the notes of a project item. Markdown is the default. The skill writes HTML when you ask for it, or when the note needs a diagram, a mockup, options side by side or questions. It keeps the format of a note that exists.
+
+An HTML note, or **visual note**, is one file, `notes/NN-<slug>.note.html`, with ordinary elements, a few shared classes, inline SVG diagrams and questions that the reader answers in the viewer. There is no hosted service and nothing leaves the machine.
 
 | Action | Trigger | Wraps |
 |---|---|---|
-| write | "visual note / plan / design / review" | direct file edits |
-| check | before handing the note over | `condash notes check <path>` |
+| write | "write a note / plan / design / review" | direct file edits |
+| check | before handing an HTML note over | `condash notes check <path>` |
 | vocabulary | "which classes and elements are there?" | `condash notes classes` |
 | export | "send this note to someone" | `condash notes export <note> --output <file>` |
 
@@ -124,7 +126,8 @@ The `<meta name="condash-note">` line gives the kind: a **design** asks for a di
 
 | File of the skill | Content |
 |---|---|
-| `SKILL.md` | the four kinds, what makes a note good, where it lives, the workflow, questions, the export |
+| `SKILL.md` | the choice of the format, what makes a note good, where it lives, the steps: all that a Markdown note needs |
+| `html.md` | an HTML note: an example, the four kinds, questions, the check, the export |
 | `classes.md` | shared classes, elements and rules: the output of `condash notes classes` |
 | `diagrams.md` | inline SVG with the shared classes, and when Mermaid is better |
 | `wireframe.md` | screens as HTML with the note's own `<style>` |
@@ -133,7 +136,7 @@ The `<meta name="condash-note">` line gives the kind: a **design** asks for a di
 | `mdx.md` | how to change an older `.mdx` note |
 
 !!! warning "MDX notes are frozen"
-    The skill no longer writes `.mdx` notes. The ones you have keep opening, saving and exporting, and get fixes for security and breakage only. An upgrade with `condash skills install` removes the skill's `blocks.md` and `svg.md`, unless you edited them or another file of the skill; `condash mdx blocks` still prints the block vocabulary.
+    The skill no longer writes `.mdx` notes. The ones you have keep opening, saving and exporting, and get fixes for security and breakage only. `condash mdx blocks` prints the block vocabulary.
 
 See the [visual notes guide](../guides/plan-documents.md).
 
@@ -149,7 +152,7 @@ condash skills install
 
 The skill sources land at `<conception>/.agents/skills/`. With a [harness launcher](#the-harness-launcher-agedum) set up to render them, all five become available in a session.
 
-`condash skills install` writes one file at a time and is **non-interactive** — there is no prompt and no yes/no. When local content differs from the shipped version it **refuses** that file and exits **3** with `N item(s) refused (locally edited). Re-run with --force to overwrite or --diff to inspect.`, so your customisations don't get clobbered silently. A file that a skill no longer ships is deleted when you never edited it, but not while another file of that skill is refused; one that you edited stays, and is reported until `--prune` stops tracking it. It records what it shipped in one manifest at `<conception>/.agents/.condash-skills.json` (v3 schema: a `skills.<name>` namespace for skill sources plus a `files.<path>` namespace for the one other file it ships whole, `.claude/hooks/knowledge-retrieve-reminder.sh`). Each tracked file carries its shipped version + SHA256, so a re-install can tell an unchanged file from a locally-edited one and refuse to clobber edits without `--force`. `AGENTS.md` is **not** manifest-tracked — its marker line is the boundary, so there's no hash to reconcile.
+`condash skills install` writes one file at a time and is **non-interactive** — there is no prompt and no yes/no. When local content differs from the shipped version it **refuses** that file and exits **3** with `N item(s) refused (locally edited). Re-run with --force to overwrite or --diff to inspect.`, so your customisations don't get clobbered silently. A file that a skill no longer ships is deleted when you never edited it, but not while another file of that skill is refused; one that you edited stays, and is reported until `--prune` stops tracking it. When a whole skill is no longer shipped, its unedited files and its emptied folder are deleted, and the files you edited or added stay and are listed. It records what it shipped in one manifest at `<conception>/.agents/.condash-skills.json` (v3 schema: a `skills.<name>` namespace for skill sources plus a `files.<path>` namespace for the one other file it ships whole, `.claude/hooks/knowledge-retrieve-reminder.sh`). Each tracked file carries its shipped version + SHA256, so a re-install can tell an unchanged file from a locally-edited one and refuse to clobber edits without `--force`. `AGENTS.md` is **not** manifest-tracked — its marker line is the boundary, so there's no hash to reconcile.
 
 ### The skill source is committed; nothing is compiled
 

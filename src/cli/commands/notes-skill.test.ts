@@ -9,7 +9,7 @@ import { runNotes } from './notes';
 import { captureStdout, jsonCtx } from './test-helpers';
 
 const REPO = resolve(__dirname, '..', '..', '..');
-const SKILL = join(REPO, 'conception-template', '.agents/skills/visual');
+const SKILL = join(REPO, 'conception-template', '.agents/skills/notes');
 const HUMAN = { ...jsonCtx(), json: false };
 const pages = readdirSync(SKILL).filter((name) => name.endsWith('.md'));
 
@@ -28,13 +28,13 @@ function asNote(snippet: string): string {
   return `<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n<meta name="condash-note" content="note">\n<title>Example</title>\n${snippet}</html>\n`;
 }
 
-describe('the shipped /visual skill', () => {
+describe('the shipped /notes skill', () => {
   it('ships the class reference that `condash notes classes` prints', async () => {
     const args = { noun: 'notes', verb: 'classes', positional: [], flags: {} };
     const { stdout } = await captureStdout(() => runNotes('classes', args, HUMAN, '/', false));
     expect(
       read('classes.md'),
-      'regenerate: condash notes classes > conception-template/.agents/skills/visual/classes.md',
+      'regenerate: condash notes classes > conception-template/.agents/skills/notes/classes.md',
     ).toBe(stdout);
   });
 
@@ -72,13 +72,15 @@ describe('the shipped /visual skill', () => {
     }
   });
 
-  it('states where questions go in SKILL.md only', () => {
-    const skill = read('SKILL.md').replace(/\s+/g, ' ');
-    expect(skill).toContain('one `question` right below each section whose decision is open');
-    expect(skill).toContain('Only a question that no single section owns goes at the end');
+  it('states where questions go in html.md only', () => {
+    const html = read('html.md').replace(/\s+/g, ' ');
+    expect(html).toContain('one `question` right below each section whose decision is open');
+    expect(html).toContain('Only a question that no single section owns goes at the end');
     const quality = read('document-quality.md').replace(/\s+/g, ' ');
-    expect(quality).toContain('The rule for where questions go is in [`SKILL.md`](SKILL.md)');
-    expect(quality).not.toContain('right below each section');
+    expect(quality).toContain('The rule for where questions go is in [`html.md`](html.md)');
+    for (const page of pages.filter((name) => name !== 'html.md')) {
+      expect(read(page).replace(/\s+/g, ' '), page).not.toContain('right below each section');
+    }
   });
 });
 

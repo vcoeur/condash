@@ -145,14 +145,14 @@ AGENTS.md                     instructions for AI agents working in this tree
 .condash/settings.json        per-conception config (repos, workspace path)
 .claude/settings.json         Claude Code settings + one hook
 .agents/skills/               the five shipped skills: applications, knowledge,
-                              pr, projects, visual
+                              notes, pr, projects
 projects/index.md             seed index
 knowledge/                    index.md, conventions.md, external/, internal/, topics/
 ```
 
-A **skill** is a Markdown instruction file for an AI coding agent — Claude Code, for example — and condash ships five (`projects`, `knowledge`, `pr`, `applications`, `visual`), installing them into your tree under `.agents/skills/`.
+A **skill** is a Markdown instruction file for an AI coding agent — Claude Code, for example — and condash ships five (`projects`, `knowledge`, `pr`, `applications`, `notes`), installing them into your tree under `.agents/skills/`.
 
-Each is invocable as a slash command — `/projects`, `/knowledge`, `/pr`, `/applications`, `/visual` — in an agent session whose harness has the skills installed. Which skill handles which task, and what each wraps in the CLI: **[Management skills](../reference/skill.md)**.
+Each is invocable as a slash command — `/projects`, `/knowledge`, `/pr`, `/applications`, `/notes` — in an agent session whose harness has the skills installed. Which skill handles which task, and what each wraps in the CLI: **[Management skills](../reference/skill.md)**.
 
 **Existing files are never overwritten** — running this against a folder that already has some of these leaves them exactly as they are, and only the missing files are created. A toast reports how many were written.
 

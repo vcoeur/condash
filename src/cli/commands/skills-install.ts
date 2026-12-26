@@ -8,6 +8,7 @@
  *      `SKILL.<harness>.md` overlay), copied verbatim with refuse-on-edit.
  *      A file that a skill no longer ships is deleted unless the user changed it,
  *      or a file still shipped was refused, since it may link to the old one.
+ *      A skill no longer shipped goes the same way, file by file, then its folder.
  *      condash no longer compiles them to per-harness dirs; the harness
  *      launcher renders them per agent at run time.
  *   2. **Maintain the `AGENTS.md` marker region** — regenerate the head (line 1
@@ -30,6 +31,7 @@ import {
   writeManifest,
   MANIFEST_VERSION,
   type Manifest,
+  type ManifestSkillEntry,
 } from './install-shared';
 import {
   AGENTS_MD_PATH,
@@ -52,7 +54,7 @@ import {
 import { pruneSourceMissingSkillEntries } from './skills-manifest';
 import { locatePath } from '../../main/path-bounds';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export interface InstallReport {
   destination: string;
@@ -64,6 +66,8 @@ export interface InstallReport {
   forced: { skill: string; relPath: string }[];
   /** Files that a skill no longer ships, deleted because they were unchanged. */
   removed: { skill: string; relPath: string }[];
+  /** Skills that are no longer shipped and still had a folder. */
+  retired: RetiredSkill[];
   /** `heldBack`: unchanged, and deleted once no file of its skill is refused. */
   sourceMissing: { skill: string; relPath: string; shippedVersion: string; heldBack?: true }[];
   files: {
@@ -80,10 +84,17 @@ export interface InstallReport {
   pruned?: {
     skills: { skill: string; relPath: string; shippedVersion: string }[];
     files: { path: string; region: string; shippedVersion: string }[];
-    /** Source directories of no-longer-shipped skills: removed, or kept with a reason. */
-    dirs: { skill: string; path: string; removed: boolean; reason?: string }[];
   };
   diffs?: { kind: 'skill' | 'file'; label: string; diff: string }[];
+}
+
+/** What an install did with the folder of a skill that is no longer shipped. */
+interface RetiredSkill {
+  skill: string;
+  path: string;
+  folderRemoved: boolean;
+  /** What stays in the folder. An empty `relPath` is the folder itself. */
+  left: { relPath: string; reason: string }[];
 }
 
 export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise<void> {
@@ -139,15 +150,6 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     skills: {},
   };
 
-  // Snapshot the hashes the manifest recorded, before install or prune mutates
-  // it: `--prune` needs them to tell condash's own content from the user's.
-  const recordedHashes: Record<string, Record<string, string>> = {};
-  for (const [name, entry] of Object.entries(manifest.skills)) {
-    recordedHashes[name] = Object.fromEntries(
-      Object.entries(entry.source).map(([relPath, file]) => [relPath, file.sha256]),
-    );
-  }
-
   const report: InstallReport = {
     destination: sourceRoot,
     conceptionRoot: dest,
@@ -157,6 +159,7 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     refused: [],
     forced: [],
     removed: [],
+    retired: [],
     sourceMissing: [],
     files: {
       copied: [],
@@ -272,6 +275,16 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     }
   }
 
+  if (!requested) {
+    for (const [name, entry] of Object.entries(manifest.skills)) {
+      if (skillNameSet.has(name)) continue;
+      const { removed, retired } = await retireSkill(sourceRoot, name, entry, dryRun);
+      report.removed.push(...removed.map((relPath) => ({ skill: name, relPath })));
+      if (retired) report.retired.push(retired);
+      if (Object.keys(entry.source).length === 0) delete manifest.skills[name];
+    }
+  }
+
   // Pass 2: install the shipped files (`SHIPPED_FILES`).
   for (const file of selectedFiles) {
     const outcome = await installShippedFile(file, {
@@ -290,22 +303,17 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     report.agentsMd = await installAgentsMd(dest, dryRun);
   }
 
-  // --prune: drop manifest entries whose shipped source is gone, and remove
-  // the leftover source directory of any skill that went with them. What was not
+  // --prune: drop manifest entries whose shipped source is gone. What was not
   // selected keeps its entries: a later run needs them to delete its old files.
   if (prune) {
-    const { entries: prunedSkills, removedSkills } = pruneSourceMissingSkillEntries(
+    const prunedSkills = pruneSourceMissingSkillEntries(
       manifest,
       shipped,
       (skill, relPath) =>
         (!requested || requested.includes(skill)) && !heldBack.has(`${skill}/${relPath}`),
     );
     const prunedFiles = requested ? [] : pruneSourceMissingFileEntries(manifest);
-    const dirs: { skill: string; path: string; removed: boolean; reason?: string }[] = [];
-    for (const name of removedSkills) {
-      dirs.push(await removeRetiredSkillDir(sourceRoot, name, recordedHashes[name] ?? {}, dryRun));
-    }
-    report.pruned = { skills: prunedSkills, files: prunedFiles, dirs };
+    report.pruned = { skills: prunedSkills, files: prunedFiles };
   }
 
   // Surface the source-missing entries that remain, so the user knows to clean up.
@@ -360,7 +368,7 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
  * @param recordedHash sha256 of the content condash installed.
  * @param dryRun Report the decision without deleting anything.
  * @returns What became of the file: `kept` also for anything that is not a
- *   regular file inside the folder of the skill.
+ *   regular file inside the folder of the skill, or that a link leads to.
  */
 async function retireSkillFile(
   skillDir: string,
@@ -374,56 +382,59 @@ async function retireSkillFile(
   const location = await locatePath(path, skillDir);
   if (location === 'missing') return 'absent';
   if (location === 'outside' || !(await fs.lstat(path)).isFile()) return 'kept';
+  if ((await fs.realpath(path)) !== join(await fs.realpath(skillDir), relPath)) return 'kept';
   if (sha256(await fs.readFile(path)) !== recordedHash) return 'kept';
   if (!dryRun) await fs.rm(path);
   return 'removed';
 }
 
 /**
- * Remove the on-disk source directory of a skill the bundle no longer ships.
- *
- * Only when every file in it is condash's own: present in the pre-prune
- * manifest and still matching the hash recorded there. One locally edited or
- * hand-added file and the directory stays, reported with the reason — a
- * customised skill has no other copy, and a prune that eats it is
- * unrecoverable. Harness views are not touched: they are rendered from these
- * sources at launch, so removing the source is what retires the view.
+ * Delete what condash installed for a skill that it no longer ships, then the
+ * folder when nothing else is in it. Files that the user edited or added have no
+ * other copy: they stay. Harness views are rendered from these sources at launch,
+ * so they need no cleaning here.
  *
  * @param sourceRoot Absolute `<dest>/.agents/skills` path.
- * @param skillName Directory name under `sourceRoot`.
- * @param recorded relPath → sha256 as the manifest had it before pruning.
+ * @param name The skill, as the manifest names it.
+ * @param entry Its manifest entry. Changed in place: keeps only the files that stay.
  * @param dryRun Report the decision without deleting anything.
- * @returns The directory's fate, for the install report.
+ * @returns The deleted files, and the fate of the folder (null when there is none).
  */
-async function removeRetiredSkillDir(
+async function retireSkill(
   sourceRoot: string,
-  skillName: string,
-  recorded: Record<string, string>,
+  name: string,
+  entry: ManifestSkillEntry,
   dryRun: boolean,
-): Promise<{ skill: string; path: string; removed: boolean; reason?: string }> {
-  const dir = join(sourceRoot, skillName);
-  const ref = { skill: skillName, path: dir };
-  let onDisk: string[];
-  try {
-    onDisk = await collectRelativeFiles(dir);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { ...ref, removed: false, reason: 'no source directory on disk' };
-    }
+): Promise<{ removed: string[]; retired: RetiredSkill | null }> {
+  const path = join(sourceRoot, name);
+  const stat = await fs.lstat(path).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
     throw err;
+  });
+  // A linked folder, or a name that is a path, would lead to files elsewhere.
+  if (stat && (!stat.isDirectory() || dirname(path) !== sourceRoot)) {
+    const left = [{ relPath: '', reason: 'not a folder of its own: left alone' }];
+    return { removed: [], retired: { skill: name, path, folderRemoved: false, left } };
   }
-  for (const relPath of onDisk) {
-    const recordedHash = recorded[relPath];
-    if (!recordedHash) {
-      return { ...ref, removed: false, reason: `kept: ${relPath} was not installed by condash` };
-    }
-    const content = await fs.readFile(join(dir, relPath));
-    if (sha256(content) !== recordedHash) {
-      return { ...ref, removed: false, reason: `kept: ${relPath} is locally edited` };
-    }
+
+  const removed: string[] = [];
+  for (const [relPath, file] of Object.entries(entry.source)) {
+    const state = await retireSkillFile(path, relPath, file.sha256, dryRun);
+    if (state === 'kept') continue;
+    delete entry.source[relPath];
+    if (state === 'removed') removed.push(relPath);
   }
-  if (!dryRun) await fs.rm(dir, { recursive: true, force: true });
-  return { ...ref, removed: true };
+  if (!stat) return { removed, retired: null };
+
+  const left = (await collectRelativeFiles(path))
+    .filter((relPath) => !removed.includes(relPath))
+    .map((relPath) => ({
+      relPath,
+      reason: entry.source[relPath] ? 'edited' : 'not installed by condash',
+    }));
+  const folderRemoved = left.length === 0;
+  if (folderRemoved && !dryRun) await fs.rm(path, { recursive: true });
+  return { removed, retired: { skill: name, path, folderRemoved, left } };
 }
 
 /** Every file under `dir`, recursively, as `/`-joined relative paths. */
@@ -539,7 +550,19 @@ function formatInstallHuman(report: InstallReport): string {
       lines.push(`  ⊘ ${f.skill}/${f.relPath}  (last shipped ${f.shippedVersion})`);
     }
   }
-  const untrackable = report.sourceMissing.filter((f) => !f.heldBack);
+  for (const retired of report.retired) {
+    if (retired.folderRemoved) {
+      lines.push(`/${retired.skill} is no longer shipped. Folder removed: ${retired.path}`);
+      continue;
+    }
+    lines.push(`/${retired.skill} is no longer shipped. Left in ${retired.path}:`);
+    for (const file of retired.left) lines.push(`  · ${file.relPath || '.'}  (${file.reason})`);
+    lines.push(
+      '  Agents can still read what is left: delete the folder when you no longer need it.',
+    );
+  }
+  const retiredNames = new Set(report.retired.map((retired) => retired.skill));
+  const untrackable = report.sourceMissing.filter((f) => !f.heldBack && !retiredNames.has(f.skill));
   if (untrackable.length > 0 || report.files.sourceMissing.length > 0) {
     const total = untrackable.length + report.files.sourceMissing.length;
     lines.push(
@@ -562,9 +585,6 @@ function formatInstallHuman(report: InstallReport): string {
       for (const f of report.pruned.files) {
         lines.push(`  − ${f.path}  (last shipped ${f.shippedVersion})`);
       }
-    }
-    for (const d of report.pruned.dirs) {
-      lines.push(d.removed ? `  − ${d.path}  (directory removed)` : `  · ${d.path}  ${d.reason}`);
     }
   }
   if (report.diffs && report.diffs.length > 0) {

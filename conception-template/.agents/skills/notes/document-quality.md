@@ -44,4 +44,4 @@ These are contents, not headings. A small plan covers them in one page.
   "We no longer send before we write".
 
 Every decision that matters is either in the text with its reason, or a question.
-The rule for where questions go is in [`SKILL.md`](SKILL.md).
+The rule for where questions go is in [`html.md`](html.md).

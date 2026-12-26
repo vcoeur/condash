@@ -71,10 +71,13 @@ The line is still on `4`, and by the scheme above that means nothing since 4.0.0
 | The RAM search index | Search stopped re-walking the tree per query. Logs stay on-disk-scanned. |
 | `parent:` / subprojects | Link a spin-off item to the plan it derives from — see [README format](../reference/readme-format.md#parent-subprojects). |
 | `#handle` app registry | Stable app identity across items and repos — see [Applications and handles](../guides/applications-and-handles.md). |
-| The `/visual` skill + visual notes | Visual plans, designs, and reviews, as `.note.html` files — see [Visual notes](../guides/plan-documents.md). |
+| The `/notes` skill + visual notes | Notes of an item in Markdown, or in HTML (`.note.html`) for plans, designs and reviews with figures and questions — see [Visual notes](../guides/plan-documents.md). |
 
 !!! warning "MDX visual notes are frozen"
-    Visual notes used to be `.mdx` files. New ones are HTML (`.note.html`), and the `/visual` skill writes only those. Your `.mdx` notes keep opening, saving and exporting, and you have nothing to convert. They get fixes for security and breakage, and no new features. Run `condash skills install` after the upgrade to get the new skill.
+    Visual notes used to be `.mdx` files. New ones are HTML (`.note.html`), and no skill writes `.mdx` any more. Your `.mdx` notes keep opening, saving and exporting, and you have nothing to convert. They get fixes for security and breakage, and no new features.
+
+!!! note "`/visual` is now `/notes`"
+    One skill, `/notes`, writes the notes of an item in Markdown or HTML. It replaces `/visual`. Run `condash skills install` after the upgrade: it installs `/notes` and deletes the old files under `.agents/skills/visual/`. A file there that you edited or added stays, and the command lists it. If `.claude/settings.json` allows `Skill(visual)`, change that to `Skill(notes)`.
 
 ## Finding the latest
 

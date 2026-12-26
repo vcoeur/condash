@@ -34,7 +34,7 @@ are independent, and what is visible is remembered:
   `resources/` and the pane surfaces it.
 - **Skills** — the Markdown skills under `.agents/skills/`,
   read-only; hosts the five shipped skills — `/projects`,
-  `/knowledge`, `/pr`, `/applications`, `/visual` — once
+  `/knowledge`, `/pr`, `/applications`, `/notes` — once
   `condash skills install` has run, with a Conception/User segmented
   control for user-scope sources.
 - **Automations** — saved agent prompts you can run on demand or on a

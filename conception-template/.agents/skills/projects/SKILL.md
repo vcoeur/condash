@@ -104,7 +104,7 @@ When no `branch` field is set, the main checkouts at `<workspace_path>/<repo>/` 
 ## Shared rules
 
 - Read before writing.
-- Notes go in `notes/` as `NN-<descriptive-slug>.md`, or `NN-<descriptive-slug>.note.html` for a visual note (`/visual`; older ones end in `.mdx`). When a note needs supporting files, place them in `notes/NN-<slug>/` (directory named after the note without extension).
+- Notes go in `notes/` as `NN-<descriptive-slug>.md`, or `NN-<descriptive-slug>.note.html` for an HTML note (older ones end in `.mdx`). `/notes` chooses the format and writes them. When a note needs supporting files, place them in `notes/NN-<slug>/` (directory named after the note without extension).
 - **README structural fields** (`Date`, `Status`, `Steps`, `Timeline`, …) are always English — condash parses them by name. **Note and other-doc headings follow the body language**: a non-English note has non-English headings too.
 - **Do not commit or push.** The `## General` region of this conception's `AGENTS.md` owns this rule — read it there. What is specific to closing an item: a sweep that introduces the `Closed.` timeline entry mints the `Close <slug>. Outcome: …` subject itself, so there is nothing to write by hand.
 - `## Steps` stays high-level (3–8 milestones). Per-file work goes in `notes/`. Each step line is **one short sentence** — the Projects tab card renders the steps verbatim, and verbose lines blow up the card height. Long-form scope, suggested wording, and acceptance criteria belong in a notes file at `notes/NN-<descriptive-slug>.md` or `notes/NN-<descriptive-slug>.note.html`, not in the step line itself. A `## Step details` section in the README is acceptable only for short clarifications that fit in a few lines; anything longer goes to notes.

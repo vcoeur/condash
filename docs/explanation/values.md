@@ -98,7 +98,7 @@ When in doubt, do less from the dashboard, more from the editor.
 
 ## 8. Skills are first-class
 
-condash ships **five** skills for AI coding agents — `/projects`, `/knowledge`, `/pr`, `/applications`, `/visual` — and is designed to coexist with them. Anything the dashboard does, the user can also do from an AI agent session via plain file I/O: no IPC bridge, no API surface, no integration layer.
+condash ships **five** skills for AI coding agents — `/projects`, `/knowledge`, `/pr`, `/applications`, `/notes` — and is designed to coexist with them. Anything the dashboard does, the user can also do from an AI agent session via plain file I/O: no IPC bridge, no API surface, no integration layer.
 
 Practical consequences:
 
