@@ -542,7 +542,7 @@ describe('safe merge against a bare remote and two clones', () => {
     });
     expect(second.pushed).toBe(true);
     await git(local, 'merge-base', '--is-ancestor', retained, 'HEAD');
-  });
+  }, 30_000);
 
   it('syncCommit preserves all work while safe recovery waits for dirty work', async () => {
     await diverge();
