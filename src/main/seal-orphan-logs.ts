@@ -189,7 +189,9 @@ async function readDirSafe(path: string): Promise<string[]> {
   try {
     return await fs.readdir(path);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    // ENOTDIR: a stray file where a dated folder is expected must not stop the sweep.
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return [];
     throw err;
   }
 }

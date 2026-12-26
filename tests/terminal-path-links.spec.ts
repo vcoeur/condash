@@ -2,7 +2,7 @@ import { test, expect, type Page, type ElectronApplication } from '@playwright/t
 import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { bootApp, type BootedApp } from './fixtures/electron-app';
+import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 // Plain absolute paths printed as terminal text (issue #617): the link
 // provider underlines an existing path on hover and routes the click — a
@@ -280,7 +280,7 @@ interface TargetFixture {
 }
 
 /** A conception with two projects, and a folder of its own for the terminal. */
-async function bootTargets(): Promise<TargetFixture> {
+async function bootTargets(prepare?: (root: string) => Promise<void>): Promise<TargetFixture> {
   let root = '';
   const booted = await bootApp({
     globalConfig: {
@@ -304,6 +304,7 @@ async function bootTargets(): Promise<TargetFixture> {
       await writeFile(join(root, 'resources', 'work', 'shots', 'a.png'), 'png');
       await writeFile(join(root, 'resources', 'work', 'shots', 'plan.md'), '# Relative plan\n');
       await writeFile(join(root, 'resources', 'root.txt'), 'text');
+      await prepare?.(root);
     },
   });
   await booted.window.setViewportSize({ width: 1280, height: 1000 });
@@ -468,6 +469,50 @@ test('a relative path follows the folder of the terminal, then its linked projec
     await opens(join(linked, 'local', 'shots'));
   } finally {
     await booted.cleanup();
+  }
+});
+
+test('a project name opens its project over the log viewer, which closes', async () => {
+  test.setTimeout(120_000);
+  const fixture = await bootTargets(async (root) => {
+    // Of today: the app deletes old logs when it starts.
+    const now = new Date();
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+    const dir = join(root, '.condash', 'logs', ...day.map((part) => String(part).padStart(2, '0')));
+    await mkdir(dir, { recursive: true });
+    const header = { sid: 'fixture', cmd: 'fixture', started: now.toISOString() };
+    await writeFile(
+      join(dir, '100000-fixture.txt'),
+      `# condash: ${JSON.stringify(header)}\n\nBody\n`,
+    );
+  });
+  const { window, app } = fixture.booted;
+  const viewer = window.locator('.logs-modal');
+  const prompt = window.getByRole('alertdialog', { name: 'Delete session log' });
+  try {
+    const { id } = await printLines(fixture, [`Project: ${PROJECT}`]);
+    for (const dialog of ['viewer', 'delete confirmation']) {
+      await window.locator('.rail').getByRole('button', { name: 'Logs', exact: true }).click();
+      await window.locator('.logs-session-card').first().click();
+      await expect(viewer).toBeVisible();
+      if (dialog === 'delete confirmation') {
+        await viewer.getByRole('button', { name: 'Delete this session' }).click();
+        await expect(prompt).toBeVisible();
+      }
+      // The user can show the terminal again over the dialog.
+      await sendMenu(app, 'toggle-terminal');
+      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
+      await ready(window, id, PROJECT);
+      // From another row: xterm ignores a pointer that returns to the same cell.
+      await hoverLabel(window, id, 'Synthetic');
+      await clickLabel(window, id, PROJECT);
+      await expect(openTab(window), dialog).toHaveText('Example');
+      await expect(viewer).toHaveCount(0);
+      await expect(prompt).toHaveCount(0);
+      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
+    }
+  } finally {
+    await fixture.booted.cleanup();
   }
 });
 

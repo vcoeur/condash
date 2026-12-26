@@ -134,6 +134,7 @@ function App() {
     setHtmlNoteGuard,
     hasUnsavedAnswers,
     heightModalOpen,
+    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen,
@@ -616,7 +617,7 @@ function App() {
       if (link?.start !== 0 || link.end !== text.length) throw new Error(`${text} is not there`);
       if (link.kind === 'document') await openTerminalDocument(sessionId, link.target);
       else if (link.kind === 'path') await window.condash.openPath(link.target);
-      else if (!conceptionChanging() && !heightModalOpen()) openProjectFromWindow(link.target);
+      else if (!conceptionChanging() && !windowModalOpen()) openProjectFromWindow(link.target);
     } catch (error) {
       if (conceptionPath() === root)
         flashToast(`Cannot open terminal file: ${String(error)}`, 'error');

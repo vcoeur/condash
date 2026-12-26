@@ -102,6 +102,16 @@ describe('sealOrphanLogs', () => {
     await rm(c, { recursive: true, force: true });
   });
 
+  it('seals the other logs when a plain file stands where a day folder is expected', async () => {
+    const c = await makeConception();
+    await writeFile(join(c, '.condash/logs/2026/05/18'), 'stray', 'utf8');
+    const p = logPath(c, '120600-pqr.txt');
+    await writeFile(p, HEADER + '\n\nbody\n', 'utf8');
+    await backdate(p, 60);
+    expect((await sealOrphanLogs(c)).sealed).toEqual([p]);
+    await rm(c, { recursive: true, force: true });
+  });
+
   it('leaves the recorded runs of the removed Automations untouched', async () => {
     const c = await makeConception();
     for (const trigger of ['scheduled', 'manual']) {

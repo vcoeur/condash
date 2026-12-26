@@ -72,7 +72,6 @@ gives a kill button that frees a stuck port (e.g. `fuser -k 8200/tcp`).
     "resources": 280,
     "skills": 280,
     "logs": 400,
-    "tasks": 340,
     "deliverables": 340
   }
 }

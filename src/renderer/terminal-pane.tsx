@@ -47,7 +47,7 @@ export interface TerminalPaneHandle {
    *  and run that agent's command, or `null` for a plain shell. `titleOverride`
    *  pins a custom tab label instead of the agent's own label. */
   spawnUserShell(agent?: AgentChoice, side?: TermSide, titleOverride?: string): Promise<string>;
-  /** Move the active tab within its column strip. */
+  /** Show the previous or next tab of the active column, going round at the ends. */
   moveActiveTab(direction: -1 | 1): void;
   /** Type a literal string into the tab `sid` names, whether or not it is the
    *  active one (no shell parsing). Returns false when that tab is no longer

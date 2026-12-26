@@ -122,7 +122,7 @@ test('no pane has a fill, a frame or a gap of its own', async () => {
   }
 });
 
-test('on the ground, a control takes the shared frame', async () => {
+test('on the ground, a control and an empty text take the shared frame and inset', async () => {
   const booted = await bootApp({
     globalConfig: {
       theme: 'light',
@@ -144,6 +144,12 @@ test('on the ground, a control takes the shared frame', async () => {
       await expect(control, selector).toHaveCSS('border-top-color', strong);
       await expect(control, selector).toHaveCSS('border-top-width', '1px');
     };
+
+    const empty = page.locator('.logs-pane .pane-empty');
+    await expect(empty).toHaveText('No sessions captured yet.');
+    // The inset itself: the text is centred between its two sides.
+    await expect(empty).toHaveCSS('padding-left', '16px');
+    await expect(empty).toHaveCSS('padding-right', '16px');
 
     await framed('.terminal-tab-dropdown');
     await showPane(page, 'Skills');

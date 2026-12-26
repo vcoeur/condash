@@ -284,13 +284,13 @@ export const TERMINAL_STRING_FIELDS: TerminalStringField[] = [
   },
   {
     key: 'move_tab_left_shortcut',
-    label: 'Move tab left',
+    label: 'Previous tab',
     placeholder: { default: 'Ctrl+Left' },
     kind: 'shortcut',
   },
   {
     key: 'move_tab_right_shortcut',
-    label: 'Move tab right',
+    label: 'Next tab',
     placeholder: { default: 'Ctrl+Right' },
     kind: 'shortcut',
   },

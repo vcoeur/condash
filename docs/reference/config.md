@@ -26,7 +26,7 @@ The two files have **disjoint** schemas: each top-level key is valid in exactly 
 
 - **Read precedence**: `<conception>/.condash/settings.json` (canonical) → `<conception>/condash.json` (legacy) → `<conception>/configuration.json` (legacy²). Both legacy filenames are read indefinitely with no deprecation date.
 - **Write target**: every save through the GUI or `condash config set` writes to `.condash/settings.json`. The auto-migrator copies the legacy content into the new path on first open, tombstones the source file (so accidental edits don't drift), and appends `.condash/` to `.gitignore`. Run `condash config migrate` to invoke it explicitly.
-- **Key ownership**: every setting has exactly one home — `settings.json` (personal/per-machine) or `.condash/settings.json` (this tree's paths, repos, and tasks). A key written to the wrong file is rejected by the strict schema; the [scope-partition migrator](#scope-partition-migrator) relocates mis-homed keys on conception open. A conception file cannot set `lastConceptionPath` / `recentConceptionPaths` — a tree cannot describe its own location.
+- **Key ownership**: every setting has exactly one home — `settings.json` (personal/per-machine) or `.condash/settings.json` (this tree's paths and repos). A key written to the wrong file is rejected by the strict schema; the [scope-partition migrator](#scope-partition-migrator) relocates mis-homed keys on conception open. A conception file cannot set `lastConceptionPath` / `recentConceptionPaths` — a tree cannot describe its own location.
 - **Environment override**: `CONDASH_CONCEPTION_PATH` still wins for the session, matching the legacy behaviour.
 
 ### Scope-partition migration { #scope-partition-migrator }
@@ -702,7 +702,7 @@ Adding a preset is one registry entry plus one `[data-theme='<id>']` block.
 | `cardTitle` | Project and knowledge card/list titles, open project's title. | UI sans          |
 | `heading`   | Pane headers, section titles, modal titles.                          | editorial serif  |
 | `body`      | Sidebar, controls, and general UI/body text.                         | UI sans          |
-| `code`      | Task ids, code-pane names, deliverables, and code blocks.            | monospace        |
+| `code`      | Code-pane names, deliverables, and code blocks.                      | monospace        |
 | `terminal`  | Terminal chrome and log viewers.                                     | monospace        |
 
 Each category field:

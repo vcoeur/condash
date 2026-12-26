@@ -307,17 +307,11 @@ export function TerminalColumn(props: TerminalColumnProps) {
                     Restart
                   </button>
                 </Show>
-                {/* Repaint affordance — only on the selected tab, trailing the
-                 *  title (right edge). Replaces the old column-level Refresh
-                 *  toolbar button; stops propagation so it neither re-activates
+                {/* In every live tab but shown on the selected one only: the tabs
+                 *  wrap, so a tab that grew when selected could change the height
+                 *  of the terminal. Stops propagation so it neither re-activates
                  *  the tab nor starts a rename on double-click. */}
-                <Show
-                  when={
-                    tab.id === props.activeId &&
-                    tab.exited === undefined &&
-                    tab.id !== props.renamingId
-                  }
-                >
+                <Show when={tab.exited === undefined && tab.id !== props.renamingId}>
                   <button
                     type="button"
                     class="terminal-tab-refresh"

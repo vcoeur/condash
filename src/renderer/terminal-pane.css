@@ -510,7 +510,7 @@
   background: color-mix(in srgb, currentColor 26%, transparent);
 }
 
-/* Per-tab repaint button — only rendered on the active tab, trailing the label
+/* Per-tab repaint button — only visible on the active tab, trailing the label
  * (and memory meter) at the tab's right edge. A subtle icon affordance that
  * replaces the old column-level Refresh toolbar button; inherits the tab's
  * foreground so it reads on any app-pill slot. */
@@ -531,6 +531,10 @@
   transition:
     opacity 0.1s ease,
     background 0.1s ease;
+}
+
+.terminal-tab:not(.active) .terminal-tab-refresh {
+  visibility: hidden;
 }
 
 .terminal-tab-refresh:hover {
