@@ -27,6 +27,16 @@ export function drawDiagramsForExport(page: HTMLElement): Promise<void> {
   });
 }
 
+/** @returns a warning when some diagrams of a drawn page stay as text */
+export function warnOfUndrawnDiagrams(page: HTMLElement): string[] {
+  const undrawn = [...page.querySelectorAll('pre.mermaid')].filter(
+    (block) => !block.querySelector('svg'),
+  );
+  return undrawn.length > 0
+    ? [`${undrawn.length} Mermaid diagram(s) could not be drawn, and are left as text`]
+    : [];
+}
+
 /** Mermaid gives each drawing an id of its own, but not every part of it. */
 function makeIdsUnique(drawing: SVGSVGElement): void {
   const newIds = new Map<string, string>();

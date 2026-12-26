@@ -72,12 +72,15 @@ interface NormalizeState {
   seq: Map<string, number>;
 }
 
+/** The leading `---` block, which is not part of the document. */
+export const MDX_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
 /** Leading `---` YAML block → frontmatter object + body + 1-indexed body start line. */
 function splitFrontmatter(
   source: string,
   issues: PlanIssue[],
 ): { frontmatter: PlanFrontmatter; body: string; bodyStartLine: number } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(source);
+  const match = MDX_FRONTMATTER.exec(source);
   if (!match) return { frontmatter: {}, body: source, bodyStartLine: 1 };
   const body = source.slice(match[0].length);
   const bodyStartLine = match[0].split('\n').length;

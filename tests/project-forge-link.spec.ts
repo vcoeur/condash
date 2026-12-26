@@ -31,7 +31,11 @@ test('Copy link uses local conception branch, real clipboard, failure toast and 
     await expect(preview).toBeVisible();
     await expect.poll(() => gate.count()).toBe(1);
     await more.click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Open directory', 'README.md']);
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Open directory',
+      'README.md',
+      'Export as HTML',
+    ]);
     await page.screenshot({ path: testInfo.outputPath('copy-link-before.png') });
     await gate.releaseWithOriginal(0);
     await expect(copy).toBeVisible();
@@ -74,7 +78,11 @@ test('Copy link uses local conception branch, real clipboard, failure toast and 
       )
       .toBeNull();
     await more.click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Open directory', 'README.md']);
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Open directory',
+      'README.md',
+      'Export as HTML',
+    ]);
     await gate.uninstall();
   } finally {
     await booted.cleanup();
