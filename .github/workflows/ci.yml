@@ -1,7 +1,8 @@
 name: ci
 
-# Light gate on every PR (including drafts) and every push to main.
-# Runs format-check + typecheck + build + vitest, target <= 90 s.
+# Gate on every PR (including drafts) and every push to main.
+# Both run the fast lane (format-check + typecheck + build + vitest + knip);
+# a PR also runs the full Playwright suite, in parallel with it.
 #
 # Path filtering is done at the JOB level (via the `changes` job), not with
 # a workflow-level `paths-ignore`. That's deliberate: a required status check
@@ -31,7 +32,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
-    # A hard `needs:` of both `fast` and the required `ci-light-gate`, and it
+    # A hard `needs:` of both lanes and the required `ci-light-gate`, and it
     # does a full-history checkout — exactly the network call that stalls. With
     # no ceiling a stall parks a PR's required check for six hours and holds
     # the `ci-${{ github.ref }}` concurrency group with it.
@@ -55,17 +56,17 @@ jobs:
           # On the first push to a branch (or after a force-push) `before` is
           # the zero SHA — or a SHA that no longer exists locally. `git diff`
           # would fail under pipefail and wedge the gate; treat an unusable
-          # base as "code changed" so the fast lane runs (safe default).
+          # base as "code changed" so the lanes run (safe default).
           if [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base" 2>/dev/null; then
             echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "Base SHA unavailable (first push / force-push) -- fast lane will run."
+            echo "Base SHA unavailable (first push / force-push) -- test lanes will run."
           # code = any changed file outside docs/, assets/, or *.md.
           elif git diff --name-only "$base" HEAD | grep -qEv '^(docs/|assets/)|\.md$'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "Code changes detected -- fast lane will run."
+            echo "Code changes detected -- test lanes will run."
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "Docs/assets-only change -- fast lane skipped (gate still reports)."
+            echo "Docs/assets-only change -- test lanes skipped (gate still reports)."
           fi
 
   fast:
@@ -73,23 +74,30 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/_fast.yml
 
+  playwright:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/_playwright.yml
+
   ci-light-gate:
     # The single required check for this workflow. Always runs so it always
-    # reports; passes when `fast` succeeded or was skipped (docs-only), fails
-    # when it failed/was cancelled. Require THIS in branch protection, not the
-    # inner `fast / ...` check (which doesn't report on a skipped docs-only PR).
+    # reports; passes when each lane succeeded or was skipped (docs-only, or
+    # `playwright` on a push to main), fails when one failed/was cancelled.
+    # Require THIS in branch protection, not the inner `fast / ...` and
+    # `playwright / ...` checks (which don't report on a skipped docs-only PR).
     name: ci-light-gate
-    needs: [changes, fast]
+    needs: [changes, fast, playwright]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     # Aggregator only; it evaluates job results and exits.
     timeout-minutes: 10
     steps:
-      - name: Require fast lane green or skipped
+      - name: Require every lane green or skipped
         run: |
           set -euo pipefail
           changes='${{ needs.changes.result }}'
           fast='${{ needs.fast.result }}'
+          playwright='${{ needs.playwright.result }}'
           if [[ "$changes" != "success" ]]; then
             echo "changes job did not succeed ($changes)." >&2
             exit 1
@@ -98,4 +106,8 @@ jobs:
             echo "fast lane failed ($fast)." >&2
             exit 1
           fi
-          echo "ci-light-gate ok (fast=$fast)."
+          if [[ "$playwright" == "failure" || "$playwright" == "cancelled" ]]; then
+            echo "Playwright lane failed ($playwright)." >&2
+            exit 1
+          fi
+          echo "ci-light-gate ok (fast=$fast, playwright=$playwright)."
