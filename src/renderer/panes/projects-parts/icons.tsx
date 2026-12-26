@@ -2,6 +2,7 @@ import { Match, Show, Switch } from 'solid-js';
 import type { JSX } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { ItemKind, StepCounts, StepMarker } from '@shared/types';
+import type { NextState } from './data';
 
 /* StepIcon — single shape vocabulary for the five step states. Drawn as a
  * 16×16 SVG so the same component renders the card's next-step marker, the
@@ -274,6 +275,78 @@ export function KindGlyph(props: { kind: ItemKind }) {
         </span>
       )}
     </Show>
+  );
+}
+
+/* Who or what moves the project next. Each state has its own shape, so colour is
+ * never the only sign; only `user` has a filled badge (in the CSS), because it is
+ * the one to notice. */
+const NEXT_SHAPES: Record<NextState, () => JSX.Element> = {
+  // A person.
+  user: () => (
+    <>
+      <circle cx="8" cy="5" r="2.6" />
+      <path d="M3 14c.4-3 2.4-4.6 5-4.6s4.6 1.6 5 4.6" />
+    </>
+  ),
+  // A play sign in a circle.
+  agent: () => (
+    <>
+      <circle cx="8" cy="8" r="6.2" />
+      <path d="M6.6 5.4L10.6 8l-4 2.6z" fill="currentColor" />
+    </>
+  ),
+  // A dot in an open ring.
+  working: () => (
+    <>
+      <path d="M14.2 8A6.2 6.2 0 1 1 8 1.8" />
+      <circle cx="8" cy="8" r="1.7" fill="currentColor" stroke="none" />
+    </>
+  ),
+  // A stop sign with a bar.
+  blocked: () => (
+    <>
+      <path d="M5.4 1.8h5.2l3.6 3.6v5.2l-3.6 3.6H5.4l-3.6-3.6V5.4z" />
+      <path d="M5 8h6" stroke-width="2" />
+    </>
+  ),
+  // An open padlock.
+  lifted: () => (
+    <>
+      <rect x="3" y="7.25" width="10" height="6.75" rx="1.25" />
+      <path d="M5.25 7.25V4.75a2.75 2.75 0 0 1 5.3-1" />
+    </>
+  ),
+  // A question mark.
+  unknown: () => (
+    <>
+      <path d="M5.25 5.5a2.75 2.75 0 1 1 4.1 2.4C8.4 8.45 8 9 8 10" />
+      <path d="M8 13h.01" stroke-width="1.8" />
+    </>
+  ),
+};
+
+export function NextIcon(props: { state: NextState; label: string; tooltip: string }) {
+  return (
+    <span
+      class="next-icon"
+      data-next={props.state}
+      role="img"
+      title={props.tooltip}
+      aria-label={props.label}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width={props.state === 'user' ? 2 : 1.5}
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <Dynamic component={NEXT_SHAPES[props.state]} />
+      </svg>
+    </span>
   );
 }
 

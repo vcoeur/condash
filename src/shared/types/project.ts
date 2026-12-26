@@ -7,6 +7,12 @@ export type KnownStatus = 'now' | 'review' | 'later' | 'backlog' | 'done';
 
 export const KNOWN_STATUSES: readonly KnownStatus[] = ['now', 'review', 'later', 'backlog', 'done'];
 
+/** Who or what moves a project next: the user, an agent that could start, an
+ *  agent already on it, or something else that must come first. */
+export type KnownNextActor = 'user' | 'agent' | 'working' | 'blocked';
+
+export const KNOWN_NEXT_ACTORS: readonly KnownNextActor[] = ['user', 'agent', 'working', 'blocked'];
+
 export interface StepCounts {
   todo: number;
   doing: number;
@@ -77,6 +83,15 @@ export interface Project {
    * edge (a parent's children / "subprojects") is derived by scanning the
    * project list, never stored, so there is one source of truth. */
   parent: string | null;
+  /** Who or what moves the project next, from `next:`. A value outside
+   * `KNOWN_NEXT_ACTORS` is kept as written. This field and the two below are
+   * always empty on a `done` project. */
+  next: KnownNextActor | string | null;
+  /** One line that says why, from `next_reason:`. */
+  nextReason: string | null;
+  /** Slugs of the projects that must be done first, from `next_blocked_by:`.
+   * One of them may match no project. */
+  nextBlockedBy: string[];
   summary?: string;
   steps: Step[];
   stepCounts: StepCounts;
