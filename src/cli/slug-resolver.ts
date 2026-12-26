@@ -30,9 +30,15 @@ export async function resolveSlug(conceptionPath: string, slug: string): Promise
   const slashIdx = normalised.indexOf('/');
   if (slashIdx !== -1) {
     const [month, item] = [normalised.slice(0, slashIdx), normalised.slice(slashIdx + 1)];
-    const itemDir = join(conceptionPath, 'projects', month, item);
+    const projectsRoot = join(conceptionPath, 'projects');
+    const itemDir = join(projectsRoot, month, item);
     const readmePath = join(itemDir, 'README.md');
-    if (await isFile(readmePath)) {
+    // Only names that the listing gives: a typed path could leave the tree, or
+    // name a folder in another way than its slug.
+    const isListed =
+      (await readDirs(projectsRoot)).includes(month) &&
+      (await readDirs(join(projectsRoot, month))).includes(item);
+    if (isListed && (await isFile(readmePath))) {
       return {
         slug: item,
         readmePath,

@@ -17,6 +17,7 @@ Trigger: `/projects update <slug>` or implicit ("add a note to <slug>", "change 
      - When a step has this note behind it, end the step line with `— see note NN`, the two-digit prefix of the note: `- [ ] do X — see note 02`.
      - When the note is a designated deliverable, a line under `## Deliverables`: [SKILL.md](SKILL.md) says what counts as one and gives the form of the line.
    - **Status change** → `condash projects status set <slug> <value> --json`. CLI validates the enum, rewrites the header line idempotently, touches `projects/.index-dirty`. Record it in the timeline entry of the event that caused it, and add a separate entry only when no other entry covers it. A move into or out of `done` already writes a `Closed.` / `Reopened.` entry: give the outcome in `--summary` (one line) instead of adding a second entry.
+   - **Who moves it next** → `condash projects next set`, when what the project waits for changes: see [below](#who-moves-the-project-next). No timeline entry.
    - **Field edit** (Apps, Branch, Severity, …) → edit the header line + a timeline entry if material. Run `condash dirty touch projects --json` if Apps or Branch changed.
    - **Step completion** → flip `[ ]` → `[x]` (or `[~]`/`[!]`). Record the flip in the timeline entry of the event that caused it — one entry per event, not one per flip.
    - **Follow-ups parked elsewhere** → put under `## Notes` or `## Follow-ups`. If kept in `## Steps` for visibility, tag with `(outside this item)`, `(out of scope)`, `(follow-up)`, or `(tracked in <slug>)` so `/projects close` doesn't flag them.
@@ -24,6 +25,30 @@ Trigger: `/projects update <slug>` or implicit ("add a note to <slug>", "change 
 4. **Timeline entries.** `<YYYY-MM-DD> — <what happened>`, in a few sentences: what happened, how it ended, and the evidence that proves it (a test count, a commit, a PR). Do not narrate how you got there (commands run, things checked and found unchanged), and do not list every value observed — keep the one or two that prove the outcome. Detail goes in a note about that work, which the entry names: the note that already covers it, or a new note whose name describes a subject (`NN-tls-rollout`), not an event or a date (`NN-2026-10-28-deploy-details`). Never repeat the note in the entry, and never create a note only to hold the rest of an entry.
 
 5. **Worktree check.** If the update involves code and `branch` is set, enforce branch isolation (edits go through `<worktrees_path>/<branch>/<repo>/`).
+
+## Who moves the project next
+
+`next` says what the project waits for **now**. A write replaces the state, the reason and the blocking projects together, so first read all three (`next`, `nextReason`, `nextBlockedBy` in `condash projects read <slug> --json`), then write what is new **and** everything you read that still holds.
+
+Write it at these moments only. Anything else, such as adding an unrelated note, leaves it as it is.
+
+| Moment | Write |
+|---|---|
+| What the project waited for arrives (an answer, a delivery), even if you only record it | What it waits for now |
+| You take up the project's own work (its steps) | `working`, and remember what you read: this erases it |
+| You stop that work, whatever the reason | What it waits for now, including everything you read at the start that is still unanswered or still blocks |
+| Nothing is left to do, or the project is closed | `clear` |
+| The project is reopened | What it waits for now, or `clear`: the state from before the close is back |
+
+If it already says `working` and you did not set it, another session may be on the project, or one stopped without a word. Ask the user before you take it up, unless they have just told you to continue this project.
+
+What it waits for now is one of these:
+
+- **The user**, even if other things are awaited too; the reason then names them all: `condash projects next set <slug> user --reason "Choose option A or B in note 02"`
+- **Something else**: `condash projects next set <slug> blocked --by <slug-a>,<slug-b>`, or `--reason "<what>"` when it is not a project, or both. A project that is `done` no longer blocks.
+- **Nothing**, an agent can go on: `condash projects next set <slug> agent`. This does not authorise anyone to start: wait until the user asks.
+
+The reason is one line that the user understands without opening the project: name the decision or the action, not "waiting". Always use the command, never edit these lines by hand. It refuses a README with an old bold-prose header: `condash projects rewrite-headers` converts **every** old header of the tree, so ask the user before running it.
 
 ## Rules
 

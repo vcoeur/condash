@@ -18,7 +18,7 @@
  * filesystem (e.g. `readHeader`) stays out of this module.
  */
 import { parse as parseYaml } from 'yaml';
-import { KNOWN_STATUSES } from './types';
+import { KNOWN_NEXT_ACTORS, KNOWN_STATUSES } from './types';
 
 export const META_LINE = /^\*\*([A-Za-z][\w -]*)\*\*\s*:\s*(.+?)\s*$/;
 export const HEADING2 = /^##\s+(.+)$/;
@@ -90,6 +90,20 @@ export function isItemFolderName(name: string): boolean {
   return FOLDER_NAME_RE.test(name);
 }
 
+/** Header keys with a field of their own; every other key goes to `extra`. */
+const KNOWN_KEYS: ReadonlySet<string> = new Set([
+  'date',
+  'kind',
+  'status',
+  'apps',
+  'branch',
+  'base',
+  'parent',
+  'next',
+  'next_reason',
+  'next_blocked_by',
+]);
+
 export interface HeaderFields {
   /** Raw H1 (the line starting with `# `), without the leading hashes. */
   title: string | null;
@@ -104,6 +118,15 @@ export interface HeaderFields {
   /** Parent item slug from `parent:` — the item this one is a spin-off of.
    *  Null when the header has no `parent` line. */
   parent: string | null;
+  /** Who or what moves the item next, from `next:`, in lower case. */
+  next: string | null;
+  /** One line that says why, from `next_reason:`. */
+  nextReason: string | null;
+  /** Slugs of the items that must be done first, from `next_blocked_by:`. */
+  nextBlockedBy: string[];
+  /** Keys of the three `next` fields whose value has the wrong type and was
+   *  therefore not read, or only in part. */
+  nextMistyped: string[];
   /** Anything else surfaced under `**Key**` we didn't break out by name —
    *  preserves Environment / Severity / Verified / etc. */
   extra: Record<string, string>;
@@ -119,16 +142,30 @@ export interface HeaderIssue {
   message: string;
 }
 
-export function parseHeader(raw: string): HeaderFields {
-  // Strip a leading UTF-8 BOM so a Windows-/editor-prefixed file still
-  // matches the frontmatter regex and the bold-prose H1 line. Without
-  // this the first character is U+FEFF, not `-`, and neither parser
-  // branch finds anything.
-  if (raw.charCodeAt(0) === 0xfeff) {
-    raw = raw.slice(1);
-  } else if (raw.startsWith(BOM)) {
-    raw = raw.slice(BOM.length);
+/** Strip a leading UTF-8 BOM so a Windows-/editor-prefixed file still
+ *  matches the frontmatter regex and the bold-prose H1 line. Without
+ *  this the first character is U+FEFF, not `-`, and neither parser
+ *  branch finds anything. */
+function stripBom(raw: string): string {
+  if (raw.charCodeAt(0) === 0xfeff) return raw.slice(1);
+  return raw.startsWith(BOM) ? raw.slice(BOM.length) : raw;
+}
+
+/** Whether a README has a YAML header that is not valid YAML. `parseHeader`
+ *  does not say so: it reads such a header as empty. */
+export function hasInvalidYamlHeader(raw: string): boolean {
+  const fmMatch = stripBom(raw).match(FRONTMATTER_RE);
+  if (!fmMatch) return false;
+  try {
+    parseYaml(fmMatch[1]);
+    return false;
+  } catch {
+    return true;
   }
+}
+
+export function parseHeader(raw: string): HeaderFields {
+  raw = stripBom(raw);
   const fmMatch = raw.match(FRONTMATTER_RE);
   if (fmMatch) {
     return parseYamlFrontmatterHeader(fmMatch[1], raw.slice(fmMatch[0].length));
@@ -182,7 +219,7 @@ function parseBoldProseHeader(raw: string): HeaderFields {
 
   const extra: Record<string, string> = {};
   for (const [k, v] of meta) {
-    if (['date', 'status', 'kind', 'apps', 'branch', 'base', 'parent'].includes(k)) continue;
+    if (KNOWN_KEYS.has(k)) continue;
     extra[k] = v;
   }
 
@@ -195,6 +232,10 @@ function parseBoldProseHeader(raw: string): HeaderFields {
     branch,
     base,
     parent,
+    next: meta.get('next')?.trim().toLowerCase() || null,
+    nextReason: meta.get('next_reason')?.trim() || null,
+    nextBlockedBy: normaliseListValue(meta.get('next_blocked_by')),
+    nextMistyped: [],
     extra,
   };
 }
@@ -236,7 +277,7 @@ function parseYamlFrontmatterHeader(yamlBody: string, body: string): HeaderField
     break;
   }
 
-  const apps = normaliseAppsValue(data.apps);
+  const apps = normaliseListValue(data.apps);
   const branch = scalarToString(data.branch);
   const base = scalarToString(data.base);
   const parent = scalarToString(data.parent);
@@ -244,10 +285,15 @@ function parseYamlFrontmatterHeader(yamlBody: string, body: string): HeaderField
   const status = scalarToString(data.status)?.toLowerCase() ?? null;
   const kind = scalarToString(data.kind)?.toLowerCase() ?? null;
 
-  const KNOWN = new Set(['date', 'kind', 'status', 'apps', 'branch', 'base', 'parent']);
+  const next = scalarToString(data.next)?.toLowerCase() ?? null;
+  const nextReason = scalarToString(data.next_reason);
+  const nextBlockedBy = normaliseListValue(data.next_blocked_by);
+  const nextMistyped = ['next', 'next_reason'].filter((key) => isObject(data[key]));
+  if (!isTextList(data.next_blocked_by)) nextMistyped.push('next_blocked_by');
+
   const extra: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (KNOWN.has(key)) continue;
+    if (KNOWN_KEYS.has(key)) continue;
     if (value === null || value === undefined) continue;
     if (Array.isArray(value)) {
       extra[key] = value.map((v) => String(v)).join(', ');
@@ -266,7 +312,32 @@ function parseYamlFrontmatterHeader(yamlBody: string, body: string): HeaderField
     if (sev && impact) extra.severity = `${sev} — ${impact}`;
   }
 
-  return { title, date, status, kind, apps, branch, base, parent, extra };
+  return {
+    title,
+    date,
+    status,
+    kind,
+    apps,
+    branch,
+    base,
+    parent,
+    next,
+    nextReason,
+    nextBlockedBy,
+    nextMistyped,
+    extra,
+  };
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Whether `normaliseListValue` reads the whole value: text, a list of texts, or
+ *  nothing. */
+function isTextList(value: unknown): boolean {
+  if (Array.isArray(value)) return value.every((entry) => entry !== null && !isObject(entry));
+  return value === null || value === undefined || typeof value === 'string';
 }
 
 function scalarToString(value: unknown): string | null {
@@ -276,7 +347,7 @@ function scalarToString(value: unknown): string | null {
   return text || null;
 }
 
-function normaliseAppsValue(value: unknown): string[] {
+function normaliseListValue(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value.map((v) => String(v).trim()).filter((s) => s.length > 0);
   }
@@ -380,7 +451,52 @@ export function validateHeader(fields: HeaderFields, readmePath: string): Header
     });
   }
 
+  warnings.push(...nextWarnings(fields, folderName));
+
   return { errors, warnings };
+}
+
+/** Problems in the three `next` fields. Never errors: a tree written by a newer
+ *  condash, with a value this one does not know, must still pass. */
+function nextWarnings(fields: HeaderFields, folderName: string): HeaderIssue[] {
+  if (fields.status === 'done') return [];
+  const { next, nextReason, nextBlockedBy } = fields;
+  const warnings: HeaderIssue[] = fields.nextMistyped.map((field) => ({
+    field,
+    message: `${field} must be ${field === 'next_blocked_by' ? 'a list of slugs' : 'plain text'}`,
+  }));
+  if (next && !(KNOWN_NEXT_ACTORS as readonly string[]).includes(next)) {
+    warnings.push({
+      field: 'next',
+      message: `next '${next}' not in {${KNOWN_NEXT_ACTORS.join(', ')}}`,
+    });
+  }
+  // A `next` of the wrong type reads as absent, and already has its own warning.
+  if (!next && nextReason && !fields.nextMistyped.includes('next')) {
+    warnings.push({ field: 'next_reason', message: 'next_reason has no effect without next' });
+  }
+  if (next === 'user' && !nextReason) {
+    warnings.push({ field: 'next_reason', message: `next 'user' has no next_reason` });
+  }
+  if (next === 'blocked' && !nextReason && nextBlockedBy.length === 0) {
+    warnings.push({
+      field: 'next_reason',
+      message: `next 'blocked' has neither next_reason nor next_blocked_by`,
+    });
+  }
+  if (next !== 'blocked' && nextBlockedBy.length > 0) {
+    warnings.push({
+      field: 'next_blocked_by',
+      message: `next_blocked_by only applies to next 'blocked'`,
+    });
+  }
+  if (nextBlockedBy.includes(folderName)) {
+    warnings.push({
+      field: 'next_blocked_by',
+      message: `next_blocked_by '${folderName}' refers to the item itself`,
+    });
+  }
+  return warnings;
 }
 
 const STEPS_HEADING = /^##\s+Steps\s*$/i;

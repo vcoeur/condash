@@ -1,6 +1,6 @@
-import type { Project, Step, StepMarker } from '@shared/types';
-import { KNOWN_STATUSES } from '@shared/types';
-import { countSteps } from '@shared/projects';
+import type { KnownNextActor, Project, Step, StepMarker } from '@shared/types';
+import { KNOWN_NEXT_ACTORS, KNOWN_STATUSES } from '@shared/types';
+import { countSteps, isBlockLifted } from '@shared/projects';
 import { appHandle } from '@shared/app-color';
 
 /** Click-toggle cycle for the in-card step button. Skips `!` (blocked) on
@@ -64,6 +64,51 @@ export function writeCollapseEntry(status: string, expanded: boolean): void {
   } catch {
     // localStorage unavailable / quota — best-effort, drop silently.
   }
+}
+
+export type NextState = KnownNextActor | 'lifted' | 'unknown';
+
+const NEXT_LABELS: Record<Exclude<NextState, 'unknown'>, string> = {
+  user: 'Waiting for you',
+  agent: 'Ready for an agent',
+  working: 'Agent working',
+  blocked: 'Blocked',
+  lifted: 'No longer blocked',
+};
+
+/**
+ * What a card shows about who or what moves the project next, or null when the
+ * project does not say or is done.
+ *
+ * @param project the card's project
+ * @param bySlug every project, to name those that block this one
+ * @returns the state, its name, and a tooltip with the name, the reason and the
+ *   blocking projects
+ */
+export function nextIndicator(
+  project: Project,
+  bySlug: ReadonlyMap<string, Project>,
+): { state: NextState; label: string; tooltip: string } | null {
+  // A card just moved to done keeps its `next` until its README is read again.
+  if (!project.next || project.status === 'done') return null;
+  let state: NextState = KNOWN_NEXT_ACTORS.find((actor) => actor === project.next) ?? 'unknown';
+  if (isBlockLifted(project, (slug) => bySlug.get(slug)?.status)) state = 'lifted';
+  const label = state === 'unknown' ? `Unknown state: ${project.next}` : NEXT_LABELS[state];
+
+  // "Blocked by:" alone already names the state.
+  const isNamedByList =
+    state === 'blocked' && !project.nextReason && project.nextBlockedBy.length > 0;
+  const lines = isNamedByList ? [] : [label];
+  if (project.nextReason) lines.push(project.nextReason);
+  if (project.nextBlockedBy.length > 0) {
+    lines.push(state === 'lifted' ? 'Was blocked by:' : 'Blocked by:');
+  }
+  for (const slug of project.nextBlockedBy) {
+    const blocker = bySlug.get(slug);
+    const done = blocker?.status === 'done' ? ' (done)' : '';
+    lines.push(blocker ? `• ${blocker.title}${done}` : `• ${slug} (not found)`);
+  }
+  return { state, label, tooltip: lines.join('\n') };
 }
 
 /** First 10 chars of a project slug = its creation date in ISO. The CLI's

@@ -561,3 +561,25 @@ status: now
     expect(project.lastActivity).toBeNull();
   });
 });
+
+describe('next fields', () => {
+  const fields = 'next: blocked\nnext_reason: Parts\nnext_blocked_by:\n  - 2026-05-01-api\n';
+
+  it('are carried to the project', async () => {
+    const path = await writeReadme('2026-05-19-a', `---\nstatus: now\n${fields}---\n\n# A\n`);
+    expect(await parseReadme(path)).toMatchObject({
+      next: 'blocked',
+      nextReason: 'Parts',
+      nextBlockedBy: ['2026-05-01-api'],
+    });
+  });
+
+  it('are empty on a done project', async () => {
+    const path = await writeReadme('2026-05-19-b', `---\nstatus: Done\n${fields}---\n\n# B\n`);
+    expect(await parseReadme(path)).toMatchObject({
+      next: null,
+      nextReason: null,
+      nextBlockedBy: [],
+    });
+  });
+});

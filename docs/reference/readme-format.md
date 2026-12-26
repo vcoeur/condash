@@ -26,6 +26,9 @@ From condash v2.16.0 onward, the canonical header shape is **YAML frontmatter** 
 | Branch | `branch` | `**Branch**` | no | projects | Git branch name. Hints the `/pr` skill + worktree isolation rules. |
 | Base | `base` | `**Base**` | no | projects | Base branch for `/pr`. Defaults to `origin/HEAD`. |
 | Parent | `parent` | `**Parent**` | no | all | Slug of the item this one spins off from. Puts its card under the parent's in the Projects pane. [↓](#parent-subprojects) |
+| Next | `next` | `**Next**` | no | all | Who or what moves the item next: `user` / `agent` / `working` / `blocked`. Shown as an icon on the card. [↓](#next) |
+| Next reason | `next_reason` | `**Next_reason**` | no | all | One line that says why. [↓](#next) |
+| Next blocked by | `next_blocked_by` (sequence) | `**Next_blocked_by**` | no | all | Slugs of the items that must be done first, with `next: blocked`. [↓](#next) |
 | Environment | `environment` | `**Environment**` | no | incidents | `PROD` / `STAGING` / `DEV`. |
 | Severity | `severity` | `**Severity**` | no | incidents | `low` / `medium` / `high`. |
 | Severity impact | `severity_impact` | (combined into `**Severity**`) | no | incidents | One-line user-visible impact. |
@@ -81,7 +84,7 @@ The parser scans every line between the title and the first `##` heading. A line
 Both shapes feed the same parser output ([`src/main/parse.ts`](https://github.com/vcoeur/condash/blob/main/src/main/parse.ts) and [`src/shared/header.ts`](https://github.com/vcoeur/condash/blob/main/src/shared/header.ts)):
 
 - `title` — the H1 (frontmatter form: H1 below the closing `---`; bold-prose form: H1 at the top).
-- `date`, `kind`, `status` (aka `priority`), `apps`, `branch`, `base`, `parent`, `extra` (severity, environment, …) — typed fields.
+- `date`, `kind`, `status` (aka `priority`), `apps`, `branch`, `base`, `parent`, `next`, `nextReason`, `nextBlockedBy`, `extra` (severity, environment, …) — typed fields.
 - `summary` — the complete, unbounded content of the first `##` section only. Wrapped
   source lines within a paragraph become spaces; one or more blank lines between
   paragraphs become a single blank line, which the open project preserves.
@@ -239,6 +242,32 @@ parent: 2026-07-15-checkout-revamp
 - **A self-reference is a validation error** (`parent '<slug>' refers to the item itself`). Whether the slug resolves to a real item is checked at create time, not on every parse — a parent that was never created, or was renamed afterwards, is left dangling rather than rejected.
 
 The Projects pane shows the edge by position: a child stands just under its parent, a step to the right, when both are in the same section. When they are not, the children stand under a **Parent:** link that opens the parent, and a fold under the parent counts the children that are elsewhere. A `parent:` that matches no item shows its raw slug as plain text above its children. See [Parents and children](../guides/projects-pane.md#families). The open item lists its parent and its subprojects too.
+
+## Next: who moves the item { #next }
+
+`status` says where an item is in its life. `next` says who or what moves it from there:
+
+```yaml
+status: now
+next: blocked
+next_reason: "The payment page needs both"
+next_blocked_by:
+  - 2026-07-15-checkout-api
+  - 2026-07-16-checkout-schema
+```
+
+| `next` | Meaning |
+|---|---|
+| `user` | Only the user can move it: a decision, a test, an approval, a release. Give the reason. |
+| `agent` | Nothing blocks it: an agent could start or continue. This is information, **not permission to start**. |
+| `working` | An agent is on it now. An agent that crashes leaves this value behind until someone corrects it. |
+| `blocked` | Something else must come first. Give the reason, the blocking items, or both. |
+| absent | Not stated. |
+
+- **Set it with [`condash projects next set`](cli.md#next)**, which checks the values, stores the blocking items by their full dated slug, and puts the reason between quotes. Written by hand, a reason with a colon and no quotes makes the YAML invalid, and condash then loses the **whole** header.
+- **The block is lifted once every item of `next_blocked_by` is `done`.** condash works this out each time it reads and changes no file. A slug that matches no item is shown as written, and still blocks.
+- **On a `done` item**, condash ignores the three fields.
+- **Problems are warnings, never errors.** `condash projects validate` reports an unknown value, a value of the wrong type (a list in `next`, for instance), a missing reason, a reason without `next`, blocking items given without `blocked`, and an item that blocks itself. An unknown value is kept, and shown as written.
 
 ## Step markers
 

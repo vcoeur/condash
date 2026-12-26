@@ -277,3 +277,117 @@ describe('validateHeader — parent self-reference', () => {
     expect(v.errors.some((e) => e.field === 'parent')).toBe(false);
   });
 });
+
+describe('next fields', () => {
+  const readme = '/tmp/projects/2026-07/2026-07-20-cart/README.md';
+  const yaml = (...lines: string[]): string =>
+    [
+      '---',
+      'date: 2026-07-20',
+      'kind: project',
+      'apps: [shop]',
+      ...lines,
+      '---',
+      '',
+      '# Cart',
+    ].join('\n');
+  const warningsOf = (...lines: string[]): string[] => {
+    const { errors, warnings } = validateHeader(parseHeader(yaml(...lines)), readme);
+    expect(errors).toEqual([]);
+    return warnings.map((warning) => warning.field);
+  };
+
+  it('reads the three from YAML and keeps them out of extra', () => {
+    const header = parseHeader(
+      yaml(
+        'status: now',
+        'next: Blocked',
+        'next_reason: "Choose: A or B #2"',
+        'next_blocked_by:',
+        '  - 2026-07-01-api',
+        '  - 2026-07-02-schema',
+      ),
+    );
+    expect(header).toMatchObject({
+      next: 'blocked',
+      nextReason: 'Choose: A or B #2',
+      nextBlockedBy: ['2026-07-01-api', '2026-07-02-schema'],
+      extra: {},
+    });
+  });
+
+  it('reads the three from a bold-prose header, blockers bare or backticked', () => {
+    for (const blockers of [
+      '2026-07-01-api, 2026-07-02-schema',
+      '`2026-07-01-api`, `2026-07-02-schema`',
+    ]) {
+      const header = parseHeader(
+        `# Cart\n\n**Status**: now\n**Next**: Blocked\n**Next_reason**: Needs both: see 02\n**Next_blocked_by**: ${blockers}\n\n## Goal\n`,
+      );
+      expect(header).toMatchObject({
+        next: 'blocked',
+        nextReason: 'Needs both: see 02',
+        nextBlockedBy: ['2026-07-01-api', '2026-07-02-schema'],
+        extra: {},
+      });
+    }
+  });
+
+  it('leaves them empty when absent', () => {
+    for (const raw of [yaml('status: now'), '# Cart\n\n**Status**: now\n']) {
+      expect(parseHeader(raw)).toMatchObject({ next: null, nextReason: null, nextBlockedBy: [] });
+    }
+  });
+
+  it('accepts complete states without a warning', () => {
+    expect(warningsOf('status: now', 'next: user', 'next_reason: Test it')).toEqual([]);
+    expect(warningsOf('status: now', 'next: agent')).toEqual([]);
+    expect(warningsOf('status: now', 'next: working')).toEqual([]);
+    expect(warningsOf('status: now', 'next: blocked', 'next_reason: A delivery')).toEqual([]);
+    expect(warningsOf('status: now', 'next: blocked', 'next_blocked_by: [2026-07-01-api]')).toEqual(
+      [],
+    );
+  });
+
+  it('warns, and never errors, about what does not go together', () => {
+    expect(warningsOf('status: now', 'next: reviewer')).toEqual(['next']);
+    expect(warningsOf('status: now', 'next: user')).toEqual(['next_reason']);
+    expect(warningsOf('status: now', 'next: blocked')).toEqual(['next_reason']);
+    expect(warningsOf('status: now', 'next: agent', 'next_blocked_by: [2026-07-01-api]')).toEqual([
+      'next_blocked_by',
+    ]);
+    expect(
+      warningsOf('status: now', 'next: blocked', 'next_blocked_by: [2026-07-20-cart]'),
+    ).toEqual(['next_blocked_by']);
+  });
+
+  it('warns about a value of the wrong type', () => {
+    expect(warningsOf('status: now', 'next: [user]')).toEqual(['next']);
+    expect(warningsOf('status: now', 'next: [user]', 'next_reason: Test it')).toEqual(['next']);
+    expect(warningsOf('status: now', 'next: agent', 'next_reason: {a: b}')).toEqual([
+      'next_reason',
+    ]);
+    for (const value of ['42', '{a: b}', '[{a: b}]', '[2026-07-01-api, null]']) {
+      expect(warningsOf('status: now', 'next: agent', `next_blocked_by: ${value}`)).toContain(
+        'next_blocked_by',
+      );
+    }
+    expect(warningsOf('status: now', 'next:', 'next_reason:', 'next_blocked_by:')).toEqual([]);
+  });
+
+  it('warns about a reason or a blocking project without a state', () => {
+    expect(warningsOf('status: now', 'next_reason: Test it')).toEqual(['next_reason']);
+    expect(warningsOf('status: now', 'next_blocked_by: [2026-07-01-api]')).toEqual([
+      'next_blocked_by',
+    ]);
+  });
+
+  it('gives no warning on a done project', () => {
+    expect(warningsOf('status: done', 'next: [user]', 'next_reason: Left over')).toEqual([]);
+    expect(warningsOf('status: done', 'next: reviewer')).toEqual([]);
+    expect(warningsOf('status: done', 'next: user')).toEqual([]);
+    expect(
+      warningsOf('status: done', 'next: blocked', 'next_blocked_by: [2026-07-20-cart]'),
+    ).toEqual([]);
+  });
+});

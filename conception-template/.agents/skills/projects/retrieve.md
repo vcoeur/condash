@@ -4,10 +4,10 @@ Actions that change nothing in the `projects/` tree. They all delegate the mecha
 
 ## `list`
 
-Trigger: `/projects list [kind=<k>] [status=<s>] [apps=<a>] [branch=<b>]`.
+Trigger: `/projects list [kind=<k>] [status=<s>] [apps=<a>] [branch=<b>] [next=<n>]`.
 
 ```bash
-condash projects list [--kind <k>] [--status <s>] [--apps <a>] [--branch <b>] --json
+condash projects list [--kind <k>] [--status <s>] [--apps <a>] [--branch <b>] [--next <n>] --json
 ```
 
 The CLI returns one row per item with parsed `kind` / `status` / `apps` / `branch` / `date` / `stepCounts` / `headerWarnings`, sorted by status (urgency-first `now → review → later → backlog → done`), then slug. Multiple values are comma-separated (`--kind incident,document`).
@@ -19,6 +19,11 @@ Render to the user as:
 ```
 
 Truncate title and apps to keep one line each. If long, print counts per status at the top. Surface any `headerWarnings` rows with the bad fields named.
+
+`--next` filters on who or what moves the project next (`user`, `agent`, `working`, `blocked`). Every row has `next`, `nextReason`, `nextBlockedBy` and `nextLifted`, which is true when every blocking project is done:
+
+- "What needs me?" → `condash projects list --next user --json`, with the reasons.
+- "What can be launched?" → `condash projects list --next agent,blocked --json`: the `agent` rows, and the `blocked` rows whose `nextLifted` is true. List them; start one only when the user asks.
 
 Fast path — no filters: `condash projects list --status now,review --json` is usually what the user means.
 
@@ -33,7 +38,7 @@ Trigger: `/projects read <slug>`.
    condash projects read <slug> --with-notes --json
    ```
 
-   The CLI returns the full header (title / kind / status / date / apps / branch / base), `summary`, `steps`, `deliverables`, and a `notes[]` array of `{relPath, content}`.
+   The CLI returns the full header (title / kind / status / date / apps / branch / base / next), `summary`, `steps`, `deliverables`, and a `notes[]` array of `{relPath, content}`.
 3. **Summarise** the item to the user: title, kind, status, apps, branch, what's done, what's pending, recent timeline entries. Keep the editorial framing in the skill — the CLI gives you the raw fields.
 
 ## `search`

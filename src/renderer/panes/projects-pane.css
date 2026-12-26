@@ -990,13 +990,60 @@ body[data-dragging='project'] .row {
   right: 0;
 }
 
-.row:not(:hover, :focus-within) .title-line:has(.starred):not(:has(.suggested)) {
-  padding-right: 27px;
+.row:not(:hover, :focus-within) .title-line:has(.starred):not(:has(.suggested)) .title {
+  margin-right: 27px;
 }
 
 .row:not(:hover, :focus-within) .title-actions:has(.suggested) > .work-on {
   position: absolute;
   right: calc(100% + 6px);
+}
+
+/* Who or what moves the project next. It stays at the end of the line while the
+ * actions come and go before it; hidden, they wait before it too. Every state
+ * has the box of the badge, so that nothing shifts from one to another. */
+.row .next-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.row .next-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.row .next-icon[data-next='user'] {
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.row .next-icon[data-next='user'] svg {
+  width: 13px;
+  height: 13px;
+}
+
+.row .next-icon:is([data-next='working'], [data-next='lifted']) {
+  color: var(--success);
+}
+
+.row .next-icon[data-next='blocked'] {
+  color: var(--warn);
+}
+
+.row:is(:hover, :focus-within) .title-actions + .next-icon,
+.row .title-actions:has(.suggested) + .next-icon {
+  margin-left: 0;
+}
+
+.row:not(:hover, :focus-within) .title-line:has(.next-icon) .title-actions:not(:has(.suggested)) {
+  right: 30px;
 }
 
 /* Star flag. Quieter than `.row-action`'s boxed chrome on purpose: only the
