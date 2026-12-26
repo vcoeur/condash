@@ -36,6 +36,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { THEME_PRESETS } from '../src/shared/themes';
+import { makeEvaluateReliable } from './fixtures/reliable-evaluate';
 import { VIEWPORT, DEVICE_SCALE } from './viewport';
 
 const repoRoot = resolve(__dirname, '..');
@@ -106,6 +107,7 @@ async function boot(theme: string): Promise<Booted> {
       CONDASH_FORCE_PROD: '1',
     },
   });
+  makeEvaluateReliable(app);
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   // Pin the logical viewport AND the scale factor so the captured PNG is

@@ -30,8 +30,6 @@ export async function holdFirstCalls(
   channel: string,
   holdCount: number,
 ): Promise<IpcGate> {
-  // Early by-value installation can fail with inspector's "Promise was
-  // collected". Keep the synchronous installer on the handle transport.
   const installed = await app.evaluateHandle(
     ({ ipcMain }, { channel, holdCount }) => {
       const slot = (): Map<
