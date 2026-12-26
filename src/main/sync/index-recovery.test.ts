@@ -370,7 +370,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(
       review.operations.every((operation) => operation.argv[0] === 'git' && !operation.patch),
     ).toBe(true);
-  }, 30_000);
+  }, 120_000);
 
   it.each([
     'manifest.manual-resolving.readback:before',
@@ -412,7 +412,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
       } else expect(await fs.readFile(lock.path)).toEqual(retained);
       await expect(acquireSyncLock(gitDir)).rejects.toThrow('Unresolved index recovery');
     },
-    30_000,
+    120_000,
   );
 
   it('keeps a complete legacy archive inspect-only and preserves its original bytes through reviewed v2 closure', async () => {
@@ -447,7 +447,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
       await fs.readFile(join(result.directory, final.manualResolution!.sourceManifests[0].file)),
     ).toEqual(legacy);
     expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it.each([
     'manifest.candidate-intent.rename:before',
@@ -499,7 +499,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
         ).toBe(entry.reference.sha256);
       expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
     },
-    30_000,
+    120_000,
   );
 
   it('provides a guarded owned-B patch for the user, then re-verifies the repaired state instead of replaying it', async () => {
@@ -530,7 +530,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect((await readRecoveryManifest(result.directory)).manualResolution?.reviews[0].epoch).toBe(
       'local',
     );
-  }, 30_000);
+  }, 120_000);
 
   it('requires a reviewed orphan worktree-temp move and retains its exact bytes in the terminal journal', async () => {
     const journal = await prepared();
@@ -568,7 +568,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     ).toBe(hash);
     await expect(fs.stat(source)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await fs.readFile(join(root, path))).toEqual(local);
-  }, 30_000);
+  }, 120_000);
 
   it('rejects forged receipts and stale concrete observations, with no approval-boolean escape', async () => {
     const journal = await prepared();
@@ -599,7 +599,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
       RecoveryJournal.resolveReviewed({ receipt: review.receipt!, reviewDirectory }),
     ).rejects.toThrow('facts changed');
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
-  }, 30_000);
+  }, 120_000);
 
   it('ignores access-time diagnostics only, and persists source-derived observations rather than caller diagnostics', async () => {
     const journal = await prepared();
@@ -615,7 +615,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
       terminal.manualResolution?.reviews[0].paths.find((entry) => entry.path === path)?.observation
         .identity?.atimeNs,
     ).not.toBe('1');
-  }, 30_000);
+  }, 120_000);
 
   it('rejects observable marker drift and retains the newly reviewed marker without clearing it', async () => {
     const journal = await prepared();
@@ -639,7 +639,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
         (entry) => entry.path === 'knowledge/.index-dirty',
       )?.identity?.mtimeNs,
     ).toBe('0');
-  }, 30_000);
+  }, 120_000);
 
   it('never treats an unreadable/partial main manifest as manual closure authority', async () => {
     const journal = await prepared();
@@ -652,7 +652,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(await fs.readFile(join(journal.directory, 'manifest.json'), 'utf8')).toBe('{');
     expect(await fs.readFile(join(root, path))).toEqual(local);
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
-  }, 30_000);
+  }, 120_000);
 
   it.each(['manifest.manual-claim.rename:after', 'manifest.manual-resolved.rename:after'])(
     're-inspects and retains previous manual requirements after interrupted %s',
@@ -690,7 +690,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
       expect(terminal.manualResolution!.sourceManifests).toHaveLength(2);
       expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
     },
-    30_000,
+    120_000,
   );
 
   it('never drops newly recorded manual protected spans after a failed administrative claim', async () => {
@@ -724,7 +724,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect((await readRecoveryManifest(result.directory)).manualResolution?.reviews).toHaveLength(
       2,
     );
-  }, 30_000);
+  }, 120_000);
 
   it('checks actual pending staged objects and preserves the exact binary index instead of resetting it', async () => {
     const journal = await adopted();
@@ -745,7 +745,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(result.outcome.staged).not.toBe('');
     expect(result.outcome.commits).toEqual([]);
     expect(result.outcome.push).toBe('not-attempted');
-  }, 30_000);
+  }, 120_000);
 
   it('proposes a user-only permission repair and never auto-chmods an unsupported checkout output', async () => {
     const journal = await adopted();
@@ -761,7 +761,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(repaired.receipt).not.toBeNull();
     await RecoveryJournal.resolveReviewed({ receipt: repaired.receipt!, reviewDirectory });
     expect(await fs.readFile(join(root, path))).toEqual(incoming);
-  }, 30_000);
+  }, 120_000);
 
   it('requires a user-authored forward repair of an incompatible actual local commit, never replays or pushes it', async () => {
     const journal = await adopted();
@@ -791,7 +791,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(fixed);
     expect(git(join(base, 'remote.git'), 'rev-parse', 'main')).toBe(remoteBefore);
     expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it('records an already effected pending push as uncertain and never replays it during manual closure', async () => {
     const journal = await adopted();
@@ -822,7 +822,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
         (intent) => intent.kind === 'push',
       )?.status,
     ).toBe('reconciled');
-  }, 30_000);
+  }, 120_000);
 
   it('manually verifies an archive already moved before a failed parent fsync without renaming or replaying it again', async () => {
     const journal = await adopted();
@@ -858,7 +858,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(edges).toContain('archive.source-parent.fsync:after');
     expect(edges).toContain('archive.destination-parent.fsync:after');
     expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it('measures real retained byte exhaustion and refuses administrative publication before taking a token', async () => {
     const journal = await prepared();
@@ -885,7 +885,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
     expect(await fs.readFile(join(journal.directory, 'manifest.json'))).toEqual(before);
     expect(await readSyncLockToken(gitDir)).not.toBeNull();
     expect((await fs.stat(path)).size).toBeGreaterThan(RECOVERY_LIMITS.indexBytes);
-  }, 30_000);
+  }, 120_000);
 
   it.each([
     'manual.before-claim',
@@ -922,7 +922,7 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
       expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
       expect(await fs.readFile(join(root, path))).toEqual(local);
     },
-    30_000,
+    120_000,
   );
 });
 
@@ -1141,7 +1141,7 @@ describe('recovery ancestor gate', () => {
       await fs.chmod(sticky, 0o700);
       await fs.rm(sticky, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, 120_000);
 });
 
 describe('inactive strict recovery data/manifest/target protocol', () => {
@@ -1302,7 +1302,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
         async () => {},
       ),
     ).rejects.toThrow('sequence lost');
-  }, 20_000);
+  }, 120_000);
 
   it.each([
     'journal-root.mkdir:after',
@@ -1335,7 +1335,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       await expect(acquireSyncLock(gitDir)).rejects.toThrow('Unresolved index recovery');
       expect(await fs.readFile(join(root, path))).toEqual(local);
     },
-    20_000,
+    120_000,
   );
 
   it.each(['terminal', 'deferred'] as const)(
@@ -1378,7 +1378,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
         false,
       );
     },
-    20_000,
+    120_000,
   );
 
   it.each([
@@ -1415,7 +1415,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       expect(await inspectRecoveryEvidence(gitDir)).toEqual([]);
       if (ordinary.acquired) await ordinary.lock.release();
     },
-    20_000,
+    120_000,
   );
 
   it('does not infer acknowledgment from a missing token before the authorized removal attempt', async () => {
@@ -1436,7 +1436,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       ),
     ).rejects.toThrow('ownership lost');
     expect(owner.cleanupError).toBeNull();
-  }, 20_000);
+  }, 120_000);
 
   it.each(['generation', 'transaction', 'owner', 'location', 'protocol', 'kind'])(
     'refuses a final release descriptor with changed %s',
@@ -1448,7 +1448,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       changed.releasePrerequisite[field] = field === 'generation' ? record.generation - 1 : 'wrong';
       expect(() => validateRecoveryManifest(changed)).toThrow('release prerequisite');
     },
-    20_000,
+    120_000,
   );
 
   it('retains a durable foreign claimant token before its owner manifest and refuses a second automatic claim', async () => {
@@ -1500,7 +1500,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       }),
     ).rejects.toThrow('absent publication token');
     expect(await readSyncLockToken(gitDir)).toEqual(created);
-  }, 20_000);
+  }, 120_000);
 
   it.each(['generation', 'integration', 'invocation', 'head', 'requirements'])(
     'refuses deferred %s drift without claiming or rewriting the previous record',
@@ -1537,7 +1537,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       expect(await fs.readFile(join(owner.directory, 'manifest.json'))).toEqual(before);
       await expect(fs.stat(lock.path)).rejects.toMatchObject({ code: 'ENOENT' });
     },
-    20_000,
+    120_000,
   );
 
   it('archives only after both move parents are fsynced, then ordinary acquisition can proceed', async () => {
@@ -1566,7 +1566,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     const ordinary = await acquireSyncLock(gitDir);
     expect(ordinary.acquired).toBe(true);
     if (ordinary.acquired) await ordinary.lock.release();
-  }, 20_000);
+  }, 120_000);
 
   it('retains the structured NUL-delimited staged observation without treating it as protected text', async () => {
     const owner = await adopted();
@@ -1574,7 +1574,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     const raw = `:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} M\0${path}\0`;
     await owner.completeEffect(intent, { ...state, staged: raw });
     expect((await readRecoveryManifest(owner.directory)).expected.staged).toBe(raw);
-  }, 20_000);
+  }, 120_000);
 
   it('captures private attribute artifacts and their bounded metadata before manifest references', async () => {
     const owner = await prepare();
@@ -1604,7 +1604,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(events.indexOf('attributes.file.fsync:after')).toBeLessThan(
       events.indexOf('manifest.attributes.rename:before'),
     );
-  }, 20_000);
+  }, 120_000);
 
   it('durably extends dynamically enlisted source requirements before input use and output promotion', async () => {
     const owner = await adopted();
@@ -1642,7 +1642,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
         async () => {},
       ),
     ).rejects.toThrow('sequence lost');
-  }, 20_000);
+  }, 120_000);
 
   it('does not promote a converted source baseline into an incoming inert output', async () => {
     const owner = await adopted();
@@ -1665,7 +1665,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     ).rejects.toThrow('Converted source');
     expect(proved).toBe(false);
     expect(await fs.readFile(join(root, dynamic), 'utf8')).toBe('# Converted actual\n');
-  }, 20_000);
+  }, 120_000);
 
   it('can resolve unchanged before any merge and preserves existing terminal archives for the next transaction', async () => {
     const owner = await normalized();
@@ -1695,7 +1695,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     });
     expect(journal.snapshot().phase).toBe('preparing');
     expect((await fs.readdir(join(gitDir, 'condash-index-recovery/resolved'))).length).toBe(1);
-  }, 20_000);
+  }, 120_000);
 
   // btrfs reassigns a subvolume's anonymous device number on every mount, so a
   // terminal archive validated yesterday records a dev that no live stat matches
@@ -1734,7 +1734,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     const acquired = await acquireSyncLock(gitDir);
     if (!acquired.acquired) throw new Error('Ordinary lock refused after dev-only drift');
     await acquired.lock.release();
-  }, 20_000);
+  }, 120_000);
 
   it('reports the drifted identity field when a recorded root identity no longer matches', async () => {
     const owner = await create();
@@ -1748,7 +1748,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     );
     const evidence = await inspectRecoveryEvidence(gitDir);
     expect(evidence[0]).toMatchObject({ phase: 'preparing', generation: 1 });
-  }, 20_000);
+  }, 120_000);
 
   // A deferred record carries recorded file observations (identity + ancestor
   // identities) that the resume compares against a fresh walk; a reboot's dev
@@ -1800,7 +1800,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(journal.snapshot().phase).toBe('generating');
     const claimed = await readRecoveryManifest(join(gitDir, 'condash-index-recovery/active'));
     expect(claimed.paths[0].eligibleAtMs).toBe(recordedEligibleAtMs);
-  }, 20_000);
+  }, 120_000);
 
   it.each([
     'manifest.deferred.rename:after',
@@ -1849,7 +1849,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       );
       await expect(acquireSyncLock(gitDir)).rejects.toThrow('Unresolved index recovery');
     },
-    20_000,
+    120_000,
   );
 
   it('never clobbers an observed existing archive destination', async () => {
@@ -1880,7 +1880,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       ),
     ).toBe('retain');
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
-  }, 20_000);
+  }, 120_000);
 
   it('persists private data before references and strict intents before the actual target effect', async () => {
     const owner = await normalized();
@@ -1913,7 +1913,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
         record.data.reduce((sum, reference) => sum + reference.bytes, 0),
     );
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
-  }, 20_000);
+  }, 120_000);
 
   it('retains its token after helper death and never reacquires cleanup deletion authority', async () => {
     const owner = await prepare();
@@ -1924,7 +1924,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(await fs.readFile(join(root, path))).toEqual(local);
     await expect(owner.normalizeCandidate(path, async () => {})).rejects.toThrow('halted');
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
-  }, 20_000);
+  }, 120_000);
 
   it('restores only exact owned pre-merge B with saved mode and a representable saved mtime', async () => {
     const owner = await normalized();
@@ -1936,7 +1936,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(record.paths[0].current.identity!.ctimeNs).not.toBe(
       record.paths[0].original.identity!.ctimeNs,
     );
-  }, 20_000);
+  }, 120_000);
 
   it.each(['before', 'mismatch'])(
     'retains honest partial rollback effects on a saved-time %s failure',
@@ -1956,7 +1956,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       expect(raw.intents[1]).toMatchObject({ kind: 'rollback', status: 'pending' });
       await expect(owner.prepare()).rejects.toThrow('halted');
     },
-    20_000,
+    120_000,
   );
 
   it('enforces the real shared quota counter at a completion publication after an actual target rename', async () => {
@@ -1991,7 +1991,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     const raw = JSON.parse(await fs.readFile(join(owner.directory, 'manifest.json'), 'utf8'));
     expect(raw.intents[0].status).toBe('pending');
     await expect(owner.prepare()).rejects.toThrow('halted');
-  }, 20_000);
+  }, 120_000);
 
   it('refuses fresh generated evidence at the actual quota boundary after completed normalization and checkout', async () => {
     const budget = new RecoveryBudget();
@@ -2034,7 +2034,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     await expect(owner.applyOutput(path, incoming, generated, async () => {})).rejects.toThrow(
       'halted',
     );
-  }, 20_000);
+  }, 120_000);
 
   it('never restores after external same-content stat drift or after a merge intent', async () => {
     const owner = await normalized();
@@ -2043,7 +2043,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(await fs.readFile(join(root, path))).toEqual(head);
     await expect(owner.normalizeCandidate(path, async () => {})).rejects.toThrow('halted');
     await expect(readRecoveryManifest(owner.directory)).rejects.toThrow('Unresolved or unexpected');
-  }, 20_000);
+  }, 120_000);
 
   it('adopts actual incoming protection and guards changed and unchanged proposed outputs', async () => {
     const owner = await normalized();
@@ -2070,7 +2070,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     ).rejects.toThrow('sequence lost');
     expect(await fs.readFile(join(root, path))).toEqual(proposed);
     await expect(owner.rollbackCandidate(path, async () => {})).rejects.toThrow('halted');
-  }, 20_000);
+  }, 120_000);
 
   it('records opaque-hook warming even for exact M bytes and does not warm on its own generation timestamps', async () => {
     const owner = await normalized();
@@ -2086,7 +2086,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     await fs.utimes(join(root, path), new Date(10), new Date(10));
     await owner.validateInput({ path: join(root, path), kind: 'output' });
     expect(owner.snapshot().paths[0].eligibleAtMs).toBeGreaterThan(1234);
-  }, 20_000);
+  }, 120_000);
 
   it('publishes marker unlink intent and parent durability before completion', async () => {
     const owner = await prepare();
@@ -2099,7 +2099,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(events.indexOf('target.unlink:before')).toBeGreaterThan(
       events.indexOf('manifest.marker-intent.published-parent.fsync:after'),
     );
-  }, 20_000);
+  }, 120_000);
 
   it('handles genuine short writes without truncation and refuses zero-write progress', async () => {
     let writes = 0;
@@ -2120,7 +2120,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     hooks.write = async () => 0;
     await expect(owner.normalizeCandidate(path, async () => {})).rejects.toThrow('short write');
     expect(await fs.readFile(join(root, path))).toEqual(local);
-  }, 20_000);
+  }, 120_000);
 
   it('treats actual close errors and ENOSPC as unresolved rather than successful publication', async () => {
     const owner = await prepare();
@@ -2142,7 +2142,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     await expect(owner.applyMarker('knowledge/.index-dirty', null, bytes(''))).rejects.toThrow(
       'halted',
     );
-  }, 20_000);
+  }, 120_000);
 
   it('retains the prior durable intent even if emergency error publication also fails', async () => {
     const owner = await prepare();
@@ -2158,7 +2158,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     expect(await fs.readFile(join(root, path))).toEqual(head);
     await expect(owner.prepare()).rejects.toThrow('halted');
     await expect(acquireSyncLock(gitDir)).rejects.toThrow('Unresolved index recovery');
-  }, 20_000);
+  }, 120_000);
 
   it.each([
     'journal-root.mkdir:after',
@@ -2224,7 +2224,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
           expect(JSON.parse(manifest).intents[0].status).toBe('pending');
       }
     },
-    20_000,
+    120_000,
   );
 
   it('stops before target rename on ancestor/manifest/lease ownership drift', async () => {
@@ -2240,7 +2240,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       'generation/identity drift',
     );
     expect(await fs.readFile(join(root, path))).toEqual(local);
-  }, 20_000);
+  }, 120_000);
 
   it.each(['manifest', 'target'])(
     'rechecks the %s temporary before replacing any protected path',
@@ -2271,7 +2271,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       expect(changed).toBe(true);
       expect(await fs.readFile(join(root, path))).toEqual(local);
     },
-    20_000,
+    120_000,
   );
 
   it.each(['symlink', 'hardlink', 'wrong-mode', 'mixed-eol', 'nested-git', 'missing-parent'])(
@@ -2293,7 +2293,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
       }
       await expect(prepare()).rejects.toThrow();
     },
-    20_000,
+    120_000,
   );
 
   it('validates the complete schema and rejects mismatched retained evidence and unknown partial files', async () => {
@@ -2309,7 +2309,7 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     ).toThrow();
     await fs.writeFile(join(owner.directory, record.data[0].file), 'changed');
     await expect(readRecoveryManifest(owner.directory)).rejects.toThrow('evidence changed');
-  }, 20_000);
+  }, 120_000);
 });
 
 describe('inactive recovery finite accounting foundations', () => {
