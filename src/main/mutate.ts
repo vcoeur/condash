@@ -5,6 +5,7 @@
  *
  *   - `mutate-steps.ts`   — `## Steps` checklist editing.
  *   - `mutate-status.ts`  — **Status** transitions + `## Timeline` editing.
+ *   - `mutate-next.ts`    — the `next` header fields: who moves the project next.
  *   - `write-config.ts`   — generic note write + settings/config canonicalisation.
  *   - `mutate-shared.ts`  — the line-ending + per-file-queue text toolkit.
  *
@@ -20,4 +21,5 @@ export {
   type TransitionOpts,
   type TransitionResult,
 } from './mutate-status';
+export { setNext, clearNext } from './mutate-next';
 export { writeNote } from './write-config';
