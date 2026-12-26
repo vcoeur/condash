@@ -122,7 +122,7 @@ When changing the dev port, update **every** file:
 ### Where the tests run
 
 - **While working**: only the related spec files, locally (`npm run test -- <spec>`), plus the related unit tests.
-- **On the pull request**: GitHub runs the fast lane and the full Playwright suite, split over four machines (`_playwright.yml`). A test that passed only on retry is named in the run's annotations.
+- **On the pull request**: GitHub runs the fast lane and the full Playwright suite, split over four machines (`_playwright.yml`). A docs-only change gets the fast lane alone: unit tests read the docs. A test that passed only on retry is named in the run's annotations.
 - **Before a push to `main` or of a tag**: the pre-push hook runs `make gate`. Pushing any other branch runs nothing locally.
 
 ### Tests are headless by default — never open windows on the dev's screen
