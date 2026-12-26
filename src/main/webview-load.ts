@@ -19,6 +19,22 @@ interface WebviewLoad {
 const loads = new WeakMap<WebContents, WebviewLoad>();
 
 /**
+ * End the process of a page from outside. `forcefullyCrashRenderer()` makes the
+ * page crash itself, and its process can then stay behind while the system
+ * writes a crash report.
+ */
+function killPage(webview: WebContents): void {
+  const processId = webview.getOSProcessId();
+  // 0 means no process, but would signal condash's own process group.
+  if (processId <= 0) return;
+  try {
+    process.kill(processId, 'SIGKILL');
+  } catch {
+    // Already gone.
+  }
+}
+
+/**
  * Bound what the page in a webview can make the main process do: each event,
  * permission call and file request is handled here, so enough of them freeze
  * the whole app. A page over a limit is ended.
@@ -29,7 +45,7 @@ export function limitWebviewLoad(webview: WebContents): void {
     if (stopped) return;
     stopped = true;
     const { hostWebContents, id } = webview;
-    webview.forcefullyCrashRenderer();
+    killPage(webview);
     safeSend(hostWebContents, EVENT_CHANNELS.previewStopped, id);
   };
   const countEvent = createFloodCounter(MAX_EVENTS_PER_SECOND, stop);
