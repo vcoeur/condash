@@ -177,6 +177,37 @@ test('Settings opened from the menu gives the focus back to the terminal, or to 
   }
 });
 
+test('a tab that ends while Settings is open does not cost the terminal its focus', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  const { app, window, conceptionDir } = booted;
+  try {
+    const settings = window.locator('.settings-modal');
+    const tabs = window.locator('.terminal-tab');
+    await startTerminal(booted);
+    const endSignal = join(conceptionDir, 'end-second');
+    const terminalInput = await startTerminal(
+      booted,
+      `until [ -e '${endSignal}' ]; do sleep 0.1; done`,
+    );
+    await expect(tabs).toHaveCount(2);
+    await tabs.first().click();
+    await window.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect(terminalInput).toBeFocused();
+
+    await sendMenu(app, 'open-settings');
+    await expectFocusInside(settings);
+    await writeFile(endSignal, '');
+    await expect(tabs).toHaveCount(1);
+    await window.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await window.waitForTimeout(TERMINAL_SETTLE_MS);
+    await expect(terminalInput).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a log viewer that opens under Settings waits its turn', async () => {
   test.setTimeout(60_000);
   const booted = await boot();

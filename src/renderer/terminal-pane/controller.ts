@@ -377,12 +377,10 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  serializes the DOM Terminal, seeds the worker, and disposes the DOM. */
   const syncVisibility = async (): Promise<void> => {
     if (!props.open) {
-      // Pane closed: hide every DOM Terminal's element and release GPU contexts;
-      // do not dispose them so the buffer stays live.
-      for (const [, h] of xterms) {
-        h.element.style.display = 'none';
-        h.mounted.setVisible(false);
-      }
+      // Pane closed: release GPU contexts, but do not dispose the terminals so the
+      // buffer stays live. The `closed` class alone hides them: an element hidden
+      // here would still be when a closing window gives it the focus back.
+      for (const [, h] of xterms) h.mounted.setVisible(false);
       return;
     }
 
