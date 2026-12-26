@@ -554,7 +554,7 @@ test('closing a document gives the focus back to what opened it', async () => {
     // A knowledge card takes no focus: its pane does.
     await openAndClose(
       page.locator('.knowledge-card', { hasText: 'Knowledge probe' }),
-      page.locator('.pane-working :focus'),
+      page.locator('.pane-working:focus'),
     );
 
     await sendMenu(booted.app, 'toggle-terminal');
@@ -626,7 +626,7 @@ test('the focus stays in the right side when its control goes away', async () =>
     await expect(tab('Bravo')).toBeFocused();
 
     const focusInPane = (): Promise<boolean> =>
-      page.evaluate(() => !!document.activeElement?.closest('.pane-working, .rail'));
+      page.evaluate(() => !!document.activeElement?.matches('.pane-working'));
     await page.getByRole('button', { name: /^Back to/ }).click();
     expect(await focusInPane()).toBe(true);
     await openProjects(page, 'Alpha');
@@ -646,7 +646,7 @@ test('a project that leaves the screen with the focus gives it to what replaces 
   try {
     const page = booted.window;
     const focusInPane = (): Promise<boolean> =>
-      page.evaluate(() => !!document.activeElement?.closest('.pane-working, .rail'));
+      page.evaluate(() => !!document.activeElement?.matches('.pane-working'));
     await openProjects(page, 'Alpha', 'Bravo');
     const status = page.locator('.status-select:visible');
 
@@ -687,7 +687,7 @@ for (const [name, act] of [
       await openProjects(page, 'Alpha');
       await page.locator('.status-select:visible').focus();
       await sendMenu(app, 'show-knowledge');
-      return page.locator('.pane-working :focus, .rail :focus');
+      return page.locator('.pane-working:focus');
     },
   ],
   [
@@ -695,7 +695,7 @@ for (const [name, act] of [
     async (page, app) => {
       await page.locator('.pane-working .empty-cta').focus();
       await sendMenu(app, 'show-knowledge');
-      return page.locator('.pane-working :focus, .rail :focus');
+      return page.locator('.pane-working:focus');
     },
   ],
   [
@@ -745,7 +745,7 @@ test('the first opening of Resources keeps the focus once its files arrive', asy
     await sendMenu(booted.app, 'show-resources');
     await expect(page.locator('.resources-pane')).toBeVisible();
     await expect.poll(() => read.count()).toBe(1);
-    const focused = page.locator('.pane-working :focus, .rail :focus');
+    const focused = page.locator('.pane-working:focus');
     await expect(focused).toHaveCount(1);
 
     await read.releaseWithOriginal(0);

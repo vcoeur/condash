@@ -674,6 +674,9 @@ export function NoteModal(props: {
       return;
     }
 
+    // The other keys belong to the dialog on top.
+    if (!isInTopmostDialog(bodyRef)) return;
+
     const mod = e.ctrlKey || e.metaKey;
 
     if (mod && e.key.toLowerCase() === 'e') {
@@ -689,7 +692,7 @@ export function NoteModal(props: {
       return;
     }
 
-    if (mod && e.key.toLowerCase() === 's' && mode() === 'edit' && isInTopmostDialog(bodyRef)) {
+    if (mod && e.key.toLowerCase() === 's' && mode() === 'edit') {
       e.preventDefault();
       void save();
       return;

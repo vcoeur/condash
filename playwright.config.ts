@@ -16,4 +16,6 @@ export default defineConfig({
   // races that the local box doesn't see. Local runs stay strict (no retry)
   // so flake surfaces in the test author's terminal, not silently absorbed.
   retries: process.env.CI ? 2 : 0,
+  // A `test.only` left behind would skip the rest of the suite and stay green.
+  forbidOnly: !!process.env.CI,
 });
