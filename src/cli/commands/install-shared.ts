@@ -167,6 +167,10 @@ export async function readManifest(dest: string): Promise<Manifest | null> {
   // re-seed empty — the next install repopulates from the shipped sources.
   for (const [name, entry] of Object.entries(parsed.skills)) {
     if (!entry || !entry.source) parsed.skills[name] = { source: {} };
+    // Without a recorded hash, the file counts as not installed by condash.
+    for (const [relPath, file] of Object.entries(entry?.source ?? {})) {
+      if (!file) delete entry.source[relPath];
+    }
   }
 
   // One-time transparent migration: legacy path → new path.

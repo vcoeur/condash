@@ -5,9 +5,9 @@ as PDF and take answers, but the format gets no new features. Never write a new
 one.
 
 - **Small change to an old note: edit the `.mdx`.** Do not convert it for that.
-- **Large rewrite: write a new `.note.html`** and link to it from the old note
-  and the README. Convert only when the user agrees: answers in the old note do
-  not move by themselves.
+- **Large rewrite: propose a new `.note.html`**, and convert only when the user
+  agrees: answers in the old note do not move by themselves. Link to the new note
+  from the old one and the README.
 
 ## Edit one
 

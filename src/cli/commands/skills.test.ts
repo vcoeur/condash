@@ -433,7 +433,9 @@ describe('condash skills install (verbatim placement)', () => {
     it('replaces it with `notes` when nothing was edited', async () => {
       await installOlder();
       const stdout = await upgrade();
-      expect(stdout).toContain(`/visual is no longer shipped. Folder removed: ${oldDir}`);
+      expect(stdout).toContain(
+        `/visual is no longer shipped; /notes replaces it. Folder removed: ${oldDir}`,
+      );
       await expect(fs.access(oldDir)).rejects.toThrow();
       await expect(fs.access(join(dest, '.agents/skills/notes/SKILL.md'))).resolves.toBeUndefined();
       expect((await readManifest(dest))!.skills.visual).toBeUndefined();
@@ -441,17 +443,33 @@ describe('condash skills install (verbatim placement)', () => {
       expect(await upgrade()).not.toContain('visual');
     });
 
-    it.each(['classes.md', 'SKILL.md'])('keeps only %s when the user edited it', async (name) => {
+    it.each(['classes.md', 'SKILL.md'])('keeps all its files when %s is edited', async (name) => {
       await installOlder();
       await fs.writeFile(join(oldDir, name), 'our text\n', 'utf8');
-      const message = `/visual is no longer shipped. Left in ${oldDir}:\n  · ${name}  (edited)\n`;
+      await fs.writeFile(join(oldDir, 'ours.md'), 'ours\n', 'utf8');
+      const files = [...Object.keys(OLD_FILES), 'ours.md'].sort();
 
       for (const flags of [{}, {}, { force: true }, { prune: true }]) {
-        expect(await upgrade(flags)).toContain(message);
-        expect(await fs.readdir(oldDir)).toEqual([name]);
+        const stdout = await upgrade(flags);
+        expect(stdout).toContain(`You changed it, so all its files stay in ${oldDir}:\n`);
+        expect(stdout).toContain(`  · ${name}  (edited)\n`);
+        expect(stdout).toContain('  · SKILL.claude.md  (not edited)\n');
+        expect(stdout).toContain('then delete the folder.');
+        expect((await fs.readdir(oldDir)).sort()).toEqual(files);
         expect(await fs.readFile(join(oldDir, name), 'utf8')).toBe('our text\n');
       }
-      expect(await upgrade()).not.toContain('visual');
+      // --prune stopped the tracking of all of them, so none is deleted later.
+      expect(await upgrade()).toContain('condash has no record of installing');
+      expect((await fs.readdir(oldDir)).sort()).toEqual(files);
+    });
+
+    it('deletes the rest once the edited file is gone', async () => {
+      await installOlder();
+      await fs.writeFile(join(oldDir, 'classes.md'), 'our text\n', 'utf8');
+      await upgrade();
+      await fs.rm(join(oldDir, 'classes.md'));
+      expect(await upgrade()).toContain('Folder removed');
+      await expect(fs.access(oldDir)).rejects.toThrow();
     });
 
     it('keeps a file that the user added, and says so once', async () => {
@@ -471,8 +489,11 @@ describe('condash skills install (verbatim placement)', () => {
       await fs.rm(join(oldDir, 'classes.md'));
       await fs.symlink(join(outside, 'classes.md'), join(oldDir, 'classes.md'));
       await fs.symlink(outside, join(oldDir, 'linked'));
-      await upgrade();
-      expect((await fs.readdir(oldDir)).sort()).toEqual(['classes.md', 'linked']);
+      const stdout = await upgrade();
+      expect(stdout).toContain('  · classes.md  (a link)\n  · linked  (a link)\n');
+      expect((await fs.readdir(oldDir)).sort()).toEqual(
+        [...Object.keys(OLD_FILES), 'linked'].sort(),
+      );
       expect(await fs.readdir(outside)).toEqual(['classes.md']);
     });
 
@@ -481,28 +502,83 @@ describe('condash skills install (verbatim placement)', () => {
       const outside = join(dest, 'shared');
       await fs.rename(oldDir, outside);
       await fs.symlink(outside, oldDir);
-      expect(await upgrade()).toContain(`/visual is no longer shipped. Left in ${oldDir}:`);
+      expect(await upgrade()).toContain(`it is a link or a file: ${oldDir}`);
       expect((await fs.lstat(oldDir)).isSymbolicLink()).toBe(true);
       expect((await fs.readdir(outside)).sort()).toEqual(Object.keys(OLD_FILES).sort());
     });
 
     it('deletes nothing with --dry-run, or when other skills are named', async () => {
       await installOlder();
-      expect(await upgrade({ dryRun: true })).toContain('Folder removed');
+      const stdout = await upgrade({ dryRun: true });
+      expect(stdout).toContain(`Folder that would be removed: ${oldDir}`);
+      expect(stdout).toContain('Sources that would be removed, no longer shipped (3):');
       await upgrade({ skills: ['notes'] });
       expect((await fs.readdir(oldDir)).sort()).toEqual(Object.keys(OLD_FILES).sort());
     });
 
-    it('refuses to overwrite a `notes` skill that the conception wrote', async () => {
+    it('stays while a `notes` skill of the user keeps its replacement out', async () => {
       await installOlder();
       const own = join(dest, '.agents/skills/notes/SKILL.md');
       await fs.mkdir(dirname(own));
       await fs.writeFile(own, '# our notes\n', 'utf8');
-      const { stdout, threw } = await captureStdout(() => install({}, human));
-      expect((threw as Error).message).toMatch(/1 item\(s\) refused/);
-      expect(stdout).toContain('notes/SKILL.md  (present but not tracked by manifest)');
-      expect(await fs.readFile(own, 'utf8')).toBe('# our notes\n');
+      for (const flags of [{ dryRun: true }, {}, { prune: true }]) {
+        const { stdout, threw } = await captureStdout(() => install(flags, human));
+        expect((threw as Error).message).toMatch(/1 item\(s\) refused/);
+        expect(stdout).toContain('notes/SKILL.md  (present but not tracked by manifest)');
+        expect(stdout).toContain(`But /notes was refused, so /visual stays in ${oldDir}.`);
+        expect(stdout).toContain('rename it, then install again');
+        expect(await fs.readFile(own, 'utf8')).toBe('# our notes\n');
+        expect((await fs.readdir(oldDir)).sort()).toEqual(Object.keys(OLD_FILES).sort());
+      }
+
+      await fs.rename(dirname(own), join(dest, '.agents/skills/our-notes'));
+      expect(await upgrade()).toContain('Folder removed');
+      await expect(fs.access(oldDir)).rejects.toThrow();
     });
+
+    it('reports a folder that the manifest does not know, and never deletes it', async () => {
+      await installOlder();
+      await fs.rm(join(dest, '.agents', MANIFEST_RELPATH));
+      for (const flags of [{}, { force: true, prune: true }]) {
+        const stdout = await upgrade(flags);
+        expect(stdout).toContain(`condash has no record of installing ${oldDir}, so it stays.`);
+        expect(stdout).toContain('Delete the folder if you did not change it.');
+        expect((await fs.readdir(oldDir)).sort()).toEqual(Object.keys(OLD_FILES).sort());
+      }
+    });
+
+    it('treats a manifest entry without content as a file of the user', async () => {
+      await installOlder();
+      const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
+      const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+      manifest.skills.visual.source['classes.md'] = null;
+      await fs.writeFile(manifestPath, JSON.stringify(manifest), 'utf8');
+      expect(await upgrade()).toContain('  · classes.md  (not installed by condash)\n');
+      expect(await fs.readdir(oldDir)).toEqual(['classes.md']);
+    });
+  });
+
+  it('deletes nothing for a skill name in the manifest that is a path', async () => {
+    await install();
+    const skillsDir = join(dest, '.agents/skills');
+    const outside = join(dest, 'shared');
+    await fs.mkdir(outside);
+    await fs.writeFile(join(outside, 'ours.md'), 'ours\n', 'utf8');
+    await fs.symlink(outside, join(skillsDir, 'linked'));
+    const manifestPath = join(dest, '.agents', MANIFEST_RELPATH);
+    const manifest = (await readManifest(dest))!;
+    const sha256 = createHash('sha256').update('ours\n').digest('hex');
+    const ours = { source: { 'ours.md': { sha256, shippedVersion: '4.100.0' } } };
+    for (const name of ['linked/', '../../shared', '', '.', '..']) manifest.skills[name] = ours;
+    manifest.skills['projects/'] = manifest.skills.projects;
+    await fs.writeFile(manifestPath, JSON.stringify(manifest), 'utf8');
+    const before = await fs.readdir(join(skillsDir, 'projects'));
+
+    const { stdout } = await captureStdout(() => install({}, { ...ctx(), json: false }));
+
+    expect(stdout).not.toContain('Sources removed');
+    expect(await fs.readdir(outside)).toEqual(['ours.md']);
+    expect(await fs.readdir(join(skillsDir, 'projects'))).toEqual(before);
   });
 
   it('leaves a conception-local skill alone', async () => {
