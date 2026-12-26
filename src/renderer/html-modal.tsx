@@ -2,6 +2,7 @@ import { createResource, createSignal, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
+import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './html-modal.css';
 
 type HtmlMode = 'rendered' | 'source';
@@ -29,6 +30,11 @@ export function HtmlModal(props: {
   onReveal: (path: string) => void;
 }) {
   const [mode, setMode] = createSignal<HtmlMode>('rendered');
+  const preview = createStoppedPreview(() => props.path);
+  const showRendered = (): void => {
+    preview.restart();
+    setMode('rendered');
+  };
 
   const filename = (): string => props.path.split('/').pop() ?? props.path;
   const url = (): string => pathToCondashFileUrl(props.path);
@@ -50,6 +56,7 @@ export function HtmlModal(props: {
       title={filename()}
       path={props.path}
       onClose={props.onClose}
+      managesFocus
       headExtra={
         <>
           <div class="modal-seg" role="tablist" aria-label="HTML view mode">
@@ -59,7 +66,7 @@ export function HtmlModal(props: {
               variant="default"
               classList={{ active: mode() === 'rendered' }}
               aria-selected={mode() === 'rendered'}
-              onClick={() => setMode('rendered')}
+              onClick={showRendered}
             >
               Rendered
             </Button>
@@ -98,22 +105,35 @@ export function HtmlModal(props: {
           when={mode() === 'rendered'}
           fallback={<div class="html-source md-rendered raw-code" innerHTML={sourceHtml() ?? ''} />}
         >
-          {/* Hardened webview: Node off, context isolated, OS-sandboxed. The
-                `will-attach-webview` handler in main/index.ts re-applies these
-                if the attribute is ever dropped.
-
-                Deliberately NO `partition` — same lesson as the PDF viewer
-                (3.19.4): a custom partition runs in a non-default session.
-                Worse here, the `condash-file://` protocol handler is registered
-                on the *default* session, so a partitioned webview can't resolve
-                the document or its relative assets at all (blank). The page is
-                isolated by the content policy of the protocol answer instead,
-                and main asks before a link leaves for the system browser. */}
-          <webview
-            src={url()}
-            class="html-webview"
-            webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"
-          />
+          <Show
+            keyed
+            when={!preview.isStopped() && url()}
+            fallback={
+              <StoppedPreview>
+                Source still shows its code. Rendered starts the page again.
+              </StoppedPreview>
+            }
+          >
+            {(src) => (
+              // Hardened webview: Node off, context isolated, OS-sandboxed. The
+              // `will-attach-webview` handler in main/index.ts re-applies these
+              // if the attribute is ever dropped.
+              //
+              // Deliberately NO `partition` — same lesson as the PDF viewer
+              // (3.19.4): a custom partition runs in a non-default session.
+              // Worse here, the `condash-file://` protocol handler is registered
+              // on the *default* session, so a partitioned webview can't resolve
+              // the document or its relative assets at all (blank). The page is
+              // isolated by the content policy of the protocol answer instead,
+              // and main asks before a link leaves for the system browser.
+              <webview
+                ref={preview.setWebview}
+                src={src}
+                class="html-webview"
+                webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"
+              />
+            )}
+          </Show>
         </Show>
       </div>
     </Modal>
