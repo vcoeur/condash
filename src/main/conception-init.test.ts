@@ -59,7 +59,7 @@ describe('initConception', () => {
   it('substitutes the AGENTS.md tokens in the copied tree', async () => {
     setupTemplate();
     const target = join(tmp, 'target', 'my-conception');
-    await initConception(target);
+    await initConception(target, '4.10.0');
     expect(readFileSync(join(target, 'AGENTS.md'), 'utf8')).toBe(
       `# AGENTS.md — my-conception\n\nConception at ${target} — projects and knowledge managed by condash.\n`,
     );
@@ -71,7 +71,7 @@ describe('initConception', () => {
     const target = join(tmp, 'existing');
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, 'AGENTS.md'), '# Hand-made AGENTS.md — {{ conception_name }}\n');
-    await initConception(target);
+    await initConception(target, '4.10.0');
     expect(readFileSync(join(target, 'AGENTS.md'), 'utf8')).toBe(
       '# Hand-made AGENTS.md — {{ conception_name }}\n',
     );

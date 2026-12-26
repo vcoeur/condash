@@ -12,7 +12,10 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { planAgentsMd } from '../cli/commands/files';
+import { isSharedThroughGit } from '../cli/commands/install-shared';
 import type { SkillsSyncStatus } from '../shared/types';
+import { findNewerSkills } from '../shared/shipped-version';
 import { isIgnoredSourceArtifact } from '../shared/source-artifacts';
 
 /** Minimal slice of `.condash-skills.json` we read: per-file installed sha. */
@@ -43,19 +46,26 @@ interface ShippedSkillDir {
  *                                               shipped a newer version)
  *   - differs from both                       → edited (local change; informational)
  *
+ * When a newer condash installed the skills, an outdated file needs an update of
+ * condash, not an install: `newer` says so instead. A missing one still counts,
+ * unless git shares it: `skills install` would then not write it. `newer` also
+ * speaks for the head of `AGENTS.md`, which names its own version.
+ *
  * A missing shipped source, an unreadable dest, or a malformed manifest all
  * degrade to a not-installed / zeroed result rather than throwing.
  */
 export async function getSkillsSyncStatus(
   shippedRoot: string,
   dest: string,
+  runningVersion: string,
 ): Promise<SkillsSyncStatus> {
   const installedRoot = join(dest, '.agents', 'skills');
   const manifest = await readManifest(join(dest, '.agents', '.condash-skills.json'));
   const skills = await listShippedSkills(shippedRoot);
 
   let shippedTotal = 0;
-  let needsInstall = 0;
+  let outdated = 0;
+  const missing: string[] = [];
   let edited = 0;
   let anyOnDisk = false;
 
@@ -67,14 +77,14 @@ export async function getSkillsSyncStatus(
         sha256OfFile(join(installedRoot, skill.name, rel)),
       ]);
       if (diskSha === null) {
-        needsInstall += 1; // missing
+        missing.push(join('.agents', 'skills', skill.name, rel));
         continue;
       }
       anyOnDisk = true;
       if (shippedSha !== null && diskSha === shippedSha) continue; // unchanged
       const manifestSha = manifest?.skills?.[skill.name]?.source?.[rel]?.sha256 ?? null;
       if (manifestSha !== null && diskSha === manifestSha) {
-        needsInstall += 1; // outdated: installed matches the manifest, shipped moved on
+        outdated += 1; // installed matches the manifest, shipped moved on
       } else {
         edited += 1; // locally modified (install would overwrite)
       }
@@ -82,12 +92,22 @@ export async function getSkillsSyncStatus(
   }
 
   const installed = anyOnDisk || manifest !== null;
+  const areNewer = findNewerSkills(manifest, runningVersion) !== null;
+  let needsInstall = areNewer ? 0 : outdated;
+  for (const path of missing) {
+    if (!areNewer || !(await isSharedThroughGit(dest, path))) needsInstall += 1;
+  }
+  const agentsMd = await planAgentsMd(dest, runningVersion, join(shippedRoot, '..', '..')).catch(
+    () => null,
+  );
+  const newer = findNewerSkills(manifest, runningVersion, agentsMd?.replacedVersion);
   return {
+    newer,
     installed,
     shippedTotal,
     needsInstall,
     edited,
-    synced: installed && needsInstall === 0,
+    synced: installed && needsInstall === 0 && newer === null,
   };
 }
 

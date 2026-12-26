@@ -18,6 +18,7 @@ import {
 
 /** Aggregate shipped-skills status for a conception with nothing installed. */
 const EMPTY_SKILLS_SYNC: SkillsSyncStatus = {
+  newer: null,
   installed: false,
   shippedTotal: 0,
   needsInstall: 0,
@@ -74,7 +75,8 @@ export function registerTreesIpc(): void {
   ipcMain.handle('skillsSyncStatus', (event) => {
     requireMainWindowSender(event);
     return withConception(
-      (conceptionPath) => getSkillsSyncStatus(shippedSkillsRoot(), conceptionPath),
+      (conceptionPath) =>
+        getSkillsSyncStatus(shippedSkillsRoot(), conceptionPath, app.getVersion()),
       EMPTY_SKILLS_SYNC,
     );
   });

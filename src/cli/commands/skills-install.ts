@@ -21,18 +21,24 @@
  * Skill sources and shipped files flow through one manifest
  * (`.agents/.condash-skills.json`) with refuse-on-edit; `AGENTS.md` is
  * deterministic (marker boundary) and not manifest-tracked.
+ *
+ * When a newer condash installed the skills, each target that git shares is left
+ * as it is, with its record: other people have that newer condash. The manifest
+ * says which one, except for `AGENTS.md`, whose head names its own.
  */
 
 import { CliError, ExitCodes, emit, type OutputContext } from '../output';
 import { assertNoExtraFlags, takeBoolFlag, type ParsedArgs } from '../parser';
 import {
   cheapDiff,
+  isSharedThroughGit,
   readManifest,
   sha256,
   writeFileMkdir,
   writeManifest,
   MANIFEST_VERSION,
   type Manifest,
+  type ManifestFileEntry,
   type ManifestSkillEntry,
 } from './install-shared';
 import {
@@ -40,6 +46,7 @@ import {
   SHIPPED_FILES,
   installAgentsMd,
   installShippedFile,
+  planAgentsMd,
   pruneSourceMissingFileEntries,
   sourceMissingFileRows,
   type AgentsMdOutcome,
@@ -55,8 +62,10 @@ import {
 } from './skills-shipped';
 import { pruneSourceMissingSkillEntries } from './skills-manifest';
 import { locatePath } from '../../main/path-bounds';
+import { describeNewerSkills, findNewerSkills, isNewerVersion } from '../../shared/shipped-version';
+import type { NewerSkills } from '../../shared/types';
 import { promises as fs, type Stats } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, posix } from 'node:path';
 
 /** Skills that condash shipped under another name, and the one to use now. */
 const REPLACED_BY = new Map([['visual', 'notes']]);
@@ -65,6 +74,13 @@ export interface InstallReport {
   dryRun: boolean;
   destination: string;
   conceptionRoot: string;
+  /**
+   * Set when a newer condash installed the skills, unless forced. Paths are
+   * relative to the conception root. `left`: its files that this install would
+   * have changed. `edited`: its files that this condash does not ship and the
+   * user changed, which `--force` keeps too.
+   */
+  newer: (NewerSkills & { left: string[]; edited: string[] }) | null;
   copied: { skill: string; relPath: string }[];
   updated: { skill: string; relPath: string }[];
   unchanged: { skill: string; relPath: string }[];
@@ -86,6 +102,7 @@ export interface InstallReport {
     untracked: { path: string; region: string; reason: string }[];
     sourceMissing: { path: string; region: string; shippedVersion: string }[];
   };
+  /** Null when not selected, or left as it is (then listed in `newer.left`). */
   agentsMd: AgentsMdOutcome | null;
   pruned?: {
     skills: { skill: string; relPath: string; shippedVersion: string }[];
@@ -171,10 +188,30 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     skills: {},
   };
 
+  const agentsMdPlan = installAgents ? await planAgentsMd(dest, shippedVersion) : null;
+  /** What the manifest says: it judges every target but `AGENTS.md`. */
+  const newerSkills = force ? null : findNewerSkills(manifest, shippedVersion);
+  const newer = force
+    ? null
+    : findNewerSkills(manifest, shippedVersion, agentsMdPlan?.replacedVersion);
+  const left: string[] = [];
+  const edited: string[] = [];
+  const keptPaths = new Map<string, boolean>();
+  /** True for a target of a newer condash that must stay as it is. */
+  const isKept = async (path: string): Promise<boolean> => {
+    if (!newerSkills) return false;
+    const known = keptPaths.get(path);
+    if (known !== undefined) return known;
+    const isShared = await isSharedThroughGit(dest, path);
+    keptPaths.set(path, isShared);
+    return isShared;
+  };
+
   const report: InstallReport = {
     dryRun,
     destination: sourceRoot,
     conceptionRoot: dest,
+    newer: newer && { ...newer, left, edited },
     copied: [],
     updated: [],
     unchanged: [],
@@ -203,10 +240,8 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
   // Pass 1: install skill sources with refuse-on-edit, placing the source
   // layout verbatim (SKILL.md + tasks + SKILL.<harness>.md). No compile.
   for (const skill of selectedSkills) {
-    if (!manifest.skills[skill.name]) {
-      manifest.skills[skill.name] = { source: {} };
-    }
-    const skillManifest = manifest.skills[skill.name];
+    const skillManifest = manifest.skills[skill.name] ?? { source: {} };
+    let hasKeptFile = false;
 
     for (const relPath of skill.files) {
       const sourcePath = join(skill.sourceDir, relPath);
@@ -237,6 +272,22 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
 
+      const tracked = skillManifest.source[relPath];
+      const onDiskHash = onDisk && sha256(onDisk);
+      if (await isKept(skillFilePath(skill.name, relPath))) {
+        if (onDiskHash === sourceHash) {
+          report.unchanged.push({ skill: skill.name, relPath });
+          continue;
+        }
+        // One that the user changed is refused below, as with any version.
+        if (onDiskHash === null || onDiskHash === tracked?.sha256) {
+          hasKeptFile = true;
+          // Without a record, the newer condash does not ship it: nothing of it is left.
+          if (tracked) left.push(skillFilePath(skill.name, relPath));
+          continue;
+        }
+      }
+
       if (onDisk === null) {
         if (!dryRun) await writeFileMkdir(targetPath, sourceContent);
         skillManifest.source[relPath] = { sha256: sourceHash, shippedVersion };
@@ -244,14 +295,12 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
         continue;
       }
 
-      const onDiskHash = sha256(onDisk);
       if (onDiskHash === sourceHash) {
         report.unchanged.push({ skill: skill.name, relPath });
         skillManifest.source[relPath] = { sha256: sourceHash, shippedVersion };
         continue;
       }
 
-      const tracked = skillManifest.source[relPath];
       if (tracked && tracked.sha256 === onDiskHash) {
         if (!dryRun) await writeFileMkdir(targetPath, sourceContent);
         skillManifest.source[relPath] = { sha256: sourceHash, shippedVersion };
@@ -279,16 +328,23 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
       }
     }
 
-    const hasRefusedFile = isRefused(skill.name);
+    const hasRefusedFile = hasKeptFile || isRefused(skill.name);
     for (const relPath of Object.keys(skillManifest.source)) {
       if (skill.files.includes(relPath)) continue;
+      const path = skillFilePath(skill.name, relPath);
       const recordedHash = skillManifest.source[relPath].sha256;
+      const keepsFile = await isKept(path);
       const state = await retireSkillFile(
         join(sourceRoot, skill.name),
         relPath,
         recordedHash,
-        dryRun || hasRefusedFile,
+        dryRun || hasRefusedFile || keepsFile,
       );
+      if (keepsFile) {
+        if (state === 'removed') left.push(path);
+        if (state === 'kept') edited.push(path);
+        continue;
+      }
       if (state === 'kept') continue;
       if (state === 'removed' && hasRefusedFile) {
         heldBack.add(`${skill.name}/${relPath}`);
@@ -297,6 +353,7 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
       delete skillManifest.source[relPath];
       if (state === 'removed') report.removed.push({ skill: skill.name, relPath });
     }
+    if (Object.keys(skillManifest.source).length > 0) manifest.skills[skill.name] = skillManifest;
   }
 
   if (!requested) {
@@ -304,6 +361,24 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
       // Anyone can edit the manifest: a name that is a path would lead elsewhere.
       if (skillNameSet.has(name) || !isFolderName(name)) continue;
       const entry = manifest.skills[name] ?? { source: {} };
+      let hasKeptFile = false;
+      for (const relPath of Object.keys(entry.source)) {
+        if (await isKept(skillFilePath(name, relPath))) hasKeptFile = true;
+      }
+      if (hasKeptFile) {
+        // On a copy and without writing: only to know what would have gone.
+        const { removed, retired } = await retireSkill(
+          sourceRoot,
+          name,
+          structuredClone(entry),
+          false,
+          true,
+        );
+        left.push(...removed.map((relPath) => skillFilePath(name, relPath)));
+        const changed = retired?.left.filter((file) => file.reason === 'edited') ?? [];
+        edited.push(...changed.map((file) => skillFilePath(name, file.relPath)));
+        continue;
+      }
       const { removed, retired } = await retireSkill(
         sourceRoot,
         name,
@@ -319,20 +394,27 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
 
   // Pass 2: install the shipped files (`SHIPPED_FILES`).
   for (const file of selectedFiles) {
+    const keepsFile = await isKept(file.path);
     const outcome = await installShippedFile(file, {
       dest,
       shippedVersion,
       force,
       showDiff,
-      dryRun,
-      manifest,
+      dryRun: dryRun || keepsFile,
+      manifest: keepsFile ? structuredClone(manifest) : manifest,
     });
-    recordFileOutcome(report, outcome);
+    if (keepsFile && (outcome.state === 'copied' || outcome.state === 'updated')) {
+      if (manifest.files?.[file.path]) left.push(file.path);
+    } else {
+      recordFileOutcome(report, outcome);
+    }
   }
 
   // Pass 3: maintain the AGENTS.md marker region (head regenerated, tail kept).
-  if (installAgents) {
-    report.agentsMd = await installAgentsMd(dest, dryRun);
+  if (agentsMdPlan) {
+    const isFromNewer = !force && isNewerVersion(agentsMdPlan.replacedVersion, shippedVersion);
+    if (isFromNewer && (await isSharedThroughGit(dest, AGENTS_MD_PATH))) left.push(AGENTS_MD_PATH);
+    else report.agentsMd = await installAgentsMd(dest, agentsMdPlan, dryRun);
   }
 
   // --prune: drop manifest entries whose shipped source is gone. What was not
@@ -344,9 +426,16 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
       (skill, relPath) =>
         (!requested || requested.includes(skill)) &&
         !heldBack.has(`${skill}/${relPath}`) &&
+        !keptPaths.get(skillFilePath(skill, relPath)) &&
         !isRefused(REPLACED_BY.get(skill)),
     );
-    const prunedFiles = requested ? [] : pruneSourceMissingFileEntries(manifest);
+    const keptFiles = new Set<string>();
+    for (const path of Object.keys(manifest.files ?? {})) {
+      if (await isKept(path)) keptFiles.add(path);
+    }
+    const prunedFiles = requested
+      ? []
+      : pruneSourceMissingFileEntries(manifest, (path) => !keptFiles.has(path));
     report.pruned = { skills: prunedSkills, files: prunedFiles };
   }
 
@@ -356,7 +445,7 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     const ship = shippedByName.get(name);
     for (const [relPath, fileEntry] of Object.entries(entry.source)) {
       // Both ghost shapes: the whole skill is gone, or this one file is.
-      if (ship?.files.includes(relPath)) continue;
+      if (ship?.files.includes(relPath) || (await isKept(skillFilePath(name, relPath)))) continue;
       report.sourceMissing.push({
         skill: name,
         relPath,
@@ -373,24 +462,61 @@ export async function installRepo(args: ParsedArgs, ctx: OutputContext): Promise
     });
   }
 
+  // An edited file that only the newer condash ships keeps its record. With its
+  // version too, every later run would ask to update condash.
+  const forgetNewerVersion = async (
+    name: string,
+    path: string,
+    entry: ManifestFileEntry,
+  ): Promise<void> => {
+    if (requested && !requested.includes(name)) return;
+    if (!isNewerVersion(entry.shippedVersion, shippedVersion) || (await isKept(path))) return;
+    entry.shippedVersion = shippedVersion;
+  };
+  for (const [name, { source }] of Object.entries(manifest.skills)) {
+    for (const [relPath, entry] of Object.entries(source)) {
+      await forgetNewerVersion(name, skillFilePath(name, relPath), entry);
+    }
+  }
+  for (const [path, entry] of Object.entries(manifest.files ?? {})) {
+    await forgetNewerVersion(path, path, entry);
+  }
+
   if (!dryRun) await writeManifest(dest, manifest);
 
-  emit(ctx, report, formatInstallHuman);
+  emit(ctx, report, formatInstallHuman, newer ? [describeNewerSkills(newer)] : []);
+  const problems: string[] = [];
+  if (newer && left.length > 0) {
+    problems.push(
+      `${left.length} file(s) from condash ${newer.installed} left as they are, because git shares them. ` +
+        'Update condash, or re-run with --force, which also overwrites files changed by hand.',
+    );
+  }
+  const refused: { kind: string; label: string; reason: string }[] = [];
   if (report.refused.length + report.files.refused.length > 0 && !force) {
-    const refused = [
+    refused.push(
       ...report.refused.map((f) => ({
         kind: 'skill',
         label: `${f.skill}/${f.relPath}`,
         reason: f.reason,
       })),
       ...report.files.refused.map((f) => ({ kind: 'file', label: f.path, reason: f.reason })),
-    ];
-    throw new CliError(
-      ExitCodes.VALIDATION,
+    );
+    problems.push(
       `${refused.length} item(s) refused (locally edited). Re-run with --force to overwrite or --diff to inspect.`,
-      { refused },
     );
   }
+  if (problems.length > 0) {
+    throw new CliError(ExitCodes.VALIDATION, problems.join('\n'), {
+      ...(left.length > 0 ? { left } : {}),
+      ...(refused.length > 0 ? { refused } : {}),
+    });
+  }
+}
+
+/** Path of a skill file relative to the conception root, as git and the report name it. */
+function skillFilePath(skill: string, relPath: string): string {
+  return posix.join(SOURCE_RELPATH, skill, relPath);
 }
 
 /**
@@ -620,6 +746,18 @@ function formatInstallHuman(report: InstallReport): string {
     for (const f of report.refused) {
       lines.push(`  × ${f.skill}/${f.relPath}  (${f.reason})`);
     }
+  }
+  if (report.newer && report.newer.left.length > 0) {
+    lines.push(
+      `Left as condash ${report.newer.installed} installed (${report.newer.left.length}):`,
+    );
+    for (const path of report.newer.left) lines.push(`  · ${path}`);
+  }
+  if (report.newer && report.newer.edited.length > 0) {
+    lines.push(
+      `Edited, and not shipped by condash ${report.newer.running} (${report.newer.edited.length}):`,
+    );
+    for (const path of report.newer.edited) lines.push(`  · ${path}`);
   }
   if (report.files.copied.length > 0) {
     lines.push(`Files copied (${report.files.copied.length}):`);

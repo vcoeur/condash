@@ -9,10 +9,14 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { CliError, ExitCodes, emit, type OutputContext } from '../output';
 import { assertNoExtraFlags, type ParsedArgs } from '../parser';
+import { describeNewerSkills, findNewerSkills, isNewerVersion } from '../../shared/shipped-version';
+import type { NewerSkills } from '../../shared/types';
 import { MANIFEST_VERSION, readManifest, sha256, type Manifest } from './install-shared';
 import {
+  AGENTS_MD_PATH,
   SHIPPED_FILES,
   listShippedFiles,
+  planAgentsMd,
   sourceMissingFileRows,
   statusShippedFile,
   type FileListRow,
@@ -88,6 +92,8 @@ export type SkillFileState =
   | 'missing'
   | 'orphan'
   | 'outdated'
+  /** Installed by a newer condash, with content that this one does not ship. */
+  | 'newer'
   | 'source-missing';
 
 export interface SkillStatusRow {
@@ -99,6 +105,8 @@ export interface SkillStatusRow {
 
 export interface RepoStatusReport {
   destination: string;
+  /** Set when a newer condash installed the skills. */
+  newer: NewerSkills | null;
   items: SkillStatusRow[];
   files: FileStatusRow[];
 }
@@ -222,7 +230,28 @@ export async function repoStatus(args: ParsedArgs, ctx: OutputContext): Promise<
   }
   for (const row of sourceMissingFileRows(manifest)) fileRows.push(row);
 
-  const report: RepoStatusReport = { destination: sourceRoot, items: skillRows, files: fileRows };
+  const runningVersion = process.env.CONDASH_CLI_VERSION ?? 'dev';
+  for (const row of [...skillRows, ...fileRows]) {
+    const isUnknownHere = row.state === 'outdated' || row.state === 'source-missing';
+    if (isUnknownHere && isNewerVersion(row.shippedVersion, runningVersion)) row.state = 'newer';
+  }
+  const { replacedVersion } = await planAgentsMd(dest, runningVersion);
+  if (isNewerVersion(replacedVersion, runningVersion)) {
+    fileRows.push({
+      path: AGENTS_MD_PATH,
+      region: 'General',
+      state: 'newer',
+      shippedVersion: replacedVersion,
+    });
+  }
+  const newer = findNewerSkills(manifest, runningVersion, replacedVersion);
+
+  const report: RepoStatusReport = {
+    destination: sourceRoot,
+    newer,
+    items: skillRows,
+    files: fileRows,
+  };
 
   emit(
     ctx,
@@ -260,7 +289,7 @@ export async function repoStatus(args: ParsedArgs, ctx: OutputContext): Promise<
       }
       return lines.join('\n') + '\n';
     },
-    [],
+    newer ? [describeNewerSkills(newer)] : [],
   );
 }
 

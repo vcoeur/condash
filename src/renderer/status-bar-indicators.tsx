@@ -5,9 +5,9 @@
  *   - **Auto-sync**: a state dot + label (synced / N to sync / syncing / failed
  *     / off), a "Sync now" button (one immediate sweep via `autoSyncNow`), and a
  *     click-to-open popover listing the conception's most recent commits.
- *   - **Shipped skills**: a state dot + label (synced / needs install), with an
- *     "Install" action that runs `condash skills install` in a fresh terminal
- *     tab when the shipped skills are missing or outdated.
+ *   - **Shipped skills**: a state dot + label (synced / needs install / from a
+ *     newer condash), with an "Install" action that runs `condash skills install`
+ *     in a fresh terminal tab when the shipped skills are missing or outdated.
  *
  * Both read read-only snapshots on a poll + on the `auto-sync-status` push, so
  * they stay live without owning any engine state.
@@ -15,6 +15,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { AutoSyncStatus, SkillsSyncStatus, SyncStatusSnapshot } from '@shared/types';
+import { describeNewerSkills } from '@shared/shipped-version';
 import { POLL_MS } from '@shared/status-poll';
 import { createPositionedPopover } from './popover';
 import { createSnapshotOwner } from './status-bar-ownership';
@@ -30,11 +31,14 @@ type SyncState =
   | 'pending'
   | 'synced'
   | 'unknown';
-type SkillsState = 'synced' | 'update' | 'install' | 'unknown';
+type SkillsState = 'synced' | 'update' | 'install' | 'newer' | 'unknown';
 
 interface StatusBarIndicatorsProps {
   /** Active conception path — a change re-reads both snapshots. */
   conceptionPath: () => string | null;
+  /** The skills snapshot. Held by the caller, since the Skills pane shows it too. */
+  skills: () => SkillsSyncStatus | null;
+  onSkillsChange: (snapshot: SkillsSyncStatus | null) => void;
   /** Run `condash skills install` (in a terminal tab); wired to the bridge.
    *  Resolves when the command has been delivered to its tab — which is not
    *  immediate, so the button waits on it rather than firing and forgetting —
@@ -46,7 +50,6 @@ interface StatusBarIndicatorsProps {
 export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
   const [sync, setSync] = createSignal<SyncStatusSnapshot | null>(null);
   const [auto, setAuto] = createSignal<AutoSyncStatus | null>(null);
-  const [skills, setSkills] = createSignal<SkillsSyncStatus | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [installing, setInstalling] = createSignal(false);
 
@@ -63,7 +66,7 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
   });
   const skillsOwner = createSnapshotOwner<SkillsSyncStatus>({
     fetch: () => window.condash.skillsSyncStatus(),
-    apply: (snapshot) => setSkills(snapshot),
+    apply: (snapshot) => props.onSkillsChange(snapshot),
   });
   onCleanup(() => {
     syncOwner.dispose();
@@ -112,6 +115,7 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     installGeneration += 1;
     clearInstallTimers();
     setInstalling(false);
+    props.onSkillsChange(null);
     void syncOwner.recontext();
     void skillsOwner.recontext();
   });
@@ -183,9 +187,10 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
   };
 
   const skillsState = (): SkillsState => {
-    const k = skills();
+    const k = props.skills();
     if (!k) return 'unknown';
     if (!k.installed) return 'install';
+    if (k.newer) return 'newer';
     if (k.needsInstall > 0) return 'update';
     return 'synced';
   };
@@ -196,15 +201,18 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
         return 'Skills: install';
       case 'update':
         return 'Skills: update';
+      case 'newer':
+        return 'Skills: update condash';
       default:
         return 'Skills';
     }
   };
 
   const skillsTitle = (): string => {
-    const k = skills();
+    const k = props.skills();
     if (!k) return 'Shipped skills';
     if (!k.installed) return 'condash skills not installed here';
+    if (k.newer) return describeNewerSkills(k.newer);
     if (k.needsInstall > 0) {
       return `${k.needsInstall} shipped skill file${k.needsInstall === 1 ? '' : 's'} missing or outdated`;
     }
@@ -212,7 +220,8 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     return `Shipped skills up to date${edited}`;
   };
 
-  const showInstall = (): boolean => skillsState() === 'install' || skillsState() === 'update';
+  const showInstall = (): boolean =>
+    skillsState() === 'install' || (props.skills()?.needsInstall ?? 0) > 0;
 
   const syncNow = async (): Promise<void> => {
     setBusy(true);
@@ -330,7 +339,9 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
           title={skillsTitle()}
           aria-label={skillsTitle()}
         >
-          <span class={`status-dot status-dot--skills-${skillsState()}`} />
+          <span
+            class={`status-dot status-dot--skills-${skillsState() === 'newer' ? 'update' : skillsState()}`}
+          />
           <span class="status-pill-label">{skillsLabel()}</span>
         </span>
         <Show when={showInstall()}>

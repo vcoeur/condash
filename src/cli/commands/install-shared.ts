@@ -21,8 +21,9 @@
 
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { CliError, ExitCodes } from '../output';
+import { exec } from '../../main/exec';
 
 export const MANIFEST_RELPATH = '.condash-skills.json';
 export const MANIFEST_VERSION = 3;
@@ -203,6 +204,44 @@ export async function writeFileMkdir(path: string, content: Buffer): Promise<voi
     await fh.close();
   }
   await fs.rename(tmp, path);
+}
+
+/**
+ * Whether a file reaches other people through git. A tracked file does, even when
+ * it matches an ignore pattern. So does one that git cannot judge: a wrong yes
+ * asks for `--force`, a wrong no replaces the files of everyone.
+ *
+ * Asked from the folder of the file, which may be in a repository of its own.
+ *
+ * @param dest The conception root.
+ * @param relPath The file, relative to `dest`. It may not exist.
+ */
+export async function isSharedThroughGit(dest: string, relPath: string): Promise<boolean> {
+  const path = join(dest, relPath);
+  let folder = dirname(path);
+  while (!(await isFolder(folder))) folder = dirname(folder);
+  try {
+    await exec('git', ['check-ignore', '--quiet', '--', relative(folder, path)], {
+      cwd: folder,
+      // Set in a git hook, relative to another folder: they would hide the repository.
+      env: {
+        ...process.env,
+        GIT_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+        GIT_INDEX_FILE: undefined,
+      },
+    });
+    return false;
+  } catch (err) {
+    return !/not a git repository/i.test((err as { stderr?: string }).stderr ?? '');
+  }
+}
+
+async function isFolder(path: string): Promise<boolean> {
+  return fs.stat(path).then(
+    (stat) => stat.isDirectory(),
+    () => false,
+  );
 }
 
 export function sha256(content: Buffer | string): string {

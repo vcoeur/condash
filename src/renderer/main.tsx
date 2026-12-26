@@ -69,7 +69,7 @@ import { useWelcome } from './hooks/use-welcome';
 import { useSkillsScope } from './hooks/use-skills-scope';
 import { useTreeEvents } from './hooks/use-tree-events';
 import { useProjectTabs } from './hooks/use-project-tabs';
-import type { Deliverable } from '@shared/types';
+import type { Deliverable, SkillsSyncStatus } from '@shared/types';
 import { ActivityRail } from './activity-rail';
 import { RightSideLine } from './right-side-line';
 import { ProjectPreview } from './project-preview';
@@ -238,6 +238,9 @@ function App() {
   // The conception the Logs and Diagnostics panes belong to. They are unmounted
   // while it changes, so nothing of the old one stays on screen.
   const paneConception = (): string | null => (conceptionChanging() ? null : conceptionPath());
+
+  // Read by the status bar, shown there and in the Skills pane.
+  const [skillsStatus, setSkillsStatus] = createSignal<SkillsSyncStatus | null>(null);
 
   const [codeTab, setCodeTab] = createSignal<'code' | 'runs'>('code');
   createEffect(() => {
@@ -775,6 +778,8 @@ function App() {
           <span class="status-bar-spacer" />
           <StatusBarIndicators
             conceptionPath={conceptionPath}
+            skills={skillsStatus}
+            onSkillsChange={setSkillsStatus}
             onInstallSkills={() =>
               bridge.runShellCommand('condash skills install', 'skills install')
             }
@@ -1013,6 +1018,7 @@ function App() {
                         onSelectScope={handleSkillsScopeSelect}
                         onRefresh={() => void skillsStore.reload()}
                         root={skillsStore.root() ?? null}
+                        newer={skillsStatus()?.newer ?? null}
                         onOpen={handleOpenSkillFile}
                         onCopyInstallCommand={() => {
                           void navigator.clipboard
