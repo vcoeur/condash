@@ -136,6 +136,45 @@ describe('the project of an export', () => {
   });
 });
 
+describe('two quick toggles of one step', () => {
+  let readme: string;
+
+  beforeEach(async () => {
+    readme = join(tmp, 'README.md');
+    await fsp.writeFile(readme, '- [ ] Step\n');
+  });
+
+  it('are written in the order they arrived when the first location check is slower', async () => {
+    const { readSettings } = await import('../settings');
+    vi.mocked(readSettings).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return { lastConceptionPath: tmp } as Awaited<ReturnType<typeof readSettings>>;
+    });
+
+    const results = await Promise.allSettled([
+      handlers.toggleStep(trustedEvent, readme, 0, ' ', '~'),
+      handlers.toggleStep(trustedEvent, readme, 0, '~', 'x'),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await fsp.readFile(readme, 'utf8')).toBe('- [x] Step\n');
+  });
+
+  it('write only the second when the first is refused by its location check', async () => {
+    const { readSettings } = await import('../settings');
+    vi.mocked(readSettings).mockResolvedValueOnce({
+      lastConceptionPath: join(tmp, 'elsewhere'),
+    } as Awaited<ReturnType<typeof readSettings>>);
+
+    const refused = handlers.toggleStep(trustedEvent, readme, 0, ' ', '~');
+    const valid = handlers.toggleStep(trustedEvent, readme, 0, ' ', 'x');
+
+    await expect(refused).rejects.toThrow();
+    await valid;
+    expect(await fsp.readFile(readme, 'utf8')).toBe('- [x] Step\n');
+  });
+});
+
 describe('createProject payload guard', () => {
   it('rejects a null payload with the uniform decoder error', async () => {
     await expect(handlers.createProject(trustedEvent, null)).rejects.toThrow(

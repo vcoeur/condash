@@ -20,11 +20,18 @@ import { detectEol, withFileQueue } from './mutate-shared';
 const STEP_LINE_RE = /^(\s*-\s\[)([ ~x!-])(\]\s)(.*)$/;
 const HEADING2_RE = /^##\s+(.+)$/;
 
+/**
+ * Change one step's marker, refused when the marker on disk is not the expected one.
+ *
+ * `checkPath` runs inside the file's queue, before any read or write: a caller
+ * that awaited its own check first could enter the queue after a later request.
+ */
 export async function toggleStep(
   path: string,
   lineIndex: number,
   expectedMarker: StepMarker,
   newMarker: StepMarker,
+  checkPath?: (path: string) => Promise<void>,
 ): Promise<void> {
   // Runtime-validate both markers — the StepMarker TS type narrows at
   // compile time but a hostile (or buggy) renderer could pass any string
@@ -40,6 +47,7 @@ export async function toggleStep(
     throw new Error(`toggleStep: invalid newMarker ${markerHint}`);
   }
   return withFileQueue(path, async () => {
+    await checkPath?.(path);
     const raw = await fs.readFile(path, 'utf8');
     const eol = detectEol(raw);
     const lines = raw.split(/\r?\n/);
