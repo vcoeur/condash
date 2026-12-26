@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { MenuCommand } from '../../src/shared/api';
+import { makeEvaluateReliable } from './reliable-evaluate';
 
 const repoRoot = resolve(__dirname, '..', '..');
 
@@ -195,6 +196,7 @@ export async function bootApp(
         Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
       ),
     });
+    makeEvaluateReliable(app);
     try {
       if (options.beforeFirstWindow) {
         const certified = await app.evaluateHandle(({ app, BrowserWindow }) => {
