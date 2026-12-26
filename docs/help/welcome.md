@@ -60,9 +60,6 @@ them. Closing the window itself does not ask.
 Across the bottom:
 
 - **Terminal** — toggle with the button at the start of the strip or `` Ctrl+` ``. Real shells, one tab each.
-- **Dashboard** — shares the bottom band with the
-  terminal and summarises what each terminal tab is doing. Off by
-  default; needs an API key.
 
 And one modal:
 

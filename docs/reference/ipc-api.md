@@ -170,19 +170,6 @@ Agents are terminal launchers (`ipc/agents.ts`); tasks are reusable parameterise
 | `setTaskConfig(slug, entry)` | Persist one task's config entry into the conception's `taskConfig`. An entry with no scheduling / routing fields is removed. |
 | `onTaskRuns(cb)` | Subscribe to the live headless task-run roster, pushed on each run start / exit so the Automations surface's **Running** section updates without polling. Initial state seeded by `listRunningTaskRuns()`. Returns an unsubscribe function. |
 
-## Dashboard (live tab summaries)
-
-The opt-in dashboard engine (`ipc/dashboard.ts`) periodically summarizes the open terminal tabs by POSTing to an OpenAI-compatible endpoint. State pushes over the `dashboard-tab-summaries` / `dashboard-state` channels; secrets never cross the boundary (the config view carries only `hasApiKey`).
-
-| Verb | What it does |
-|---|---|
-| `dashboardGetState()` | Latest dashboard snapshot (per-tab cards + rolling history), or `null` when the engine hasn't produced one yet. Read on Dashboard-pane mount so it shows the last state without waiting for the next cycle. |
-| `dashboardGetConfigView()` | Resolved dashboard config **minus** the secret `apiKey` (plus a `hasApiKey` boolean). Drives the pane's off / no-key / waiting empty states. |
-| `dashboardTestConnection(settings)` | Run a one-shot completion against the given (unsaved-draft) settings to verify the key / base URL / card model. Resolves `{ ok, error? }`; never rejects. |
-| `dashboardRefreshTab(sid)` | Force an immediate re-summarization of one tab card (the per-card **Update** button), bypassing the interval and activity gate. No-ops when the engine is off / unkeyed / mid-cycle or `sid` isn't a live tab. |
-| `onDashboardState(cb)` | Subscribe to full dashboard-state snapshots pushed after each engine cycle. Returns an unsubscribe function. |
-| `onDashboardTabSummaries(cb)` | Subscribe to the per-tab summaries pushed each cycle (tab titles + hover popovers). Returns an unsubscribe function. |
-
 ## Tree mutations (Knowledge / Resources panes)
 
 The two **writable** tree panes — Knowledge and Resources — and an open project's file tree expose create-file / create-dir / import verbs so the user can add content without leaving the dashboard. Each verb names its target explicitly so the main process can bound the write against the correct root: `knowledge` is hardcoded to `<conception>/knowledge/`, `resources` to `<conception>/resources/`, and the project create verbs against the item's own directory.
@@ -243,7 +230,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 
 The main process pushes to the renderer over several one-way channels, **all** delivered through the shared `safeSend` guard (`src/main/safe-send.ts`), which drops a payload whose target frame is gone and reports whether it landed. Every channel name lives once, in `EVENT_CHANNELS` (`src/shared/ipc-channels.ts`), because a push channel has no typed anchor tying the `webContents.send` end to the `ipcRenderer.on` end.
 
-The PTY (`onTermData` / `onTermExit` / `onTermSessions`), dashboard (`onDashboardState` / `onDashboardTabSummaries`), auto-sync (`onAutoSyncStatus`, channel `auto-sync-status`), task-run (`onTaskRuns`), and perf (`onPerfState`) channels are documented in their own sections above; the file-watcher and status channels follow. A single chokidar watcher rooted at `<conception>/`, debounced 250 ms, drives `onTreeEvents` and `onRepoEvents`.
+The PTY (`onTermData` / `onTermExit` / `onTermSessions`), auto-sync (`onAutoSyncStatus`, channel `auto-sync-status`), task-run (`onTaskRuns`), and perf (`onPerfState`) channels are documented in their own sections above; the file-watcher and status channels follow. A single chokidar watcher rooted at `<conception>/`, debounced 250 ms, drives `onTreeEvents` and `onRepoEvents`.
 
 That watcher covers `projects/`, `knowledge/`, `tasks/`, the resources and skills roots, the three conception-config candidates, and the conception-level `AGENTS.md` / `CLAUDE.md`. It does **not** cover the per-machine `settings.json`, user-scope skills, or `.condash/logs/` — a hand-edit there produces no tree event.
 
@@ -286,12 +273,10 @@ open-folder            show-code              help-welcome
 open-conception        show-knowledge         help-quick-start
 open-settings          show-resources         help-shortcuts
 new-project            show-skills            help-configuration
-request-quit                                  help-cli
-                       show-dashboard
-                       refresh
+request-quit           refresh                help-cli
 ```
 
-Every entry maps one-to-one to a menu item — except `show-dashboard`: its View-menu accelerator was removed and the strip's Dashboard pseudo-tab calls `selectBottomBand` directly, so the command currently has no dispatcher (the handler in `menu-commands.ts` stays for menu parity). The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Automations, Logs, and Diagnostics are right-bar panes with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
+Every entry maps one-to-one to a menu item. The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Automations, Logs, and Diagnostics are right-bar panes with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
 
 ## What is intentionally **not** here
 

@@ -32,7 +32,6 @@ Each button sits next to what it opens: **Projects** at the start of the top bar
 **Daily**
 
 - **[Use the embedded terminal](terminal.md)** — toggle, dock, prefer your shell, screenshot paste, session logging.
-- **[The Dashboard](dashboard.md)** — turn a wall of terminal tabs into a card each: what it's doing and which one is waiting on you.
 - **[Agent CLIs and model providers](agent-clis-and-models.md)** — pair any agent CLI with any model provider via wrapper scripts, and register each as a launcher.
 - **[Search](search.md)** — full-text across every README, note, knowledge file, resource, and skill. Read the ranking; read the snippets.
 - **[Link items with wikilinks](wikilinks.md)** — `[[other-item]]` resolves across the tree.

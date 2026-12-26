@@ -36,6 +36,8 @@ import {
  *   into the `uiFonts.cardTitle` category when the picker generalised to
  *   per-category fonts. Migrated into `uiFonts` (unless already present) then
  *   dropped, so an older global `settings.json` keeps saving.
+ * - `dashboard` — dropped with the terminal-tab summaries it configured. Its API
+ *   key goes with it: the value is deleted, never moved or reported.
  * - `cardMinWidth.projects` — dropped: the Projects pane is always one column.
  * - `terminal.launchers` / `terminal.launcher_command` — legacy tab-strip
  *   launcher keys. Removed silently so existing `settings.json` / `condash.json`
@@ -71,11 +73,12 @@ export function migrateRawSettings(parsed: unknown): unknown {
   const root = parsed as Record<string, unknown>;
   // The reframe dropped `resources_path` / `skills_path` in favour of the
   // DEFAULT_RESOURCES_PATH / DEFAULT_SKILLS_PATH constants; `skillsActiveTab` is
-  // a defunct UI-state key with no remaining reader. Strip all three at the top
+  // a defunct UI-state key with no remaining reader; `dashboard` configured the
+  // removed terminal-tab summaries. Strip them all at the top
   // level (before the terminal early-return below) so the strict schema accepts
   // older files — otherwise every Settings save throws `Unrecognized key` and
   // the user can't persist any change. The next write drops them from disk.
-  for (const defunctKey of ['resources_path', 'skills_path', 'skillsActiveTab']) {
+  for (const defunctKey of ['resources_path', 'skills_path', 'skillsActiveTab', 'dashboard']) {
     if (defunctKey in root) delete root[defunctKey];
   }
   // v4.86.0 → v4.87.0: the single `projectCardTitleFont` scalar became the

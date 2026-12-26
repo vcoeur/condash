@@ -25,24 +25,6 @@
   border-bottom-color: transparent;
 }
 
-/* Dashboard body — shown in the bottom band in place of the terminal columns
- * when the Dashboard tab is active. The columns stay mounted (their xterm
- * hosts are hidden) so terminals survive the switch; the tab strips stay
- * visible above, carrying the Terminal button and the Dashboard tab. */
-.terminal-pane.dashboard-active .terminal-host,
-.terminal-pane.diagnostics-active .terminal-host {
-  display: none;
-}
-.terminal-pane.dashboard-active .terminal-columns,
-.terminal-pane.diagnostics-active .terminal-columns {
-  flex: 0 0 auto;
-}
-.terminal-dashboard-band {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
 .terminal-pane-resize {
   position: absolute;
   top: 0;
@@ -401,30 +383,6 @@
 
 .terminal-tab[class*='app-pill-'].active::after {
   background: var(--app-pill-fg);
-}
-
-/* Dashboard pseudo-tab: looks like a tab but is a fixed, always-first entry
- * for the global Dashboard view (not a shell). A neutral surface + uppercase
- * label set it apart from the app-pill-coloured terminal tabs; it still picks
- * up the shared `.terminal-tab.active` accent ring when its body is showing. */
-.terminal-tab-dashboard {
-  background: var(--bg);
-  color: var(--text-muted);
-  border-color: var(--border-strong);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: var(--text-2xs);
-  font-weight: 600;
-}
-
-.terminal-tab-dashboard:hover,
-.terminal-tab-dashboard.active {
-  color: var(--text);
-}
-
-.terminal-tab-dashboard-icon {
-  font-size: var(--text-sm);
-  line-height: 1;
 }
 
 .terminal-tab.exited {
@@ -840,31 +798,14 @@
   color: var(--text);
 }
 
-.terminal-tab-popover-action {
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-
-.terminal-tab-popover-context {
-  margin: 0;
-  padding-left: 16px;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .terminal-tab-popover-cwd {
   font-size: var(--text-xs);
   color: var(--text-muted);
   word-break: break-all;
 }
 
-/* Linked projects list in the hover popover — shown even when the Dashboard
- * summary is absent, so the manual link is readable without the opt-in LLM
- * feature. Same muted text vocabulary as the context lines; the tab itself is
- * undecorated, so this list (and the context menu) are the tab-side surface. */
+/* Linked projects list in the hover popover. The tab itself is undecorated, so
+ * this list (and the context menu) are the tab-side surface. */
 .terminal-tab-popover-links {
   display: flex;
   flex-direction: column;

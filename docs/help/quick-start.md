@@ -148,7 +148,7 @@ headers, one per file. Every setting has exactly one home, so there are
 no tabs, no inheritance, and nothing to override.
 
 - **Personal · this machine** (writes `settings.json`) carries Recent
-  conceptions, Appearance, Terminal, Launchers, Open with, Dashboard,
+  conceptions, Appearance, Terminal, Launchers, Open with,
   and Auto-commit — in that order.
 - **This conception** (writes `.condash/settings.json`) carries
   Workspace & paths and Repositories — only what describes this tree.

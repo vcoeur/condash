@@ -247,11 +247,6 @@ function App() {
   // and nothing can be edited against a tree the window does not name yet.
   const paneConception = (): string | null => (conceptionChanging() ? null : conceptionPath());
 
-  // Bottom-band body selector. The strip's Dashboard tab and terminal tabs
-  // switch which body shows; re-selecting the active Dashboard tab closes the
-  // pane. Ephemeral per-session UI state (not persisted), so the strip's
-  // Terminal button brings back whichever body was last shown.
-  const [bottomView, setBottomView] = createSignal<'terminal' | 'dashboard'>('terminal');
   const [codeTab, setCodeTab] = createSignal<'code' | 'runs'>('code');
   createEffect(() => {
     conceptionPath();
@@ -260,14 +255,6 @@ function App() {
   // By value: the layout object is replaced on every pane change, and the terminal
   // takes the focus each time this one is notified.
   const terminalOpen = createMemo(() => layout().terminal);
-  const selectBottomBand = (view: 'terminal' | 'dashboard'): void => {
-    if (layout().terminal && bottomView() === view) {
-      toggleTerminal();
-    } else {
-      setBottomView(view);
-      ensureTerminalOpen();
-    }
-  };
 
   // --- Auto-collapse the terminal pane while a height-taking modal is open ---
   // Opening a note/doc viewer or a full-screen overlay masks the terminal shut so
@@ -558,10 +545,6 @@ function App() {
   const bridge = createTerminalBridge({
     terminalHandle: () => terminalHandle,
     ensureTerminalOpen,
-    showTerminalBand: () => {
-      setBottomView('terminal');
-      ensureTerminalOpen();
-    },
     terminalPrefs,
     agents,
     flashToast,
@@ -827,7 +810,6 @@ function App() {
     setHelpDoc,
     toggleTerminal,
     selectWorking: changeWorking,
-    toggleDashboardBand: () => selectBottomBand('dashboard'),
     handleRefresh: () => handleRefresh(),
     handlePick: () => handlePick(),
     flashToast,
@@ -1250,12 +1232,7 @@ function App() {
         masked={terminalAutoCollapsed()}
         onToggle={toggleTerminal}
         toggleDisabled={!handlesEnabled()}
-        bottomView={bottomView()}
-        onSelectBand={selectBottomBand}
-        onShowTerminalBand={() => {
-          setBottomView('terminal');
-          ensureTerminalOpen();
-        }}
+        onEnsureOpen={ensureTerminalOpen}
         agents={agents()}
         cwd={conceptionPath()}
         xtermPrefs={terminalPrefs()?.xterm}

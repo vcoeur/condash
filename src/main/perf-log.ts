@@ -31,8 +31,8 @@
  *    {@link PerfLog.recordFlush} adds the whole-flush span and its breakdown.
  * 2. **Windows with no pty traffic were discarded**, which is exactly where the
  *    unexplained stalls live — see {@link PerfLog.takeRecord}.
- * 3. **Nothing outside the byte path was timed**: the dashboard summarizer, the
- *    repo watchers, the git-status path, IPC dispatch, GC — see
+ * 3. **Nothing outside the byte path was timed**: the repo
+ *    watchers, the git-status path, IPC dispatch, GC — see
  *    {@link MainSpanName} and the `main` block.
  * 4. **The renderer was invisible**, so no record could say whether a stall was
  *    main's or the renderer's — see `src/renderer/perf-renderer.ts` and the
@@ -143,30 +143,17 @@ export interface FlushSpans {
  *
  * **Every span is elapsed wall time**, not event-loop block time. `gitStatus`
  * spends most of its span waiting on a subprocess, during which main is free.
- * Two spans — `transcriptRead` and `dashRecentText` (which contains it) — are
- * synchronous end to end and so *are* block time; every other one is "this work
- * was in flight during this window", to be correlated with `loop.max`, never
- * subtracted from it.
+ * One span, `transcriptRead`, is synchronous end to end and so *is* block time;
+ * every other one is "this work was in flight during this window", to be
+ * correlated with `loop.max`, never subtracted from it.
  *
  * **The spans nest and may overlap, so `sum(main.spans.*.ms)` double-counts.**
- * `repoRecompute` contains `gitStatus` and `gitUpstream`; `dashRecentText`
- * contains `transcriptRead`. Concurrent same-name spans (five repos recomputing
- * at once) also sum past `windowMs`. Read them per name, not as a total.
+ * `repoRecompute` contains `gitStatus` and `gitUpstream`. Concurrent same-name
+ * spans (five repos recomputing at once) also sum past `windowMs`. Read them per name, not as a total.
  */
 export type MainSpanName =
-  /** `tabRecentText` — the summarizer's per-tab text assembly (sidecar read,
-   *  transcript tail render, or ANSI clean of the raw buffer). **Synchronous end
-   *  to end**, and contains `transcriptRead`.
-   *
-   *  There is deliberately no span for the dashboard *tick* as a whole: its wall
-   *  time is dominated by the LLM round-trip, so it would report seconds of
-   *  network latency in a field read as main-thread cost. The tick's blocking
-   *  parts are this span and `dashProvenance`. */
-  | 'dashRecentText'
-  /** `deriveProvenance` — the config walk plus the serial README header reads. */
-  | 'dashProvenance'
   /** `readFileTranscript` — the blocking `readSync` of a tab's sidecar.
-   *  Synchronous; nested inside `dashRecentText` on the dashboard path. */
+   *  Synchronous. */
   | 'transcriptRead'
   /** A repo watcher's debounced recompute. **Contains** `gitStatus` and
    *  `gitUpstream` — the same wall time appears in all three buckets. */
@@ -282,9 +269,8 @@ export interface MainRecord {
   /** `ipcMain.handle` dispatch **elapsed** time, bucketed by channel.
    *
    *  Wall clock across the whole handler, attributed to the window it *finished*
-   *  in — so `dashboardTestConnection` (an LLM round trip) or `autoSyncNow` (a
-   *  git sweep) can report several seconds inside a 2500 ms window. `ms` may
-   *  exceed `windowMs`; that is the handler waiting, not main blocking. The
+   *  in — so `autoSyncNow` (a git sweep) can report several seconds inside a
+   *  2500 ms window. `ms` may exceed `windowMs`; that is the handler waiting, not main blocking. The
    *  instrument's own transport (`perfRendererReport`) is excluded, since a
    *  measurement of itself is not a measurement of the app. */
   ipc?: Record<string, SpanRecord>;

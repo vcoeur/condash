@@ -36,7 +36,6 @@ export const GLOBAL_ONLY_KEYS = [
   'open_with',
   'pdf_viewer',
   'terminal',
-  'dashboard',
   'voice',
   'autoSync',
   'theme',

@@ -43,7 +43,6 @@ const ALL_SECTIONS = [
   'terminal',
   'agents',
   'open-with',
-  'dashboard',
   'workspace',
   'repositories',
 ] as const;

@@ -1,14 +1,13 @@
 /**
  * Turn raw PTY output (ANSI escape codes, carriage-return overwrites, stray
- * control bytes) into plain text legible to an LLM summarizer.
+ * control bytes) into plain text, for voice readback and the project-mention scan.
  *
  * This is deliberately NOT a faithful terminal renderer — a full-screen TUI
- * that repaints via cursor addressing (vim, htop) will read roughly. The
- * dashboard feeds line-oriented command output and coding-agent transcripts,
- * where stripping escapes and collapsing `\r` progress redraws is enough. The
- * accurate path (a headless xterm) lives in the terminal logger but only runs
- * when on-disk logging is enabled; the dashboard must work either way, so it
- * cleans the rolling raw buffer instead.
+ * that repaints via cursor addressing (vim, htop) will read roughly. It gets
+ * line-oriented command output, where stripping escapes and collapsing `\r`
+ * progress redraws is enough. The accurate path (a headless xterm) lives in the
+ * terminal logger but only runs when on-disk logging is enabled; the callers must
+ * work either way, so they clean the rolling raw buffer instead.
  */
 // Control-character ranges we drop (everything below 0x20 except \n and \t,
 // plus DEL). Declared once; the `\r` overwrite pass runs before this so lone
@@ -26,8 +25,8 @@ const SHORT_ESCAPE = /\x1b[@-Z\\-_]/g;
 // line alignment (ESC # 8), UTF-8 select (ESC % G), etc. Without this the lone
 // ESC is later removed by the CONTROL_CHARS pass and the intermediate+final
 // bytes (e.g. "(B") leak into the cleaned text as repeated literal residue —
-// an alternate-screen TUI emits ESC ( B on every repaint, so the summarizer
-// would otherwise "see" a tab printing "(B" over and over.
+// an alternate-screen TUI emits ESC ( B on every repaint, so a tab would
+// otherwise read as printing "(B" over and over.
 const NF_ESCAPE = /\x1b[\x20-\x2f]+[\x30-\x7e]/g;
 
 /**

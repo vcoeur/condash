@@ -7,7 +7,6 @@ import { holdFirstCalls } from './fixtures/ipc-hold';
 import type { TreeEvent } from '../src/shared/types';
 
 const localSettings = {
-  dashboard: { enabled: false },
   autoSync: { enabled: false },
   terminal: { memory: { enabled: false, appScope: { enabled: false } } },
   agents: [{ id: 'local', label: 'Local fixture', command: '/bin/false', promptFlags: true }],

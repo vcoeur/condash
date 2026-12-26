@@ -400,7 +400,7 @@ test('the Active-tab filter keeps only projects linked to the focused tab and AN
   }
 });
 
-test('hovering a linked tab lists its projects in the popover (no Dashboard needed)', async () => {
+test('hovering a linked tab lists its projects in the popover', async () => {
   const booted = await bootApp();
   try {
     const win = booted.window;

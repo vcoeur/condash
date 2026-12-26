@@ -20,7 +20,7 @@ There are no tabs. The modal is a single scrolling surface; the left rail groups
 
 | Scope group | Writes to | Holds |
 |-----|-----------|-------|
-| **Personal · this machine** | `settings.json` in the OS user-data directory (per-machine) | Everything personal to you and this machine — appearance, terminal, launchers, open-with, the dashboard — plus the active conception path and recents list. |
+| **Personal · this machine** | `settings.json` in the OS user-data directory (per-machine) | Everything personal to you and this machine — appearance, terminal, launchers, open-with — plus the active conception path and recents list. |
 | **This conception** | `<conception>/.condash/settings.json` (per-tree, per-host) | Only what describes *this* tree: its workspace / worktree paths, its repo list, and its task config. |
 
 Each section also carries a **scope chip** naming the file it writes. The active conception path and the recents list are personal-only — they describe your machine, not any one tree.
@@ -29,7 +29,7 @@ Each section also carries a **scope chip** naming the file it writes. The active
 
 The left rail lists every section once, under its scope group:
 
-- **Personal · this machine** — Recent conceptions · Appearance · Terminal · Launchers · Open with · Dashboard · Auto-commit
+- **Personal · this machine** — Recent conceptions · Appearance · Terminal · Launchers · Open with · Auto-commit
 - **This conception** — Workspace & paths · Repositories
 
 Below the rail sit two buttons — **Open settings.json** and **Open .condash/settings.json** — that hand the raw file to your **OS default editor** for that file type (not `$EDITOR`; this is `shell.openPath`, so it's whatever your desktop opens a `.json` with).
@@ -41,7 +41,6 @@ Below the rail sit two buttons — **Open settings.json** and **Open .condash/se
 | Terminal | Personal | `terminal` | [Embedded terminal](terminal.md) |
 | Launchers | Personal | `agents` | [Agent CLIs and model providers](agent-clis-and-models.md) |
 | Open with | Personal | `open_with` | [Repositories and open-with launchers](repositories-and-open-with.md) |
-| Dashboard | Personal | `dashboard` | [The Dashboard](dashboard.md) |
 | Auto-commit | Personal | `autoSync` | [Auto-commit](auto-commit.md) |
 | Workspace & paths | This conception | `workspace_path`, `worktrees_path`, `long_lived_branches` | [Repositories and open-with launchers](repositories-and-open-with.md) |
 | Repositories | This conception | `repositories` | [Repositories and open-with launchers](repositories-and-open-with.md) |

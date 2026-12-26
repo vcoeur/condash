@@ -19,7 +19,6 @@ import {
 import { rebuildSearchIndex } from './search/index-cache';
 import { scheduleBootSearchKick, type BootSearchKickHandle } from './boot-search-kick';
 import { setScheduledConception } from './task-scheduler';
-import { setDashboardConception } from './dashboard/engine';
 import { setSyncConception } from './sync/auto-engine';
 import { disposeRepoWatchers } from './repo-watchers';
 import {
@@ -50,7 +49,6 @@ import { registerSystemIpc } from './ipc/system';
 import { registerTerminalIpc } from './ipc/terminal';
 import { registerLogsIpc } from './ipc/logs';
 import { registerTreesIpc } from './ipc/trees';
-import { registerDashboardIpc } from './ipc/dashboard';
 import { registerAutoSyncIpc } from './ipc/auto-sync';
 import { registerVoiceIpc } from './ipc/voice';
 import { instrumentIpcMain } from './ipc/instrument';
@@ -415,7 +413,6 @@ function registerIpc(): void {
   registerTerminalIpc();
   registerVoiceIpc();
   registerLogsIpc();
-  registerDashboardIpc();
   registerAutoSyncIpc();
   registerSettingsIpc({ onLayoutChange: rebuildMenu });
   registerSystemIpc({
@@ -434,8 +431,6 @@ function registerIpc(): void {
       startJanitor(picked);
       // Re-point the task scheduler at the newly picked conception.
       void setScheduledConception(picked);
-      // Re-point the live terminal-tab dashboard engine.
-      void setDashboardConception(picked);
       // Re-point the auto-sync commit engine.
       void setSyncConception(picked);
       // Heal any orphan "running" logs in the newly-picked conception so
@@ -655,8 +650,6 @@ app.whenReady().then(async () => {
     setWatchedConception(conceptionPath, { deferIndexBuild: true }),
     // Arm the per-task scheduler (capability 1) for the active conception.
     setScheduledConception(conceptionPath),
-    // Arm the live terminal-tab dashboard engine (opt-in; inert until enabled).
-    setDashboardConception(conceptionPath),
     // Arm the auto-sync commit engine (opt-in; inert until enabled).
     setSyncConception(conceptionPath),
   ]);
@@ -777,20 +770,17 @@ app.on('before-quit', (event) => {
   if (quitFlushStarted) return; // re-entrant Cmd-Q while the flush runs
   quitFlushStarted = true;
   void disposeRepoWatchers();
-  // Tear down the scheduler + dashboard alongside the terminal sessions. An
+  // Tear down the scheduler alongside the terminal sessions. An
   // in-flight scheduled headless run is a separate `setsid` pty whose
   // kill-timeout is a main-process timer that dies with the app, so without this
   // an `interactive`-mode run reparents to init and survives the quit.
-  // setScheduledConception(null) SIGKILLs every live task run;
-  // setDashboardConception(null) clears the engine interval. Their pty sets are
-  // disjoint from killAll's interactive sessions, so the three don't race.
+  // setScheduledConception(null) SIGKILLs every live task run. Its pty set is
+  // disjoint from killAll's interactive sessions, so the two don't race.
   void setSyncConception(null);
-  void Promise.all([setScheduledConception(null), setDashboardConception(null), killAll()]).finally(
-    () => {
-      quitFlushDone = true;
-      app.quit();
-    },
-  );
+  void Promise.all([setScheduledConception(null), killAll()]).finally(() => {
+    quitFlushDone = true;
+    app.quit();
+  });
 });
 
 /** Run the terminal-logs janitor for `conceptionPath`. Pulls the

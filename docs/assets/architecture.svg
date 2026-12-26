@@ -104,8 +104,8 @@
 
   <!-- Row 3 -->
   <rect x="64" y="622" width="341" height="64" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="1.6"/>
-  <text x="234.5" y="648" text-anchor="middle" class="box-title">Agents · Tasks · Dashboard</text>
-  <text x="234.5" y="667" text-anchor="middle" class="box-sub">launchers · LLM tab summaries</text>
+  <text x="234.5" y="648" text-anchor="middle" class="box-title">Agents · Tasks</text>
+  <text x="234.5" y="667" text-anchor="middle" class="box-sub">launchers · scheduled runs</text>
 
   <rect x="429" y="622" width="341" height="64" rx="10" fill="#feefc3" stroke="#f9ab00" stroke-width="1.6"/>
   <text x="599.5" y="648" text-anchor="middle" class="box-title">Sync sweeper</text>

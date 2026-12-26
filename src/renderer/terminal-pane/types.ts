@@ -56,17 +56,6 @@ export interface Tab {
    *  approaches it. Undefined when the tab is unscoped or the cap is
    *  non-numeric. */
   memMaxBytes?: number;
-  /** Few-word summary the dashboard engine derived from recent output (when
-   *  the Dashboard feature is enabled). Renderer-only ephemeral state pushed by
-   *  `onDashboardTabSummaries`; never persisted. Outranks the cwd basename / OSC
-   *  title for display so the tab reflects what it's actually doing. */
-  llmTitle?: string;
-  /** Few-line "current context" from the dashboard engine — shown in the tab's
-   *  hover popover. Renderer-only ephemeral state; never persisted. */
-  contextLines?: string[];
-  /** One-line "what is happening now" from the dashboard engine — shown in the
-   *  hover popover. Renderer-only ephemeral state; never persisted. */
-  currentAction?: string;
   /** Project slug main's mention scan derived from this tab's recent output.
    *  Broadcast state, never persisted, and never a link on its own: it turns
    *  that project's card Link button into "Link (suggested)", and only the
@@ -74,39 +63,16 @@ export interface Tab {
   suggestedProject?: string;
 }
 
-/** Display name for a tab. A user rename always wins; then the dashboard's
- *  LLM-derived title (when the feature is on), so the tab reflects what it is
- *  actually doing; then the cwd basename if the shell emitted OSC 7 and the tab
- *  isn't pinned; then the window title the running program announced via OSC 0/2
+/** Display name for a tab. A user rename always wins; then the cwd basename if
+ *  the shell emitted OSC 7 and the tab isn't pinned; then the window title the running program announced via OSC 0/2
  *  (e.g. a harness summary) — which also surfaces on pinned tabs, where cwd is
  *  suppressed; otherwise the spawn label. */
 export function displayName(tab: Tab): string {
   if (tab.customName) return tab.customName;
-  if (tab.llmTitle) return tab.llmTitle;
   if (!tab.pinned && tab.cwd) {
     const basename = tab.cwd.split('/').filter(Boolean).pop();
     if (basename) return basename;
   }
   if (tab.termTitle) return tab.termTitle;
   return tab.label;
-}
-
-/**
- * Element-wise equality of two optional string lists. Both undefined → equal;
- * exactly one undefined → not equal; otherwise same length and same elements in
- * order. Lets the dashboard-summary reconcile skip reallocating a Tab when a
- * pushed summary's `contextLines` are unchanged, so the reference-keyed tab-row
- * `<For>` doesn't tear down and rebuild an unchanged row (review finding T7).
- */
-export function sameStringList(
-  a: readonly string[] | undefined,
-  b: readonly string[] | undefined,
-): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }

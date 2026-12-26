@@ -591,7 +591,6 @@ for (const action of ['Save', 'Delete'] as const) {
           },
           globalConfig: {
             ...WELCOME_SEEN,
-            dashboard: { enabled: false },
             autoSync: { enabled: false },
             terminal: { memory: { enabled: false, appScope: { enabled: false } } },
             agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo', promptFlags: true }],

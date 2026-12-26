@@ -254,7 +254,6 @@ test('terminal acceptance measurement run (all probe families)', async ({}, test
         terminal: {
           memory: { enabled: false, appScope: { enabled: false } },
         },
-        dashboard: { enabled: false },
         autoSync: { enabled: false },
       },
       prepare: syntheticConception,

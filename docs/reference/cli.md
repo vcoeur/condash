@@ -484,13 +484,13 @@ Read or change condash configuration.
 
 `set` does not take a target selector. Since the two config files carry [disjoint schemas](config.md#all-config-keys), every key has exactly one home and condash derives the file from the key's first dotted segment:
 
-- A **personal** key (`terminal`, `theme`, `uiFonts`, `dashboard`, `autoSync`, `open_with`, `agents`, `pdf_viewer`, `layout`, …) writes the global `settings.json`.
+- A **personal** key (`terminal`, `theme`, `uiFonts`, `autoSync`, `open_with`, `agents`, `pdf_viewer`, `layout`, …) writes the global `settings.json`.
 - A **this-tree** key (`workspace_path`, `worktrees_path`, `repositories`, `retired_apps`, `long_lived_branches`, `taskConfig`) writes the conception's `.condash/settings.json`.
 - Passing `--global` on a conception-owned key is a contradiction and **exits 2** with `<key> is a per-conception setting … Drop --global`. The flag is honoured only for a key the schema does not recognise (a typo, or the `$schema_doc` pointer), where it picks the file; without it such a key defaults to the conception file.
 
 `--global` / `--effective` remain real target selectors on `list` and `get`, which only read.
 
-The value is parsed as JSON when it starts with an optionally-negative digit, `"`, `[`, or `{`, or is the bare token `true` / `false` / `null` (so `condash config set dashboard.enabled true` writes a real boolean), and treated as a literal string otherwise — so `condash config set terminal.shell /bin/zsh` needs no quoting. Quote the value (`condash config set key '"true"'`) to force the literal string. Array-index segments (`repositories[0].path`) are **read-only**: set the whole array as one JSON value instead.
+The value is parsed as JSON when it starts with an optionally-negative digit, `"`, `[`, or `{`, or is the bare token `true` / `false` / `null` (so `condash config set voice.enabled true` writes a real boolean), and treated as a literal string otherwise — so `condash config set terminal.shell /bin/zsh` needs no quoting. Quote the value (`condash config set key '"true"'`) to force the literal string. Array-index segments (`repositories[0].path`) are **read-only**: set the whole array as one JSON value instead.
 
 `config conception-path` is read-only: it resolves a conception using the normal precedence and validation, then prints its path/source. It fails if no valid tree resolves. `init` creates a tree without requiring an existing one; help (including `config conception-path --help`) and version bypass resolution. Use `config set lastConceptionPath <path>` to change the saved path, not `config conception-path`.
 

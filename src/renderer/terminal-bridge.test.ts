@@ -104,11 +104,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Whether the pane was opened (again) after `mock` was first called. Opening it
+ *  beforehand is part of every action, so a plain "was called" proves nothing. */
+function openedAfter(deps: ReturnType<typeof makeDeps>, mock: ReturnType<typeof vi.fn>): boolean {
+  const lastOpen = deps.ensureTerminalOpen.mock.invocationCallOrder.at(-1) ?? 0;
+  return lastOpen > mock.mock.invocationCallOrder[0];
+}
+
 function makeDeps(handle: FakeHandle | null = null, agents: Agent[] = []) {
   return {
     terminalHandle: () => handle as unknown as TerminalPaneHandle | null,
     ensureTerminalOpen: vi.fn(),
-    showTerminalBand: vi.fn(),
     terminalPrefs: (): TerminalPrefs => ({}),
     agents: () => agents,
     flashToast: vi.fn(),
@@ -472,14 +478,13 @@ describe('runTask with promptFlags agent', () => {
 });
 
 describe('handleFocusLinkedTab', () => {
-  it('switches to the tab and flips the band to the terminal body', async () => {
+  it('switches to the tab and opens the pane', async () => {
     const handle = makeFakeHandle();
     const deps = makeDeps(handle);
     const bridge = createTerminalBridge(deps);
     await bridge.handleFocusLinkedTab('t-1');
     expect(handle.switchTo).toHaveBeenCalledWith('my', 't-1');
     expect(deps.ensureTerminalOpen).toHaveBeenCalled();
-    expect(deps.showTerminalBand).toHaveBeenCalled();
   });
 
   it('is a no-op when the terminal handle is missing', async () => {
@@ -487,7 +492,6 @@ describe('handleFocusLinkedTab', () => {
     const bridge = createTerminalBridge(deps);
     await bridge.handleFocusLinkedTab('t-1');
     expect(deps.ensureTerminalOpen).not.toHaveBeenCalled();
-    expect(deps.showTerminalBand).not.toHaveBeenCalled();
   });
 
   it('never spawns a shell — the tab to focus exists by construction', async () => {
@@ -601,9 +605,8 @@ describe('linking the tab an action landed on', () => {
   });
 
   it('brings up the terminal for an argv-delivered prompt, which types nothing', async () => {
-    // That path never reaches sendToTarget, where every other surface's band
-    // flip lives — so the agent started and, with the Dashboard body up, the
-    // user saw nothing happen.
+    // That path never reaches sendToTarget, where every other surface opens the
+    // pane again — so with a pane closed meanwhile the user saw nothing happen.
     vi.useFakeTimers();
     const handle = makeFakeHandle();
     const deps = makeDeps(handle, [agedumAgent]);
@@ -615,14 +618,14 @@ describe('linking the tab an action landed on', () => {
     });
     await vi.advanceTimersByTimeAsync(400);
     await promise;
-    expect(deps.showTerminalBand).toHaveBeenCalled();
+    expect(openedAfter(deps, handle.switchTo)).toBe(true);
     // The prompt rode in argv; nothing is typed into the tab.
     expect(handle.typedInto).toEqual([]);
     vi.useRealTimers();
   });
 
   it('does not bring the terminal up when the argv agent tab never focused', async () => {
-    // Focus never landed, so the band would show whatever tab was already
+    // Focus never landed, so the pane would show whatever tab was already
     // active and imply it is the agent's.
     vi.useFakeTimers();
     const handle = makeFakeHandle();
@@ -636,7 +639,7 @@ describe('linking the tab an action landed on', () => {
     });
     await vi.advanceTimersByTimeAsync(4000);
     await promise;
-    expect(deps.showTerminalBand).not.toHaveBeenCalled();
+    expect(openedAfter(deps, handle.spawnUserShell)).toBe(false);
     expect(deps.flashToast).toHaveBeenCalledWith(expect.stringContaining('never appeared'), 'info');
     vi.useRealTimers();
   });
@@ -793,13 +796,13 @@ describe('handleScreenshotPaste', () => {
     expect(deps.flashToast).toHaveBeenCalledWith(expect.stringContaining('not live'), 'error');
   });
 
-  it('brings the terminal body up so the pasted path is visible', async () => {
+  it('opens the pane so the pasted path is visible', async () => {
     stubLatest('/shots/latest.png');
     const handle = makeFakeHandle();
     const deps = makeScreenshotDeps(handle);
     const bridge = createTerminalBridge(deps);
     await bridge.handleScreenshotPaste();
-    expect(deps.showTerminalBand).toHaveBeenCalled();
+    expect(openedAfter(deps, handle.typeInto)).toBe(true);
   });
 });
 
@@ -914,10 +917,9 @@ describe('runShellCommand', () => {
     vi.useRealTimers();
   });
 
-  it('brings the terminal body up, not just the tab', async () => {
-    // `switchTo` sets the active id and column; it does not flip the bottom
-    // band. With the Dashboard body showing, every xterm is display:none, so
-    // the command would be delivered correctly to a tab nobody can see.
+  it('opens the pane, not just the tab', async () => {
+    // `switchTo` sets the active id and column; it does not open the pane. In a
+    // pane closed meanwhile, the command would go to a tab nobody can see.
     vi.useFakeTimers();
     const handle = makeFakeHandle();
     const deps = makeDeps(handle);
@@ -925,7 +927,7 @@ describe('runShellCommand', () => {
     const promise = bridge.runShellCommand('condash skills install', 'skills install');
     await vi.advanceTimersByTimeAsync(500);
     await promise;
-    expect(deps.showTerminalBand).toHaveBeenCalled();
+    expect(openedAfter(deps, handle.typeInto)).toBe(true);
     vi.useRealTimers();
   });
 

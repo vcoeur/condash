@@ -91,7 +91,7 @@ export interface TerminalColumnProps {
    *  config order, alongside the "New shell" option. */
   agents: readonly Agent[];
   /** True when the surrounding pane is currently visible. Drives the Terminal
-   *  button and, together with `dashboardActive`, the Dashboard pseudo-tab. */
+   *  button. */
   paneOpen: boolean;
   onTogglePane: () => void;
   toggleDisabled: boolean;
@@ -128,13 +128,6 @@ export interface TerminalColumnProps {
    *  a disable also unmounts them and the session's onCleanup releases the
    *  microphone in the same flush that hides the buttons. */
   voiceEnabled: boolean;
-  /** True when the bottom band is showing the Dashboard rather than the
-   *  terminals. Drives the active state of the Dashboard pseudo-tab (and
-   *  suppresses the active ring on the real terminal tabs). */
-  dashboardActive: boolean;
-  /** Select the Dashboard body. The Dashboard pseudo-tab (always first in the
-   *  left column's strip) fires this; re-selecting it closes the pane. */
-  onToggleDashboard: () => void;
 }
 
 /** One column of the bottom terminal pane: tab strip on top + xterm host
@@ -153,12 +146,8 @@ export function TerminalColumn(props: TerminalColumnProps) {
     return id ? linkedProjectsOf(id) : [];
   };
 
-  // Hover popover showing the dashboard summary (current action + context) for
-  // the tab under the cursor, plus the projects the tab is linked to. A tab
-  // triggers it when it carries either — the linked-projects list is shown
-  // even when the Dashboard summary is absent, so the manual link is readable
-  // without the opt-in LLM feature. Tabs with neither keep the plain native
-  // title tooltip.
+  // Hover popover listing the projects the tab under the cursor is linked to.
+  // Unlinked tabs keep the plain native title tooltip.
   const [hovered, setHovered] = createSignal<Tab | null>(null);
   const [hoverAt, setHoverAt] = createSignal<{ top: number; left: number } | null>(null);
   // Live dictation partial from this column's voice controls — non-null
@@ -166,10 +155,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
   // caption strip under the tab row; never typed into the terminal.
   const [voicePartial, setVoicePartial] = createSignal<string | null>(null);
   const [voiceReport, setVoiceReport] = createSignal<{ sid: string; text: string } | null>(null);
-  const hasSummary = (tab: Tab): boolean =>
-    Boolean(tab.currentAction || (tab.contextLines && tab.contextLines.length > 0));
-  const popoverRelevant = (tab: Tab): boolean =>
-    hasSummary(tab) || linkedProjectsOf(tab.id).length > 0;
+  const popoverRelevant = (tab: Tab): boolean => linkedProjectsOf(tab.id).length > 0;
   const openTabPopover = (tab: Tab, el: HTMLElement): void => {
     if (!popoverRelevant(tab)) return;
     const rect = el.getBoundingClientRect();
@@ -208,37 +194,13 @@ export function TerminalColumn(props: TerminalColumnProps) {
           onDrop={(e) => props.dnd.onDropOnStrip(e, props.col)}
           onClick={() => props.onActivateColumn(props.col)}
         >
-          {/* Dashboard pseudo-tab — always present, always first, left column
-           *  only (it is one global view, not a per-column body). It reads as a
-           *  tab but is fixed: not draggable, renamable, or closable. Selecting
-           *  it shows the Dashboard body; selecting any real terminal tab below
-           *  switches back to the terminal view. Re-selecting it while active
-           *  closes the pane (same affordance the old Dashboard handle had). */}
-          <Show when={props.col === 'left'}>
-            <button
-              type="button"
-              class="terminal-tab terminal-tab-dashboard"
-              classList={{ active: props.paneOpen && props.dashboardActive }}
-              aria-pressed={props.paneOpen && props.dashboardActive}
-              title="Dashboard — live summary of all terminal tabs"
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onToggleDashboard();
-              }}
-            >
-              <span class="terminal-tab-dashboard-icon" aria-hidden="true">
-                ▦
-              </span>
-              <span class="terminal-tab-label">Dashboard</span>
-            </button>
-          </Show>
           <For each={props.tabs}>
             {(tab) => (
               <div
                 class={`terminal-tab app-pill-${tab.colorSlot ?? 0}`}
                 data-sid={tab.id}
                 classList={{
-                  active: tab.id === props.activeId && !props.dashboardActive,
+                  active: tab.id === props.activeId,
                   exited: tab.exited !== undefined,
                   renaming: tab.id === props.renamingId,
                   dragging: props.dnd.draggingId() === tab.id,
@@ -265,9 +227,8 @@ export function TerminalColumn(props: TerminalColumnProps) {
                 onDblClick={() => props.onRequestRename(tab.id)}
                 onMouseEnter={(e) => openTabPopover(tab, e.currentTarget)}
                 onMouseLeave={() => setHovered(null)}
-                // When the tab carries a dashboard summary or linked projects,
-                // the rich hover popover replaces the native tooltip (showing
-                // both would stack two tooltips). Otherwise lead with the full
+                // When the tab has linked projects, the hover popover replaces
+                // the native tooltip (showing both would stack two). Otherwise lead with the full
                 // title so a hover reveals truncated text, and append the cwd
                 // when the shell reported one.
                 title={
@@ -354,7 +315,6 @@ export function TerminalColumn(props: TerminalColumnProps) {
                   when={
                     tab.id === props.activeId &&
                     tab.exited === undefined &&
-                    !props.dashboardActive &&
                     tab.id !== props.renamingId
                   }
                 >
@@ -383,14 +343,6 @@ export function TerminalColumn(props: TerminalColumnProps) {
                   style={{ top: `${hoverAt()?.top ?? 0}px`, left: `${hoverAt()?.left ?? 0}px` }}
                 >
                   <div class="terminal-tab-popover-title">{displayName(tab())}</div>
-                  <Show when={tab().currentAction}>
-                    <div class="terminal-tab-popover-action">{tab().currentAction}</div>
-                  </Show>
-                  <Show when={(tab().contextLines?.length ?? 0) > 0}>
-                    <ul class="terminal-tab-popover-context">
-                      <For each={tab().contextLines}>{(line) => <li>{line}</li>}</For>
-                    </ul>
-                  </Show>
                   <Show when={linkedProjectsOf(tab().id).length > 0}>
                     <div class="terminal-tab-popover-links">
                       <div class="terminal-tab-popover-links-head">Linked projects</div>
@@ -464,11 +416,11 @@ export function TerminalColumn(props: TerminalColumnProps) {
           </button>
           <Show when={props.voiceEnabled}>
             <VoiceControls
-              activeSid={props.isActiveColumn && !props.dashboardActive ? props.activeId : null}
+              activeSid={props.isActiveColumn ? props.activeId : null}
               onNotice={props.onNotice}
               onPartial={setVoicePartial}
               onReport={setVoiceReport}
-              isActiveColumn={props.isActiveColumn && !props.dashboardActive}
+              isActiveColumn={props.isActiveColumn}
             />
           </Show>
         </div>
@@ -495,12 +447,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
         </div>
       </Show>
       <Show
-        when={
-          props.voiceEnabled &&
-          props.isActiveColumn &&
-          !props.dashboardActive &&
-          voiceReport()?.sid === props.activeId
-        }
+        when={props.voiceEnabled && props.isActiveColumn && voiceReport()?.sid === props.activeId}
       >
         <div class="voice-action-status" role="status" data-test-voice-status>
           {voiceReport()?.text}

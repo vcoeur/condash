@@ -6,7 +6,7 @@ every setting key lives in exactly one of them.
 
 | File | Where | Lifecycle |
 |---|---|---|
-| `settings.json` | `~/.config/condash/settings.json` (Linux) | Per-machine. Holds everything personal — appearance, terminal, launchers, open-with, the dashboard — plus `lastConceptionPath` + `recentConceptionPaths` (cap 5). |
+| `settings.json` | `~/.config/condash/settings.json` (Linux) | Per-machine. Holds everything personal — appearance, terminal, launchers, open-with — plus `lastConceptionPath` + `recentConceptionPaths` (cap 5). |
 | `.condash/settings.json` | `<conception>/.condash/settings.json` (legacy fallbacks `condash.json`, `configuration.json`) | Per-conception, **per-host** (gitignored by default). Holds only this tree's `workspace_path`, `worktrees_path`, `repositories`, `retired_apps`, `taskConfig`. |
 
 **Key ownership**: every setting has exactly one home — there is no
@@ -83,7 +83,7 @@ prepends the path to `recentConceptionPaths`. Theme follows the OS
 unless you set it explicitly via the toolbar toggle.
 
 Personal keys (`terminal`, `theme`, `uiFonts`, `cardMinWidth`, `open_with`,
-`pdf_viewer`, `dashboard`, `autoSync`, `agents`, …) live **only** in `settings.json`;
+`pdf_viewer`, `autoSync`, `agents`, …) live **only** in `settings.json`;
 the tree-shape keys (`workspace_path`, `worktrees_path`, `long_lived_branches`,
 `repositories`, `retired_apps`, `taskConfig`) live **only** in `.condash/settings.json`.
 A key in the wrong file is rejected (and relocated on the next conception
@@ -102,7 +102,7 @@ scope header and which keys it edits — see **The Settings modal** guide:
 **https://condash.vcoeur.com/guides/settings-modal/**
 
 In short: **Personal · this machine** (writes `settings.json`) holds
-Appearance, Terminal, Launchers, Open with, Dashboard, and Auto-commit;
+Appearance, Terminal, Launchers, Open with, and Auto-commit;
 **This conception** (writes `.condash/settings.json`; the legacy
 `condash.json` and `configuration.json` are read but never written to)
 holds Workspace & paths and Repositories.

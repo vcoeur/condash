@@ -3,8 +3,6 @@ import type { CondashApi, MenuCommand, WatcherStatusMessage } from '../shared/ap
 import { EVENT_CHANNELS, TERM_ACK_CHANNEL } from '../shared/ipc-channels';
 import type {
   AutoSyncStatus,
-  DashboardState,
-  DashboardTabSummariesMessage,
   RepoEvent,
   RunningTaskRun,
   TermDataMessage,
@@ -175,20 +173,6 @@ const api: CondashApi = {
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.termSessions, handler);
   },
   termTabsContext: () => ipcRenderer.invoke('termTabsContext'),
-  dashboardGetState: () => ipcRenderer.invoke('dashboardGetState'),
-  dashboardGetConfigView: () => ipcRenderer.invoke('dashboardGetConfigView'),
-  dashboardTestConnection: (settings) => ipcRenderer.invoke('dashboardTestConnection', settings),
-  dashboardRefreshTab: (sid) => ipcRenderer.invoke('dashboardRefreshTab', sid),
-  onDashboardState: (callback) => {
-    const handler = (_: unknown, state: DashboardState): void => callback(state);
-    ipcRenderer.on(EVENT_CHANNELS.dashboardState, handler);
-    return () => ipcRenderer.removeListener(EVENT_CHANNELS.dashboardState, handler);
-  },
-  onDashboardTabSummaries: (callback) => {
-    const handler = (_: unknown, msg: DashboardTabSummariesMessage): void => callback(msg);
-    ipcRenderer.on(EVENT_CHANNELS.dashboardTabSummaries, handler);
-    return () => ipcRenderer.removeListener(EVENT_CHANNELS.dashboardTabSummaries, handler);
-  },
   autoSyncGetStatus: () => ipcRenderer.invoke('autoSyncGetStatus'),
   autoSyncNow: () => ipcRenderer.invoke('autoSyncNow'),
   onAutoSyncStatus: (callback) => {

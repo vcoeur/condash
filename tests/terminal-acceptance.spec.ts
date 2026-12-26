@@ -27,7 +27,6 @@ test('terminal acceptance surfaces: mini census, watchdog bound, probe markers, 
       layout: { terminal: true },
       terminal: { memory: { enabled: false, appScope: { enabled: false } } },
       autoSync: { enabled: false },
-      dashboard: { enabled: false },
     },
   });
   const page = booted.window;

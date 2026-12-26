@@ -15,7 +15,7 @@ A thin layer above the conception convention. It reads the live `<conception>/pr
 - A **fixed Projects band** — old `leftView` keys are removed on read; item-level Deliverables stay on the open project.
 - A **working surface** between Projects and the right bar — Code / Knowledge / Resources / Skills / Automations / Logs / Diagnostics, mutually exclusive and persisted in global `layout`. `WORKING_SURFACES` (`src/shared/types/layout.ts`) is the one list the type, the schema and the migrator read; any other value maps to Code before parsing, so an older condash reading a newer file still starts. Both raw settings inputs are shape-migrated before scope partition; an already-owned global layout wins conflicting leaves.
 - **Open projects**, shown in the same right side in front of the working pane. `hooks/use-project-tabs.ts` keeps up to four tabs in memory (a fifth replaces the one seen longest ago, and tabs never reorder); `layout.working` stays the pane behind, and opening a project while the right side is hidden shows it again. `right-side-line.tsx` is the line at the top: the pane's title, or a way back named after it, then the tabs. Each open project has its own mounted view, hidden while another shows, so its scroll position survives. Such a view must not take the focus by itself, and its listeners on `document` (its menus) do nothing while it is hidden. The step fields are kept outside the view, so a half-typed or failed text also survives the loss of the tab. Opening one goes through `leaveThen`, like any other way out of the pane.
-- A **bottom band** shared by Terminal and Dashboard; xterm tabs remain mounted while hidden.
+- A **bottom band** for the terminal; xterm tabs remain mounted while hidden.
 - Of those, **Automations, Logs and Diagnostics** have no native View route. `main.tsx` mounts them keyed by conception and unmounts them for the length of a conception change. Automations guards dirty drafts/fill fields: every change of the working pane (bar, View menu, Search), a conception change and quitting go through `leaveThen` / `withConceptionChange` in `hooks/use-modals.ts`, and late task-read responses are rejected by owner epoch. Logs consumes Search activation once and discards all viewer/list state on switch. Diagnostics vitals polling and automation roster/tail timers stop when the pane is hidden; their main-owned recording/scheduler goes on.
 
 The dialogs these panes open (automation editor, fill form, log viewer, their confirmations) are ordinary `<Modal>`s with `managesFocus`: `useDialogFocus` in `modal-helpers.ts` takes focus, keeps Tab inside, gives focus back to the opener, and accepts Escape only for the topmost visible dialog, because same-document `stopPropagation()` cannot enforce ordering. Focus starts on Close unless the caller names another control with `firstFocus`. A `ConfirmModal` always manages its focus and has no Enter handler: Enter presses the focused button, so it cancels by default, and confirms only where the caller sets `firstFocus="confirm"` (quit, force-stop, initialise from template). A key typed in a terminal shown beside the prompt goes to the shell. The discard prompt is portalled to `document.body` so it shows above a window opened over the editor. An open editor, fill form or viewer masks the terminal as a document does, without writing its saved visibility or height; the pane alone, or an open project, does not. When the mask lifts, the terminal leaves the focus where the closing dialog put it (`returnedFocus` in `terminal-pane/controller.ts`); when the dialog gives none back, as Search, New project and About do not, the terminal takes it (`isFocusRestorePending` in `modal-helpers.ts`).
@@ -316,15 +316,14 @@ dominated by a *different* session's work.
 
 Two blocks beyond the terminal byte path ride the same record:
 
-- **`main`** — spans for work outside the byte path (`dashRecentText`, `dashProvenance`,
-  `transcriptRead`, `repoRecompute`, `gitStatus`, `gitUpstream`, `gitDetails`), `ipcMain.handle`
-  dispatch time bucketed by channel, and GC pauses. **Only `transcriptRead` and `dashRecentText` are
-  synchronous end to end**; every other span is elapsed wall time, mostly subprocess or network wait
+- **`main`** — spans for work outside the byte path (`transcriptRead`, `repoRecompute`,
+  `gitStatus`, `gitUpstream`, `gitDetails`), `ipcMain.handle` dispatch time bucketed by channel, and
+  GC pauses. **Only `transcriptRead` is synchronous end to end**; every other span is elapsed wall time, mostly subprocess or network wait
   during which main is free, so read them as "this was in flight", not as delay to subtract. The
-  spans also **nest** — `repoRecompute` contains `gitStatus` and `gitUpstream`, `dashRecentText`
-  contains `transcriptRead` — and concurrent same-name spans overlap, so summing them double-counts.
+  spans also **nest** — `repoRecompute` contains `gitStatus` and `gitUpstream` —
+  and concurrent same-name spans overlap, so summing them double-counts.
   `ipc.*.ms` is elapsed too, attributed to the window the handler *finished* in, and may exceed
-  `windowMs` (an LLM-backed handler is seconds long); the instrument's own `perfRendererReport`
+  `windowMs` (a voice handler waits seconds on its provider); the instrument's own `perfRendererReport`
   channel is deliberately not timed. GC is reported as `{n, ms, maxMs}` **whenever the runtime can
   observe it** — an absent `gc` block means unobservable, `n: 0` means no collection.
 - **`renderer`** — the renderer's own event-loop delay (computed by the same shared function main

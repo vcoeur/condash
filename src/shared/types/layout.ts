@@ -8,9 +8,9 @@
 // renderer must agree on one definition.
 
 /**
- * Every surface the right pane can show, in right-bar order; Dashboard lives in
- * the bottom band. The settings schema and the migrator both read this list: a
- * surface one of them misses would make every later layout save fail.
+ * Every surface the right pane can show, in right-bar order. The settings
+ * schema and the migrator both read this list: a surface one of them misses
+ * would make every later layout save fail.
  */
 export const WORKING_SURFACES = [
   'code',

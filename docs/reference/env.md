@@ -21,8 +21,6 @@ description: Every environment variable condash reads — the GUI, the CLI, and 
 | `ELECTRON_DISABLE_SANDBOX`          | Disable Chromium's setuid sandbox                                                               | unset       | `1` or unset                          |
 | `NO_COLOR`                          | **CLI only** — any non-empty value disables ANSI styling                                        | unset       | Any non-empty value                   |
 | `CLICOLOR`                          | **CLI only** — the literal `0` disables ANSI styling; nothing else is read                      | unset       | `0`, or unset                         |
-| `DEEPSEEK_API_KEY`                  | Fallback for `dashboard.apiKey` when the key is not in `settings.json`                          | unset       | Provider API key                      |
-| `DEEPSEEK_BASE_URL`                 | Fallback for `dashboard.baseUrl`                                                                | unset       | OpenAI-compatible base URL            |
 | `CONDASH_CLI_VERSION`               | Version string the CLI reports; baked in at build time                                          | `dev`       | Any string                            |
 | `CONDASH_CLI_DEBUG`                 | **CLI only** — print the JS stack alongside a runtime error                                     | unset       | Any non-empty value                   |
 | `CONDASH_TEMPLATE_ROOT`             | Override the shipped `conception-template/` root                                                | bundled     | Any absolute path                     |
@@ -100,12 +98,6 @@ Omitting it in such a script is a silent failure, not a loud one: `isDev` stays 
 4. `CLICOLOR` set to exactly `0` disables it ([bixense.com](https://bixense.com/clicolors/)). Any other value is ignored.
 
 There is no way to force styling back **on** — `FORCE_COLOR` is not read, and neither is `CLICOLOR_FORCE`. None of this touches the Electron GUI, whose colours come from the `theme` setting.
-
-## `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL`
-
-Fallbacks for the [`dashboard`](config.md#dashboard) block's `apiKey` and `baseUrl`. The settings value wins when it is set and non-blank; the environment fills in otherwise. This exists so a headless or CI run can supply the key without writing it into the per-machine `settings.json` — the same reason `apiKey` is a global-file-only key. A blank `baseUrl` on both sides means the provider's built-in endpoint.
-
-Setting these does **not** enable the dashboard: `dashboard.enabled` is still off by default, and nothing leaves the machine until you turn it on.
 
 ## `CONDASH_CLI_VERSION`, `CONDASH_CLI_DEBUG`
 

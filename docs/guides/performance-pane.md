@@ -9,7 +9,7 @@ description: Watch per-tab memory level, growth rate, and throttle state live â€
 
 **When to read this.** The UI stutters, a tab disappeared without you closing it, or you want to know *which* tab is eating the machine before it takes the app down with it.
 
-> **Current route.** Click **Diagnostics** in the right bar. Terminal diagnostics fills the working pane, beside Projects; a second click hides it. It has no native View command. The interactive Terminal and Dashboard remain in the bottom band. Storage and the sampler are unchanged.
+> **Current route.** Click **Diagnostics** in the right bar. Terminal diagnostics fills the working pane, beside Projects; a second click hides it. It has no native View command. The interactive Terminal remains in the bottom band. Storage and the sampler are unchanged.
 
 The selection is persisted across restarts. Vitals poll only while the pane is shown; hiding it does not stop recording, dispose terminal tabs, or change persisted terminal visibility/height. **Record** changes the same immediate recorder preference exposed in Settings.
 

@@ -27,7 +27,6 @@ Every mutation the dashboard performs is exposed as an [IPC verb](ipc-api.md) on
 
 - `.condash/logs/YYYY/MM/DD/` — terminal session transcripts, when `terminal.logging.enabled`.
 - `.condash/{scheduled,manual}/<slug>/` — the segregated task-run store.
-- `.condash/dashboard/state.json` — per-tab summaries + rolling history.
 - `.condash/perf/YYYY-MM-DD.jsonl` — perf records, when `terminal.perf.enabled`.
 - `.condash/transcripts/<sid>.ndjson` — the per-tab in-band agent transcript sidecar.
 - `.condash/cache/readme-parse.json` — the CLI's mtime-keyed README parse cache.
@@ -120,7 +119,6 @@ These write on their own schedule, without a user action, and all live under the
 |---|---|---|
 | `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` | `terminal.logging.enabled` — one file per pty session | `logsDeleteDay` / `logsDeleteSession`, plus the in-app janitor's retention caps |
 | `.condash/{scheduled,manual}/<slug>/` | Every scheduled task run, and a manual run of a task flagged `excludeFromLogs` | Manually; the Logs surface's **Task runs** view reads it |
-| `.condash/dashboard/state.json` | Each dashboard engine cycle | Manually |
 | `.condash/perf/YYYY-MM-DD.jsonl` | `terminal.perf.enabled` | The perf janitor's caps |
 | `.condash/transcripts/<sid>.ndjson` | A cooperating agent appends in-band transcript frames for its tab | Manually |
 | `.condash/cache/readme-parse.json` | Every CLI invocation that parses READMEs | Manually; regenerated on the next run |

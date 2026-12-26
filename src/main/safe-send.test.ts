@@ -2,7 +2,7 @@
  * Unit tests for the shared `safeSend` main→renderer push helper (E5). Locks the
  * return-boolean contract and the disposed/crashed-frame guards so every push
  * channel that now routes through it (terminals, watcher, repo-watchers,
- * task-scheduler, dashboard, menu) inherits the same behaviour.
+ * task-scheduler, menu) inherits the same behaviour.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { WebContents } from 'electron';

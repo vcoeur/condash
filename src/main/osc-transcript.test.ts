@@ -7,7 +7,6 @@ import {
   MAX_TRANSCRIPT_LINES,
   OscTranscriptExtractor,
   formatMinute,
-  lastTranscriptRole,
   timestampMarker,
 } from './osc-transcript';
 
@@ -240,19 +239,19 @@ describe('OscTranscriptExtractor.renderTail', () => {
     expect(empty.render().slice(-8000)).toBe('');
   });
 
-  it('matches the exact dashboard cap expression (render.length > max ? slice : render)', () => {
+  it('matches the exact cap expression (render.length > max ? slice : render)', () => {
     const ex = withMessages(5, (k) => `line ${k}`);
     const full = ex.render();
     for (const maxChars of [4, full.length, full.length + 100]) {
-      const dashboard = full.length > maxChars ? full.slice(-maxChars) : full;
-      expect(ex.renderTail(maxChars)).toBe(dashboard);
+      const capped = full.length > maxChars ? full.slice(-maxChars) : full;
+      expect(ex.renderTail(maxChars)).toBe(capped);
     }
   });
 });
 
 describe('OscTranscriptExtractor single-scan sharing', () => {
   it('feedCapturingFrames + applyDecodedFrame reproduces a feed()-scanned transcript', () => {
-    // The main process scans the pty bytes once (the dashboard extractor) and
+    // The main process scans the pty bytes once (the session's extractor) and
     // replays the decoded frames into the logger's separate extractor. Both must
     // reach byte-identical transcript state.
     const chunks = [
@@ -339,33 +338,5 @@ describe('timestampMarker / formatMinute', () => {
   it('formats a local-time Date as a zero-padded HTML-comment marker', () => {
     expect(formatMinute(new Date(2026, 0, 3, 4, 6, 0))).toBe('2026-01-03:04:06');
     expect(timestampMarker(new Date(2026, 0, 3, 4, 6, 0))).toBe('<!-- 2026-01-03:04:06 -->');
-  });
-});
-
-describe('lastTranscriptRole', () => {
-  it('returns the role of the last message', () => {
-    const text = ['[user] do the thing', '[assistant] on it', '[reasoning] thinking…'].join('\n\n');
-    expect(lastTranscriptRole(text)).toBe('reasoning');
-  });
-
-  it('detects a [user] tail (the mid-turn signal)', () => {
-    const text = ['[assistant] previous turn done', '[user] now do the next thing'].join('\n\n');
-    expect(lastTranscriptRole(text)).toBe('user');
-  });
-
-  it('detects an [assistant] tail', () => {
-    const text = ['[user] question?', '[assistant] answer.'].join('\n\n');
-    expect(lastTranscriptRole(text)).toBe('assistant');
-  });
-
-  it('is unaffected by a multi-line message body', () => {
-    // Continuation lines of a message are not new markers; the message role wins.
-    const text = '[assistant] earlier\n\n[user] line one\nline two\nline three';
-    expect(lastTranscriptRole(text)).toBe('user');
-  });
-
-  it('returns null for markerless grid text', () => {
-    expect(lastTranscriptRole('alice@host:~/src$ ls\nfoo bar')).toBeNull();
-    expect(lastTranscriptRole('')).toBeNull();
   });
 });

@@ -95,6 +95,17 @@ describe('partitionSettingsScopes', () => {
     expect(readConception().workspace_path).toBe('/x');
   });
 
+  it('never copies the removed `dashboard` block out of a conception file', async () => {
+    writeGlobal({});
+    writeConception({ dashboard: { apiKey: 'sk-fixture' }, theme: 'dark', workspace_path: '/x' });
+
+    const result = await partitionSettingsScopes(tmp, globalFile);
+
+    expect(readGlobal()).toEqual({ theme: 'dark' });
+    expect(readConception()).toEqual({ workspace_path: '/x' });
+    expect(JSON.stringify(result)).not.toContain('dashboard');
+  });
+
   it('pushes a conception key sitting in the global file down to the conception file', async () => {
     writeGlobal({ theme: 'dark', workspace_path: '/x' });
     writeConception({ repositories: ['condash'] });

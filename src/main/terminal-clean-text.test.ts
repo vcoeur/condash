@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanTerminalText } from './clean-text';
+import { cleanTerminalText } from './terminal-clean-text';
 
 describe('cleanTerminalText', () => {
   it('strips CSI colour / SGR sequences', () => {

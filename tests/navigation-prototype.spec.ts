@@ -660,7 +660,7 @@ test('the terminal height follows a shrinking window and comes back when it grow
   }
 });
 
-test('the Terminal button stays reachable with many tabs, a split, a closed pane and the Dashboard', async () => {
+test('the Terminal button stays reachable with many tabs, a split and a closed pane', async () => {
   test.setTimeout(90_000);
   const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
   const { window } = booted;
@@ -688,27 +688,15 @@ test('the Terminal button stays reachable with many tabs, a split, a closed pane
     await button.click();
     await expect(pane).not.toHaveClass(/closed/);
 
-    // The Dashboard body: the button closes the area, then brings that body back.
-    const dashboard = window.locator('.terminal-tab-dashboard');
-    await dashboard.click();
-    await expect(pane).toHaveClass(/dashboard-active/);
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
-    await button.click();
-    await expect(pane).toHaveClass(/closed/);
-    await expect(dashboard).toHaveAttribute('aria-pressed', 'false');
-    await button.click();
-    await expect(pane).toHaveClass(/dashboard-active/);
-    await dashboard.click();
-    await expect(pane).toHaveClass(/closed/);
-    await expect(button).toHaveAttribute('aria-pressed', 'false');
-    await button.click();
-
     // Split: one button, in the left column.
     await window.evaluate((id) => {
-      const key = 'condash:term:meta:v1';
-      const meta = JSON.parse(localStorage.getItem(key) ?? '{}');
-      meta[id] = { ...meta[id], label: 'right', column: 'right' };
-      localStorage.setItem(key, JSON.stringify(meta));
+      // The app writes its own copy as the page goes; this one has to come after.
+      window.addEventListener('pagehide', () => {
+        const key = 'condash:term:meta:v1';
+        const meta = JSON.parse(localStorage.getItem(key) ?? '{}');
+        meta[id] = { ...meta[id], label: 'right', column: 'right' };
+        localStorage.setItem(key, JSON.stringify(meta));
+      });
     }, ids[13]);
     await window.reload();
     await expect(window.locator('.terminal-column')).toHaveCount(2);

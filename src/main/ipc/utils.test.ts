@@ -118,21 +118,21 @@ describe('requireRecord', () => {
 
 describe('requireOptionalRecord', () => {
   it('passes undefined and null through as undefined', () => {
-    expect(requireOptionalRecord('dashboardTestConnection', undefined)).toBeUndefined();
-    expect(requireOptionalRecord('dashboardTestConnection', null)).toBeUndefined();
+    expect(requireOptionalRecord('setTreeExpansion', undefined)).toBeUndefined();
+    expect(requireOptionalRecord('setTreeExpansion', null)).toBeUndefined();
   });
 
   it('returns a present object unchanged', () => {
-    const obj = { apiKey: 'k', enabled: true };
-    expect(requireOptionalRecord('dashboardTestConnection', obj)).toBe(obj);
+    const obj = { knowledge: ['topics'] };
+    expect(requireOptionalRecord('setTreeExpansion', obj)).toBe(obj);
   });
 
   it('throws the typed error for present non-objects', () => {
-    expect(() => requireOptionalRecord('dashboardTestConnection', 'nope')).toThrow(
-      /dashboardTestConnection: expected an object/,
+    expect(() => requireOptionalRecord('setTreeExpansion', 'nope')).toThrow(
+      /setTreeExpansion: expected an object/,
     );
-    expect(() => requireOptionalRecord('dashboardTestConnection', ['a'])).toThrow(
-      /dashboardTestConnection: expected an object/,
+    expect(() => requireOptionalRecord('setTreeExpansion', ['a'])).toThrow(
+      /setTreeExpansion: expected an object/,
     );
   });
 });

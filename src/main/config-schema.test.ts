@@ -206,52 +206,6 @@ describe('configSchema taskConfig (capability 1)', () => {
   });
 });
 
-describe('configSchema dashboard', () => {
-  const dashboard = {
-    enabled: true,
-    provider: 'deepseek',
-    apiKey: 'sk-deepseek-xxx',
-    baseUrl: 'https://api.deepseek.com',
-    model: 'deepseek-v4-flash',
-    intervalSec: 120,
-    gateOnActivity: true,
-    historyLimit: 20,
-  };
-
-  it('accepts a full dashboard block on the global schema and rejects it on the conception one', () => {
-    // `dashboard` is global-only now (the `apiKey` secret keeps it per-machine).
-    expect(globalSettingsSchema.safeParse({ dashboard }).success).toBe(true);
-    expect(configSchema.safeParse({ dashboard }).success).toBe(false);
-  });
-
-  it('accepts an empty dashboard block (all fields optional)', () => {
-    expect(globalSettingsSchema.safeParse({ dashboard: {} }).success).toBe(true);
-  });
-
-  it('rejects an unknown provider', () => {
-    expect(globalSettingsSchema.safeParse({ dashboard: { provider: 'openai' } }).success).toBe(
-      false,
-    );
-  });
-
-  it('rejects an unknown dashboard field (strict)', () => {
-    expect(globalSettingsSchema.safeParse({ dashboard: { secret: 'x' } }).success).toBe(false);
-  });
-
-  it('rejects a non-integer / non-positive intervalSec', () => {
-    expect(globalSettingsSchema.safeParse({ dashboard: { intervalSec: 1.5 } }).success).toBe(false);
-    expect(globalSettingsSchema.safeParse({ dashboard: { intervalSec: 0 } }).success).toBe(false);
-  });
-
-  it('round-trips the dashboard block through the global canonicaliser', () => {
-    const json = JSON.stringify({
-      dashboard: { enabled: true, apiKey: 'sk-x', model: 'deepseek-chat' },
-    });
-    const parsed = JSON.parse(validateAndCanonicaliseGlobalSettings(json));
-    expect(parsed.dashboard).toEqual({ enabled: true, apiKey: 'sk-x', model: 'deepseek-chat' });
-  });
-});
-
 describe('configSchema autoSync', () => {
   const autoSync = { enabled: true, intervalMinutes: 10, quietPeriodSeconds: 90, push: true };
 
@@ -348,6 +302,16 @@ describe('migrateRawSettings — defunct top-level keys', () => {
     expect('skills_path' in parsed).toBe(false);
     expect(parsed.workspace_path).toBe('/home/alice/src/vcoeur');
     expect(parsed.repositories).toEqual(['condash']);
+  });
+
+  // The removed terminal-tab summaries kept an API key in this block, so it must
+  // leave the file, not just stop being read. An older file can carry it in either scope.
+  it.each([
+    ['global', validateAndCanonicaliseGlobalSettings, { theme: 'dark' }],
+    ['conception', validateAndCanonicaliseConceptionConfig, { workspace_path: '/w' }],
+  ])('drops a `dashboard` block from a saved %s file, and nothing else', (_scope, save, live) => {
+    const dashboard = { enabled: true, apiKey: 'sk-fixture', unknownField: 1 };
+    expect(JSON.parse(save(JSON.stringify({ dashboard, ...live })))).toEqual(live);
   });
 
   it('lets a global save keep `skillsActiveScope` while stripping defunct keys', () => {
@@ -800,17 +764,6 @@ describe('every settings key the IPC layer can write survives the canonicaliser'
       screenshot_dir: '/home/me/Pictures',
       xterm: { font_size: 13, cursor_blink: true },
       logging: { enabled: true, retentionDays: 14, maxDirMb: 500, scrollback: 10000 },
-    },
-    // setDashboardConfig (Settings → Dashboard) — every field
-    dashboard: {
-      enabled: true,
-      provider: 'deepseek',
-      apiKey: 'sk-deepseek-xxx',
-      baseUrl: 'https://api.deepseek.com',
-      model: 'deepseek-v4-flash',
-      intervalSec: 120,
-      gateOnActivity: true,
-      historyLimit: 20,
     },
     // Settings → Voice — every field
     voice: {

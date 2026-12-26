@@ -19,10 +19,6 @@ export interface TerminalBridgeDeps {
   /** Open the terminal pane if it isn't already (visual-only; the pane stays
    *  mounted whenever a session exists). */
   ensureTerminalOpen: () => void;
-  /** Flip the bottom band to the terminal body (and open the pane) — the
-   *  focus-linked-tab path, because `ensureTerminalOpen` alone can leave the
-   *  Dashboard body up. */
-  showTerminalBand: () => void;
   /** Read terminal preferences (for the screenshot directory). */
   terminalPrefs: () => TerminalPrefs | undefined;
   /** Read the configured agents (the `agents` settings list), for action
@@ -54,8 +50,7 @@ export interface TerminalBridge {
   handleOpenInTerm: (repo: RepoEntry, worktree: Worktree) => Promise<void>;
   /** Focus the terminal tab with session `sid` from a card's linked-tab row:
    *  `switchTo('my', sid)` (a no-op when the tab died meanwhile — prune has
-   *  already cleared the row), then open the pane and flip the band to the
-   *  terminal body. Never "Work on", which types into the focused tab instead
+   *  already cleared the row), then open the pane. Never "Work on", which types into the focused tab instead
    *  of targeting a specific one. */
   handleFocusLinkedTab: (sid: string) => Promise<void>;
   /** Paste the most recent screenshot path (under `screenshot_dir`) into
@@ -219,10 +214,10 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
    *  failed delivery is reported — a call site cannot forget to, which is the
    *  mistake this whole class of defect keeps being made of.
    *
-   *  The band flip and `switchTo` are for the user: together they put the tab
-   *  they are about to work in on screen. It is not what makes the delivery correct; `typeInto` is, because
-   *  it addresses the sid rather than whatever is active. That distinction
-   *  matters because there is no window in which the renderer promises to
+   *  Opening the pane and `switchTo` are for the user: together they put the tab
+   *  they are about to work in on screen. It is not what makes the delivery
+   *  correct; `typeInto` is, because it addresses the sid rather than whatever
+   *  is active. That distinction matters because there is no window in which the renderer promises to
    *  leave focus alone: `focusSpawnedTab` returns the moment the spawned tab
    *  joins the roster, while the reconcile pass that inserted it is still
    *  suspended in its dynamic xterm import, and when that pass resumes it can
@@ -262,14 +257,11 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
       deps.flashToast('That terminal tab is no longer live — nothing was sent.', 'error');
       return { delivered: false, submitted: false };
     }
-    // The other half of "put the tab on screen": `switchTo` only sets the
-    // active id and column, and with the bottom band showing the Dashboard body
-    // every xterm is display:none — so without this the text is delivered
-    // correctly to a tab the user cannot see, which, now that these surfaces
-    // wait seconds and disable themselves while they do, reads as a hang. After
-    // the write, not before, so a refused delivery does not rearrange the
-    // layout on its way to saying it failed.
-    deps.showTerminalBand();
+    // `switchTo` only sets the active id and column, and the pane can have been
+    // closed while this waited: open it again, or the text lands in a tab the
+    // user cannot see. After the write, not before, so a refused delivery does
+    // not rearrange the layout on its way to saying it failed.
+    deps.ensureTerminalOpen();
     if (!submit) return { delivered: true, submitted: true };
     // Small delay so the terminal has time to ingest the typed text before the
     // Enter key arrives.
@@ -392,18 +384,17 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
       // wording covers both. The target still comes back so the caller does not
       // read the action as failed; the link is not written either way, because
       // `linkTargetToProject` refuses a tab the roster does not hold, which is
-      // exactly the condition that got us here. No band flip either: focus
-      // never landed, so bringing the terminal up would show whatever tab was
+      // exactly the condition that got us here. The pane is not opened again
+      // either: focus never landed, so it would show whatever tab was
       // already active and imply it is the agent's.
       deps.flashToast(`${agent.label} started, but its tab never appeared.`, 'info');
       return { handle, sid };
     }
     // Only for a prompt delivered in argv: nothing further happens for this
     // tab, so this is its last chance to reach the screen — switching to it
-    // does not by itself bring the terminal body up. Every other path reaches
-    // `sendToTarget`, which flips the band *after* its write, so a refused
-    // delivery does not rearrange the layout on its way to saying it failed.
-    if (!deliversText) deps.showTerminalBand();
+    // does not by itself open the pane. Every other path reaches `sendToTarget`,
+    // which opens it *after* its write.
+    if (!deliversText) deps.ensureTerminalOpen();
     return { handle, sid };
   };
 
@@ -501,16 +492,14 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
 
   /** Focus a linked terminal tab from a card row's arrow. `switchTo` is the
    *  exposed jump-to-tab primitive and no-ops when the tab died meanwhile
-   *  (prune has already cleared the row by then); the band flip is what makes
-   *  the focus visible — `ensureTerminalOpen` alone would leave the Dashboard
-   *  body up. Deliberately not the "open a shell if none active" dance: the
-   *  tab being focused exists, and this action must never spawn one. */
+   *  (prune has already cleared the row by then). Deliberately not the "open a
+   *  shell if none active" dance: the tab being focused exists, and this action
+   *  must never spawn one. */
   const handleFocusLinkedTab = async (sid: string): Promise<void> => {
     const handle = deps.terminalHandle();
     if (!handle) return;
     handle.switchTo('my', sid);
     deps.ensureTerminalOpen();
-    deps.showTerminalBand();
   };
 
   const handleOpenInTerm = async (repo: RepoEntry, worktree: Worktree): Promise<void> => {

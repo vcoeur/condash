@@ -24,10 +24,6 @@ export const EVENT_CHANNELS = {
   termExit: 'termExit',
   /** Full terminal-session snapshot broadcast. */
   termSessions: 'termSessions',
-  /** Live per-tab summaries (LLM title + popover) from the dashboard engine. */
-  dashboardTabSummaries: 'dashboard-tab-summaries',
-  /** Full dashboard state (overview + per-tab cards + history) snapshot. */
-  dashboardState: 'dashboard-state',
   /** Live auto-sync engine status (phase + next-run ETA + last result). */
   autoSyncStatus: 'auto-sync-status',
   /** Live headless task-run roster — pushed on each run start / exit so the

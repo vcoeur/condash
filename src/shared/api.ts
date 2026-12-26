@@ -7,10 +7,6 @@ import type {
   BootstrapData,
   CardMinWidthPrefs,
   ConceptionInitState,
-  DashboardConfigView,
-  DashboardSettings,
-  DashboardState,
-  DashboardTabSummariesMessage,
   DirtyDetails,
   HelpDocName,
   KnowledgeNode,
@@ -429,9 +425,8 @@ export interface CondashApi {
   onVoicePartial(callback: (msg: VoicePartialMessage) => void): () => void;
   /**
    * Synthesize the session's recent visible output to speech (on-demand
-   * readback — never automatic). Reads the same recent-output slice the
-   * dashboard summarizer uses (recent scrollback, not a parsed "final
-   * answer") and returns base64 MP3 for the renderer to play. Uses only
+   * readback — never automatic). Reads recent scrollback, not a parsed "final
+   * answer", and returns base64 MP3 for the renderer to play. Uses only
    * OpenRouter and the selected model/voice; errors never select a fallback.
    */
   voiceSpeak(id: string): Promise<VoiceSpeakResult>;
@@ -482,28 +477,6 @@ export interface CondashApi {
    *  provided-var payload (capability 2). Used to seed `{TABS}` for a manual
    *  task run from the Tasks pane. */
   termTabsContext(): Promise<TabInfo[]>;
-
-  /** Latest dashboard snapshot (overview + per-tab cards + history), or `null`
-   *  when the engine has not produced one yet. Read on Dashboard-pane mount so
-   *  it shows the last state without waiting for the next cycle. */
-  dashboardGetState(): Promise<DashboardState | null>;
-  /** Resolved dashboard config minus the secret key (plus `hasApiKey`). Drives
-   *  the Dashboard pane's accurate off / no-key / waiting empty states. */
-  dashboardGetConfigView(): Promise<DashboardConfigView>;
-  /** Run a one-shot completion against the given dashboard settings to verify
-   *  the key / base URL / model work. Tests the unsaved draft values, so the
-   *  user can confirm before saving. Resolves `{ ok, error? }`, never rejects. */
-  dashboardTestConnection(settings: DashboardSettings): Promise<{ ok: boolean; error?: string }>;
-  /** Force an immediate re-summarization of one tab card (the per-card "Update
-   *  now" button), bypassing the interval and activity gate. No-ops when the
-   *  engine is off / unkeyed / mid-cycle or the sid isn't a live tab. */
-  dashboardRefreshTab(sid: string): Promise<void>;
-  /** Subscribe to full dashboard-state snapshots pushed after each engine
-   *  cycle. Returns an unsubscribe function. */
-  onDashboardState(callback: (state: DashboardState) => void): () => void;
-  /** Subscribe to the per-tab summaries pushed each cycle (tab titles + hover
-   *  popovers). Returns an unsubscribe function. */
-  onDashboardTabSummaries(callback: (msg: DashboardTabSummariesMessage) => void): () => void;
 
   /** Latest auto-sync engine status (phase + next-run ETA + last result). Read
    *  on the Settings section mount so it shows current state immediately. */
@@ -684,7 +657,6 @@ export type MenuCommand =
   | 'show-knowledge'
   | 'show-resources'
   | 'show-skills'
-  | 'show-dashboard'
   | 'refresh'
   | 'about'
   | 'help-welcome'

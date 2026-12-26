@@ -5,7 +5,7 @@
  * The review defect this pins: the mic could stay hot with no visible
  * indicator and no stop control, because the controls render only while
  * `activeSid` is set and nothing released the recorder when they disappeared
- * (column switch, Dashboard band, tab close, component disposal). The
+ * (column switch, tab close, component disposal). The
  * contract now lives in `createVoiceSession`: a recording cannot outlive the
  * controls — nulling `activeSid` cancels capture in the same flush that
  * hides the buttons, disposal cancels capture and playback, and the insert
@@ -298,7 +298,7 @@ describe('voice session lifecycle', () => {
     expect(h.session.recording()).toBe(true);
     expect(h.recorder.recording).toBe(true);
 
-    // Column switch / Dashboard band / tab close — the buttons unmount. The
+    // Column switch / tab close — the buttons unmount. The
     // release must be synchronous with the state change, not eventual.
     h.setActiveSid(null);
 
@@ -574,7 +574,7 @@ describe('voice session lifecycle', () => {
     const reading = h.session.readAloud();
     expect(h.session.synthesizing()).toBe(true);
 
-    // Column switch / Dashboard band hides the Read/Stop control; the pending
+    // A column switch hides the Read/Stop control; the pending
     // synthesis must not play into a pane that can no longer stop it. No toast.
     h.setActiveSid(null);
     expect(h.session.synthesizing()).toBe(false);

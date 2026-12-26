@@ -5,7 +5,7 @@
 // The contract it owns: there is NO state in which the microphone is
 // capturing without the controls that can stop it. A recording therefore
 // cannot outlive the controls' visibility — when the active tab goes away
-// (column switch, Dashboard band, tab close) capture is cancelled and every
+// (column switch, tab close) capture is cancelled and every
 // track released in the same flush that hides the buttons, and disposal
 // (column unmount, conception switch) cancels capture and playback too.
 //

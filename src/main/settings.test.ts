@@ -104,6 +104,25 @@ describe('read-path legacy migration', () => {
   );
 });
 
+describe('a settings.json with the removed `dashboard` block', () => {
+  it('loads without it, and the next save removes it from the file', async () => {
+    await fs.writeFile(
+      settingsFile,
+      JSON.stringify({ theme: 'dark', dashboard: { enabled: true, apiKey: 'sk-fixture' } }),
+    );
+    const { readSettings, updateSettings } = await loadSettingsModule();
+    const settings = await readSettings();
+    expect(settings.theme).toBe('dark');
+    expect('dashboard' in settings).toBe(false);
+
+    await updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } }));
+    const onDisk = await fs.readFile(settingsFile, 'utf8');
+    expect(JSON.parse(onDisk)).toMatchObject({ theme: 'dark', welcome: { dismissed: true } });
+    expect(onDisk).not.toContain('dashboard');
+    expect(onDisk).not.toContain('sk-fixture');
+  });
+});
+
 describe('degenerate settings.json roots', () => {
   it.each([
     ['null', 'null'],

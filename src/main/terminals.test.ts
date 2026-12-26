@@ -76,7 +76,7 @@ describe('defaultShell', () => {
   });
 });
 
-describe('liveTabInfo — roster side/exit filtering (#366)', () => {
+describe('liveTabInfo — exit filtering', () => {
   /** A minimal session-like row for the mapper, overridable per case. */
   const row = (over: {
     id: string;
@@ -100,18 +100,10 @@ describe('liveTabInfo — roster side/exit filtering (#366)', () => {
     expect(liveTabInfo(entries).map((t) => t.sid)).toEqual(['my-live', 'code-dev']);
   });
 
-  it("with side 'my', keeps only live terminal tabs (drops code-side dev servers)", () => {
-    expect(liveTabInfo(entries, 'my').map((t) => t.sid)).toEqual(['my-live']);
-  });
-
-  it("with side 'code', keeps only live code-side sessions", () => {
-    expect(liveTabInfo(entries, 'code').map((t) => t.sid)).toEqual(['code-dev']);
-  });
-
   it('maps repo/cmd only when present', () => {
     const [tab] = liveTabInfo([row({ id: 'a', side: 'my' })]);
     expect(tab).toEqual({ sid: 'a', cwd: '/w/a' });
-    const [withMeta] = liveTabInfo([row({ id: 'b', side: 'code', repo: 'r', cmd: 'c' })], 'code');
+    const [withMeta] = liveTabInfo([row({ id: 'b', side: 'code', repo: 'r', cmd: 'c' })]);
     expect(withMeta).toEqual({ sid: 'b', cwd: '/w/b', repo: 'r', cmd: 'c' });
   });
 });

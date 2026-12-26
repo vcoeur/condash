@@ -2,7 +2,7 @@
 //
 // Holds everything the pane component does that is *not* JSX: the tab/column
 // signals, the `onTermSessions` reconciliation, the xterm mount lifecycle, the
-// live-data / exit / dashboard IPC wiring, the resize + drag-drop + search
+// live-data / exit IPC wiring, the resize + drag-drop + search
 // sub-controllers, and the imperative `TerminalPaneHandle`. `terminal-pane.tsx`
 // calls this synchronously from its component body, so every `createSignal` /
 // `createEffect` / `onMount` / `onCleanup` registered here still runs under the
@@ -11,7 +11,7 @@
 // returned surface.
 
 import { createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import type { TabSummary, TermSession, TermSide, TermSpawnRequest } from '@shared/types';
+import type { TermSession, TermSide, TermSpawnRequest } from '@shared/types';
 import { createDragDropController } from './drag-drop';
 import {
   createNudgeRegistry,
@@ -31,7 +31,7 @@ import {
 import { createResizeHandlers } from './resize';
 import { createSearchController } from './search';
 import { createTransitionBuffers } from './transition-buffers';
-import { type Column, displayName, sameStringList, type Tab } from './types';
+import { type Column, displayName, type Tab } from './types';
 import {
   activeIdsAfterDrop,
   desiredDomIds,
@@ -376,9 +376,9 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  snapshot from the worker and hydrates a fresh DOM Terminal; demoting a tab
    *  serializes the DOM Terminal, seeds the worker, and disposes the DOM. */
   const syncVisibility = async (): Promise<void> => {
-    if (!props.open || props.bottomView !== 'terminal') {
-      // Pane closed or dashboard shown: hide every DOM Terminal's element and
-      // release GPU contexts; do not dispose them so the buffer stays live.
+    if (!props.open) {
+      // Pane closed: hide every DOM Terminal's element and release GPU contexts;
+      // do not dispose them so the buffer stays live.
       for (const [, h] of xterms) {
         h.element.style.display = 'none';
         h.mounted.setVisible(false);
@@ -931,55 +931,9 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (!closingTabs.has(id)) closeTab(id);
   });
 
-  // ---- dashboard: live per-tab LLM summaries (title + hover popover) ----
-  // Merge the engine's per-sid summaries onto the matching tabs. When the
-  // feature is off no pushes arrive, so `llmTitle` stays undefined and the tab
-  // falls back to its cwd / OSC title.
-  const applyTabSummaries = (summaries: TabSummary[]): void => {
-    if (summaries.length === 0) return;
-    const bySid = new Map(summaries.map((s) => [s.sid, s]));
-    // Field-compare before allocating: the engine pushes summaries at its cadence
-    // and re-sends unchanged title/contextLines/currentAction for a steady tab, so
-    // a fresh `{ ...t }` per summarized sid rebuilt its reference-keyed row for
-    // nothing. Return the SAME object when the three summary-derived fields are
-    // unchanged (contextLines compared element-wise), and `prev` when no tab moved
-    // so the signal doesn't notify (review finding T7).
-    setTabs((prev) => {
-      let mutated = false;
-      const next = prev.map((t) => {
-        const summary = bySid.get(t.id);
-        if (!summary) return t;
-        if (
-          t.llmTitle === summary.title &&
-          t.currentAction === summary.currentAction &&
-          sameStringList(t.contextLines, summary.contextLines)
-        ) {
-          return t;
-        }
-        mutated = true;
-        return {
-          ...t,
-          llmTitle: summary.title,
-          contextLines: summary.contextLines,
-          currentAction: summary.currentAction,
-        };
-      });
-      return mutated ? next : prev;
-    });
-  };
-  const offDashboard = window.condash.onDashboardTabSummaries(({ summaries }) =>
-    applyTabSummaries(summaries),
-  );
-  // Seed from the last persisted snapshot so titles show without waiting for the
-  // next engine cycle.
-  void window.condash.dashboardGetState().then((state) => {
-    if (state) applyTabSummaries(state.tabs);
-  });
-
   onCleanup(() => {
     offTermData();
     offTermExit();
-    offDashboard();
     for (const [, { mounted, element, detachListeners }] of xterms) {
       detachListeners?.();
       mounted.dispose();
@@ -1112,15 +1066,13 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
   });
 
-  // Switching back from the Dashboard body re-shows the xterm hosts (they are
-  // CSS-hidden, not unmounted, so terminals survive). xterm must refit to the
-  // restored dimensions, otherwise the grid is sized for the hidden (0×0) host.
-  // This also covers reopening a closed pane (`props.open` false → true), whose
-  // hosts are hidden by the same CSS.
+  // Reopening the pane re-shows the xterm hosts (they are CSS-hidden, not
+  // unmounted, so terminals survive). xterm must refit to the restored
+  // dimensions, otherwise the grid is sized for the hidden (0×0) host.
   let bandWasVisible = false;
   let bandWasMasked = false;
   createEffect(() => {
-    const visible = props.open && props.bottomView === 'terminal';
+    const visible = props.open;
     // The repaint below is gated on an actual hidden→visible transition, not on
     // this effect running: a repaint is a full SIGWINCH round-trip through a live
     // agent TUI. `props.open` must come by value (`terminalOpen` in main.tsx), or
@@ -1149,19 +1101,19 @@ export function createTerminalController(props: TerminalPaneProps) {
         // switch, which clears `returnedFocus`) must still focus it.
         dialogReturnedFocus = false;
       }
-      // The hosts were CSS-hidden while the Dashboard body showed, so the
+      // The hosts were CSS-hidden while the pane was closed, so the
       // just-restored host may still read 0×0 this microtask — fitWhenReady
       // retries until it is laid out rather than one-shot no-opping on it. This
       // part stays unconditional: a fit is a no-op when the grid already matches.
       for (const id of xterms.keys()) fitWhenReady(id);
       focusActive();
       if (!cameIntoView) return;
-      // Neither showing the band nor reopening the pane changes an active id, so
-      // the switch detector produces no target for either — yet the terminals
+      // Reopening the pane does not change an active id, so the switch detector
+      // produces no target for it — yet the terminals
       // that come back into view are exactly as likely to need a repaint as one
       // switched to. Ask for them explicitly: BOTH columns, since a split shows
       // two. The reads happen here, inside the microtask, so this effect keeps
-      // tracking only open/view.
+      // tracking only `open` and `masked`.
       for (const col of ['left', 'right'] as Column[]) {
         refreshSession(activeIdIn(col), autoRefreshOpts());
       }
@@ -1376,8 +1328,8 @@ export function createTerminalController(props: TerminalPaneProps) {
           return;
         }
         // A nudge is already holding this exact terminal one row short — two
-        // refreshes raced for it (clicking a tab while the Dashboard shows asks
-        // via both the switch and the band flip; the context-menu Refresh
+        // refreshes raced for it (clicking a tab while the pane is closed asks
+        // via both the switch and the reopening; the context-menu Refresh
         // re-asserts the active id and re-enters through the switch effect).
         // Dipping again only takes another row and lets the first timer restore
         // early; the hold already in flight is the one the TUI samples.
@@ -1555,20 +1507,6 @@ export function createTerminalController(props: TerminalPaneProps) {
     paneSection = el;
   };
 
-  /** Activate the tab that owns session `id`, focusing its terminal — used by
-   *  the Dashboard to jump from a tab card to its terminal. Only `my`-side tabs
-   *  live in this pane (the dashboard roster is `my`-side only), so a miss just
-   *  means the tab closed between the roster push and the click; returns whether
-   *  a tab was found so the caller can skip the band swap on a stale card. */
-  const activateSession = (id: string): boolean => {
-    const tab = tabs().find((t) => t.side === 'my' && t.id === id);
-    if (!tab) return false;
-    setActiveColumn(tab.column);
-    setActiveIn(tab.column, id);
-    queueMicrotask(focusActive);
-    return true;
-  };
-
   return {
     tabsIn,
     activeIdIn,
@@ -1576,7 +1514,6 @@ export function createTerminalController(props: TerminalPaneProps) {
     renamingId,
     setActiveColumn,
     setActiveIn,
-    activateSession,
     setRenamingId,
     commitRename,
     closeTab,

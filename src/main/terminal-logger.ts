@@ -683,7 +683,7 @@ export class SessionLogger {
    * @param data - The raw pty chunk (used to gate empty writes; the caller may
    *   pass `pre` so this chunk is not OSC-scanned a second time here).
    * @param pre - When supplied, the result of the single OSC scan `terminals.ts`
-   *   already ran for the session-wide dashboard extractor: the stripped `clean`
+   *   already ran for the session-wide extractor: the stripped `clean`
    *   text and the frames it decoded. The logger reuses them — writing `clean`
    *   to the grid term and replaying `frames` into its own transcript extractor
    *   — instead of scanning the same bytes again. Omitted by standalone callers

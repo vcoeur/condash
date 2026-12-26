@@ -5,7 +5,6 @@ import type {
   CardMinWidthPrefs,
   AppScopeMemoryPrefs,
   AutoSyncSettings,
-  DashboardSettings,
   LayoutState,
   TaskConfigEntry,
   Theme,
@@ -448,58 +447,6 @@ const uiFontsSchema = z
   .strict();
 
 /**
- * Live terminal-tab summarization ("Dashboard"). Opt-in: a periodic main-process
- * loop summarizes the active terminal tabs by POSTing directly to an
- * OpenAI-compatible LLM endpoint (DeepSeek by default) — no SDK — and surfaces
- * the result as tab titles, a hover popover, and the Dashboard body in the
- * bottom band.
- *
- * Per-machine in `settings.json` — `apiKey` is a secret and MUST live in the
- * global file, never a versioned conception `condash.json`. All fields are
- * optional; the engine applies defaults (provider `deepseek`, model
- * `deepseek-v4-flash`, interval 120s clamped 30–300, activity-gated, 20 events).
- */
-const dashboardSettings = z
-  .object({
-    /** Master switch. Off by default — nothing runs and no data leaves the machine. */
-    enabled: z.boolean().optional(),
-    /** LLM provider. DeepSeek only for now; an enum so others can be added later. */
-    provider: z.enum(['deepseek']).optional(),
-    /** Provider API key. GLOBAL settings only — never commit it to a conception file. */
-    apiKey: z.string().optional(),
-    /** OpenAI-compatible API base URL. Blank → the provider's built-in endpoint
-     *  (`https://api.deepseek.com`). Set it to point at a self-hosted /
-     *  OpenAI-compatible gateway (e.g. an opencode-go server) with any `model` id. */
-    baseUrl: z.string().optional(),
-    /** Per-tab "card" model (cheap tier; default `deepseek-v4-flash`). Without a
-     *  `baseUrl` it must be a built-in provider model; with a `baseUrl` it can be
-     *  any id the endpoint serves. Legacy single-tier configs that set only
-     *  `model` get it as the card model. */
-    model: z.string().optional(),
-    /** Per-card "writer" model (richer tier; default `deepseek-v4-pro`) —
-     *  composes each tab's published title + subtitle from the card facts.
-     *  There is no cross-tab synthesis (removed in v4.55.0). */
-    writerModel: z.string().optional(),
-    /** Whether the card model reasons (default false — mechanical extraction). */
-    cardReasoning: z.boolean().optional(),
-    /** Whether the writer model reasons (default false — a bake-off found
-     *  reasoning-on returns an empty reply on a non-trivial fraction of writer
-     *  calls, unacceptable now this tier owns the title). */
-    writerReasoning: z.boolean().optional(),
-    /** Chars of recent tab output fed to the card model (default 16000). */
-    cardInputChars: z.number().int().positive().optional(),
-    /** Summarization cadence in seconds. Clamped to 30–300 at read time. */
-    intervalSec: z.number().int().positive().optional(),
-    /** Skip a cycle when no open tab produced new output (reuses the growth gate). */
-    gateOnActivity: z.boolean().optional(),
-    /** Skip idle tabs that have produced no new output, even when gateOnActivity is false. */
-    skipIdle: z.boolean().optional(),
-    /** Max retained events per tab and globally. */
-    historyLimit: z.number().int().positive().optional(),
-  } satisfies Record<keyof DashboardSettings, z.ZodTypeAny>)
-  .strict();
-
-/**
  * `voice` — push-to-talk dictation + on-demand readback for terminal panes.
  * Per-machine in `settings.json`: the API keys are secrets and MUST live in
  * the global file, never a versioned conception `condash.json`. **Default
@@ -636,10 +583,6 @@ const globalOnlyFields = {
   /** Terminal preferences (device/input, `xterm`, on-disk `logging`, and the
    *  project-workflow action templates). Per-machine — one whole global key. */
   terminal: terminalSettings.optional(),
-  /** Live terminal-tab summarization. The `apiKey` secret keeps this global;
-   *  it reads the same terminal-capture pipeline as `terminal.logging`. See
-   *  {@link dashboardSettings}. */
-  dashboard: dashboardSettings.optional(),
   /** Push-to-talk dictation + readback. The key fields are secrets and keep
    *  this global; see {@link voiceSettings}. */
   voice: voiceSettings.optional(),
