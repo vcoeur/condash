@@ -82,6 +82,8 @@ Back-compat alias for `CONDASH_CONCEPTION_PATH`. Used by Claude Code sessions wh
 
 Linux + Wayland fallback for fractional-scaling issues on uncommon compositors. When set to a number (e.g. `1.5`), Chromium renders at that fixed integer-divisible scale and the compositor down-scales — useful when the default `WaylandFractionalScaleV1` negotiation produces blurry output on a specific compositor. Leave unset on every other configuration.
 
+To run through XWayland instead, start `condash gui --ozone-platform=x11`. The `ELECTRON_OZONE_PLATFORM_HINT` variable has no effect: Electron no longer reads it.
+
 ## `CONDASH_FORCE_PROD`
 
 Forces the renderer to load the built `dist/` bundle via `file://` instead of the Vite dev URL, for any unpackaged launch that is not `npm run dev`. Set by the Playwright e2e fixture and by every script that drives a real app — `scripts/snap.mjs`, `scripts/perf-baseline.mjs`, `scripts/perf-load.mjs`.

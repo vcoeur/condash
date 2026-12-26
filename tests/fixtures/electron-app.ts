@@ -7,6 +7,10 @@ import { makeEvaluateReliable } from './reliable-evaluate';
 
 const repoRoot = resolve(__dirname, '..', '..');
 
+/** Software WebGL: without a GPU Chromium refuses it by default, and xterm silently
+ *  uses its DOM renderer. Without the first switch, page captures lose their size. */
+export const SOFTWARE_WEBGL_SWITCHES = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+
 // Hold Playwright's own app-ready release, not a renderer load. Pending gates
 // replace handlers at registration, before the app can construct any window.
 const bootHandshakeBootstrap = `
@@ -153,8 +157,8 @@ export async function bootApp(
   // The suite runs headless by default — but the guarantee lives OUTSIDE this
   // fixture, because Electron can't attach Playwright under a true offscreen
   // (`--ozone-platform=headless`) backend. Instead `npm run test`
-  // (scripts/run-playwright.mjs) wraps the whole run in Xvfb with the Wayland
-  // socket dropped and the X11 Ozone backend pinned, so Electron renders into a
+  // (scripts/run-playwright.mjs) wraps the whole run in Xvfb with the session
+  // declared as X11 and the Wayland socket dropped, so Electron renders into a
   // throwaway virtual display and never the live compositor; the globalSetup
   // guard (tests/fixtures/headless-guard.ts) aborts any un-wrapped Wayland run
   // before a window can open. We just inherit that prepared environment here.
@@ -178,6 +182,7 @@ export async function bootApp(
         // its own flag in electronArgs (the screenshot specs launch Electron
         // directly and set their own scale factor).
         '--force-device-scale-factor=1',
+        ...SOFTWARE_WEBGL_SWITCHES,
         ...(options.electronArgs ?? []),
         ...(options.beforeFirstWindow ? ['-r', bootstrapPath] : []),
         '.',
@@ -206,6 +211,9 @@ export async function bootApp(
       }
       const window = await app.firstWindow();
       await window.waitForLoadState('domcontentloaded');
+      // The page can still be empty in this load state: a menu command sent then
+      // finds no listener and is lost.
+      await window.locator('.app').waitFor({ state: 'attached' });
       if (options.beforeFirstWindow) {
         const registered = await app.evaluateHandle(() => {
           const boot = (globalThis as any).__condashBootHandshake;

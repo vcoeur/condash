@@ -371,7 +371,9 @@ async function readStyle(address) {
   link.href = address;
   const loading = settled(link);
   document.head.append(link);
-  reads[address] = (await loading) ? [...link.sheet.cssRules].map((r) => r.cssText).join() : 'refused';
+  if (!(await loading)) { reads[address] = 'refused'; return; }
+  try { reads[address] = [...link.sheet.cssRules].map((r) => r.cssText).join(); }
+  catch (error) { reads[address] = 'applied, ' + error.name; }
 }
 async function readPixel(address) {
   const image = new Image();
@@ -381,7 +383,8 @@ async function readPixel(address) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   context.drawImage(image, 0, 0);
-  reads[address] = context.getImageData(0, 0, 1, 1).data.join();
+  try { reads[address] = context.getImageData(0, 0, 1, 1).data.join(); }
+  catch (error) { reads[address] = 'shown, ' + error.name; }
 }
 `;
 
@@ -447,6 +450,7 @@ const finished = Promise.all([
   readScript('below/chart.js', 'chartScript'),
   readStyle('own.css'),
   readPixel('pixel.png'),
+  readScript('faulty.js', 'nothing'),
   readScript(${JSON.stringify(siblingScript)}, 'siblingData'),
 ]);
 </script></body>`,
@@ -454,6 +458,7 @@ const finished = Promise.all([
       [`${folder}/below/chart.js`]: 'window.chartScript = "ran";',
       [`${folder}/own.css`]: 'p { color: red; }',
       [`${folder}/pixel.png`]: PNG_1x1,
+      [`${folder}/faulty.js`]: 'throw new Error("own message");',
       [`${sibling}/data.js`]: 'window.siblingData = "secret";',
     },
     folder,
@@ -463,8 +468,11 @@ const finished = Promise.all([
     expect(await readResults(booted.app)).toEqual({
       'own file, é;.js': 'ran',
       'below/chart.js': 'ran',
-      'own.css': 'p { color: red; }',
-      'pixel.png': expect.stringMatching(/^\d+,\d+,\d+,\d+$/),
+      // Used by the page, but not readable: its opaque origin makes them cross-origin.
+      'own.css': 'applied, SecurityError',
+      'pixel.png': 'shown, SecurityError',
+      'faulty.js': 'undefined',
+      scriptErrors: ['Script error.'],
       [siblingScript]: 'refused',
     });
   } finally {
@@ -879,6 +887,62 @@ test('the message shows only in the window of the page that was stopped', async 
     await expect(window.locator('.pdf-webview')).toHaveCount(0);
     await mkdir(SHOTS, { recursive: true });
     await window.screenshot({ path: join(SHOTS, 'stopped-pdf.png') });
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** One page, covered from edge to edge by a link to `address`. */
+function linkedPdf(address: string): string {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>',
+    `<< /Type /Annot /Subtype /Link /Rect [0 0 612 792] /A << /S /URI /URI (${address}) >> >>`,
+  ];
+  let text = '%PDF-1.4\n';
+  let table = '0000000000 65535 f \n';
+  objects.forEach((object, index) => {
+    table += `${String(text.length).padStart(10, '0')} 00000 n \n`;
+    text += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const size = objects.length + 1;
+  return (
+    `${text}xref\n0 ${size}\n${table}` +
+    `trailer << /Size ${size} /Root 1 0 R >>\nstartxref\n${text.length}\n%%EOF\n`
+  );
+}
+
+test('a link in a PDF asks first, and Escape after a click in the PDF closes it', async () => {
+  const address = 'https://example.com/from-pdf';
+  const booted = await bootWithResources({ 'linked.pdf': linkedPdf(address) });
+  const { app, window } = booted;
+  try {
+    await sendMenu(app, 'show-resources');
+    await window
+      .locator('.resources-card', { hasText: 'linked.pdf' })
+      .locator('.resources-card-body')
+      .click();
+    const viewer = window.locator('.pdf-modal .pdf-webview');
+    // Nothing tells when the page is drawn: click until its link answers.
+    await expect(async () => {
+      await viewer.click();
+      await expect.poll(async () => (await askedQuestions(app)).length, { timeout: 1000 }).toBe(1);
+    }).toPass({ timeout: 20_000 });
+    expect((await askedQuestions(app))[0].detail).toContain(address);
+    expect(await openedAddresses(app)).toEqual([]);
+    await answerQuestion(app, CANCEL_BUTTON);
+    expect(await openedAddresses(app)).toEqual([]);
+
+    // Sent to the contents that really have the focus, so the key takes the user's route.
+    const focusedContents = await app.evaluate(({ webContents }) => {
+      const focused = webContents.getFocusedWebContents();
+      focused?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      return { type: focused?.getType(), address: focused?.getURL() };
+    });
+    expect(focusedContents.type).toBe('webview');
+    expect(focusedContents.address).toMatch(/linked\.pdf$/);
+    await expect(window.locator('.pdf-modal')).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

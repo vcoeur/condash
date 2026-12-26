@@ -46,7 +46,7 @@ export function limitWebviewLoad(webview: WebContents): void {
     stopped = true;
     const { hostWebContents, id } = webview;
     killPage(webview);
-    safeSend(hostWebContents, EVENT_CHANNELS.previewStopped, id);
+    if (hostWebContents) safeSend(hostWebContents, EVENT_CHANNELS.previewStopped, id);
   };
   const countEvent = createFloodCounter(MAX_EVENTS_PER_SECOND, stop);
   const countFileRequest = createFloodCounter(MAX_FILE_REQUESTS_PER_SECOND, stop);

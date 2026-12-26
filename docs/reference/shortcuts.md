@@ -13,6 +13,7 @@ description: Every keyboard shortcut the dashboard and embedded terminal recogni
 |---|---|---|
 | Application menu (File / View) | 8 set by condash, plus 11 OS defaults | no |
 | Dashboard global | 3 | no |
+| Menus | 4 | no |
 | Project cards | 6 | no |
 | Note modal | 5 | no |
 | Terminal — pane | 4 | yes (`terminal.*`) |
@@ -66,6 +67,19 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay | no |
 
 Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. The search modal takes over the keyboard once it opens.
+
+## Menus
+
+Every dropdown menu, and the right-click menu of a terminal tab, can be used without the mouse. The **Branches** filter of the Code pane does not follow these keys yet.
+
+| Shortcut | Action |
+|---|---|
+| `Enter` / `Space` | On a button that has a menu: open it, with the focus on its first entry. In the menu: choose the entry, or tick it in the **Apps** filter with `Space`. |
+| `Up` / `Down` | Move to the previous / next entry, going round at the ends and skipping disabled ones. In a menu opened with the mouse, the first arrow starts at the last / first entry. |
+| `Home` / `End` | Move to the first / last entry. |
+| `Escape` / `Tab` | Close the menu. If it has a button, the focus goes back to it, and the next `Tab` moves on from there. |
+
+**New shell** keeps the focus on its button and moves a highlight instead: `Up` / `Down` go round, `Enter` chooses, `Right` opens **More** and `Left` leaves it. `Home` and `End` do nothing there.
 
 ## Project cards
 

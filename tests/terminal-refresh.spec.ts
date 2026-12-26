@@ -64,6 +64,18 @@ async function colsOf(window: Page, sid: string): Promise<number> {
   return window.evaluate((id) => window.__condashXterms?.get(id)?.cols ?? -1, sid);
 }
 
+/** Wait until a repaint after the first `since` has started and all are finished:
+ *  a repaint holds the terminal one row short, which no size check can tell. */
+async function waitForRepaintsSettled(window: Page, since = 0): Promise<number> {
+  const settled = await window.waitForFunction((count) => {
+    const repaints = window.__condashRepaints;
+    return repaints && repaints.started > count && repaints.started === repaints.settled
+      ? repaints.started
+      : 0;
+  }, since);
+  return settled.jsonValue();
+}
+
 // The Refresh action nudges the pty one row shorter and back (SIGWINCH) so the
 // running program repaints its whole screen — the escape hatch for a stale
 // half-frame left by the hidden-tab serialize/hydrate round-trip. The nudge must
@@ -103,13 +115,14 @@ test('Refresh repaints the active terminal, restoring its size and keeping its b
     }
     expect(countOccurrences(text, 'REFRESH-ME'), 'marker before refresh').toBe(1);
 
+    const repaintsBefore = await waitForRepaintsSettled(booted.window);
     const rowsBefore = await rowsOf(booted.window, term.id);
     expect(rowsBefore, 'terminal has a real row count').toBeGreaterThan(1);
 
     // Trigger the active tab's in-title Refresh button and let the down-then-
-    // restore nudge settle (well past REPAINT_NUDGE_MS = 80ms).
+    // restore nudge settle.
     await booted.window.click(`[data-sid="${term.id}"] .terminal-tab-refresh`);
-    await wait(400);
+    await waitForRepaintsSettled(booted.window, repaintsBefore);
 
     // The terminal is back at its original size, still live, and the marker is
     // present exactly once — the resize round-trip neither dropped nor duplicated

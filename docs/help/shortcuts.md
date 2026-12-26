@@ -41,6 +41,15 @@ ordinary Space typing never stops click dictation. Repeats or an old release can
 stop a newer recording. A held gesture keeps its original base key through shortcut
 changes; leaving the window cancels that held recording without inserting text.
 
+## Menus
+
+| Shortcut | Action |
+|---|---|
+| `Enter` / `Space` | Open the menu of the focused button, on its first entry; in the menu, choose the entry |
+| `Up` / `Down` | Previous / next entry, going round at the ends |
+| `Home` / `End` | First / last entry |
+| `Esc` / `Tab` | Close the menu |
+
 ## Project cards
 
 | Shortcut | Action |

@@ -18,7 +18,7 @@ export default defineConfig({
   build: {
     outDir: resolve(__dirname, 'dist'),
     emptyOutDir: true,
-    target: 'chrome130',
+    target: 'chrome156',
   },
   worker: {
     format: 'es',

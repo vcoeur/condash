@@ -40,11 +40,7 @@
  */
 
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
-import {
-  monitorEventLoopDelay,
-  PerformanceObserver,
-  type IntervalHistogram,
-} from 'node:perf_hooks';
+import { monitorEventLoopDelay, PerformanceObserver, type ELDHistogram } from 'node:perf_hooks';
 import { dirname, join } from 'node:path';
 
 import {
@@ -464,7 +460,7 @@ export function loopDelayMs(nanoseconds: number): number {
  */
 export class PerfLog {
   private counters = new Map<string, SessionCounters>();
-  private histogram: IntervalHistogram | undefined;
+  private histogram: ELDHistogram | undefined;
   private windowStart = 0;
   private enabled = false;
   /** Conception receiving the records. The filename is day-stamped per flush. */
