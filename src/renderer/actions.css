@@ -251,9 +251,8 @@
 }
 
 /* ---- Segmented toggle -------------------------------------------------- */
-/* A row of mutually-exclusive toggles sharing one outlined track (skills
- * scope, the logs/skills view switches). One `.seg` wraps N `.seg-item`s;
- * the active item gets the accent-tint fill — the same active treatment the
+/* A row of mutually-exclusive toggles sharing one outlined track (the
+ * skills scope switch). One `.seg` wraps N `.seg-item`s; the active item gets the accent-tint fill — the same active treatment the
  * scope buttons already used, now shared. */
 .seg {
   display: inline-flex;

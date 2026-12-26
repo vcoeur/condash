@@ -41,17 +41,17 @@ describe('partitionSettingsScopes', () => {
     'shape-migrates a misplaced layout with the unknown surface %s before moving or owner-wins merging',
     async (working) => {
       const misplaced = { projects: true, working, terminal: false, projectsSplit: 0.47 };
-      const taskConfig = { review: { schedule: '5m' } };
+      const starredProjects = ['2026-10-01-demo'];
       writeGlobal({ terminal: { logging: { enabled: true }, perf: { enabled: true } } });
-      writeConception({ layout: misplaced, taskConfig });
+      writeConception({ layout: misplaced, starredProjects });
       await partitionSettingsScopes(tmp, globalFile);
       expect(readGlobal().layout).toEqual({ ...misplaced, working: 'code' });
-      expect(readConception()).toEqual({ taskConfig });
+      expect(readConception()).toEqual({ starredProjects });
 
       writeGlobal({
         layout: { projects: true, working: 'knowledge', terminal: true, projectsSplit: 0.41 },
       });
-      writeConception({ layout: misplaced, taskConfig });
+      writeConception({ layout: misplaced, starredProjects });
       await partitionSettingsScopes(tmp, globalFile);
       expect(readGlobal().layout).toEqual({
         projects: true,
@@ -59,14 +59,14 @@ describe('partitionSettingsScopes', () => {
         terminal: true,
         projectsSplit: 0.41,
       });
-      expect(readConception()).toEqual({ taskConfig });
+      expect(readConception()).toEqual({ starredProjects });
       const once = readGlobal();
       await partitionSettingsScopes(tmp, globalFile);
       expect(readGlobal()).toEqual(once);
 
       // Shape normalization fills owner working/split before incoming leaves merge.
       writeGlobal({ layout: { terminal: true } });
-      writeConception({ layout: misplaced, taskConfig });
+      writeConception({ layout: misplaced, starredProjects });
       await partitionSettingsScopes(tmp, globalFile);
       expect(readGlobal().layout).toEqual({
         projects: true,
@@ -74,7 +74,7 @@ describe('partitionSettingsScopes', () => {
         terminal: true,
         projectsSplit: 0.32,
       });
-      expect(readConception()).toEqual({ taskConfig });
+      expect(readConception()).toEqual({ starredProjects });
     },
   );
   it('(a) lifts a global key sitting in the conception file up to the global file', async () => {
@@ -95,15 +95,18 @@ describe('partitionSettingsScopes', () => {
     expect(readConception().workspace_path).toBe('/x');
   });
 
-  it('never copies the removed `dashboard` block out of a conception file', async () => {
+  it.each([
+    { key: 'dashboard', value: { apiKey: 'sk-fixture' } },
+    { key: 'taskConfig', value: { review: { schedule: '5m' } } },
+  ])('never copies the removed `$key` block out of a conception file', async ({ key, value }) => {
     writeGlobal({});
-    writeConception({ dashboard: { apiKey: 'sk-fixture' }, theme: 'dark', workspace_path: '/x' });
+    writeConception({ [key]: value, theme: 'dark', workspace_path: '/x' });
 
     const result = await partitionSettingsScopes(tmp, globalFile);
 
     expect(readGlobal()).toEqual({ theme: 'dark' });
     expect(readConception()).toEqual({ workspace_path: '/x' });
-    expect(JSON.stringify(result)).not.toContain('dashboard');
+    expect(JSON.stringify(result)).not.toContain(key);
   });
 
   it('pushes a conception key sitting in the global file down to the conception file', async () => {

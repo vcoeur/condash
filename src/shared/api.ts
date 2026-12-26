@@ -1,6 +1,5 @@
 import type { NoteImage } from './html-note/export/limits';
 import type { ProjectImage, ProjectSource } from './html-note/export/project-notes';
-import type { TaskDef, TaskListItem } from './tasks';
 import type {
   Agent,
   AutoSyncStatus,
@@ -25,7 +24,6 @@ import type {
   RepoEntry,
   RepoEvent,
   ResourceNode,
-  RunningTaskRun,
   SearchResults,
   SkillNode,
   SkillScope,
@@ -34,9 +32,6 @@ import type {
   SyncStatusSnapshot,
   PerfVitals,
   RendererPerfReport,
-  TabInfo,
-  TaskConfigEntry,
-  TaskRunGroup,
   TermDataMessage,
   TermExitMessage,
   TermLogSessionMeta,
@@ -221,8 +216,8 @@ export interface CondashApi {
    * `condash.json`.
    *
    * Verb-prefix note: this `get` paired with `writeGlobalSettings` breaks the
-   * `read*`/`write*` file-backed pairing used elsewhere (`readNote`/`writeNote`,
-   * `readTask`/`writeTask`). It is a known, contained inconsistency on one
+   * `read*`/`write*` file-backed pairing used elsewhere
+   * (`readNote`/`writeNote`). It is a known, contained inconsistency on one
    * resource — left as-is rather than renamed, since the channel string is the
    * IPC wire name and the contract is sound in practice. New file-backed
    * channels should use the `read*`/`write*` pair; `get*`/`set*` is for small
@@ -345,28 +340,6 @@ export interface CondashApi {
    *  Empty when no conception / no agents. */
   listAgents(): Promise<Agent[]>;
 
-  /** List tasks defined under `<conception>/tasks/*`, each with its referenced
-   *  agent, agent presence, and parsed markers. Empty when no conception. */
-  listTasks(): Promise<TaskListItem[]>;
-  /** Read one task by slug (name / agent / submit / prompt). Null when absent. */
-  readTask(slug: string): Promise<TaskDef | null>;
-  /** Create / update a task directory (`task.json` + `prompt.md`). When
-   *  `previousSlug` differs from `slug`, the old directory is removed (rename).
-   *  Returns the resolved slug. */
-  writeTask(slug: string, def: TaskDef, previousSlug?: string): Promise<string>;
-  /** Delete a task directory by slug. */
-  deleteTask(slug: string): Promise<void>;
-  /** Snapshot of the headless scheduled runs currently in flight — the Tasks
-   *  pane's "Running" section. */
-  listRunningTaskRuns(): Promise<RunningTaskRun[]>;
-  /** Kill (and discard) the live run with this sid. False when none is live. */
-  killTaskRun(sid: string): Promise<boolean>;
-  /** Subscribe to the live headless task-run roster, pushed on each run start /
-   *  exit so the Tasks pane's "Running" section updates without polling. The
-   *  initial state is seeded by `listRunningTaskRuns()`. Returns an unsubscribe
-   *  function. */
-  onTaskRuns(callback: (runs: RunningTaskRun[]) => void): () => void;
-
   termSpawn(request: TermSpawnRequest): Promise<{ id: string; cwd: string }>;
   /** Relaunch an exited session with its original command, cwd, and side, and
    *  retire the dead row. Rejects for an unknown id or a still-running session. */
@@ -473,10 +446,6 @@ export interface CondashApi {
   onTermExit(callback: (msg: TermExitMessage) => void): () => void;
   /** Sessions changed (spawn / exit / close). Receives the full snapshot. */
   onTermSessions(callback: (sessions: TermSession[]) => void): () => void;
-  /** The open, still-live tabs as `[{sid,cwd,repo,cmd}]` — the `{TABS}`
-   *  provided-var payload (capability 2). Used to seed `{TABS}` for a manual
-   *  task run from the Tasks pane. */
-  termTabsContext(): Promise<TabInfo[]>;
 
   /** Latest auto-sync engine status (phase + next-run ETA + last result). Read
    *  on the Settings section mount so it shows current state immediately. */
@@ -514,18 +483,6 @@ export interface CondashApi {
    *  `<conception>/.condash/logs/`; rejects paths outside the logs root
    *  or files that don't end in `.txt`. */
   logsDeleteSession(filePath: string): Promise<{ deleted: boolean }>;
-  /** Enumerate the segregated task-run store under
-   *  `.condash/{scheduled,manual}/<slug>/` (capabilities 1 + 4). One group per
-   *  `<trigger>/<slug>`, runs newest-first. Powers the Logs pane's "Task runs"
-   *  view; never reads `.condash/logs/`. */
-  logsListTaskRuns(): Promise<TaskRunGroup[]>;
-
-  /** Per-task config map keyed by slug (`{schedule?, excludeFromLogs?}`), from
-   *  the effective config (capability 1). Empty when no conception. */
-  getTaskConfig(): Promise<Record<string, TaskConfigEntry>>;
-  /** Persist one task's config entry into `settings.json`'s `taskConfig`. An
-   *  entry with neither a schedule nor `excludeFromLogs` is removed. */
-  setTaskConfig(slug: string, entry: TaskConfigEntry): Promise<void>;
 
   /** Open the configured conception directory in the OS file manager. */
   openConceptionDirectory(): Promise<void>;

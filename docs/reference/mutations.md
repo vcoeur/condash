@@ -16,17 +16,15 @@ Every mutation the dashboard performs is exposed as an [IPC verb](ipc-api.md) on
 - An item's `README.md` (step + status edits).
 - Files under an item's root, mostly the `notes/` subdirectory (create, overwrite).
 - The `knowledge/` and `resources/` trees (new file, new folder, import).
-- Task definitions at `<conception>/tasks/<slug>/`.
 
 **Config** — one file each, by key ([which owns what](config.md#all-config-keys)):
 
-- `<conception>/.condash/settings.json` — the tree's paths, repos, retired handles, task config. (Legacy `condash.json` / `configuration.json` are read but never written; the auto-migrator tombstones them and appends `.condash/` to the conception's `.gitignore` on first open.)
+- `<conception>/.condash/settings.json` — the tree's paths, repos, retired handles. (Legacy `condash.json` / `configuration.json` are read but never written; the auto-migrator tombstones them and appends `.condash/` to the conception's `.gitignore` on first open.)
 - The per-machine `settings.json` — everything personal.
 
 **Machine-generated state**, all under the gitignored `.condash/` and never edited by hand:
 
 - `.condash/logs/YYYY/MM/DD/` — terminal session transcripts, when `terminal.logging.enabled`.
-- `.condash/{scheduled,manual}/<slug>/` — the segregated task-run store.
 - `.condash/perf/YYYY-MM-DD.jsonl` — perf records, when `terminal.perf.enabled`.
 - `.condash/transcripts/<sid>.ndjson` — the per-tab in-band agent transcript sidecar.
 - `.condash/cache/readme-parse.json` — the CLI's mtime-keyed README parse cache.
@@ -93,21 +91,19 @@ Beyond the modal, these verbs each write one narrow key of the per-machine `sett
 | `perfSetEnabled` | `terminal.perf.enabled` (merged over the current block) |
 | `writeGlobalSettings` | the whole file, CAS-checked |
 
-On the conception side, `setTaskConfig` writes one slug's entry into `taskConfig`; the modal's **Workspace & paths** and **Repositories** sections write the rest.
+On the conception side, the modal's **Workspace & paths** and **Repositories** sections write their keys.
 
 A `.condash/settings.json` change fires a `config` event on `tree-events`, the renderer bumps `refreshKey`, and most changes reload live. The per-machine `settings.json` lives outside the conception, so the watcher never sees it — a hand-edit there is picked up on the next conception open, not immediately. Structural changes (`workspace_path`, `worktrees_path`, the `repositories` list shape) require a restart for paths to be re-resolved either way.
 
 See [Config files](config.md) for the full key schema and which file owns which key.
 
-## Knowledge, Resources, and tasks
+## Knowledge and Resources
 
 | Action | IPC verb | Effect |
 |---|---|---|
 | New file | `treeCreateMd(root, dirRelPath, filename)` | Creates an empty file under `knowledge/` or `resources/`. The stem is slugified; knowledge forces `.md`, resources keep a supplied extension and default to `.md`. Refuses to overwrite. |
 | New folder | `treeMkdir(root, dirRelPath, name)` | Creates a subdirectory under the same two roots. Idempotent for a plain directory; refuses when the target already exists as a symlink. |
 | Import a file | `treeImportFile(root, dirRelPath)` | OS file picker, then copy into the target directory. Refuses to overwrite. The usual route for dropping a PDF or image into Resources. |
-| Write a task | `writeTask(slug, def, previousSlug?)` | Creates or updates `<conception>/tasks/<slug>/` (`task.json` + `prompt.md`). A differing `previousSlug` removes the old directory — the rename path. |
-| Delete a task | `deleteTask(slug)` | Removes a task directory. |
 
 All three `tree*` verbs normalise `dirRelPath` and then re-check the joined result is still under the pane's root, so a `..` segment or an absolute path from the renderer cannot escape it. **`root === 'skills'` is rejected outright** — the Skills pane is read-only, because [agedum](skill.md#the-harness-launcher-agedum) owns that source of truth.
 
@@ -118,7 +114,6 @@ These write on their own schedule, without a user action, and all live under the
 | Path | Written when | Deleted by |
 |---|---|---|
 | `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` | `terminal.logging.enabled` — one file per pty session | `logsDeleteDay` / `logsDeleteSession`, plus the in-app janitor's retention caps |
-| `.condash/{scheduled,manual}/<slug>/` | Every scheduled task run, and a manual run of a task flagged `excludeFromLogs` | Manually; the Logs surface's **Task runs** view reads it |
 | `.condash/perf/YYYY-MM-DD.jsonl` | `terminal.perf.enabled` | The perf janitor's caps |
 | `.condash/transcripts/<sid>.ndjson` | A cooperating agent appends in-band transcript frames for its tab | Manually |
 | `.condash/cache/readme-parse.json` | Every CLI invocation that parses READMEs | Manually; regenerated on the next run |

@@ -372,7 +372,6 @@
  * only one. */
 .pane-header,
 .skills-scope-row,
-.tasks-pane-header,
 .logs-toolbar-row,
 .perf-header {
   display: flex;
@@ -389,7 +388,6 @@
 .projects-toolbar .action-dropdown-button:not(:hover),
 .right-side .seg,
 .right-side .seg-item + .seg-item,
-.tasks-pane-header .btn--default,
 .project-preview .btn--default {
   border-color: var(--border-strong);
 }

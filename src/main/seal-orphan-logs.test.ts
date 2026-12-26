@@ -102,32 +102,18 @@ describe('sealOrphanLogs', () => {
     await rm(c, { recursive: true, force: true });
   });
 
-  it('seals orphan task-run logs under .condash/scheduled/ and .condash/manual/', async () => {
+  it('leaves the recorded runs of the removed Automations untouched', async () => {
     const c = await makeConception();
-    const scheduled = join(c, '.condash/scheduled/my-task');
-    const manual = join(c, '.condash/manual/other-task');
-    await mkdir(scheduled, { recursive: true });
-    await mkdir(manual, { recursive: true });
-    const p1 = join(scheduled, '20260519-120000-t-abc.txt');
-    const p2 = join(manual, '20260519-120100-t-def.txt');
-    await writeFile(p1, HEADER + '\n\nkilled mid-run\n', 'utf8');
-    await writeFile(p2, HEADER + '\n\nbody\n\n' + FOOTER_OK + '\n', 'utf8');
-    await backdate(p1, 60);
-    await backdate(p2, 60);
-    const r = await sealOrphanLogs(c);
-    expect(r.sealed).toContain(p1);
-    expect(r.sealed).not.toContain(p2);
-    const { footer } = splitContent(await readFile(p1, 'utf8'));
-    expect(footer?.exitCode).toBeNull();
-    expect(footer?.sealedByRecovery).toBe(true);
-    await rm(c, { recursive: true, force: true });
-  });
-
-  it('tolerates a stray file where a task-run slug directory is expected', async () => {
-    const c = await makeConception();
-    await mkdir(join(c, '.condash/scheduled'), { recursive: true });
-    await writeFile(join(c, '.condash/scheduled/not-a-dir.txt'), 'stray', 'utf8');
-    await expect(sealOrphanLogs(c)).resolves.toBeTruthy();
+    for (const trigger of ['scheduled', 'manual']) {
+      const dir = join(c, '.condash', trigger, 'my-task');
+      await mkdir(dir, { recursive: true });
+      const run = join(dir, '20260519-120000-t-abc.txt');
+      const body = HEADER + '\n\nkilled mid-run\n';
+      await writeFile(run, body, 'utf8');
+      await backdate(run, 60);
+      expect((await sealOrphanLogs(c)).sealed).toEqual([]);
+      expect(await readFile(run, 'utf8')).toBe(body);
+    }
     await rm(c, { recursive: true, force: true });
   });
 });

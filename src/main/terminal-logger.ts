@@ -1,7 +1,7 @@
 import { mkdir, open, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { IMarker, Terminal } from '@xterm/headless';
-import type { TaskRunContext, TermDeath, TermSide, TerminalLoggingPrefs } from '../shared/types';
+import type { TermDeath, TermSide, TerminalLoggingPrefs } from '../shared/types';
 import { condashLogsRoot } from './condash-dir';
 import { perfLog } from './perf-log';
 import { META_LINE_PREFIX, type LogKind } from './logs-format';
@@ -12,7 +12,6 @@ import {
   type TranscriptDelta,
   type TranscriptFrame,
 } from './osc-transcript';
-import { rotateTaskRuns, taskRunDir, taskRunLogPath } from './task-runs';
 
 /**
  * Single-session writer. One instance per pty spawn; lives from `open()`
@@ -97,10 +96,6 @@ export interface SessionContext {
   repo?: string;
   cwd: string;
   spawn: { cmd: string; argv: string[] };
-  /** When set, the session is a task run whose output is segregated out of
-   *  `.condash/logs/` into `.condash/<trigger>/<taskSlug>/` — see
-   *  `sessionLogPath`. Used for `excludeFromLogs` manual runs. */
-  taskContext?: TaskRunContext;
 }
 
 /** Header-line JSON shape, written on every flush. */
@@ -180,8 +175,8 @@ export const LOGGER_GRID_GEOMETRY = {
 
 // Lazy handle on the `@xterm/headless` constructor. The import above is
 // type-only; this cached require means importing this module — which happens on
-// the pre-window boot path via `terminals` (killAll / startMemorySampling) and
-// `task-scheduler` — never evaluates @xterm/headless's module graph before first
+// the pre-window boot path via `terminals` (killAll / startMemorySampling) —
+// never evaluates @xterm/headless's module graph before first
 // paint. The headless Terminal is constructed only on the first grid byte of a
 // logging-on session (see `ensureTerm`), a post-window event.
 let headlessTerminalCtor: typeof import('@xterm/headless').Terminal | null = null;
@@ -263,19 +258,12 @@ function addSync(spans: MutableFlushSpans | null, start: bigint): void {
 export { META_LINE_PREFIX };
 
 /** Resolve the per-session log file path inside `conceptionPath`. Returns
- * the canonical `.txt` path, no side effects. When `taskContext` is supplied
- * the path is routed to the segregated `.condash/<trigger>/<taskSlug>/` store
- * (capability 4) instead of the normal `.condash/logs/YYYY/MM/DD/` tree, so a
- * flagged run never lands among the regular session logs. */
+ * the canonical `.txt` path, no side effects. */
 export function sessionLogPath(
   conceptionPath: string,
   sid: string,
   when: Date = new Date(),
-  taskContext?: TaskRunContext,
 ): string {
-  if (taskContext) {
-    return taskRunLogPath(conceptionPath, taskContext.trigger, taskContext.taskSlug, sid, when);
-  }
   const yyyy = String(when.getFullYear());
   const mm = String(when.getMonth() + 1).padStart(2, '0');
   const dd = String(when.getDate()).padStart(2, '0');
@@ -524,9 +512,6 @@ export class SessionLogger {
   private death: TermDeath | undefined;
   private finishedTs: string | undefined;
   private readonly txtPath: string;
-  /** When the session is a segregated task run, the `<trigger>/<slug>` dir to
-   * prune to the last ~5 runs once this run's file exists. Null otherwise. */
-  private readonly rotateDir: string | null;
   private closed = false;
   /** Single close pass shared by every close() caller. */
   private closePromise: Promise<void> | null = null;
@@ -620,10 +605,7 @@ export class SessionLogger {
     const start = now();
     this.startedTs = start.toISOString();
     this.lastMarkerAt = start;
-    this.txtPath = sessionLogPath(conceptionPath, ctx.sid, start, ctx.taskContext);
-    this.rotateDir = ctx.taskContext
-      ? taskRunDir(conceptionPath, ctx.taskContext.trigger, ctx.taskContext.taskSlug)
-      : null;
+    this.txtPath = sessionLogPath(conceptionPath, ctx.sid, start);
   }
 
   /** Lazily construct the headless xterm on first need (a grid byte to render).
@@ -667,9 +649,6 @@ export class SessionLogger {
     // header line, even if no output ever follows.
     this.dirty = true;
     this.flushNowFireAndForget();
-    // For a segregated task run, prune the dir to the last ~5 runs once this
-    // run's file lands. Best-effort + fire-and-forget — never blocks the pty.
-    if (this.rotateDir) void rotateTaskRuns(this.rotateDir);
   }
 
   /** No-op. Pty echoes typed bytes back through stdout. */
@@ -687,7 +666,7 @@ export class SessionLogger {
    *   text and the frames it decoded. The logger reuses them — writing `clean`
    *   to the grid term and replaying `frames` into its own transcript extractor
    *   — instead of scanning the same bytes again. Omitted by standalone callers
-   *   (task runs, tests), which have no shared extractor, so the logger scans.
+   *   (tests), which have no shared extractor, so the logger scans.
    */
   output(data: string, pre?: { clean: string; frames: TranscriptFrame[] }): void {
     if (!this.isEnabled() || data.length === 0) return;
@@ -900,7 +879,7 @@ export class SessionLogger {
       isTranscript &&
       // Once exit() has written the footer, the footer is the file's last line —
       // an append would land content BELOW it. Force the full rewrite instead
-      // (output() can still arrive after exit() on the scheduler kill path).
+      // (output() can still arrive after exit()).
       this.exitCode === undefined &&
       this.diskLen !== null &&
       this.writtenKind === 'transcript' &&

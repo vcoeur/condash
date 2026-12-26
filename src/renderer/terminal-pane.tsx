@@ -21,13 +21,7 @@
 // this file keeps only the JSX shell + wiring.
 
 import { Show } from 'solid-js';
-import type {
-  Agent,
-  TaskRunContext,
-  TermSide,
-  TermSpawnRequest,
-  TerminalXtermPrefs,
-} from '@shared/types';
+import type { Agent, TermSide, TermSpawnRequest, TerminalXtermPrefs } from '@shared/types';
 import { TerminalColumn } from './terminal-pane/column';
 import { DRAG_MIME } from './terminal-pane/drag-drop';
 import { type Column } from './terminal-pane/types';
@@ -51,15 +45,8 @@ export interface TerminalPaneHandle {
   switchTo(side: TermSide, id?: string): void;
   /** Add a fresh user shell tab to "My terms". `agent` may be an `Agent` to pin
    *  and run that agent's command, or `null` for a plain shell. `titleOverride`
-   *  pins a custom tab label (e.g. a task's `<agent>•<title>`) instead of the
-   *  agent's own label. `taskContext` routes the session's log to the
-   *  segregated `.condash/<trigger>/<slug>/` store (capability 4). */
-  spawnUserShell(
-    agent?: AgentChoice,
-    side?: TermSide,
-    titleOverride?: string,
-    taskContext?: TaskRunContext,
-  ): Promise<string>;
+   *  pins a custom tab label instead of the agent's own label. */
+  spawnUserShell(agent?: AgentChoice, side?: TermSide, titleOverride?: string): Promise<string>;
   /** Move the active tab within its column strip. */
   moveActiveTab(direction: -1 | 1): void;
   /** Type a literal string into the tab `sid` names, whether or not it is the

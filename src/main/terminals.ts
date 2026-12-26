@@ -7,7 +7,6 @@ import { homedir } from 'node:os';
 import { BrowserWindow, type WebContents } from 'electron';
 import * as pty from 'node-pty';
 import type {
-  TabInfo,
   TermDeath,
   TermSession,
   TermSide,
@@ -52,12 +51,11 @@ interface Session {
   /** Optional repo this session was spawned for (Run button). */
   repo?: string;
   /** Human command label for this session (repo `run:`, the free-form
-   * command, or the shell). Surfaced in the `{TABS}` provided var so a task
-   * can see what each tab is running. */
+   * command, or the shell). A relaunch of the tab runs it again. */
   cmd?: string;
   /** Cumulative bytes the pty has emitted. Monotonic (unlike `buffer`, which
-   * is a capped rolling tail) so the scheduler can growth-gate: skip a run
-   * when no tab has produced new output since the last run. */
+   * is a capped rolling tail) so the mention scan can skip a tab that has
+   * produced no new output since the last one. */
   bytesSeen: number;
   /** Resolved cwd of the spawned pty. Surfaced in the broadcast snapshot
    * so the Code pane can match a session to the worktree it was started in. */
@@ -510,54 +508,6 @@ export function startMemorySampling(intervalMs = 2500): void {
   memoryInterval.unref?.();
 }
 
-/** Minimal session shape the TabInfo mapper reads — a structural subset of the
- *  module-internal `Session` so `liveTabInfo` is callable (and unit-testable)
- *  with plain objects, no live pty. */
-type TabInfoSource = Pick<Session, 'id' | 'cwd' | 'repo' | 'cmd' | 'exited'>;
-
-/**
- * Shape the still-live subset of `entries` into the `{sid, cwd, repo?, cmd?}`
- * provided-var rows. Exited sessions are excluded; both sides are included. Pure
- * over its input so the filtering is unit-testable without a live pty.
- *
- * @param entries Sessions to consider (typically the live `sessions` map).
- * @returns One TabInfo per live session.
- */
-export function liveTabInfo(entries: Iterable<TabInfoSource>): TabInfo[] {
-  return [...entries]
-    .filter((s) => s.exited === undefined)
-    .map((s) => ({
-      sid: s.id,
-      cwd: s.cwd,
-      ...(s.repo ? { repo: s.repo } : {}),
-      ...(s.cmd ? { cmd: s.cmd } : {}),
-    }));
-}
-
-/**
- * Build the `{TABS}` provided-var payload (capability 2): the open, still-live
- * tabs as `[{sid, cwd, repo, cmd}]`. Exited sessions are excluded — a task acts
- * only on tabs that actually exist; condash keeps no per-tab state for it.
- * Includes both sides.
- */
-export function tabsContext(): TabInfo[] {
-  return liveTabInfo(sessions.values());
-}
-
-/** Per-sid cumulative bytes emitted, for every live session. The scheduler
- *  diffs this against the snapshot it captured at a task's last run to find the
- *  tabs that produced new output: a sid whose count is unchanged is stale, and
- *  a task whose every tab is stale is skipped (the per-tab growth gate). Drives
- *  the `{UPDATED_TABS}` provided var. Exited sessions are excluded, matching
- *  `tabsContext()`. */
-export function tabsBytes(): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const s of sessions.values()) {
-    if (s.exited === undefined) out.set(s.id, s.bytesSeen);
-  }
-  return out;
-}
-
 /** Recent plain-text output for a live session, capped to the last `maxChars`
  *  characters. Empty string when the sid is unknown or exited. Drives
  *  voice readback and the project-mention scan.
@@ -678,8 +628,7 @@ function makeId(): string {
 
 /** Resolve the shell to spawn: the configured value when non-blank, else the
  *  platform default. SHELL is reliably set on POSIX; on Windows it is usually
- *  unset, so fall through to ComSpec, then cmd.exe. Exported so the headless
- *  task scheduler resolves the same shell as interactive spawns. */
+ *  unset, so fall through to ComSpec, then cmd.exe. */
 export function defaultShell(configured?: string): string {
   if (configured && configured.trim()) return configured;
   if (process.platform !== 'win32' && process.env.SHELL) return process.env.SHELL;
@@ -690,8 +639,8 @@ export function defaultShell(configured?: string): string {
 /** Build the argv for running `command` through `shell`. Family detection +
  *  per-family argv shape (POSIX `-c` / cmd.exe `/d /s /c` / PowerShell
  *  `-NoLogo -NonInteractive -Command`) live in the shared
- *  `src/shared/shell-quote.ts` so the task scheduler and the renderer's prompt
- *  quoting agree with the spawn path. Detection is by shell-binary basename,
+ *  `src/shared/shell-quote.ts` so the renderer's prompt quoting
+ *  agrees with the spawn path. Detection is by shell-binary basename,
  *  so a user-configured `pwsh.exe` or `git-bash.exe` is routed correctly; the
  *  POSIX branch deliberately stays a non-login shell (rationale in the shared
  *  module — the login-shell PATH is injected via spawnEnv() instead). Exported
@@ -786,7 +735,7 @@ export async function spawnTerminal(
   // over the per-machine default; both may be unset (→ enabled defaults). The
   // logger keeps recording the *real* program/argv, not the wrapper.
   const memPrefs = config.terminal?.memory ?? settings.terminal?.memory;
-  const spawnTarget = wrapWithMemoryScope(program, argv, memPrefs, { kind: 'term', sessionId: id });
+  const spawnTarget = wrapWithMemoryScope(program, argv, memPrefs, id);
   const ptyProcess = pty.spawn(spawnTarget.program, spawnTarget.argv, {
     name: 'xterm-256color',
     cols,
@@ -804,7 +753,6 @@ export async function spawnTerminal(
           repo: request.repo,
           cwd,
           spawn: { cmd: program, argv },
-          taskContext: request.taskContext,
         },
         config.terminal?.logging,
       )

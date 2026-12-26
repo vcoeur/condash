@@ -37,8 +37,6 @@ are independent, and what is visible is remembered:
   `/knowledge`, `/pr`, `/applications`, `/notes` — once
   `condash skills install` has run, with a Conception/User segmented
   control for user-scope sources.
-- **Automations** — saved agent prompts you can run on demand or on a
-  schedule.
 - **Logs** — the per-session terminal capture viewer. Sessions are a
   collapsible card grid grouped by date; a click opens the viewer,
   with virtualised text + case-insensitive search. Turn capture on
@@ -52,10 +50,8 @@ to the pane.
 
 The **View** menu shows/selects Code, Knowledge, Resources, and Skills under **Working pane**
 idempotently rather than hiding an already active pane, and carries the **Show Terminal** toggle.
-**Automations**, **Logs**, and **Diagnostics** open from the right bar only.
-`Esc` closes a dialog, never a pane; unsaved automation fields require an explicit
-discard decision before another pane, another conception, or **File → Quit** drops
-them. Closing the window itself does not ask.
+**Logs** and **Diagnostics** open from the right bar only.
+`Esc` closes a dialog, never a pane.
 
 Across the bottom:
 

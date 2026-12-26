@@ -246,7 +246,12 @@ test('successful voice reports never replay after leaving the target tab or colu
     await moved.dispatchEvent('dragstart', { dataTransfer });
     await page.locator('.terminal-split-dropzone').dispatchEvent('drop', { dataTransfer });
     await expect(page.locator('.terminal-column')).toHaveCount(2);
+    // A terminal shown in a column takes the focus back once its repaint ends,
+    // and the voice controls follow the focused column.
+    const settle = () => page.waitForTimeout(700);
+    await settle();
     await page.locator(`.terminal-tab[data-sid="${target.id}"]`).click();
+    await settle();
     await app.evaluate(
       (_electron, { path, sid }) => {
         const harness = process.getBuiltinModule('module').createRequire(path)(path);
@@ -267,8 +272,10 @@ test('successful voice reports never replay after leaving the target tab or colu
       await expect(report).toContainText('Text inserted into the tab.');
       await page.locator(`.terminal-tab[data-sid="${destination}"]`).click();
       await page.locator(`.terminal-tab[data-sid="${target.id}"]`).click();
-      await expect(report).toHaveCount(0);
+      // Sooner than the 5 s after which a report clears itself.
+      await expect(report).toHaveCount(0, { timeout: 1_000 });
       await page.screenshot({ path: evidencePath(testInfo, screenshot) });
+      await settle();
     }
     await page.clock.install();
     await page.clock.fastForward(5000);

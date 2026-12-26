@@ -187,7 +187,6 @@ const EXPECTED_SHOTS: { slug: string; minBytes: number }[] = [
   { slug: 'status-unknown-badge', minBytes: 150_000 },
   { slug: 'resources-pane', minBytes: 150_000 },
   { slug: 'skills-pane', minBytes: 150_000 },
-  { slug: 'tasks-pane', minBytes: 100_000 },
   { slug: 'logs-pane', minBytes: 30_000 },
   { slug: 'diagnostics-pane', minBytes: 30_000 },
   { slug: 'settings-modal', minBytes: 150_000 },
@@ -802,7 +801,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
       await requireContent(page, 'activity-rail', {
         root: '.rail',
         items: '.rail-item',
-        minItems: 7,
+        minItems: 6,
       });
       const rail = await page.locator('.rail').first().boundingBox();
       const lastItem = await page.locator('.rail-item').last().boundingBox();
@@ -1080,20 +1079,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
     await shoot(page, theme, 'status-unknown-badge');
     await page.evaluate(() => window.scrollTo(0, 0));
 
-    // 14. tasks-pane, logs-pane, diagnostics-pane — each in the working slot.
-    //     The fixture ships six `tasks/<slug>/{task.json,prompt.md}`
-    //     directories whose `agent` ids resolve against the seeded agents
-    //     list, so Run… is enabled.
-    await page.getByRole('button', { name: 'Automations', exact: true }).click();
-    await settle(page, 500);
-    await parkPointer(page);
-    await requireContent(page, 'tasks-pane', {
-      root: '.tasks-pane',
-      items: '.tasks-row',
-      minItems: 6,
-    });
-    await shoot(page, theme, 'tasks-pane');
-
+    // 14. logs-pane, diagnostics-pane — each in the working slot.
     await page.getByRole('button', { name: 'Logs', exact: true }).click();
     await requireContent(page, 'logs-pane', {
       root: '.logs-pane',

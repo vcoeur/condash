@@ -5,7 +5,7 @@
  * patch, so a handler that writes `{ perf: … }` on its own silently wipes the
  * user's shell, shortcuts, logging, and memory caps. That is the same
  * settings-clobbering class the repo has shipped several times before (the
- * `taskConfig.runMode` projection, the `cardMinWidth` key list); this locks the
+ * `cardMinWidth` key list, for one); this locks the
  * merge so the toggle can never become destructive again.
  */
 import { mkdtempSync, rmSync } from 'node:fs';

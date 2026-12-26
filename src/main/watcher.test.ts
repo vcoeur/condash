@@ -1,3 +1,4 @@
+import chokidar from 'chokidar';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setWatchedConception } from './watcher';
 import { applyIndexFsEvent, clearSearchIndex } from './search/index-cache';
@@ -67,9 +68,17 @@ const delivered = () =>
     .mocked(safeSend)
     .mock.calls.flatMap((call) => call[2] as import('../shared/types').TreeEvent[]);
 
-it('retains exact pending note/task events across same-root configuration edits', async () => {
+const RESOURCE_CHANGE = { kind: 'resources', op: 'change', path: '/c/resources/one.txt' };
+
+it('does not watch the task files of the removed Automations', () => {
+  const watched = vi.mocked(chokidar.watch).mock.calls.at(-1)![0];
+  expect(watched).toContain('/c/projects');
+  expect(watched).not.toContain('/c/tasks');
+});
+
+it('retains exact pending note/resource events across same-root configuration edits', async () => {
   emit('/c/projects/2026-10/one/notes/a.md');
-  emit('/c/tasks/one/prompt.md');
+  emit('/c/resources/one.txt');
   emit('/c/.condash/settings.json');
   await vi.advanceTimersByTimeAsync(0);
   await vi.advanceTimersByTimeAsync(250);
@@ -79,7 +88,7 @@ it('retains exact pending note/task events across same-root configuration edits'
     path: '/c/projects/2026-10/one/README.md',
     changedPath: '/c/projects/2026-10/one/notes/a.md',
   });
-  expect(delivered()).toContainEqual({ kind: 'tasks' });
+  expect(delivered()).toContainEqual(RESOURCE_CHANGE);
 });
 
 it('keeps the same watcher and search index alive across repeated configuration edits', async () => {
@@ -94,15 +103,15 @@ it('keeps the same watcher and search index alive across repeated configuration 
   expect(delivered().every((event) => event.kind === 'config')).toBe(true);
 });
 
-it('keeps receiving exact note/task callbacks delivered after a configuration batch', async () => {
+it('keeps receiving exact note/resource callbacks delivered after a configuration batch', async () => {
   const first = watchers.at(-1)!;
   emit('/c/.condash/settings.json');
   await vi.advanceTimersByTimeAsync(250);
-  first.callbacks.get('all')!('change', '/c/tasks/one/prompt.md');
+  first.callbacks.get('all')!('change', '/c/resources/one.txt');
   first.callbacks.get('all')!('change', '/c/projects/2026-10/one/notes/later.md');
   await vi.advanceTimersByTimeAsync(250);
   expect(first.close).not.toHaveBeenCalled();
-  expect(delivered()).toContainEqual({ kind: 'tasks' });
+  expect(delivered()).toContainEqual(RESOURCE_CHANGE);
   expect(delivered()).toContainEqual({
     kind: 'project',
     op: 'change',
@@ -120,7 +129,7 @@ it('retains a captured held batch across configuration edits, with later batches
       }),
   );
   emit('/c/projects/2026-10/one/notes/a.md');
-  emit('/c/tasks/one/prompt.md');
+  emit('/c/resources/one.txt');
   await vi.advanceTimersByTimeAsync(250);
   expect(safeSend).not.toHaveBeenCalled();
   emit('/c/.condash/settings.json');
@@ -135,13 +144,13 @@ it('retains a captured held batch across configuration edits, with later batches
       .filter((event) => event.kind === 'project')
       .map((event) => event.changedPath),
   ).toEqual(['/c/projects/2026-10/one/notes/a.md', '/c/projects/2026-10/one/notes/b.md']);
-  expect(delivered()).toContainEqual({ kind: 'tasks' });
+  expect(delivered()).toContainEqual(RESOURCE_CHANGE);
 });
 
-it('retains received exact/task events on the same-root error re-arm route', async () => {
+it('retains received exact note/resource events on the same-root error re-arm route', async () => {
   const first = watchers.at(-1)!;
   emit('/c/projects/2026-10/one/notes/error.md');
-  emit('/c/tasks/one/prompt.md');
+  emit('/c/resources/one.txt');
   first.callbacks.get('error')!(new Error('local watcher failure'));
   await vi.advanceTimersByTimeAsync(0);
   await vi.advanceTimersByTimeAsync(250);
@@ -151,7 +160,7 @@ it('retains received exact/task events on the same-root error re-arm route', asy
     path: '/c/projects/2026-10/one/README.md',
     changedPath: '/c/projects/2026-10/one/notes/error.md',
   });
-  expect(delivered()).toContainEqual({ kind: 'tasks' });
+  expect(delivered()).toContainEqual(RESOURCE_CHANGE);
 });
 
 it('a queued same-root re-arm cannot retarget itself to a genuinely new root', async () => {
@@ -176,7 +185,7 @@ it('a root departure during held re-arm close cannot attach or publish the old r
       }),
   );
   emit('/closing-repair/projects/2026-10/one/notes/a.md');
-  emit('/closing-repair/tasks/one/prompt.md');
+  emit('/closing-repair/resources/one.txt');
   first.callbacks.get('error')!(new Error('held close watcher failure'));
   await vi.advanceTimersByTimeAsync(0);
   await setWatchedConception('/other', { deferIndexBuild: true });
@@ -186,7 +195,7 @@ it('a root departure during held re-arm close cannot attach or publish the old r
   expect(safeSend).not.toHaveBeenCalled();
 });
 
-it('waits for captured index completion and retains paths/tasks beside unknown', async () => {
+it('waits for captured index completion and retains paths beside unknown', async () => {
   let release!: () => void;
   vi.mocked(applyIndexFsEvent).mockImplementationOnce(
     () =>
@@ -195,7 +204,7 @@ it('waits for captured index completion and retains paths/tasks beside unknown',
       }),
   );
   emit('/c/projects/2026-10/one/notes/a.md');
-  emit('/c/tasks/one/prompt.md');
+  emit('/c/resources/one.txt');
   emit('/c/knowledge/random.txt');
   emit('/c/projects/2026-10/one/notes/b.md');
   await vi.advanceTimersByTimeAsync(250);
@@ -209,7 +218,7 @@ it('waits for captured index completion and retains paths/tasks beside unknown',
       path: '/c/projects/2026-10/one/README.md',
       changedPath: '/c/projects/2026-10/one/notes/a.md',
     },
-    { kind: 'tasks' },
+    RESOURCE_CHANGE,
     {
       kind: 'project',
       op: 'change',

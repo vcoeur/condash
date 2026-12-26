@@ -18,7 +18,6 @@ import {
 } from './webview-load';
 import { rebuildSearchIndex } from './search/index-cache';
 import { scheduleBootSearchKick, type BootSearchKickHandle } from './boot-search-kick';
-import { setScheduledConception } from './task-scheduler';
 import { setSyncConception } from './sync/auto-engine';
 import { disposeRepoWatchers } from './repo-watchers';
 import {
@@ -41,7 +40,6 @@ import { getEffectiveConceptionConfig } from './effective-config';
 import { buildMenu, rebuildMenu, rebuildMenuFromSettings, setMenuWindow } from './menu';
 import { registerBootstrapIpc } from './ipc/bootstrap';
 import { registerAgentsIpc } from './ipc/agents';
-import { registerTasksIpc } from './ipc/tasks';
 import { registerProjectsIpc } from './ipc/projects';
 import { registerReposIpc } from './ipc/repos';
 import { registerSettingsIpc } from './ipc/settings';
@@ -91,10 +89,10 @@ if (!electronProcess.defaultApp) {
   }
 }
 
-// Main-process last-resort guards. condash's terminal ptys, file watchers, and
-// headless task runs fire async callbacks outside any request scope; an
+// Main-process last-resort guards. condash's terminal ptys and file watchers
+// fire async callbacks outside any request scope; an
 // unhandled throw or promise rejection there would otherwise crash the whole
-// dashboard — and with it every open terminal tab. Log and keep running so a
+// app — and with it every open terminal tab. Log and keep running so a
 // single subsystem fault is never fatal. Registered after CLI dispatch (which
 // has already exited for non-GUI invocations) so this only affects the GUI.
 process.on('uncaughtException', (err) => {
@@ -407,7 +405,6 @@ function registerIpc(): void {
   registerBootstrapIpc();
   registerProjectsIpc();
   registerAgentsIpc();
-  registerTasksIpc();
   registerTreesIpc();
   registerReposIpc();
   registerTerminalIpc();
@@ -429,8 +426,6 @@ function registerIpc(): void {
       bootSearchKickHandle = null;
       void rebuildMenuFromSettings();
       startJanitor(picked);
-      // Re-point the task scheduler at the newly picked conception.
-      void setScheduledConception(picked);
       // Re-point the auto-sync commit engine.
       void setSyncConception(picked);
       // Heal any orphan "running" logs in the newly-picked conception so
@@ -635,21 +630,18 @@ app.whenReady().then(async () => {
     paths: settings.recentConceptionPaths ?? [],
     current: conceptionPath,
   });
-  // Create the window concurrently with arming the watcher + task scheduler.
+  // Create the window concurrently with arming the watcher + auto-sync engine.
   // None of the three depend on each other: createWindow only loads the
   // renderer, and the renderer's first IPC calls (listProjects / listRepos)
-  // read the FS / git directly — they need neither the chokidar watcher (push
-  // events only; `ignoreInitial: true`, so none fire at setup) nor the
-  // scheduler to be ready. Running them in parallel lets the window paint while
-  // the watcher builds the in-memory search index and the scheduler arms,
-  // rather than serialising both awaits ahead of first paint.
+  // read the FS / git directly — they do not need the chokidar watcher (push
+  // events only; `ignoreInitial: true`, so none fire at setup) to be ready.
+  // Running them in parallel lets the window paint while the watcher attaches,
+  // rather than serialising the awaits ahead of first paint.
   const [createdWindow] = await Promise.all([
     createWindow(conceptionPath),
     // Attach the FS watcher but DEFER its full-tree search-index rebuild (S8) —
     // it's kicked below after the window is ready to show.
     setWatchedConception(conceptionPath, { deferIndexBuild: true }),
-    // Arm the per-task scheduler (capability 1) for the active conception.
-    setScheduledConception(conceptionPath),
     // Arm the auto-sync commit engine (opt-in; inert until enabled).
     setSyncConception(conceptionPath),
   ]);
@@ -770,14 +762,8 @@ app.on('before-quit', (event) => {
   if (quitFlushStarted) return; // re-entrant Cmd-Q while the flush runs
   quitFlushStarted = true;
   void disposeRepoWatchers();
-  // Tear down the scheduler alongside the terminal sessions. An
-  // in-flight scheduled headless run is a separate `setsid` pty whose
-  // kill-timeout is a main-process timer that dies with the app, so without this
-  // an `interactive`-mode run reparents to init and survives the quit.
-  // setScheduledConception(null) SIGKILLs every live task run. Its pty set is
-  // disjoint from killAll's interactive sessions, so the two don't race.
   void setSyncConception(null);
-  void Promise.all([setScheduledConception(null), killAll()]).finally(() => {
+  void killAll().finally(() => {
     quitFlushDone = true;
     app.quit();
   });

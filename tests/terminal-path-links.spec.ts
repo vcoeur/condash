@@ -2,7 +2,7 @@ import { test, expect, type Page, type ElectronApplication } from '@playwright/t
 import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { bootApp, type BootedApp } from './fixtures/electron-app';
 
 // Plain absolute paths printed as terminal text (issue #617): the link
 // provider underlines an existing path on hover and routes the click — a
@@ -280,12 +280,11 @@ interface TargetFixture {
 }
 
 /** A conception with two projects, and a folder of its own for the terminal. */
-async function bootTargets(prepare?: (root: string) => Promise<void>): Promise<TargetFixture> {
+async function bootTargets(): Promise<TargetFixture> {
   let root = '';
   const booted = await bootApp({
     globalConfig: {
       layout: { terminal: true },
-      agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo' }],
       terminal: { shell: '/bin/bash', memory: { enabled: false } },
     },
     prepare: async (conception) => {
@@ -305,7 +304,6 @@ async function bootTargets(prepare?: (root: string) => Promise<void>): Promise<T
       await writeFile(join(root, 'resources', 'work', 'shots', 'a.png'), 'png');
       await writeFile(join(root, 'resources', 'work', 'shots', 'plan.md'), '# Relative plan\n');
       await writeFile(join(root, 'resources', 'root.txt'), 'text');
-      await prepare?.(root);
     },
   });
   await booted.window.setViewportSize({ width: 1280, height: 1000 });
@@ -470,45 +468,6 @@ test('a relative path follows the folder of the terminal, then its linked projec
     await opens(join(linked, 'local', 'shots'));
   } finally {
     await booted.cleanup();
-  }
-});
-
-test('a project name asks about unsaved automation edits before it opens', async () => {
-  test.setTimeout(120_000);
-  const fixture = await bootTargets(async (root) => {
-    const dir = join(root, 'tasks', 'fixture');
-    await mkdir(dir, { recursive: true });
-    await writeFile(
-      join(dir, 'task.json'),
-      JSON.stringify({ name: 'Fixture task', agent: 'fixture' }),
-    );
-    await writeFile(join(dir, 'prompt.md'), 'Review');
-  });
-  const { window, app } = fixture.booted;
-  try {
-    const { id } = await printLines(fixture, [`Project: ${PROJECT}`]);
-    await window.locator('.rail').getByRole('button', { name: 'Automations', exact: true }).click();
-    await window.locator('.tasks-row').click();
-    const name = window.locator('.tasks-editor input[type="text"]').first();
-    await name.fill('Unsaved edit');
-    // The user can show the terminal again over the editor.
-    await sendMenu(app, 'toggle-terminal');
-    await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
-    const prompt = window.getByRole('alertdialog', { name: 'Discard automation edits?' });
-    const answer = async (choice: string): Promise<void> => {
-      await ready(window, id, PROJECT);
-      // From another row: xterm ignores a pointer that returns to the same cell.
-      await hoverLabel(window, id, 'Synthetic');
-      await clickLabel(window, id, PROJECT);
-      await prompt.getByRole('button', { name: choice, exact: true }).click();
-    };
-    await answer('Keep editing');
-    await expect(name).toHaveValue('Unsaved edit');
-    await expect(window.locator('.project-tab')).toHaveCount(0);
-    await answer('Discard');
-    await expect(openTab(window)).toHaveText('Example');
-  } finally {
-    await fixture.booted.cleanup();
   }
 });
 

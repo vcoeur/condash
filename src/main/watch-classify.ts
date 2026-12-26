@@ -72,10 +72,8 @@ export function classify(
   // prefix/suffix checks behave the same on macOS, Linux, and Windows.
   const pathP = toPosix(path);
   const projectsRoot = paths.projectsPrefix.slice(0, -1); // strip trailing '/'
-  const tasksRoot = `${paths.conceptionP}/tasks`;
-  if (pathP === tasksRoot || pathP.startsWith(`${tasksRoot}/`)) return { kind: 'tasks' };
 
-  // `resources/local/` is gitignored agent/task scratch (conception
+  // `resources/local/` is gitignored agent scratch (conception
   // convention) — writes there are constant and store-irrelevant, and they
   // were the trigger of the 2026-08-30 resources-reload storm (B2b). The
   // watch-set exclusion in `watcher.ts` is the primary gate; classifying a

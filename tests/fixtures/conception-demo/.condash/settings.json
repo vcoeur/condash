@@ -13,10 +13,5 @@
     },
     { "name": "helio-web", "run": "npm run dev" },
     "helio-docs"
-  ],
-  "taskConfig": {
-    "refresh-helio-docs": {
-      "runMode": "oneshot"
-    }
-  }
+  ]
 }

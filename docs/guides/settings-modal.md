@@ -21,7 +21,7 @@ There are no tabs. The modal is a single scrolling surface; the left rail groups
 | Scope group | Writes to | Holds |
 |-----|-----------|-------|
 | **Personal · this machine** | `settings.json` in the OS user-data directory (per-machine) | Everything personal to you and this machine — appearance, terminal, launchers, open-with — plus the active conception path and recents list. |
-| **This conception** | `<conception>/.condash/settings.json` (per-tree, per-host) | Only what describes *this* tree: its workspace / worktree paths, its repo list, and its task config. |
+| **This conception** | `<conception>/.condash/settings.json` (per-tree, per-host) | Only what describes *this* tree: its workspace / worktree paths and its repo list. |
 
 Each section also carries a **scope chip** naming the file it writes. The active conception path and the recents list are personal-only — they describe your machine, not any one tree.
 
@@ -67,7 +67,7 @@ Some keys are written by the app as you use it, or carried for round-trip only, 
 - **Welcome-screen dismissal** — `welcome`.
 - **Conception path tracking** — `lastConceptionPath` and `recentConceptionPaths` (the Recent conceptions section *shows* the list but the file is managed outside the modal).
 - **`pdf_viewer`** — present in the schema and preserved across saves, but not surfaced and not currently consumed. See [Deliverables and PDFs](deliverables.md#opening-pdfs-in-your-os-viewer).
-- **`retired_apps` and `taskConfig`** — conception keys written by `condash applications` and by the Automations surface respectively.
+- **`retired_apps`** — a conception key written by `condash applications`.
 
 For the exhaustive key list, see **[Config files → All config keys](../reference/config.md#all-config-keys)**.
 

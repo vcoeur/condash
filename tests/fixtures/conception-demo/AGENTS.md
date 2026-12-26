@@ -8,7 +8,6 @@
 - `projects/YYYY-MM/YYYY-MM-DD-slug/README.md` — one item per directory, dated.
 - `knowledge/` — durable reference material for helio and helio-web.
 - `resources/` — the conception-global file browser: runbooks and notes.
-- `tasks/<slug>/{task.json,prompt.md}` — reusable agent prompts.
 
 ## Conventions
 

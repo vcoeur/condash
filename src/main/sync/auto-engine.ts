@@ -37,7 +37,7 @@ let status: AutoSyncStatus = disabledStatus();
 /** Bumped on every re-point / teardown; a cycle captures it at entry and
  *  re-checks after each await, so a sweep straddling a conception switch cannot
  *  publish or mutate state for the wrong tree, nor unlatch a new cycle's
- *  `inFlight`. Same idiom as the task scheduler. */
+ *  `inFlight`. */
 let generation = 0;
 
 function disabledStatus(): AutoSyncStatus {

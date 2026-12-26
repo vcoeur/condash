@@ -3,9 +3,8 @@
  * this text into a shell command line safely".
  *
  * Pure and dependency-free (no `node:` imports) so the renderer can share it:
- * the renderer-side task runner (`terminal-bridge.ts`), the headless task
- * scheduler (`task-scheduler.ts`), the pty spawner (`terminals.ts`), and the
- * login-PATH probe (`shell-env.ts`) all quote/wrap through here. It replaced
+ * the renderer's agent launches (`terminal-bridge.ts`), the pty spawner
+ * (`terminals.ts`), and the login-PATH probe (`shell-env.ts`) all quote/wrap through here. It replaced
  * three divergent private `shellSingleQuote` copies that applied POSIX quoting
  * regardless of the target shell — on Windows that let `&` / `|` / `%VAR%`
  * inside a prompt execute under `cmd.exe /d /s /c`.

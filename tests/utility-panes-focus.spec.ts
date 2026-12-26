@@ -10,13 +10,6 @@ import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 const TERMINAL_SETTLE_MS = 700;
 
 async function seed(root: string): Promise<void> {
-  const task = join(root, 'tasks', 'fixture');
-  await mkdir(task, { recursive: true });
-  await writeFile(
-    join(task, 'task.json'),
-    JSON.stringify({ name: 'Fixture task', agent: 'fixture' }),
-  );
-  await writeFile(join(task, 'prompt.md'), 'Review {TOPIC:docs}');
   await writeFile(join(root, 'knowledge', 'probe.md'), '# Save probe\n');
   await mkdir(join(root, 'resources'), { recursive: true });
   await writeFile(
@@ -45,7 +38,6 @@ function boot(extraConfig?: Record<string, unknown>): Promise<BootedApp> {
     prepare: seed,
     extraConfig,
     globalConfig: {
-      agents: [{ id: 'fixture', label: 'Fixture', command: '/bin/echo', promptFlags: true }],
       layout: { terminal: true },
       terminal: { logging: { retentionDays: 0 } },
     },
@@ -71,30 +63,6 @@ async function expectFocusInside(dialog: Locator): Promise<void> {
   await expect
     .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
     .toBe(true);
-}
-
-/** Hold the reply to the next `readTask`; returns its release. */
-async function holdReadTask(app: ElectronApplication): Promise<() => Promise<void>> {
-  await app.evaluate(({ ipcMain }) => {
-    const handlers = (
-      ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> }
-    )._invokeHandlers;
-    const original = handlers.get('readTask')!;
-    ipcMain.removeHandler('readTask');
-    ipcMain.handle('readTask', async (event, ...args) => {
-      const result = await original(event, ...args);
-      await new Promise<void>((resolve) => {
-        (globalThis as unknown as { releaseReadTask: () => void }).releaseReadTask = resolve;
-      });
-      return result;
-    });
-  });
-  return async () => {
-    await expect
-      .poll(() => app.evaluate(() => typeof (globalThis as any).releaseReadTask))
-      .toBe('function');
-    await app.evaluate(() => (globalThis as any).releaseReadTask());
-  };
 }
 
 /** Replace IPC handlers with recorders; returns the channels called so far. */
@@ -137,45 +105,6 @@ test('a terminal shown over an open dialog takes the focus', async () => {
     await window.waitForTimeout(TERMINAL_SETTLE_MS);
     await expect(terminalInput).toBeFocused();
     await expect(settings).toBeVisible();
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('Escape on the discard prompt leaves the window under it open', async () => {
-  test.setTimeout(60_000);
-  const booted = await boot();
-  const { app, window } = booted;
-  try {
-    const prompt = window.getByRole('alertdialog', { name: 'Discard automation edits?' });
-    await railButton(window, 'Automations').click();
-    await window.locator('.tasks-row').click();
-    const name = window.locator('.tasks-editor input[type="text"]').first();
-    await name.fill('Unsaved edit');
-
-    // Settings with staged edits, which asks its own question on Escape.
-    const settings = window.locator('.settings-modal');
-    await sendMenu(app, 'open-settings');
-    await settings.locator('.settings-scroll input[type="text"]').first().fill('staged');
-    await sendMenu(app, 'show-code');
-    await expect(prompt).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(prompt).toHaveCount(0);
-    await expect(settings).toBeVisible();
-    await expect(settings.locator('.settings-confirm')).toHaveCount(0);
-    await window.keyboard.press('Escape');
-    await settings.getByRole('button', { name: 'Discard and close' }).click();
-    await expect(settings).toHaveCount(0);
-
-    // A project takes the place of the pane, so opening one asks too.
-    await sendMenu(app, 'search');
-    await window.locator('.search-modal-input').fill('Sample');
-    await window.locator('.search-modal').getByText('Sample project').first().click();
-    await expect(prompt).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(prompt).toHaveCount(0);
-    await expect(window.locator('.project-preview')).toHaveCount(0);
-    await expect(name).toHaveValue('Unsaved edit');
   } finally {
     await booted.cleanup();
   }
@@ -248,28 +177,28 @@ test('Settings opened from the menu gives the focus back to the terminal, or to 
   }
 });
 
-test('an editor that opens late waits its turn under the window opened meanwhile', async () => {
+test('a log viewer that opens under Settings waits its turn', async () => {
   test.setTimeout(60_000);
   const booted = await boot();
   const { app, window } = booted;
   try {
     const settings = window.locator('.settings-modal');
-    const editor = window.locator('.tasks-editor-modal');
-    await railButton(window, 'Automations').click();
-    await expect(window.locator('.tasks-row')).toBeVisible();
-    const releaseReadTask = await holdReadTask(app);
-    await window.locator('.tasks-row').click();
+    const viewer = window.locator('.logs-modal');
+    await railButton(window, 'Logs').click();
+    const session = window.locator('.logs-session-card').first();
+    await expect(session).toBeVisible();
     await sendMenu(app, 'open-settings');
     await expectFocusInside(settings);
 
-    await releaseReadTask();
-    await expect(editor).toHaveCount(1);
+    // Settings covers the card, so it is clicked from script.
+    await session.evaluate((card: HTMLElement) => card.click());
+    await expect(viewer).toHaveCount(1);
     await window.waitForTimeout(200);
     await expectFocusInside(settings);
     await window.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
-    await expect(editor).toBeVisible();
-    await expectFocusInside(editor);
+    await expect(viewer).toBeVisible();
+    await expectFocusInside(viewer);
   } finally {
     await booted.cleanup();
   }
@@ -358,12 +287,10 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
   }
 });
 
-type PromptName = 'delete log' | 'delete task' | 'discard' | 'force-stop' | 'quit';
+type PromptName = 'delete log' | 'force-stop' | 'quit';
 
 const PROMPTS: Record<PromptName, { title: string; firstFocus: string }> = {
   'delete log': { title: 'Delete session log', firstFocus: 'Close' },
-  'delete task': { title: 'Delete task', firstFocus: 'Close' },
-  discard: { title: 'Discard automation edits?', firstFocus: 'Close' },
   'force-stop': { title: 'Force-stop fixture-repo?', firstFocus: 'Force-stop' },
   quit: { title: 'Quit Condash?', firstFocus: 'Quit' },
 };
@@ -378,12 +305,7 @@ async function bootWithPrompts(): Promise<{
     workspace_path: '/nonexistent/workspace',
     repositories: [{ name: 'fixture-repo', force_stop: 'true' }],
   });
-  const calls = await recordCalls(booted.app, [
-    'logsDeleteSession',
-    'deleteTask',
-    'forceStopRepo',
-    'quitApp',
-  ]);
+  const calls = await recordCalls(booted.app, ['logsDeleteSession', 'forceStopRepo', 'quitApp']);
   return { booted, calls };
 }
 
@@ -400,23 +322,10 @@ async function openViewer(page: Page): Promise<Locator> {
   return page.locator('.logs-modal');
 }
 
-async function openEditor(page: Page): Promise<Locator> {
-  await showPane(page, 'Automations');
-  await page.locator('.tasks-row').click();
-  await expect(page.locator('.tasks-editor')).toBeVisible();
-  return page.locator('.tasks-editor-modal');
-}
-
 /** Bring up the button that opens a prompt, or nothing for the menu's Quit. */
 async function promptOpener(page: Page, name: PromptName): Promise<Locator | null> {
   if (name === 'delete log') {
     return (await openViewer(page)).getByRole('button', { name: 'Delete this session' });
-  }
-  if (name === 'delete task') return (await openEditor(page)).locator('.tasks-editor-delete');
-  if (name === 'discard') {
-    const editor = await openEditor(page);
-    await editor.locator('.tasks-editor input[type="text"]').first().fill('Unsaved edit');
-    return editor.locator('.modal-head').getByRole('button', { name: 'Close', exact: true });
   }
   if (name === 'force-stop') {
     await showPane(page, 'Code (Ctrl+Shift+C)');
@@ -437,9 +346,8 @@ async function openPrompt({ app, window }: BootedApp, name: PromptName): Promise
 
 /** Close what a cancelled prompt leaves open, so the next one starts afresh. */
 async function closeOwner(page: Page, name: PromptName): Promise<void> {
-  if (name === 'force-stop' || name === 'quit') return;
+  if (name !== 'delete log') return;
   await page.keyboard.press('Escape');
-  if (name === 'discard') await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
 }
 
@@ -469,12 +377,6 @@ test('Enter presses the button a prompt focuses first', async () => {
           await expect(
             window.locator('.logs-modal').getByRole('button', { name: 'Delete this session' }),
           ).toBeFocused();
-        } else if (name === 'delete task') {
-          await expect(window.locator('.tasks-editor-delete')).toBeFocused();
-        } else if (name === 'discard') {
-          await expect(window.locator('.tasks-editor input[type="text"]').first()).toHaveValue(
-            'Unsaved edit',
-          );
         }
         await closeOwner(window, name);
       });
@@ -491,21 +393,12 @@ test('holding Enter on the button that opens a prompt deletes and discards nothi
   const { window } = booted;
   try {
     const prompt = window.getByRole('alertdialog');
-    for (const name of ['delete log', 'delete task', 'discard'] as const) {
-      await test.step(name, async () => {
-        await (await promptOpener(window, name))!.focus();
-        await holdEnter(window);
-        expect(await calls()).toEqual([]);
-        if (name === 'discard') {
-          await expect(window.locator('.tasks-editor input[type="text"]').first()).toHaveValue(
-            'Unsaved edit',
-          );
-        }
-        if (await prompt.count()) await window.keyboard.press('Escape');
-        await expect(prompt).toHaveCount(0);
-        await closeOwner(window, name);
-      });
-    }
+    await (await promptOpener(window, 'delete log'))!.focus();
+    await holdEnter(window);
+    expect(await calls()).toEqual([]);
+    if (await prompt.count()) await window.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    await closeOwner(window, 'delete log');
 
     await sendMenu(booted.app, 'show-knowledge');
     await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
@@ -559,7 +452,7 @@ test('Enter typed in a terminal shown beside a prompt answers none', async () =>
         expect(await calls()).toEqual([]);
         await prompt.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(prompt).toHaveCount(0);
-        if (name === 'discard' || name.startsWith('delete')) {
+        if (name === 'delete log') {
           await window.locator('[aria-modal="true"] .modal-head button').last().focus();
         }
         await closeOwner(window, name);
@@ -578,32 +471,29 @@ test('Enter typed in a terminal shown beside a prompt answers none', async () =>
   }
 });
 
-test('Quit over a log viewer or a clean automation editor takes the keyboard', async () => {
+test('Quit over a log viewer takes the keyboard', async () => {
   test.setTimeout(60_000);
   const { booted, calls } = await bootWithPrompts();
   const { app, window } = booted;
   try {
     const prompt = window.getByRole('alertdialog', { name: 'Quit Condash?' });
-    for (const [index, openOwner] of [openViewer, openEditor].entries()) {
-      const owner = await openOwner(window);
-      await expectFocusInside(owner);
-      await sendMenu(app, 'request-quit');
-      await expect(prompt.getByRole('button', { name: 'Quit', exact: true })).toBeFocused();
-      await window.keyboard.press('Escape');
-      await expect(prompt).toHaveCount(0);
-      await expect(owner).toBeVisible();
-      await expectFocusInside(owner);
+    const viewer = await openViewer(window);
+    await expectFocusInside(viewer);
+    await sendMenu(app, 'request-quit');
+    await expect(prompt.getByRole('button', { name: 'Quit', exact: true })).toBeFocused();
+    await window.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    await expect(viewer).toBeVisible();
+    await expectFocusInside(viewer);
 
-      await sendMenu(app, 'request-quit');
-      await expect(prompt.getByRole('button', { name: 'Quit', exact: true })).toBeFocused();
-      await window.keyboard.press('Enter');
-      await expect(prompt).toHaveCount(0);
-      expect(await calls()).toHaveLength(index + 1);
-      await expect(owner).toBeVisible();
-      await window.keyboard.press('Escape');
-      await expect(owner).toHaveCount(0);
-    }
-    expect(await calls()).toEqual(['quitApp', 'quitApp']);
+    await sendMenu(app, 'request-quit');
+    await expect(prompt.getByRole('button', { name: 'Quit', exact: true })).toBeFocused();
+    await window.keyboard.press('Enter');
+    await expect(prompt).toHaveCount(0);
+    expect(await calls()).toEqual(['quitApp']);
+    await expect(viewer).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

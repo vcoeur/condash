@@ -13,7 +13,7 @@ The few you'll actually use.
 | `?` | Show the full shortcut overlay |
 | `Ctrl+Shift+C` | Show **Code** pane |
 | — | **View → Working pane** — select Knowledge / Resources / Skills |
-| — | Right bar **Automations / Logs / Diagnostics** — the panes with no menu entry |
+| — | Right bar **Logs / Diagnostics** — the panes with no menu entry |
 | `F5` | **Refresh** — re-read repos, drop git-status cache |
 | `Ctrl+Shift+R` | **Reload window** — full hard reload |
 | `Ctrl+Shift+I` | Toggle DevTools |
@@ -27,7 +27,7 @@ The few you'll actually use.
 | `` Ctrl+` `` | Toggle the terminal pane |
 | `Ctrl+Shift+V` | Paste path of the most recent screenshot |
 | `Ctrl+Shift+Space` | Hold to dictate, release to insert (push-to-talk; needs Voice enabled) |
-| `Ctrl+Left` / `Ctrl+Right` | Move the active terminal tab between left/right panes |
+| `Ctrl+Left` / `Ctrl+Right` | Show the previous / next terminal tab of the same column (outside a focused terminal) |
 | `Ctrl+F` (in xterm) | In-pane output search |
 | `Ctrl+Up` / `Ctrl+Down` | Jump between OSC 133 prompts (needs shell integration) |
 

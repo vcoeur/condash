@@ -5,7 +5,6 @@
 import type { Theme, UiFont, UiFontSize, UiFontWeight } from './common';
 import type { LayoutState } from './layout';
 import type { TerminalPrefs } from './terminal';
-import type { TaskConfigEntry } from './task-runs';
 import type { VoicePrefs } from './voice';
 
 /** Scope toggle in the Skills pane. `conception` reads the active
@@ -85,21 +84,13 @@ export interface Settings {
    *  scope reads `<conception>/.agents/`. Persisted per-machine; defaults
    *  to `conception`. */
   skillsActiveScope?: SkillScope;
-  /** Per-task schedule / log-routing config keyed by task slug (capability
-   *  1). Conception-scoped (`SCOPE_OF.taskConfig === 'conception'`): the writer
-   *  (`setTaskConfig`) and reader (`getTaskConfig`) target
-   *  `<conception>/.condash/settings.json`, never this per-machine global file.
-   *  Declared here only so a global settings.json written by a pre-scope-fix
-   *  build — which misrouted the key into the global file — still type-checks
-   *  on read until the scope-partition migrator lifts it to the conception. */
-  taskConfig?: Record<string, TaskConfigEntry>;
   /** Slugs of the starred projects (Projects-pane star flag). Conception-scoped
    *  (`SCOPE_OF.starredProjects === 'conception'`): the writer
    *  (`setProjectStar`) and reader (`getStarredProjects`) target
    *  `<conception>/.condash/settings.json`, never this per-machine global file.
-   *  Declared here for the same reason as `taskConfig` above — so a global
-   *  settings.json carrying a misrouted key still type-checks on read until the
-   *  scope-partition migrator lifts it to the conception. */
+   *  Declared here only so a global settings.json carrying a misrouted key
+   *  still type-checks on read until the scope-partition migrator lifts it to
+   *  the conception. */
   starredProjects?: string[];
 }
 
@@ -178,11 +169,10 @@ export interface CardMinWidthPrefs {
   resources?: number;
   skills?: number;
   logs?: number;
-  tasks?: number;
   deliverables?: number;
 }
 
-/** Built-in defaults for the seven card grids. Match the literal pixel
+/** Built-in defaults for the six card grids. Match the literal pixel
  * values previously baked into the pane stylesheets — changing one of
  * these silently changes the layout on every machine that hasn't set the
  * matching key in settings.json, so do it deliberately. */
@@ -192,22 +182,21 @@ export const DEFAULT_CARD_MIN_WIDTH = {
   resources: 280,
   skills: 280,
   logs: 400,
-  tasks: 340,
   deliverables: 340,
 } as const satisfies Required<CardMinWidthPrefs>;
 
 /** Canonical list of card-grid keys, derived from the one place the panes are
  * enumerated (`DEFAULT_CARD_MIN_WIDTH`). The config schema and the settings IPC
  * import this rather than hand-maintaining their own copies — a stale copy is
- * exactly how `logs` / `tasks` / `deliverables` shipped unsavable. Adding a pane
+ * exactly how `logs` / `deliverables` shipped unsavable. Adding a pane
  * to `DEFAULT_CARD_MIN_WIDTH` extends every consumer automatically. */
 export const CARD_MIN_WIDTH_KEYS = Object.keys(
   DEFAULT_CARD_MIN_WIDTH,
 ) as (keyof CardMinWidthPrefs)[];
 
 /** The UI surfaces grouped into one font choice each. A category controls
- *  every element in its group at once (e.g. `cardTitle` drives project,
- *  knowledge, and task card titles together). */
+ *  every element in its group at once (e.g. `cardTitle` drives project
+ *  and knowledge card titles together). */
 export const UI_FONT_CATEGORIES = ['cardTitle', 'heading', 'body', 'code', 'terminal'] as const;
 export type UiFontCategory = (typeof UI_FONT_CATEGORIES)[number];
 
@@ -224,13 +213,13 @@ export interface UiFontCategoryPrefs {
  *  all-`default`) category keeps the theme's rendering for that surface
  *  (`DEFAULT_UI_FONTS`). */
 export interface UiFontPrefs {
-  /** Project, knowledge, and task card/list titles, open project's title. */
+  /** Project and knowledge card/list titles, open project's title. */
   cardTitle?: UiFontCategoryPrefs;
   /** Pane headers, section titles, modal titles. */
   heading?: UiFontCategoryPrefs;
   /** Sidebar, controls, and general body/UI text. */
   body?: UiFontCategoryPrefs;
-  /** Task ids, code-pane names, deliverables, and code blocks. */
+  /** Code-pane names, deliverables, and code blocks. */
   code?: UiFontCategoryPrefs;
   /** Terminal chrome and log viewers (the xterm canvas keeps its own
    *  Settings → Terminal font). */

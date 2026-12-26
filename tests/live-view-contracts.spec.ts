@@ -9,7 +9,6 @@ import type { TreeEvent } from '../src/shared/types';
 const localSettings = {
   autoSync: { enabled: false },
   terminal: { memory: { enabled: false, appScope: { enabled: false } } },
-  agents: [{ id: 'local', label: 'Local fixture', command: '/bin/false', promptFlags: true }],
 };
 const noteText = (count = 120, hits = count) =>
   '# Reload probe\n\n' +
@@ -18,7 +17,7 @@ const noteText = (count = 120, hits = count) =>
     (_, index) => `${index < hits ? 'needle' : 'plain'} paragraph ${index}.\n`,
   ).join('\n');
 const projectDir = (root: string) => join(root, 'projects', '2026-04', '2026-04-26-sample');
-const taskPath = (root: string) => join(root, 'tasks', 'probe', 'task.json');
+const resourcePath = (root: string) => join(root, 'resources', 'probe.md');
 let logPath = '';
 async function seed(root: string): Promise<void> {
   await writeFile(join(root, 'knowledge', 'probe.md'), noteText());
@@ -27,12 +26,8 @@ async function seed(root: string): Promise<void> {
     join(projectDir(root), 'notes', 'probe.md'),
     '# Project child probe\n\ninitial child\n',
   );
-  await mkdir(join(root, 'tasks', 'probe'), { recursive: true });
-  await writeFile(
-    taskPath(root),
-    JSON.stringify({ name: 'Initial automation', agent: 'local', submit: true }),
-  );
-  await writeFile(join(root, 'tasks', 'probe', 'prompt.md'), 'Work on {AREA:initial area}');
+  await mkdir(join(root, 'resources'), { recursive: true });
+  await writeFile(resourcePath(root), '# Initial resource\n');
   await mkdir(join(root, '.agents', 'skills', 'probe'), { recursive: true });
   await writeFile(
     join(root, '.agents', 'skills', 'probe', 'SKILL.md'),
@@ -139,14 +134,14 @@ async function secondRoot(): Promise<string> {
 }
 
 for (const stage of ['pending', 'held'] as const) {
-  for (const surface of ['note', 'tasks'] as const) {
+  for (const surface of ['note', 'resources'] as const) {
     test(`Same-root config change retains ${stage} index-batch notifications for ${surface}`, async ({}, testInfo) => {
       const fixture = await boot();
       try {
         const { app, window, conceptionDir } = fixture;
         const notePath = join(projectDir(conceptionDir), 'notes', 'probe.md');
         await app.evaluate(
-          (_electron, { notePath, taskPath, configPath, stage }) => {
+          (_electron, { notePath, resourcePath, configPath, stage }) => {
             const fs = process.getBuiltinModule('fs').promises;
             const original = fs.readFile.bind(fs);
             const emitter = process.getBuiltinModule('events').EventEmitter;
@@ -171,10 +166,7 @@ for (const stage of ['pending', 'held'] as const) {
               const result = await original(...args);
               if (!state.armed || state.intercepted > 0) return result;
               state.intercepted++;
-              await fs.writeFile(
-                taskPath,
-                JSON.stringify({ name: 'Rearm automation', agent: 'local' }),
-              );
+              await fs.writeFile(resourcePath, '# Rearm resource\n');
               if (stage === 'pending') {
                 await fs.writeFile(configPath, JSON.stringify({ retired_apps: [] }));
                 state.configWritten = true;
@@ -188,7 +180,7 @@ for (const stage of ['pending', 'held'] as const) {
           },
           {
             notePath,
-            taskPath: taskPath(conceptionDir),
+            resourcePath: resourcePath(conceptionDir),
             configPath: join(conceptionDir, '.condash', 'settings.json'),
             stage,
           },
@@ -217,8 +209,8 @@ for (const stage of ['pending', 'held'] as const) {
           await window.locator('.search-file-row').click();
           await expect(window.locator('.note-modal .md-rendered')).toContainText('initial child');
         } else {
-          await window.getByRole('button', { name: 'Automations', exact: true }).click();
-          await expect(window.locator('.tasks-row-name')).toHaveText('Initial automation');
+          await window.getByRole('button', { name: 'Resources', exact: true }).click();
+          await expect(window.locator('.resources-card-title')).toHaveText('Initial resource');
         }
         await window.evaluate(() => {
           const state = window as typeof window & { __liveRearmEvents?: TreeEvent[][] };
@@ -282,7 +274,7 @@ for (const stage of ['pending', 'held'] as const) {
                 events.some(
                   (event) => event.kind === 'project' && event.changedPath === notePath,
                 ) &&
-                events.some((event) => event.kind === 'tasks') &&
+                events.some((event) => event.kind === 'resources') &&
                 events.some((event) => event.kind === 'config')
               );
             }, notePath),
@@ -292,7 +284,7 @@ for (const stage of ['pending', 'held'] as const) {
           await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
           await expect(window.locator('.note-modal .md-rendered')).toContainText('initial child');
         } else {
-          await expect(window.locator('.tasks-row-name')).toHaveText('Rearm automation');
+          await expect(window.locator('.resources-card-title')).toHaveText('Rearm resource');
         }
       } finally {
         await writeFile(
@@ -322,28 +314,26 @@ async function windowState(window: Page) {
     changedNotice: [...document.querySelectorAll('.note-modal [role="status"]')].map(
       (element) => element.textContent,
     ),
-    taskNames: [...document.querySelectorAll('.tasks-row-name')].map(
+    resourceTitles: [...document.querySelectorAll('.resources-card-title')].map(
       (element) => element.textContent,
     ),
   }));
 }
 
-for (const surface of ['note', 'tasks'] as const) {
+for (const surface of ['note', 'resources'] as const) {
   test(`Same-root config change preserves not-yet-delivered real ${surface} change`, async ({}, testInfo) => {
     const fixture = await boot();
     try {
       const { app, window, conceptionDir } = fixture;
       const notePath = join(projectDir(conceptionDir), 'notes', 'probe.md');
-      const target = surface === 'note' ? notePath : taskPath(conceptionDir);
+      const target = surface === 'note' ? notePath : resourcePath(conceptionDir);
       if (surface === 'note') {
         await openSearch(app, window, 'initial child');
         await window.locator('.search-file-row').click();
         await expect(window.locator('.note-modal .md-rendered')).toContainText('initial child');
       } else {
-        await window.getByRole('button', { name: 'Automations', exact: true }).click();
-        await expect(window.locator('.tasks-row-name')).toHaveText('Initial automation');
-        await window.locator('.tasks-row').click();
-        await window.locator('.tasks-prompt-textarea').fill('gap draft remains intact');
+        await window.getByRole('button', { name: 'Resources', exact: true }).click();
+        await expect(window.locator('.resources-card-title')).toHaveText('Initial resource');
       }
       await window.evaluate(() => {
         const state = window as typeof window & { __liveRearmEvents: TreeEvent[][] };
@@ -375,7 +365,7 @@ for (const surface of ['note', 'tasks'] as const) {
         target,
         surface === 'note'
           ? '# Project child probe\n\nundelivered disk replacement\n'
-          : JSON.stringify({ name: 'Undelivered automation', agent: 'local' }),
+          : '# Undelivered resource\n',
       );
       await expect
         .poll(() =>
@@ -393,8 +383,8 @@ for (const surface of ['note', 'tasks'] as const) {
               window as typeof window & { __liveRearmEvents: TreeEvent[][] }
             ).__liveRearmEvents.flat();
             return events.some((event) =>
-              surface === 'tasks'
-                ? event.kind === 'tasks'
+              surface === 'resources'
+                ? event.kind === 'resources'
                 : event.kind === 'project' && event.changedPath === target,
             );
           },
@@ -425,10 +415,7 @@ for (const surface of ['note', 'tasks'] as const) {
         await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
         await expect(window.locator('.note-modal .md-rendered')).toContainText('initial child');
       } else {
-        await expect(window.locator('.tasks-row-name')).toHaveText('Undelivered automation');
-        await expect(window.locator('.tasks-prompt-textarea')).toHaveValue(
-          'gap draft remains intact',
-        );
+        await expect(window.locator('.resources-card-title')).toHaveText('Undelivered resource');
       }
     } finally {
       await writeFile(
@@ -456,7 +443,7 @@ test('Search updates unchanged indexed queries, ignores other scopes and closed 
     await window.getByRole('radio', { name: 'Knowledge' }).click();
     await expect.poll(gate.count).toBe(1);
     await batch(app, window, [
-      { kind: 'tasks' },
+      { kind: 'skills', op: 'change', path: join(conceptionDir, '.agents', 'skills', 'x.md') },
       { kind: 'resources', op: 'change', path: join(conceptionDir, 'resources', 'x.md') },
     ]);
     expect(await gate.count()).toBe(1);
@@ -557,123 +544,7 @@ test('Search preserves semantic selection and real scroll after reordered rows a
   }
 });
 
-test('Automations reads only while its pane is shown and retains editor and fill drafts through external changes', async () => {
-  let gate!: Awaited<ReturnType<typeof holdFirstCalls>>;
-  const fixture = await bootApp({
-    prepare: seed,
-    globalConfig: localSettings,
-    beforeFirstWindow: async (app) => {
-      gate = await holdFirstCalls(app, 'listTasks', 0);
-    },
-  });
-  try {
-    const { app, window, conceptionDir } = fixture;
-    await expect(window.locator('.rail')).toBeVisible();
-    await batch(app, window, [{ kind: 'tasks' }, { kind: 'unknown' }]);
-    expect(await gate.count()).toBe(0);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await expect(window.locator('.tasks-row-name')).toHaveText('Initial automation');
-    await window.locator('.tasks-row').click();
-    await window.locator('.tasks-prompt-textarea').fill('unsaved editor bytes');
-    await writeFile(
-      taskPath(conceptionDir),
-      JSON.stringify({ name: 'External automation', agent: 'local' }),
-    );
-    await expect(window.locator('.tasks-row-name')).toHaveText('External automation');
-    await expect(window.locator('.tasks-prompt-textarea')).toHaveValue('unsaved editor bytes');
-    await window
-      .locator('.tasks-editor-modal')
-      .getByRole('button', { name: 'Cancel', exact: true })
-      .click();
-    await window.locator('.tasks-run').click();
-    await window.locator('.tasks-fill-scroll input').fill('unsaved fill bytes');
-    await writeFile(
-      join(conceptionDir, 'tasks', 'probe', 'prompt.md'),
-      'Different {AREA:new disk default}',
-    );
-    const count = await gate.count();
-    await batch(app, window, [{ kind: 'tasks' }, { kind: 'tasks' }]);
-    await expect.poll(gate.count).toBeGreaterThan(count);
-    await expect(window.locator('.tasks-fill-scroll input')).toHaveValue('unsaved fill bytes');
-    await window
-      .locator('.tasks-fill-modal')
-      .getByRole('button', { name: 'Close', exact: true })
-      .click();
-    await window
-      .getByRole('alertdialog', { name: 'Discard automation edits?' })
-      .getByRole('button', { name: 'Discard', exact: true })
-      .click();
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    const closed = await gate.count();
-    await batch(app, window, [{ kind: 'tasks' }]);
-    expect(await gate.count()).toBe(closed);
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-test('Automations coalesces held invalidations and disposal cannot issue a trailing read', async () => {
-  const fixture = await boot();
-  try {
-    const { app, window } = fixture;
-    const gate = await holdFirstCalls(app, 'listTasks', 1);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await expect.poll(gate.count).toBe(1);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    await batch(app, window, [{ kind: 'tasks' }, { kind: 'tasks' }]);
-    expect(await gate.count()).toBe(1);
-    await gate.releaseWithValue(0, [
-      { slug: 'stale', name: 'Stale list', agent: 'local', agentPresent: true, markers: [] },
-    ]);
-    await expect.poll(gate.count).toBe(2);
-    await expect(window.locator('.tasks-row-name')).toHaveText('Initial automation');
-    await gate.uninstall();
-    const departure = await holdFirstCalls(app, 'listTasks', 1);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    await expect.poll(departure.count).toBe(1);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await departure.releaseWithOriginal(0);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    expect(await departure.count()).toBe(1);
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-test('Automations external add/delete and read failure recover without reseeding the open draft', async () => {
-  const fixture = await boot();
-  try {
-    const { app, window, conceptionDir } = fixture;
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await window.locator('.tasks-row').click();
-    await window.locator('.tasks-prompt-textarea').fill('persistent draft');
-    const gate = await holdFirstCalls(app, 'listTasks', 0);
-    await batch(app, window, [
-      { kind: 'unknown' },
-      { kind: 'knowledge', op: 'change', path: join(conceptionDir, 'knowledge', 'probe.md') },
-    ]);
-    expect(await gate.count()).toBe(0);
-    await gate.uninstall();
-    await failNext(app, 'listTasks');
-    await mkdir(join(conceptionDir, 'tasks', 'new-task'));
-    await writeFile(
-      join(conceptionDir, 'tasks', 'new-task', 'task.json'),
-      JSON.stringify({ name: 'Added automation', agent: 'local' }),
-    );
-    await writeFile(join(conceptionDir, 'tasks', 'new-task', 'prompt.md'), 'New prompt');
-    await batch(app, window, [{ kind: 'tasks' }]);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    await expect(window.locator('.tasks-row-name', { hasText: 'Added automation' })).toBeVisible();
-    await rm(join(conceptionDir, 'tasks', 'new-task'), { recursive: true });
-    await expect(window.locator('.tasks-row-name', { hasText: 'Added automation' })).toHaveCount(0);
-    await expect(window.locator('.tasks-prompt-textarea')).toHaveValue('persistent draft');
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-test('Root departure drops held Search and task-list work and reads the new root for the pane still shown', async () => {
+test('Root departure drops held Search work', async () => {
   const root = await secondRoot();
   const fixture = await boot();
   try {
@@ -688,18 +559,6 @@ test('Root departure drops held Search and task-list work and reads the new root
     await batch(app, window, [{ kind: 'unknown' }]);
     expect(await search.count()).toBe(1);
     await expect(window.locator('.search-modal')).toHaveCount(0);
-    const tasks = await holdFirstCalls(app, 'listTasks', 1);
-    await window.getByRole('button', { name: 'Automations', exact: true }).click();
-    await expect.poll(tasks.count).toBe(1);
-    await batch(app, window, [{ kind: 'tasks' }]);
-    await switchRoot(app, window, fixture.conceptionDir);
-    // The old answer changes nothing: the remounted pane reads its own tree next.
-    await expect(window.locator('.tasks-pane')).toBeVisible();
-    await tasks.releaseWithValue(0, [
-      { slug: 'stale', name: 'Stale list', agent: 'local', agentPresent: true, markers: [] },
-    ]);
-    await expect.poll(tasks.count).toBe(2);
-    await expect(window.locator('.tasks-row-name')).toHaveText('Initial automation');
   } finally {
     await fixture.cleanup();
     await rm(root, { recursive: true });

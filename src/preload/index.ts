@@ -4,7 +4,6 @@ import { EVENT_CHANNELS, TERM_ACK_CHANNEL } from '../shared/ipc-channels';
 import type {
   AutoSyncStatus,
   RepoEvent,
-  RunningTaskRun,
   TermDataMessage,
   TermExitMessage,
   TermSession,
@@ -62,17 +61,6 @@ const api: CondashApi = {
   getSkillsActiveScope: () => ipcRenderer.invoke('getSkillsActiveScope'),
   setSkillsActiveScope: (scope) => ipcRenderer.invoke('setSkillsActiveScope', scope),
   listAgents: () => ipcRenderer.invoke('listAgents'),
-  listTasks: () => ipcRenderer.invoke('listTasks'),
-  readTask: (slug) => ipcRenderer.invoke('readTask', slug),
-  writeTask: (slug, def, previousSlug) => ipcRenderer.invoke('writeTask', slug, def, previousSlug),
-  deleteTask: (slug) => ipcRenderer.invoke('deleteTask', slug),
-  listRunningTaskRuns: () => ipcRenderer.invoke('listRunningTaskRuns'),
-  killTaskRun: (sid) => ipcRenderer.invoke('killTaskRun', sid),
-  onTaskRuns: (callback) => {
-    const handler = (_: unknown, runs: RunningTaskRun[]): void => callback(runs);
-    ipcRenderer.on(EVENT_CHANNELS.taskRuns, handler);
-    return () => ipcRenderer.removeListener(EVENT_CHANNELS.taskRuns, handler);
-  },
   getSettingsPath: () => ipcRenderer.invoke('getSettingsPath'),
   getGlobalSettingsRaw: () => ipcRenderer.invoke('getGlobalSettingsRaw'),
   writeGlobalSettings: (expectedContent, newContent) =>
@@ -172,7 +160,6 @@ const api: CondashApi = {
     ipcRenderer.on(EVENT_CHANNELS.termSessions, handler);
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.termSessions, handler);
   },
-  termTabsContext: () => ipcRenderer.invoke('termTabsContext'),
   autoSyncGetStatus: () => ipcRenderer.invoke('autoSyncGetStatus'),
   autoSyncNow: () => ipcRenderer.invoke('autoSyncNow'),
   onAutoSyncStatus: (callback) => {
@@ -187,9 +174,6 @@ const api: CondashApi = {
   logsReadSession: (filePath) => ipcRenderer.invoke('logsReadSession', filePath),
   logsDeleteDay: (day) => ipcRenderer.invoke('logsDeleteDay', day),
   logsDeleteSession: (filePath) => ipcRenderer.invoke('logsDeleteSession', filePath),
-  logsListTaskRuns: () => ipcRenderer.invoke('logsListTaskRuns'),
-  getTaskConfig: () => ipcRenderer.invoke('getTaskConfig'),
-  setTaskConfig: (slug, entry) => ipcRenderer.invoke('setTaskConfig', slug, entry),
   openConceptionDirectory: () => ipcRenderer.invoke('openConceptionDirectory'),
   openExternal: (target: string) => ipcRenderer.invoke('openExternal', target),
   openPath: (target: string) => ipcRenderer.invoke('openPath', target),

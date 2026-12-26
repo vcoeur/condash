@@ -6,7 +6,7 @@ import type { WebContents } from 'electron';
  * `isDestroyed()` still reports as live. After an OOM kill or renderer crash the
  * frame is disposed-but-not-destroyed, so a bare `.send` logs "Render frame was
  * disposed before WebFrameMain could be accessed" and can throw. A main-side push
- * (a pty `onData`/`onExit` callback, a watcher/scheduler tick, a menu
+ * (a pty `onData`/`onExit` callback, a watcher tick, a menu
  * click) runs outside any request scope, so an escaping throw there would take the
  * whole main process (and every tab) down — guard the crashed state and swallow any
  * residual throw so a dead renderer stays local.

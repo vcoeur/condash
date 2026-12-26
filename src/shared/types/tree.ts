@@ -14,7 +14,6 @@ export type TreeEvent =
   | { kind: 'skills'; op: 'add' | 'change' | 'unlink'; path: string }
   | { kind: 'logs'; op: 'add' | 'change' | 'unlink'; path: string }
   | { kind: 'config'; path: string }
-  | { kind: 'tasks' }
   /** Project-tree structure changed (a project dir added/removed, a bulk
    *  checkout): reload only the project list, not the whole dashboard (R1). */
   | { kind: 'projects-reload' }

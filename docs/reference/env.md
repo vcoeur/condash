@@ -143,7 +143,7 @@ Every child condash starts inherits a copy of condash's own environment, with `P
 
 | Child | Environment |
 |---|---|
-| A terminal tab, a Code-pane **Run**, a scheduled task run | All three edits below — these are pty spawns. |
+| A terminal tab, a Code-pane **Run** | All three edits below — these are pty spawns. |
 | An open-with launcher, a `force_stop` | The PATH replacement only. They are spawned directly (`shell: false`, no pty), so neither `TERM` nor the `npm_config_*` scrub applies. |
 
 The three edits, in full:

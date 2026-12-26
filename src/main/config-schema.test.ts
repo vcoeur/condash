@@ -143,69 +143,6 @@ describe('globalSettings agents', () => {
   });
 });
 
-describe('configSchema taskConfig (capability 1)', () => {
-  it('accepts a per-task schedule + timeout + excludeFromLogs map', () => {
-    const result = configSchema.safeParse({
-      taskConfig: {
-        'sample-task': { schedule: '2m', timeout: '1m', excludeFromLogs: true },
-        'daily-journal': { schedule: '1h' },
-        adopted: { excludeFromLogs: true },
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts an empty entry (task present but inert)', () => {
-    expect(configSchema.safeParse({ taskConfig: { x: {} } }).success).toBe(true);
-  });
-
-  it('rejects unknown keys inside an entry', () => {
-    const result = configSchema.safeParse({
-      taskConfig: { x: { schedule: '2m', bogus: 1 } },
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects a non-string timeout', () => {
-    expect(configSchema.safeParse({ taskConfig: { x: { timeout: 120 } } }).success).toBe(false);
-  });
-
-  it('accepts a runMode of interactive or oneshot, rejects anything else', () => {
-    expect(configSchema.safeParse({ taskConfig: { x: { runMode: 'interactive' } } }).success).toBe(
-      true,
-    );
-    expect(configSchema.safeParse({ taskConfig: { x: { runMode: 'oneshot' } } }).success).toBe(
-      true,
-    );
-    expect(configSchema.safeParse({ taskConfig: { x: { runMode: 'headless' } } }).success).toBe(
-      false,
-    );
-  });
-
-  it('accepts a boolean gateOnUpdatedTabs, rejects a non-boolean', () => {
-    expect(
-      configSchema.safeParse({ taskConfig: { x: { schedule: '2m', gateOnUpdatedTabs: true } } })
-        .success,
-    ).toBe(true);
-    expect(
-      configSchema.safeParse({ taskConfig: { x: { gateOnUpdatedTabs: 'yes' } } }).success,
-    ).toBe(false);
-  });
-
-  it('rejects a non-string schedule / non-boolean excludeFromLogs', () => {
-    expect(configSchema.safeParse({ taskConfig: { x: { schedule: 120 } } }).success).toBe(false);
-    expect(configSchema.safeParse({ taskConfig: { x: { excludeFromLogs: 'yes' } } }).success).toBe(
-      false,
-    );
-  });
-
-  it('is a conception-only key — the global settings schema rejects it', () => {
-    expect(globalSettingsSchema.safeParse({ taskConfig: { x: { schedule: '30s' } } }).success).toBe(
-      false,
-    );
-  });
-});
-
 describe('configSchema autoSync', () => {
   const autoSync = { enabled: true, intervalMinutes: 10, quietPeriodSeconds: 90, push: true };
 
@@ -309,9 +246,10 @@ describe('migrateRawSettings — defunct top-level keys', () => {
   it.each([
     ['global', validateAndCanonicaliseGlobalSettings, { theme: 'dark' }],
     ['conception', validateAndCanonicaliseConceptionConfig, { workspace_path: '/w' }],
-  ])('drops a `dashboard` block from a saved %s file, and nothing else', (_scope, save, live) => {
+  ])('drops the removed blocks from a saved %s file, and nothing else', (_scope, save, live) => {
     const dashboard = { enabled: true, apiKey: 'sk-fixture', unknownField: 1 };
-    expect(JSON.parse(save(JSON.stringify({ dashboard, ...live })))).toEqual(live);
+    const taskConfig = { review: { schedule: '5m', runMode: 'oneshot', unknownField: 1 } };
+    expect(JSON.parse(save(JSON.stringify({ dashboard, taskConfig, ...live })))).toEqual(live);
   });
 
   it('lets a global save keep `skillsActiveScope` while stripping defunct keys', () => {
@@ -473,12 +411,12 @@ describe('migrateRawSettings — layout re-map to the rail navigation', () => {
     }
   });
 
-  it.each(['retired', 'from-a-newer-version', 7])(
+  it.each(['automations', 'retired', 'from-a-newer-version', 7])(
     'maps the unknown surface %s to Code without changing feature preferences and is idempotent',
     (working) => {
       const original = {
         layout: { projects: true, working, terminal: false, projectsSplit: 0.45 },
-        cardMinWidth: { tasks: 400, logs: 420 },
+        cardMinWidth: { deliverables: 400, logs: 420 },
         terminal: { logging: { enabled: true }, perf: { enabled: true } },
         treeExpansion: { knowledge: ['topics'] },
       };
@@ -627,8 +565,8 @@ describe('migrateRawSettings — launchers replaced by agents', () => {
 
 describe('configSchema cardMinWidth — every card grid is accepted', () => {
   // The reported bug: the Card-density UI grew from five panes to eight
-  // (logs / tasks / deliverables added), but the schema's key list stayed at
-  // five. Saving a Log/Task/Deliverable width on the conception tab threw
+  // (logs / deliverables among them), but the schema's key list stayed at
+  // five. Saving a Log/Deliverable width on the conception tab threw
   // `condash.json: cardMinWidth — Unrecognized key: "logs"`. Drive every
   // canonical key through the schema so a future pane can't drift again.
   it('accepts every key in DEFAULT_CARD_MIN_WIDTH', () => {
@@ -662,26 +600,22 @@ describe('configSchema cardMinWidth — every card grid is accepted', () => {
     // Reproduces the screenshot: editing the Log-cards min-width canonicalises
     // the global settings.json. Before the fix this threw
     // `settings.json: cardMinWidth — Unrecognized key: "logs"`.
-    const json = JSON.stringify({ cardMinWidth: { logs: 500, tasks: 360, deliverables: 380 } });
+    const json = JSON.stringify({ cardMinWidth: { logs: 500, deliverables: 380 } });
     const canon = validateAndCanonicaliseGlobalSettings(json);
     const parsed = JSON.parse(canon);
-    expect(parsed.cardMinWidth).toEqual({ logs: 500, tasks: 360, deliverables: 380 });
+    expect(parsed.cardMinWidth).toEqual({ logs: 500, deliverables: 380 });
   });
 
-  it('drops the retired `projects` width and keeps everything else', () => {
-    const json = JSON.stringify({ theme: 'dark', cardMinWidth: { projects: 500, logs: 480 } });
-    expect(JSON.parse(validateAndCanonicaliseGlobalSettings(json))).toEqual({
-      theme: 'dark',
-      cardMinWidth: { logs: 480 },
-    });
-  });
-
-  it('lets a global save round-trip the new card widths too', () => {
-    const json = JSON.stringify({ cardMinWidth: { logs: 500, tasks: 360, deliverables: 380 } });
-    const canon = validateAndCanonicaliseGlobalSettings(json);
-    const parsed = JSON.parse(canon);
-    expect(parsed.cardMinWidth).toEqual({ logs: 500, tasks: 360, deliverables: 380 });
-  });
+  it.each(['projects', 'tasks'])(
+    'drops the retired `%s` width and keeps everything else',
+    (key) => {
+      const json = JSON.stringify({ theme: 'dark', cardMinWidth: { [key]: 500, logs: 480 } });
+      expect(JSON.parse(validateAndCanonicaliseGlobalSettings(json))).toEqual({
+        theme: 'dark',
+        cardMinWidth: { logs: 480 },
+      });
+    },
+  );
 });
 
 describe('configSchema treeExpansion — every IPC-written key is accepted', () => {
@@ -805,16 +739,6 @@ describe('every settings key the IPC layer can write survives the canonicaliser'
     repositories: [{ section: 'Apps' }, 'condash', { name: 'frontend', run: 'make dev' }],
     retired_apps: [{ handle: 'oldapp', aliases: ['legacy-name'] }],
     long_lived_branches: ['main', 'release/*'],
-    // setTaskConfig (Tasks editor) — every TaskConfigEntry field
-    taskConfig: {
-      'sample-task': {
-        schedule: '5m',
-        timeout: '1m',
-        excludeFromLogs: true,
-        runMode: 'oneshot',
-        gateOnUpdatedTabs: true,
-      },
-    },
     // setProjectStar (Projects-pane card star)
     starredProjects: ['2026-08-18-condash-project-star'],
   };

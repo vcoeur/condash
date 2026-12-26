@@ -195,7 +195,7 @@ export const UI_FONT_CATEGORY_FIELDS = [
   {
     key: 'cardTitle',
     label: 'Card & list titles',
-    hint: 'Project, knowledge, and task card titles.',
+    hint: 'Project and knowledge card titles.',
   },
   {
     key: 'heading',
@@ -206,7 +206,7 @@ export const UI_FONT_CATEGORY_FIELDS = [
   {
     key: 'code',
     label: 'Code & IDs',
-    hint: 'Task ids, code-pane names, deliverables, and code blocks.',
+    hint: 'Code-pane names, deliverables, and code blocks.',
   },
   {
     key: 'terminal',
@@ -324,8 +324,8 @@ export function pick(
  * from `src/main/config-schema.ts` — one RawConfig shape carries whichever
  * file's keys a save touches (the two schemas are disjoint, so there is no
  * overlap to reconcile). Schema keys the modal never edits (UI-state such as
- * `layout` / `treeExpansion` / `selectedBranches`, and `retired_apps` /
- * `taskConfig`) are intentionally omitted; the parity test in
+ * `layout` / `treeExpansion` / `selectedBranches`, and
+ * `retired_apps`) are intentionally omitted; the parity test in
  * `config-parity.test.ts` allowlists each with a reason so a NEW schema key
  * can't silently go missing from Settings.
  */

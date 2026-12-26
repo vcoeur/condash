@@ -12,12 +12,11 @@ The tree intentionally exercises every condash surface:
 - Wikilinks (`[[slug]]` / `[[slug|label]]`) cross-linking projects to incidents and documents.
 - A `knowledge/` tree with `conventions.md`, per-topic files, and per-repo internal files.
 - A `notes/NN-<slug>.mdx` visual plan for the MDX viewer.
-- `tasks/<slug>/{task.json,prompt.md}` for the Tasks pane.
 - `AGENTS.md` + `.agents/skills/` for the Skills pane.
 
 ## What lives where
 
-`.condash/settings.json` is the canonical per-conception config and holds **only** the keys a tree owns: `workspace_path`, `worktrees_path`, `repositories`, `taskConfig`. Personal / per-machine keys (`agents`, `terminal`, `open_with`, `pdf_viewer`) belong in the user's `settings.json`; the harness seeds them there (`demoGlobalSettings` in `tests/screenshots.spec.ts`), because a conception tree never describes an agent list or a shell.
+`.condash/settings.json` is the canonical per-conception config and holds **only** the keys a tree owns: `workspace_path`, `worktrees_path`, `repositories`. Personal / per-machine keys (`agents`, `terminal`, `open_with`, `pdf_viewer`) belong in the user's `settings.json`; the harness seeds them there (`demoGlobalSettings` in `tests/screenshots.spec.ts`), because a conception tree never describes an agent list or a shell.
 
 ## Pointing condash at this tree
 

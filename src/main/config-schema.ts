@@ -6,7 +6,6 @@ import type {
   AppScopeMemoryPrefs,
   AutoSyncSettings,
   LayoutState,
-  TaskConfigEntry,
   Theme,
   TerminalLoggingPrefs,
   TerminalMemoryPrefs,
@@ -77,7 +76,7 @@ export { migrateRawSettings };
  *     shell/dotfile config and stay snake.
  *   - **camelCase** for app/UI preference keys — everything else
  *     (`cardMinWidth`, `leftView`, `treeExpansion`, `retentionDays`,
- *     `runMode`, `newProjectActions`, …).
+ *     `newProjectActions`, …).
  *
  * A new key must match one of the two casings (the test guard rejects any
  * top-level key that is neither pure snake_case nor pure camelCase), and a
@@ -343,7 +342,7 @@ const actionTemplateSchema = z
   .strict();
 
 /** One terminal-launcher agent. `id` is the stable identity referenced by
- *  tasks and action templates; `label` is the spawn-dropdown display name;
+ *  action templates; `label` is the spawn-dropdown display name;
  *  `command` is the shell command run on launch. All three accept empty
  *  strings so a freshly-added blank row in the Settings editor survives the
  *  round-trip to disk and stays visible for the user to fill in; `listAgents`
@@ -398,7 +397,7 @@ export const layoutSchema = z
 // One entry per card grid. The `satisfies Record<keyof CardMinWidthPrefs, …>`
 // makes this list exhaustive at compile time: adding a pane to CardMinWidthPrefs
 // without adding it here is a tsc error, not a silent `Unrecognized key` at save
-// time. This is the guard that was missing when logs/tasks/deliverables shipped.
+// time. This is the guard that was missing when logs/deliverables shipped.
 const cardMinWidthSchema = z
   .object({
     code: z.number().int().positive().optional(),
@@ -406,7 +405,6 @@ const cardMinWidthSchema = z
     resources: z.number().int().positive().optional(),
     skills: z.number().int().positive().optional(),
     logs: z.number().int().positive().optional(),
-    tasks: z.number().int().positive().optional(),
     deliverables: z.number().int().positive().optional(),
   } satisfies Record<keyof CardMinWidthPrefs, z.ZodTypeAny>)
   .strict();
@@ -510,7 +508,7 @@ const autoSyncSettings = z
 /**
  * Fields owned by the per-conception `.condash/settings.json` — the things
  * that describe **this one tree**: where its repos live, the repo list, the
- * defunct handles its closed projects reference, and its task config. Every
+ * defunct handles its closed projects reference, and its starred projects. Every
  * other setting is personal/per-machine and lives in the global file.
  *
  * `$schema_doc` is a documentation pointer (not a setting); it is allowed in
@@ -527,29 +525,6 @@ const conceptionOnlyFields = {
   /** Branch names that `condash worktrees remove` must never delete. Supports
    *  glob wildcards `*` and `?`. Defaults to `["main", "master"]` when unset. */
   long_lived_branches: z.array(z.string().min(1)).optional(),
-  /** Per-task config keyed by task slug (capability 1). `schedule` is an
-   *  opt-in cadence (`30s`/`2m`/`1h`/`7d`) that arms the headless scheduler;
-   *  absent = not scheduled. `timeout` is the per-task run-timeout override
-   *  (same cadence syntax; absent = the scheduler's 10m default).
-   *  `excludeFromLogs` is the per-task default for routing a manual run out of
-   *  `.condash/logs/` into `.condash/manual/<slug>/`, overridable per run.
-   *  `runMode` is the per-task default for how a `promptFlags` agent is driven
-   *  (`interactive` → agedum `--prompt`, `oneshot` → `--run`), overridable per
-   *  run. No default entries — a task is inert until added. */
-  taskConfig: z
-    .record(
-      z.string(),
-      z
-        .object({
-          schedule: z.string().optional(),
-          timeout: z.string().optional(),
-          excludeFromLogs: z.boolean().optional(),
-          runMode: z.enum(['interactive', 'oneshot']).optional(),
-          gateOnUpdatedTabs: z.boolean().optional(),
-        } satisfies Record<keyof TaskConfigEntry, z.ZodTypeAny>)
-        .strict(),
-    )
-    .optional(),
   /** Slugs of the projects starred on the Projects pane. A starred card shows
    *  a filled star and sorts ahead of unstarred cards inside its status
    *  section. Conception-scoped and gitignored on purpose: starring is a

@@ -189,21 +189,15 @@ Agents are a flat list under the top-level `agents` key — a **personal** setti
 }
 ```
 
-- **`id`** — a stable identity referenced by [tasks](tasks-pane.md) and project / new-project [action templates](../reference/config.md#terminalprojectactions). Renaming it in settings means re-pointing anything that referenced the old id. It is **required** — the Launchers form marks an agent with no id as invalid and refuses to launch it.
+- **`id`** — a stable identity referenced by project / new-project [action templates](../reference/config.md#terminalprojectactions). Renaming it in settings means re-pointing anything that referenced the old id. It is **required** — the Launchers form marks an agent with no id as invalid and refuses to launch it.
 - **`label`** — what the spawn dropdown and the pinned tab title show.
 - **`command`** — any shell command. Point it at a wrapper on your `PATH`, or inline the whole thing (`kimi --agent-file ~/.kimi/global-agent.yaml`). It runs in a fresh terminal tab with the terminal's ambient environment.
 - **`favorite`** *(boolean, optional)* — checkbox: *"Favourite — show directly in the new-tab menu (non-favourites move under `More ▸`)."*
-- **`promptFlags`** *(boolean, optional)* — checkbox: *"Seed prompt via `--run` / `--prompt` (command must accept them, e.g. agedum)."* Tick it only when the command really accepts those flags.
-
-### `promptFlags` is what makes an agent usable by a task
-
-A [task](tasks-pane.md) hands its filled prompt to the agent in **argv** — `--prompt` for an interactive run, `--run` for a one-shot. An agent without `promptFlags` cannot accept that, so the Tasks editor shows it **disabled** in its agent select and a new task defaults to the first prompt-seedable agent. If your agent doesn't appear in the Tasks picker, this checkbox is why.
-
-An agent without the flag still works everywhere else; a task pointing at one falls back to typing the prompt into the tab and submitting it.
+- **`promptFlags`** *(boolean, optional)* — checkbox: *"Seed prompt via `--prompt` (command must accept it, e.g. agedum)."* Tick it only when the command really accepts that flag. A project or new-project action bound to the agent then passes its prompt in **argv**; without it, the action types the prompt into the tab.
 
 ### Favourites and the `More ▸` fly-out
 
-Each agent appears in the terminal **spawn dropdown** (by its `label`, alongside `New shell`) and is a binding target for project / new-project actions and tasks. There is no token store and no provider form — secrets and model wiring live entirely in the command (or the wrapper it calls).
+Each agent appears in the terminal **spawn dropdown** (by its `label`, alongside `New shell`) and is a binding target for project / new-project actions. There is no token store and no provider form — secrets and model wiring live entirely in the command (or the wrapper it calls).
 
 ![Terminal spawn dropdown — New shell, two starred favourite agents, and the remaining agents behind the More fly-out](../assets/screenshots/spawn-dropdown-light.png#only-light)
 ![Terminal spawn dropdown — New shell, two starred favourite agents, and the remaining agents behind the More fly-out](../assets/screenshots/spawn-dropdown-dark.png#only-dark)
@@ -214,4 +208,3 @@ Mark an agent `"favorite": true` and the dropdown lists it inline with a ★; ev
 
 - [Use the embedded terminal](terminal.md) — the spawn dropdown and tabs that run these agents.
 - [Config files](../reference/config.md#agents) — the `agents` settings list.
-- [Tasks pane](tasks-pane.md) — bind a reusable prompt to an agent (opened with the **Automations** button in the right bar).

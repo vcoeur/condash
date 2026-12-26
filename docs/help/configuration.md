@@ -7,7 +7,7 @@ every setting key lives in exactly one of them.
 | File | Where | Lifecycle |
 |---|---|---|
 | `settings.json` | `~/.config/condash/settings.json` (Linux) | Per-machine. Holds everything personal — appearance, terminal, launchers, open-with — plus `lastConceptionPath` + `recentConceptionPaths` (cap 5). |
-| `.condash/settings.json` | `<conception>/.condash/settings.json` (legacy fallbacks `condash.json`, `configuration.json`) | Per-conception, **per-host** (gitignored by default). Holds only this tree's `workspace_path`, `worktrees_path`, `repositories`, `retired_apps`, `taskConfig`. |
+| `.condash/settings.json` | `<conception>/.condash/settings.json` (legacy fallbacks `condash.json`, `configuration.json`) | Per-conception, **per-host** (gitignored by default). Holds only this tree's `workspace_path`, `worktrees_path`, `repositories`, `retired_apps`. |
 
 **Key ownership**: every setting has exactly one home — there is no
 override, inheritance, or merge. A key written to the wrong file is
@@ -35,7 +35,7 @@ writes always target `.condash/settings.json`.
 }
 ```
 
-Only the tree-shape keys (`workspace_path`, `worktrees_path`, `long_lived_branches`, `repositories`, `retired_apps`, `taskConfig`) are valid here — personal keys like `open_with`, `pdf_viewer`, and `terminal` belong to the global `settings.json`.
+Only the tree-shape keys (`workspace_path`, `worktrees_path`, `long_lived_branches`, `repositories`, `retired_apps`) are valid here — personal keys like `open_with`, `pdf_viewer`, and `terminal` belong to the global `settings.json`.
 
 | Key | Meaning |
 |---|---|
@@ -85,7 +85,7 @@ unless you set it explicitly via the toolbar toggle.
 Personal keys (`terminal`, `theme`, `uiFonts`, `cardMinWidth`, `open_with`,
 `pdf_viewer`, `autoSync`, `agents`, …) live **only** in `settings.json`;
 the tree-shape keys (`workspace_path`, `worktrees_path`, `long_lived_branches`,
-`repositories`, `retired_apps`, `taskConfig`) live **only** in `.condash/settings.json`.
+`repositories`, `retired_apps`) live **only** in `.condash/settings.json`.
 A key in the wrong file is rejected (and relocated on the next conception
 open).
 

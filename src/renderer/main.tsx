@@ -1,5 +1,4 @@
 import { render } from 'solid-js/web';
-import { createStore, reconcile } from 'solid-js/store';
 import {
   batch,
   createComputed,
@@ -11,7 +10,6 @@ import {
   on,
   Show,
   onCleanup,
-  untrack,
 } from 'solid-js';
 import type {
   KnowledgeNode,
@@ -20,7 +18,6 @@ import type {
   TreeEvent,
   WorkingSurface,
 } from '@shared/types';
-import type { TaskListItem } from '@shared/tasks';
 import { isHtmlNote } from '@shared/file-category';
 import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
@@ -32,7 +29,6 @@ import { KnowledgeView } from './panes/knowledge';
 import { CodeView } from './panes/code';
 import { ResourcesView } from './panes/resources';
 import { SkillsView } from './panes/skills';
-import { TasksView } from './panes/tasks';
 import { LogsView } from './panes/logs';
 import { PerfView } from './panes/perf-view';
 import { usableActionTemplates, type Section } from './settings-modal-parts/data';
@@ -119,10 +115,8 @@ function App() {
     focusReturnPending,
     requestFocusReturn,
     clearFocusReturn,
-    registerLeaveGuard,
-    leaveThen,
+    changeRightSide,
     withConceptionChange,
-    transitionPending,
     conceptionChanging,
     setPaneDialogOpen,
     modal,
@@ -140,7 +134,6 @@ function App() {
     setHtmlNoteGuard,
     hasUnsavedAnswers,
     heightModalOpen,
-    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen,
@@ -187,7 +180,7 @@ function App() {
       clearFocusReturn();
       return;
     }
-    if (transitionPending()) return;
+    if (conceptionChanging()) return;
     // After this update: only then is a terminal that Settings hid focusable again.
     queueMicrotask(() => returnFocus(focusReturnTarget(), settingsButton));
     clearFocusReturn();
@@ -225,15 +218,14 @@ function App() {
     startSplitterDrag,
   } = useLayout({ flashToast });
 
-  // Every change of the working pane goes through its unsaved-edit guard.
   const showWorking = (next: WorkingSurface): void => {
     selectWorking(next);
     projectTabs.showPane();
     hideWelcomeForSession();
   };
-  const changeWorking = (next: WorkingSurface): void => leaveThen(() => showWorking(next));
+  const changeWorking = (next: WorkingSurface): void => changeRightSide(() => showWorking(next));
   const showSessionLog = (path: string): void =>
-    leaveThen(() => {
+    changeRightSide(() => {
       setLogsOpenRequest({
         path,
         conceptionPath: conceptionPath()!,
@@ -242,9 +234,8 @@ function App() {
       showWorking('logs');
     });
 
-  // The conception the Automations, Logs and Diagnostics panes belong to. They
-  // are unmounted while it changes, so nothing of the old one stays on screen
-  // and nothing can be edited against a tree the window does not name yet.
+  // The conception the Logs and Diagnostics panes belong to. They are unmounted
+  // while it changes, so nothing of the old one stays on screen.
   const paneConception = (): string | null => (conceptionChanging() ? null : conceptionPath());
 
   const [codeTab, setCodeTab] = createSignal<'code' | 'runs'>('code');
@@ -265,10 +256,10 @@ function App() {
   // who re-opens the terminal mid-modal keeps it open — until the next modal
   // opens, when a fresh edge re-collapses. The memo fires only on the actual
   // open↔closed edge, not on every doc-path swap that keeps the boolean the same.
-  // While a pane still answers for its unsaved edits the mask stays as it is: the
-  // terminal must not return before the project about to open can hold the focus.
+  // The mask stays as it is while the conception changes: the terminal must not
+  // return, and take the focus, before the new one is on screen.
   const anyHeightModalOpen = createMemo<boolean>(
-    (masked) => (transitionPending() ? masked : heightModalOpen()),
+    (masked) => (conceptionChanging() ? masked : heightModalOpen()),
     false,
   );
   createEffect(() => setTerminalAutoCollapsed(anyHeightModalOpen()));
@@ -348,11 +339,10 @@ function App() {
     if (layout().working === 'none') selectWorking(lastPane());
     hideWelcomeForSession();
   };
-  // A project unmounts the pane, so it goes through the pane's guard too.
-  const openProject = (path: string): void => leaveThen(() => showProject(path));
+  const openProject = (path: string): void => changeRightSide(() => showProject(path));
   // The name in the terminal bar leaves once its project shows: the focus goes there.
   const openTerminalProject = (path: string): void =>
-    leaveThen(() => {
+    changeRightSide(() => {
       showProject(path);
       queueMicrotask(focusRightSide);
     });
@@ -361,7 +351,7 @@ function App() {
   const openProjectFromWindow = (path: string, afterwards?: () => void): void =>
     batch(() => {
       setActiveModal(null);
-      leaveThen(() => {
+      changeRightSide(() => {
         showProject(path);
         queueMicrotask(focusRightSide);
         afterwards?.();
@@ -459,54 +449,6 @@ function App() {
   });
   const agents = () => agentsResource() ?? [];
 
-  // Reconciled by slug, so a reload keeps the row a closing editor gives focus to.
-  const [taskList, setTaskList] = createStore<{ rows: TaskListItem[] }>({ rows: [] });
-  const tasks = (): readonly TaskListItem[] => taskList.rows;
-  const setTasks = (rows: TaskListItem[]): void =>
-    setTaskList('rows', reconcile(rows, { key: 'slug' }));
-  let taskOwner = 0;
-  let taskRevision = 0;
-  let taskInFlight = false;
-  let taskDirtyAgain = false;
-  let taskDisposed = false;
-  const tasksShown = createMemo(() => paneOnScreen() === 'automations' && !!paneConception());
-  const tasksEligible = () => !taskDisposed && tasksShown();
-  const readTasks = async (): Promise<void> => {
-    if (!tasksEligible() || taskInFlight || !taskDirtyAgain) return;
-    taskInFlight = true;
-    taskDirtyAgain = false;
-    const owner = taskOwner;
-    const revision = taskRevision;
-    try {
-      const rows = await window.condash.listTasks();
-      if (tasksEligible() && owner === taskOwner && revision === taskRevision) setTasks(rows);
-    } catch {
-      // Keep the last good list; a later event or explicit refresh can recover.
-    } finally {
-      taskInFlight = false;
-      if (tasksEligible() && taskDirtyAgain) void readTasks();
-    }
-  };
-  const reloadTasks = (): void => {
-    if (!tasksEligible()) return;
-    taskRevision++;
-    taskDirtyAgain = true;
-    void readTasks();
-  };
-  createEffect(
-    on([conceptionPath, tasksShown], () => {
-      taskOwner++;
-      taskRevision++;
-      taskDirtyAgain = false;
-      setTasks([]);
-      untrack(reloadTasks);
-    }),
-  );
-  onCleanup(() => {
-    taskDisposed = true;
-    taskOwner++;
-    taskDirtyAgain = false;
-  });
   const [liveViewEvents, setLiveViewEvents] = createSignal<TreeEvent[]>([]);
 
   // --- Logs refresh trigger ---------------------------------------------
@@ -514,15 +456,6 @@ function App() {
   // function the way the stores do. View → Refresh bumps this counter and the
   // pane refetches via a deferred `on(...)` effect. See reloadLogs below.
   const [logsRefreshTick, setLogsRefreshTick] = createSignal(0);
-
-  // App options for the Tasks fill form's `{APP}` picker — every configured
-  // repo as `{ alias: '#<handle>', name, path, handle }`, using the canonical
-  // `RepoEntry.handle` so an explicit `handle:` (e.g. `kasten` for
-  // `notes.vcoeur.com`) wins over the directory name. Reads the repos store,
-  // so it re-derives when the repo list changes.
-  const appOptions = createMemo(() =>
-    repos.map((r) => ({ alias: `#${r.handle}`, name: r.name, path: r.path, handle: r.handle })),
-  );
 
   // Stable references to the filtered action-template arrays. `usableActionTemplates`
   // returns a *fresh* filtered array on every call; without memoising, any reactive
@@ -602,7 +535,6 @@ function App() {
   // --- Tree-events handler (wires watcher pushes to store reloads) ------
   useTreeEvents({
     invalidateViews: setLiveViewEvents,
-    reloadTasks,
     projectOwnership: projectsStore.ownership,
     mutateProjects: mutate,
     reloadProjects,
@@ -654,12 +586,12 @@ function App() {
   };
 
   const openTerminalDocument = async (sessionId: string, uri: string): Promise<void> => {
-    if (transitionPending() || heightModalOpen()) return;
+    if (conceptionChanging() || heightModalOpen()) return;
     const root = conceptionPath();
     try {
       const path = await window.condash.termResolveDocument(sessionId, uri);
       // A pending resolution may not replace a viewer/draft or cross a root change.
-      if (conceptionPath() !== root || transitionPending() || heightModalOpen()) return;
+      if (conceptionPath() !== root || conceptionChanging() || heightModalOpen()) return;
       handleOpenDeliverable(path);
     } catch (error) {
       if (conceptionPath() === root)
@@ -684,7 +616,7 @@ function App() {
       if (link?.start !== 0 || link.end !== text.length) throw new Error(`${text} is not there`);
       if (link.kind === 'document') await openTerminalDocument(sessionId, link.target);
       else if (link.kind === 'path') await window.condash.openPath(link.target);
-      else if (!transitionPending() && !windowModalOpen()) openProjectFromWindow(link.target);
+      else if (!conceptionChanging() && !heightModalOpen()) openProjectFromWindow(link.target);
     } catch (error) {
       if (conceptionPath() === root)
         flashToast(`Cannot open terminal file: ${String(error)}`, 'error');
@@ -780,7 +712,6 @@ function App() {
     reloadConfig,
     reloadRepos,
     reloadAgents: () => void reloadAgents(),
-    reloadTasks: () => void reloadTasks(),
     reloadLogs: () => setLogsRefreshTick((n) => n + 1),
     setInitConfirmState,
     flashToast,
@@ -1160,28 +1091,6 @@ function App() {
                     </section>
                   </Show>
 
-                  <Show when={paneOnScreen() === 'automations'}>
-                    <section class="pane pane-working">
-                      <Show when={paneConception()} keyed>
-                        <TasksView
-                          tasks={tasks}
-                          reload={reloadTasks}
-                          hasConception={() => !!conceptionPath()}
-                          conceptionPath={conceptionPath}
-                          agents={agents}
-                          projects={() => projects() ?? []}
-                          apps={appOptions}
-                          flashToast={flashToast}
-                          onChildOpen={setPaneDialogOpen}
-                          registerLeaveGuard={registerLeaveGuard}
-                          onRun={(agentId, text, taskName, opts) =>
-                            void bridge.runTask(agentId, text, taskName, opts)
-                          }
-                        />
-                      </Show>
-                    </section>
-                  </Show>
-
                   <Show when={paneOnScreen() === 'logs'}>
                     <section class="pane pane-working">
                       <Show when={paneConception()} keyed>
@@ -1214,9 +1123,9 @@ function App() {
           // screen to toggle off.
           workingSurface={shouldShowWelcome() ? 'none' : paneOnScreen()}
           disabled={!handlesEnabled()}
-          busy={transitionPending()}
+          busy={conceptionChanging()}
           onToggleWorking={(next) =>
-            leaveThen(() => {
+            changeRightSide(() => {
               const onScreen = !shouldShowWelcome() && paneOnScreen() === next;
               if (onScreen) toggleWorking(next);
               else showWorking(next);

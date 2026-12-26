@@ -857,7 +857,6 @@ export function createTerminalController(props: TerminalPaneProps) {
     agent: AgentChoice = null,
     sd: TermSide = 'my',
     titleOverride?: string,
-    taskContext?: TermSpawnRequest['taskContext'],
   ): Promise<string> => {
     const label = uniqueLabel(titleOverride ?? agent?.label ?? 'shell');
     // Pin the label when the caller picked an agent or supplied an explicit
@@ -868,7 +867,6 @@ export function createTerminalController(props: TerminalPaneProps) {
         side: sd,
         command: agent?.command,
         cwd: props.cwd ?? undefined,
-        taskContext,
       },
       label,
       { pinned: agent !== null || titleOverride !== undefined },
@@ -1307,7 +1305,7 @@ export function createTerminalController(props: TerminalPaneProps) {
           // Only an automatic repaint may stand down on an exact frame — see the
           // `auto` note on `refreshSession`. Deriving it from the same flag is
           // what keeps the two automatic callers this branch adds (the
-          // end-of-restore repaint and the band flip) from shearing a frame that
+          // end-of-restore repaint and the pane reopening) from shearing a frame that
           // is already the pty's screen.
           allowExactSkip: opts?.auto ?? false,
         });

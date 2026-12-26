@@ -337,143 +337,56 @@ describe('handleProjectAction with agent binding', () => {
   });
 });
 
-describe('runTask', () => {
-  it('spawns an opaque agent, settles, types via pty, and submits', async () => {
+describe('handleProjectAction prompt delivery to an agent', () => {
+  it('types the prompt and submits it for an opaque agent', async () => {
     vi.useFakeTimers();
     const handle = makeFakeHandle();
     const bridge = createTerminalBridge(makeDeps(handle, [kimiAgent]));
-    const promise = bridge.runTask('kimi-cli-native', 'review the docs', 'Review docs');
+    const promise = bridge.handleProjectAction(sampleProject, {
+      label: 'Review',
+      template: 'review the docs',
+      agent: 'kimi-cli-native',
+      submit: true,
+    });
     await vi.advanceTimersByTimeAsync(600);
     await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(kimiAgent, 'my', 'Kimi native•Review docs');
     expect(handle.typedInto).toEqual([
       { sid: SPAWNED_SID, text: 'review the docs' },
       { sid: SPAWNED_SID, text: '\r' },
     ]);
-    vi.useRealTimers();
   });
 
-  it('toasts and does nothing when the agent is unknown', async () => {
-    const handle = makeFakeHandle();
-    const deps = makeDeps(handle, [claudeAgent]);
-    const bridge = createTerminalBridge(deps);
-    await bridge.runTask('does-not-exist', 'text', 'Some task');
-    expect(deps.flashToast).toHaveBeenCalledWith(
-      expect.stringContaining('Task agent not found'),
-      'error',
-    );
-    expect(handle.spawnUserShell).not.toHaveBeenCalled();
-    expect(handle.typeInto).not.toHaveBeenCalled();
-  });
-});
-
-describe('runTask with promptFlags agent', () => {
-  it('seeds `<command> --prompt <quoted>` interactively and does not type', async () => {
+  it.each([
+    {
+      shell: undefined,
+      template: "it's a $PATH; rm -rf",
+      command: "agedum claude --prompt 'it'\\''s a $PATH; rm -rf'",
+    },
+    {
+      shell: 'pwsh',
+      template: "it's a & b | %PATH%",
+      command: "agedum claude --prompt 'it''s a & b | %PATH%'",
+    },
+    {
+      shell: 'cmd.exe',
+      template: 'a & b | %PATH%',
+      command: 'agedum claude --prompt ^"a ^& b ^| ^%PATH^%^"',
+    },
+  ])('quotes an argv prompt for the shell $shell', async ({ shell, template, command }) => {
     vi.useFakeTimers();
     const handle = makeFakeHandle();
-    const bridge = createTerminalBridge(makeDeps(handle, [agedumAgent]));
-    const promise = bridge.runTask('agedum-claude', 'review the docs', 'Review docs');
-    await vi.advanceTimersByTimeAsync(400);
-    await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(
-      { ...agedumAgent, command: "agedum claude --prompt 'review the docs'" },
-      'my',
-      'agedum · claude•Review docs',
-    );
-    expect(handle.typeInto).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-
-  it('single-quotes a prompt containing quotes and special chars', async () => {
-    vi.useFakeTimers();
-    const handle = makeFakeHandle();
-    const bridge = createTerminalBridge(makeDeps(handle, [agedumAgent]));
-    const promise = bridge.runTask('agedum-claude', "it's a $PATH; rm -rf", 'Risky run');
-    await vi.advanceTimersByTimeAsync(400);
-    await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(
-      { ...agedumAgent, command: "agedum claude --prompt 'it'\\''s a $PATH; rm -rf'" },
-      'my',
-      'agedum · claude•Risky run',
-    );
-    vi.useRealTimers();
-  });
-
-  it('quotes for the configured shell family — pwsh gets PowerShell quoting', async () => {
-    vi.useFakeTimers();
-    const handle = makeFakeHandle();
-    const deps = {
+    const bridge = createTerminalBridge({
       ...makeDeps(handle, [agedumAgent]),
-      terminalPrefs: (): TerminalPrefs => ({ shell: 'pwsh' }),
-    };
-    const bridge = createTerminalBridge(deps);
-    const promise = bridge.runTask('agedum-claude', "it's a & b | %PATH%", 'Win run');
-    await vi.advanceTimersByTimeAsync(400);
-    await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(
-      { ...agedumAgent, command: "agedum claude --prompt 'it''s a & b | %PATH%'" },
-      'my',
-      'agedum · claude•Win run',
-    );
-    vi.useRealTimers();
-  });
-
-  it('quotes for cmd.exe — &, |, and %VAR% are caret-escaped, not executable', async () => {
-    vi.useFakeTimers();
-    const handle = makeFakeHandle();
-    const deps = {
-      ...makeDeps(handle, [agedumAgent]),
-      terminalPrefs: (): TerminalPrefs => ({ shell: 'cmd.exe' }),
-    };
-    const bridge = createTerminalBridge(deps);
-    const promise = bridge.runTask('agedum-claude', 'a & b | %PATH%', 'Cmd run');
-    await vi.advanceTimersByTimeAsync(400);
-    await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(
-      { ...agedumAgent, command: 'agedum claude --prompt ^"a ^& b ^| ^%PATH^%^"' },
-      'my',
-      'agedum · claude•Cmd run',
-    );
-    vi.useRealTimers();
-  });
-
-  it('seeds `--run` (one-shot) when the run opts request oneshot mode', async () => {
-    vi.useFakeTimers();
-    const handle = makeFakeHandle();
-    const bridge = createTerminalBridge(makeDeps(handle, [agedumAgent]));
-    const promise = bridge.runTask('agedum-claude', 'review the docs', 'Review docs', {
-      taskSlug: 'review-docs',
-      excludeFromLogs: false,
-      runMode: 'oneshot',
+      terminalPrefs: (): TerminalPrefs => ({ shell }),
+    });
+    const promise = bridge.handleProjectAction(sampleProject, {
+      label: 'Review',
+      template,
+      agent: 'agedum-claude',
     });
     await vi.advanceTimersByTimeAsync(400);
     await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(
-      { ...agedumAgent, command: "agedum claude --run 'review the docs'" },
-      'my',
-      'agedum · claude•Review docs',
-    );
-    expect(handle.typeInto).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-
-  it('seeds `--prompt` when the run opts request interactive mode', async () => {
-    vi.useFakeTimers();
-    const handle = makeFakeHandle();
-    const bridge = createTerminalBridge(makeDeps(handle, [agedumAgent]));
-    const promise = bridge.runTask('agedum-claude', 'review the docs', 'Review docs', {
-      taskSlug: 'review-docs',
-      excludeFromLogs: false,
-      runMode: 'interactive',
-    });
-    await vi.advanceTimersByTimeAsync(400);
-    await promise;
-    expect(handle.spawnUserShell).toHaveBeenCalledWith(
-      { ...agedumAgent, command: "agedum claude --prompt 'review the docs'" },
-      'my',
-      'agedum · claude•Review docs',
-    );
-    vi.useRealTimers();
+    expect(handle.spawnUserShell).toHaveBeenCalledWith({ ...agedumAgent, command }, 'my');
   });
 });
 

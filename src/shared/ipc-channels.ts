@@ -26,9 +26,6 @@ export const EVENT_CHANNELS = {
   termSessions: 'termSessions',
   /** Live auto-sync engine status (phase + next-run ETA + last result). */
   autoSyncStatus: 'auto-sync-status',
-  /** Live headless task-run roster — pushed on each run start / exit so the
-   *  Tasks pane updates without polling. */
-  taskRuns: 'task-runs',
   /** Application-menu command (e.g. show-knowledge, new-project). */
   menuCommand: 'menu-command',
   /** Open-recent menu pick, carrying the chosen conception path. */

@@ -2,8 +2,6 @@
 // per-machine terminal prefs, live-session snapshots, and the spawn / data /
 // exit messages exchanged over IPC.
 
-import type { TaskRunContext } from './task-runs';
-
 export type TermSide = 'my' | 'code';
 
 export interface TerminalXtermColors {
@@ -70,17 +68,17 @@ export interface ActionTemplate {
 }
 
 /** A terminal-launcher agent: a named shell command surfaced in the tab-strip
- *  spawn dropdown and bindable from Tasks / action templates. Configured under
+ *  spawn dropdown and bindable from action templates. Configured under
  *  `agents` in `condash.json` / `settings.json`; picking one opens a new
  *  terminal tab running `command`. */
 export interface Agent {
-  /** Stable identity referenced by tasks and action templates. */
+  /** Stable identity referenced by action templates. */
   id: string;
   /** Display label shown in the spawn dropdown and on the tab. */
   label: string;
   /** Shell command run when the agent is launched. */
   command: string;
-  /** When true, `command` understands agedum's `--prompt` flag, so a task or
+  /** When true, `command` understands agedum's `--prompt` flag, so an
    *  agent-bound action passes the prompt in argv — `<command> --prompt "<text>"`
    *  (interactive: the prompt runs and the session stays open) — instead of
    *  spawning the bare command and keystroke-injecting the prompt into the live
@@ -404,19 +402,6 @@ export interface TermSpawnRequest {
   cwd?: string;
   cols?: number;
   rows?: number;
-  /** When set, the session is a task run whose console output is routed to
-   *  `.condash/<trigger>/<taskSlug>/` instead of `.condash/logs/`. */
-  taskContext?: TaskRunContext;
-}
-
-/** One open terminal tab, as injected into a task's `{TABS}` / `{UPDATED_TABS}`
- *  provided vars (capability 2). Built from the main session map — a task acts
- *  on the tabs that currently exist; condash keeps no per-tab state for it. */
-export interface TabInfo {
-  sid: string;
-  cwd: string;
-  repo?: string;
-  cmd?: string;
 }
 
 export interface TermDataMessage {

@@ -60,17 +60,14 @@ export interface UseModals {
   focusReturnPending: () => boolean;
   requestFocusReturn: () => void;
   clearFocusReturn: () => void;
-  /** Register the mounted pane's unsaved-edit guard; null releases ownership. */
-  registerLeaveGuard: (guard: (() => Promise<boolean>) | null) => void;
-  /** Run a change that unmounts the working pane once its guard allows it. */
-  leaveThen: (change: () => void) => void;
+  /** Show another pane or project; ignored while the conception changes. */
+  changeRightSide: (change: () => void) => void;
   /** Own departure, main IPC and renderer commit as one conception transition. */
   withConceptionChange: (change: () => Promise<void>) => Promise<boolean>;
-  transitionPending: () => boolean;
-  /** True from the guard's consent until the new conception is committed: main
-   *  already serves the next tree while the renderer still names the old one. */
+  /** True until the new conception is committed: main already serves the next
+   *  tree while the renderer still names the old one. */
   conceptionChanging: () => boolean;
-  /** A working pane reports its own dialogs here (editor, log viewer). */
+  /** A working pane reports its own dialogs here (the log viewer). */
   setPaneDialogOpen: Setter<boolean>;
   /** True while a modal that should take over the terminal's vertical space is
    *  open — the note/doc viewers (note, pdf, html, image, mdx, HTML note) and the
@@ -81,9 +78,6 @@ export interface UseModals {
    *  their own signals and are intentionally not counted. Drives the
    *  terminal-pane auto-collapse (App effect → `setTerminalAutoCollapsed`). */
   heightModalOpen: () => boolean;
-  /** The same without the editor a pane shows over the window, which has its own
-   *  leave guard. */
-  windowModalOpen: () => boolean;
   helpDoc: () => HelpDoc | null;
   setHelpDoc: (doc: HelpDoc | null) => void;
   searchModalOpen: () => boolean;
@@ -143,53 +137,27 @@ export function useModals(): UseModals {
   const [focusReturnTarget, setFocusReturnTarget] = createSignal<HTMLElement | null>(null);
   const [focusReturnPending, setFocusReturnPending] = createSignal(false);
   const [paneDialogOpen, setPaneDialogOpen] = createSignal(false);
-  let leaveGuard: (() => Promise<boolean>) | null = null;
-  const [transitionPending, setTransitionPending] = createSignal(false);
   const [conceptionChanging, setConceptionChanging] = createSignal(false);
-  const registerLeaveGuard = (guard: (() => Promise<boolean>) | null): void => {
-    leaveGuard = guard;
-  };
   const withConceptionChange = async (change: () => Promise<void>): Promise<boolean> => {
-    if (transitionPending()) return false;
-    setTransitionPending(true);
+    if (conceptionChanging()) return false;
+    setConceptionChanging(true);
     try {
-      if (leaveGuard && !(await leaveGuard())) return false;
       applyActiveModal(null);
-      setConceptionChanging(true);
       await change();
       return true;
     } finally {
       setConceptionChanging(false);
-      setTransitionPending(false);
     }
   };
-  const leaveThen = (change: () => void): void => {
-    if (transitionPending()) return;
-    if (!leaveGuard) {
-      change();
-      return;
-    }
-    setTransitionPending(true);
-    void leaveGuard()
-      .then((allowed) => {
-        if (allowed) change();
-      })
-      .finally(() => {
-        setTransitionPending(false);
-      });
+  const changeRightSide = (change: () => void): void => {
+    if (!conceptionChanging()) change();
   };
   const setActiveModal = (next: ActiveModal): void => {
-    if (transitionPending()) return;
+    if (conceptionChanging()) return;
     const opener =
       typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);
-    const apply = (): void => {
-      if (next && !activeModal()) setFocusReturnTarget(opener);
-      applyActiveModal(next);
-    };
-    // Every other singleton opens over the working pane and leaves its edits
-    // alone; quitting is the one that would lose them.
-    if (next?.kind === 'quitConfirm') leaveThen(apply);
-    else apply();
+    if (next && !activeModal()) setFocusReturnTarget(opener);
+    applyActiveModal(next);
   };
   const [noteDirty, setNoteDirty] = createSignal(false);
   const [initConfirmState, setInitConfirmState] = createSignal<{
@@ -219,21 +187,21 @@ export function useModals(): UseModals {
   // payload-carrying doc viewers plus every singleton overlay except the
   // quit-confirm; the force-stop / init-confirm / prompt dialogs keep their
   // own signals and are deliberately excluded.
-  const windowModalOpen = (): boolean => {
+  const heightModalOpen = (): boolean => {
     if (
       modal() !== null ||
       pdfPath() !== null ||
       htmlPath() !== null ||
       imagePath() !== null ||
       mdxPath() !== null ||
-      htmlNotePath() !== null
+      htmlNotePath() !== null ||
+      paneDialogOpen()
     ) {
       return true;
     }
     const active = activeModal();
     return active !== null && active.kind !== 'quitConfirm';
   };
-  const heightModalOpen = (): boolean => windowModalOpen() || paneDialogOpen();
 
   const helpDoc = (): HelpDoc | null => {
     const m = activeModal();
@@ -265,14 +233,11 @@ export function useModals(): UseModals {
     focusReturnPending,
     requestFocusReturn: () => setFocusReturnPending(true),
     clearFocusReturn: () => setFocusReturnPending(false),
-    registerLeaveGuard,
-    leaveThen,
+    changeRightSide,
     withConceptionChange,
-    transitionPending,
     conceptionChanging,
     setPaneDialogOpen,
     heightModalOpen,
-    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen: () => isOpen('search'),

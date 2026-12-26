@@ -25,7 +25,6 @@ export const CONCEPTION_ONLY_KEYS = [
   'repositories',
   'retired_apps',
   'long_lived_branches',
-  'taskConfig',
   'starredProjects',
 ] as const;
 

@@ -9,7 +9,7 @@
  * tiers instead of carrying a bespoke pixel value, so popups take generous,
  * harmonized horizontal space:
  *   sm — compact dialogs (confirm / about / quit / prompt)
- *   md — forms + tools    (tasks / search / shortcuts / help / new-project)
+ *   md — forms + tools    (search / shortcuts / help / new-project)
  *   lg — content viewers  (note / project card / html / pdf / logs)
  * Settings keeps its own full-bleed width. */
 :root {

@@ -1,7 +1,7 @@
 /**
  * Settings-IPC tests for the card-density (`cardMinWidth`) read/write path.
  *
- * Regression cover for the shipped bug where the Logs / Tasks / Deliverables
+ * Regression cover for the shipped bug where the Logs / Deliverables
  * panes were added to the type + UI but the IPC handler kept a stale five-key
  * allow-list — so `setCardMinWidth({ logs })` threw `unknown key "logs"` on the
  * Global tab and `getCardMinWidth` silently dropped those keys on read. The
@@ -70,11 +70,10 @@ afterEach(async () => {
 });
 
 describe('setCardMinWidth / getCardMinWidth round-trip', () => {
-  it('persists and reads back the new logs / tasks / deliverables keys', async () => {
+  it('persists and reads back the logs / deliverables keys', async () => {
     await handlers.setCardMinWidth(trustedEvent, {
       code: 700,
       logs: 500,
-      tasks: 360,
       deliverables: 380,
     });
 
@@ -82,7 +81,6 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
     expect(effective.code).toBe(700);
     expect(effective.logs).toBe(500);
-    expect(effective.tasks).toBe(360);
     expect(effective.deliverables).toBe(380);
     expect(effective.knowledge).toBe(DEFAULT_CARD_MIN_WIDTH.knowledge);
 
@@ -91,7 +89,6 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
     expect(onDisk.cardMinWidth).toEqual({
       code: 700,
       logs: 500,
-      tasks: 360,
       deliverables: 380,
     });
   });
@@ -105,13 +102,13 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
     }
   });
 
-  it('loads a file that still has the retired projects key, and drops it on save', async () => {
+  it('loads a file that still has the retired keys, and drops them on save', async () => {
     await writeSettings({
       lastConceptionPath: null,
       recentConceptionPaths: [],
       theme: 'dark',
       terminal: {},
-      cardMinWidth: { projects: 500, logs: 480 },
+      cardMinWidth: { projects: 500, tasks: 400, logs: 480 },
     });
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
     expect(effective).toEqual({ ...DEFAULT_CARD_MIN_WIDTH, logs: 480 });
@@ -129,10 +126,13 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
   });
 
   it('drops a key whose value equals the built-in default', async () => {
-    await handlers.setCardMinWidth(trustedEvent, { logs: DEFAULT_CARD_MIN_WIDTH.logs, tasks: 360 });
+    await handlers.setCardMinWidth(trustedEvent, {
+      logs: DEFAULT_CARD_MIN_WIDTH.logs,
+      deliverables: 360,
+    });
     const onDisk = await readSettingsFile();
-    // logs == default → pruned; tasks != default → kept.
-    expect(onDisk.cardMinWidth).toEqual({ tasks: 360 });
+    // logs == default → pruned; deliverables != default → kept.
+    expect(onDisk.cardMinWidth).toEqual({ deliverables: 360 });
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
     expect(effective.logs).toBe(DEFAULT_CARD_MIN_WIDTH.logs);
   });

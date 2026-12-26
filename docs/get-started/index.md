@@ -279,14 +279,13 @@ Three ways to change an item's status: **drag its card** to another section, pre
 
 ### Reference and utilities
 
-Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, **Automations**, **Logs**, **Diagnostics** — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain on each project; there is no aggregate Deliverables route.
+Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, **Logs**, **Diagnostics** — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain on each project; there is no aggregate Deliverables route.
 
 | Route | What it is | Guide |
 |---|---|---|
 | Top bar → Projects | Your items, grouped by status | [The Projects pane](../guides/projects-pane.md) |
 | Right bar → Code | Repos, branches, dirty counts, launchers | [The Code pane](../guides/code-pane.md) |
 | Right bar → Knowledge / Resources / Skills | Browse `knowledge/`, `resources/`, or `.agents/skills/` | [Knowledge](../guides/knowledge-tree.md), [Resources](../guides/resources-pane.md), [Skills](../guides/skills-pane.md) |
-| Right bar → Automations | Reusable agent prompts, saved once and run in two clicks | [Tasks pane](../guides/tasks-pane.md) |
 | Right bar → Logs | Saved session logs | [Logs pane](../guides/logs-pane.md) |
 | Right bar → Diagnostics | Live Terminal diagnostics | [Diagnostics](../guides/performance-pane.md) |
 

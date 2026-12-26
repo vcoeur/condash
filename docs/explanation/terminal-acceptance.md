@@ -214,7 +214,7 @@ independent populations. Every number inherits the Xvfb/software-graphics caveat
 
 ## Isolation
 
-Fixture settings and conception are disposable; dashboard and auto-sync are
+Fixture settings and conception are disposable; auto-sync is
 disabled and memory-scope infrastructure writes are disabled. No real agent,
 provider or production request is part of these probes. The observer is disposed
 before cleanup, and fixture evidence is copied before temporary directories are

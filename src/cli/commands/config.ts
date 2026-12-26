@@ -328,7 +328,7 @@ function printHelp(verb: string | null): void {
           'The target file is chosen automatically by the key: personal settings',
           '(terminal, theme, voice, open_with, agents, …) write the global',
           '~/.config/condash/settings.json; this-tree settings (workspace_path,',
-          'worktrees_path, repositories, retired_apps, taskConfig) write the',
+          'worktrees_path, repositories, retired_apps) write the',
           "conception's .condash/settings.json. --global is rejected for a",
           'conception-owned key.',
           '',

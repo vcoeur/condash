@@ -11,7 +11,6 @@ import {
   restartSession,
   spawnTerminal,
   syncPerfLogging,
-  tabsContext,
   terminalGeometry,
   terminalDocument,
   terminalLinks,
@@ -160,11 +159,6 @@ export function registerTerminalIpc(): void {
   ipcMain.handle('termList', (event) => {
     requireMainWindowSender(event);
     return listTerminalSessions();
-  });
-
-  ipcMain.handle('termTabsContext', (event) => {
-    requireMainWindowSender(event);
-    return tabsContext();
   });
 
   ipcMain.handle('termAttach', (event, id: unknown) => {
