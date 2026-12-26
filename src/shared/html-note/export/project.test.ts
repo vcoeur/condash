@@ -338,6 +338,52 @@ describe('buildProjectExport', () => {
     ]);
   });
 
+  it('leaves out the button of an interactive part, and lists its file', async () => {
+    const run = (href: string, content = 'Run'): string =>
+      `<a class="run" href="${href}">${content}</a>`;
+    const figure = (link: string): string =>
+      `<figure><svg></svg><figcaption>Load. ${link}</figcaption></figure>`;
+    const { notes, list } = await build(
+      {
+        'README.md': '# R\n',
+        'notes/1.note.html': htmlNote(
+          ['1/load.html', 'gone.html', '../local/x.html', '../../other/x.html']
+            .map((href) => figure(run(href)))
+            .join('') +
+            run('1/load.html', '<svg></svg>') +
+            run('1/load.html', '<img src="a.png">') +
+            run('https://x.org/', 'Web') +
+            run('2.md', 'Note'),
+        ),
+        'notes/2.md': '# Two\n',
+      },
+      {
+        files: ['notes/1/load.html', 'notes/a.png'],
+        images: { [`${FOLDER}/notes/a.png`]: { data: PNG, isOutside: false } },
+      },
+    );
+    expect(bodyOf(notes['notes/1.note.html'])).toBe(
+      `<div class="html-note">${figure('').repeat(4)}` +
+        `<span class="run"><svg></svg></span><span class="run"><img src="${PNG}"></span>` +
+        `${run('https://x.org/', 'Web')}${run('#note-2', 'Note')}</div>`,
+    );
+    const sections = describeExportList(list).filter(({ title }) => title.startsWith('Links'));
+    expect(sections).toEqual([
+      {
+        title: 'Links out of the project, not kept as links',
+        lines: ['notes/1.note.html: projects/2026-01/other/x.html'],
+      },
+      {
+        title: 'Links to what the file does not hold, not kept as links',
+        lines: [
+          'notes/1.note.html: notes/1/load.html (not in the file)',
+          'notes/1.note.html: notes/gone.html (not found)',
+          'notes/1.note.html: local/x.html (in local/, which an export never reads)',
+        ],
+      },
+    ]);
+  });
+
   it('shows the title of a note that has no heading of its own', async () => {
     const { notes } = await build({
       'README.md': 'Text\n',

@@ -156,7 +156,7 @@ Before anything is saved, condash shows what the file holds. Read it, then choos
 - the notes, and those that do not look as they do in the app, or whose front matter (the
   `---` block at the top) is left out;
 - the images and links that come from, or lead, outside the project;
-- the links to files or places that the export does not hold, which become plain text;
+- the links to files or places that the export does not hold;
 - the usual absolute paths in the text, such as `/home/you/…`, which readers will see.
   An unusual one can be missed, so read the text too when that matters;
 - the images that were not found, and the other files, which are only named.
@@ -166,6 +166,8 @@ Good to know:
 - **`local/` is never read**, not even for an image that a note shows.
 - **Links** to a note or a heading in the file work. Links to the web and to mail stay.
   Any other link becomes plain text. A file name such as `run.py` is not made a link.
+  The `run` link of an [interactive part](plan-documents.md#export-a-note-as-one-html-file)
+  is left out: only its picture and caption stay.
 - **Answers** to questions are those saved in the notes, and cannot be changed.
 - **MDX notes** look as in their PDF export: in light colours, with the first tab only.
   What is too wide for the screen scrolls sideways, and wraps on paper. Paper cuts a drawing

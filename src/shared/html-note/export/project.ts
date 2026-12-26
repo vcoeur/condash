@@ -20,7 +20,7 @@ import {
   type NoteElement,
 } from '../source';
 import { absolutePathsIn, absolutePathsOf } from './absolute-paths';
-import { bodyOf, cleanMarkup, elementsOf, parseBody, turnIntoText } from './clean-markup';
+import { bodyOf, cleanMarkup, dropLink, elementsOf, parseBody } from './clean-markup';
 import { attribute, escapeHtml, styleElement } from './html';
 import { ExportTooHeavyError, MAX_EXPORT_CHARACTERS, type NoteImage } from './limits';
 import { addPlace, placeElement } from './note-places';
@@ -57,7 +57,7 @@ export interface ListedNote {
   warnings: string[];
 }
 
-/** A link to something in the project that the file does not hold, now plain text. */
+/** A link to something in the project that the file does not hold, so no longer a link. */
 export interface LostLink {
   /** From the project folder, or `#name` for a place in the note. */
   path: string;
@@ -209,7 +209,7 @@ function addMainHeading(document: NoteDocument, title: string): void {
   setChildren(page, [heading, ...page.childNodes]);
 }
 
-/** Point each link at its note or place in the file, or turn it into text. */
+/** Point each link at its note or place in the file, or drop it. */
 function resolveLinks(draft: NoteDraft, drafts: readonly NoteDraft[], source: ProjectSource): void {
   const { folder } = source;
   const outside = new Set<string>();
@@ -265,7 +265,7 @@ function resolveLinks(draft: NoteDraft, drafts: readonly NoteDraft[], source: Pr
       const resolved = addressInFile(link, attribute.value);
       if (resolved === null) {
         link.attrs = link.attrs.filter((other) => !addresses.includes(other));
-        turnIntoText(link);
+        dropLink(link);
         break;
       }
       // A link in the file must not open the file again in another tab.
