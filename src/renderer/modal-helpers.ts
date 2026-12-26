@@ -93,16 +93,24 @@ export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | 
   (dialog ? tabbableIn(dialog)[0] : fallback)?.focus();
 }
 
+/** Focus a pane rather than a control in it, which a key still held down would
+ *  press. It is focusable only meanwhile, so that a click in it changes nothing. */
+function focusPane(pane: HTMLElement): void {
+  pane.tabIndex = -1;
+  pane.onblur = () => {
+    // A window that loses the focus keeps its active element.
+    if (document.activeElement !== pane) pane.removeAttribute('tabindex');
+  };
+  pane.focus();
+}
+
 /** Give a lost focus to the right side: the tab of the project on screen, else
- *  the first control of the pane, else the lit button of the right bar, since a
- *  pane may still be loading. */
+ *  the pane, from where Tab goes to its first control. */
 export function focusRightSide(): void {
+  const projectTab = document.querySelector<HTMLElement>('.project-tab.current .project-tab-open');
   const pane = document.querySelector<HTMLElement>('.pane-working');
-  const target =
-    document.querySelector<HTMLElement>('.project-tab.current .project-tab-open') ??
-    (pane && tabbableIn(pane)[0]) ??
-    document.querySelector<HTMLElement>('.rail [aria-pressed="true"]');
-  target?.focus();
+  if (projectTab) projectTab.focus();
+  else if (pane) focusPane(pane);
 }
 
 /**
@@ -148,11 +156,10 @@ async function restoreFocus(opener: HTMLElement | null): Promise<void> {
     if (opener?.isConnected) opener.focus();
     // A dialog closing in the same update may still have a better opener.
     await Promise.resolve();
-    const fallback =
-      topmostDialog() ??
-      document.querySelector<HTMLElement>('.pane-working') ??
-      document.querySelector<HTMLElement>('.right-side');
-    if (focusIsLost() && fallback) tabbableIn(fallback)[0]?.focus();
+    if (!focusIsLost()) return;
+    const dialog = topmostDialog();
+    if (dialog) tabbableIn(dialog)[0]?.focus();
+    else focusRightSide();
   } finally {
     pendingFocusRestores -= 1;
   }
