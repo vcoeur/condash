@@ -42,11 +42,11 @@ export function describeExportList(list: ProjectExportList): ListSection[] {
       lines: byNote(({ outsideImages }) => outsideImages),
     },
     {
-      title: 'Links out of the project, turned into text',
+      title: 'Links out of the project, not kept as links',
       lines: byNote(({ outsideLinks }) => outsideLinks),
     },
     {
-      title: 'Links to what the file does not hold, turned into text',
+      title: 'Links to what the file does not hold, not kept as links',
       lines: byNote(({ lostLinks }) =>
         lostLinks.map(({ path, problem }) => `${path} (${LINK_PROBLEMS[problem]})`),
       ),

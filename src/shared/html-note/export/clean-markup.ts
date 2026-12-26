@@ -226,9 +226,13 @@ function cleanAddresses(element: NoteElement): void {
   element.attrs = element.attrs.filter(
     (attribute) => !isAddress(attribute) || kinds.includes(classifyNoteUrl(attribute.value)),
   );
-  if (!isLink || !hadAddress || element.attrs.some(isAddress)) return;
-  if (isRunButton(element)) replaceNode(element, null);
-  else turnIntoText(element);
+  if (isLink && hadAddress && !element.attrs.some(isAddress)) dropLink(element);
+}
+
+/** For a link that would be broken for the reader: its content stays, except in a `run` button. */
+export function dropLink(link: NoteElement): void {
+  if (isRunButton(link)) replaceNode(link, null);
+  else turnIntoText(link);
 }
 
 /** Its text alone would promise something that the export does not have. */
@@ -246,8 +250,8 @@ function missingImage(image: NoteElement): NoteElement | null {
   ]);
 }
 
-/** A link that would be broken for the reader: its content stays, in a plain element. */
-export function turnIntoText(link: NoteElement): void {
+/** The content of the link stays, in a plain element. */
+function turnIntoText(link: NoteElement): void {
   const name = isHtmlElement(link) ? 'span' : isInSvgText(link) ? 'tspan' : 'g';
   link.tagName = name;
   link.nodeName = name;
