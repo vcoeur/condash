@@ -91,7 +91,7 @@ Each project card in the Projects pane is keyboard-focusable. Tab into a card (o
 |---|---|
 | `Up` / `Down` | Move to the previous / next card, across parents and sections. |
 | `Enter` | Open the item. The focus stays on the card. |
-| `Shift+F10` / menu key | Open the [menu of the card](../guides/projects-pane.md#card-menu). In its status row, `Left` / `Right` also move from one status to the next. |
+| `Shift+F10` / menu key | Open the [menu of the card](../guides/projects-pane.md#card-menu). In its **Status** and **Waits for** rows, `Left` / `Right` also move from one value to the next. |
 | `Tab` / `Shift+Tab` | Move focus between cards and everything else that takes it, the buttons inside a card included. |
 | `Ctrl+1` / `Cmd+1` | Set the focused card's status to `now`. |
 | `Ctrl+2` / `Cmd+2` | Set the focused card's status to `review`. |
@@ -106,6 +106,16 @@ The digit-to-status mapping follows `KNOWN_STATUSES` in `src/shared/types/projec
 The shortcut yields to text inputs, textareas, contenteditable surfaces, the embedded xterm, and the CodeMirror editor — typing `Ctrl+1` in the search modal or in a note's edit pane never steals it from the focused element.
 
 Status changes via the keyboard go through the same `setStatus` mutation as the drag-drop path, so they fire the timeline `Closed.` / `Reopened.` entries on done-edges and surface the same out-of-tree branch warning when the project's worktree disagrees with the new status.
+
+## Waits for window
+
+The window that says [who or what moves an item next](../guides/projects-pane.md#set-next).
+
+| Shortcut | Action |
+|---|---|
+| `Enter` | In the reason: save. In the list of items: add the highlighted one. |
+| `Up` / `Down` | In the field of the blocking items: move through the list, going round at the ends. |
+| `Escape` | Close the list if it is open, else the window without saving. |
 
 ## Note modal
 
@@ -178,7 +188,7 @@ These live inside xterm's `attachCustomKeyEventHandler` and only fire while a te
 | `Ctrl+F` | Open the in-tab **search bar** (xterm search addon). `Esc` closes it. |
 | `Ctrl+Up` / `Ctrl+Down` | Jump to the previous / next OSC 133 prompt boundary in the active tab. Requires the [shell integration snippet](../guides/terminal.md#shell-integration); without it, the keys fall through to the shell. |
 
-Copy writes the system clipboard through the browser's native [`navigator.clipboard`](https://developer.mozilla.org/docs/Web/API/Clipboard_API) API. Paste reads it through the `clipboardReadText` IPC (main-process Electron `clipboard`), so it does not depend on the page's own clipboard permission. There is no HTTP endpoint.
+Copy writes the system clipboard through the browser's native [`navigator.clipboard`](https://developer.mozilla.org/docs/Web/API/Clipboard_API) API. Paste reads it through the `clipboardReadText` IPC (main-process Electron `clipboard`), because condash gives no page, its own included, the permission to read the clipboard. There is no HTTP endpoint.
 
 **There is no `Ctrl+Shift+C` "always copy".** The xterm handler requires `!shiftKey`, and the accelerator belongs to **View → Working pane → Show Code**, which wins globally. Use `Ctrl+C` with a selection — it copies and clears the selection, and only falls through to `SIGINT` when nothing is selected.
 

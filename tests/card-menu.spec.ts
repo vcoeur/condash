@@ -42,6 +42,8 @@ const boot = (moreActions: { label: string; template: string }[] = []) =>
 const cardOf = (page: Page, title: string): Locator =>
   page.locator('article.row', { hasText: title });
 const menuOf = (page: Page): Locator => page.locator('.card-menu');
+const statusesOf = (page: Page): Locator =>
+  menuOf(page).getByRole('group', { name: 'Status' }).getByRole('menuitemradio');
 const headerOf = (page: Page, status: string): Locator =>
   page.locator(`.group-block[data-status="${status}"] .group-header`);
 
@@ -90,14 +92,8 @@ test('a right-click opens the menu of the card under the pointer, and nothing el
       'Copy slug',
       'Copy path',
     ]);
-    await expect(menu.getByRole('menuitemradio')).toHaveText([
-      'now',
-      'review',
-      'later',
-      'backlog',
-      'done',
-    ]);
-    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText('now');
+    await expect(statusesOf(page)).toHaveText(['now', 'review', 'later', 'backlog', 'done']);
+    await expect(statusesOf(page).and(menu.locator('[aria-checked="true"]'))).toHaveText('now');
     // Without a terminal tab there is nothing to link to.
     await expect(menu.getByRole('menuitem', { name: 'Link to' })).toBeDisabled();
     const [outer, box] = [(await alpha.boundingBox())!, (await menu.boundingBox())!];
@@ -200,7 +196,9 @@ test('the menu changes the status, and the focus follows the card', async () => 
     await expect.poll(status).toBe('review');
 
     await page.keyboard.press('Shift+F10');
-    await expect(menuOf(page).getByRole('menuitemradio', { checked: true })).toHaveText('review');
+    await expect(statusesOf(page).and(menuOf(page).locator('[aria-checked="true"]'))).toHaveText(
+      'review',
+    );
   } finally {
     await booted.cleanup();
   }

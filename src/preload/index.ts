@@ -76,6 +76,7 @@ const api: CondashApi = {
   createProjectDir: (projectPath, dirRelPath, name) =>
     ipcRenderer.invoke('createProjectDir', projectPath, dirRelPath, name),
   setStatus: (path, newStatus, opts) => ipcRenderer.invoke('setStatus', path, newStatus, opts),
+  setNext: (path, fields, expected) => ipcRenderer.invoke('setNext', path, fields, expected),
   createProject: (input) => ipcRenderer.invoke('createProject', input),
   getStarredProjects: () => ipcRenderer.invoke('getStarredProjects'),
   setProjectStar: (slug, starred) => ipcRenderer.invoke('setProjectStar', slug, starred),

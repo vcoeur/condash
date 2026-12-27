@@ -86,8 +86,8 @@ export function registerTerminalIpc(): void {
   });
 
   // Terminal paste (xterm-mount.ts's Ctrl+V handler) reads the clipboard here,
-  // so it does not depend on the page's clipboard-read permission, which the
-  // handlers in main/index.ts currently grant.
+  // because the handlers in main/index.ts refuse every page the clipboard-read
+  // permission.
   ipcMain.handle('clipboardReadText', (event) => {
     requireMainWindowSender(event);
     return clipboard.readText();

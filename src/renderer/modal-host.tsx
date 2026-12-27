@@ -28,6 +28,7 @@ import { PromptModal } from './prompt-modal';
 import { SearchModal } from './search-modal';
 import { SettingsModal } from './settings-modal';
 import { NewProjectModal } from './new-project-modal';
+import { NextModal } from './next-modal';
 import { AboutModal } from './about-modal';
 import { ConfirmModal } from './confirm-modal';
 import { ShortcutsOverlay } from './shortcuts-overlay';
@@ -36,6 +37,7 @@ import type { ModalRouter } from './modal-router';
 import type { ProjectsStore } from './projects-store';
 import type { UseModals } from './hooks/use-modals';
 import type { UseProjectActions } from './hooks/use-project-actions';
+import type { NextChange } from './hooks/use-next-change';
 import type { UseTreeActions } from './hooks/use-tree-actions';
 import type { UseTheme } from './hooks/use-theme';
 import type { UseCardMinWidth } from './hooks/use-card-min-width';
@@ -117,6 +119,9 @@ export interface ModalHostProps {
   newProjectOpen: UseModals['newProjectOpen'];
   setNewProjectOpen: UseModals['setNewProjectOpen'];
   reloadProjects: ProjectsStore['reload'];
+  // --- Who or what moves a project next ---
+  nextChange: NextChange;
+  projects: ProjectsStore['projects'];
   flashToast: UseToast['flashToast'];
   // --- Quit confirm ---
   quitConfirmOpen: UseModals['quitConfirmOpen'];
@@ -335,6 +340,17 @@ export function ModalHost(props: ModalHostProps) {
       </Show>
 
       <PromptModal state={promptState()} onClose={() => setPromptState(null)} />
+
+      <Show when={props.nextChange.nextWindow()} keyed>
+        {(request) => (
+          <NextModal
+            request={request}
+            projects={props.projects}
+            onSave={props.nextChange.saveNext}
+            onClose={props.nextChange.closeNextWindow}
+          />
+        )}
+      </Show>
 
       <Show when={pdfPath()}>
         <PdfModal

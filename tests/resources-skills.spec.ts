@@ -39,15 +39,15 @@ test('Resources pane: handle, render, copy path, edit markdown', async () => {
     ).toBeVisible();
     await expect(window.locator('.resources-card-title', { hasText: 'spec.txt' })).toBeVisible();
 
-    // Copy-path writes the absolute path into the system clipboard. The
-    // Electron sandbox has clipboard access; we read it back through the
-    // same surface the renderer uses.
+    // Copy-path writes the absolute path into the system clipboard. No page may
+    // read it, so the main process does.
     const copyButton = window
       .locator('.resources-card', { hasText: 'Resources home' })
       .locator('.resources-card-action', { hasText: 'copy' });
     await copyButton.click();
-    const clipboard = await window.evaluate(() => navigator.clipboard.readText());
-    expect(clipboard).toContain('resources/README.md');
+    await expect
+      .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+      .toContain('resources/README.md');
 
     // Clicking the card body of a markdown resource opens the editable note
     // modal. Exercise the complete renderer → IPC → filesystem save path.

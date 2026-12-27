@@ -57,6 +57,7 @@ The Settings modal does not: it holds its baseline for as long as it is open, so
 | `editStepText(path, lineIndex, expectedText, newText)` | Compare line's existing text to `expectedText`. |
 | `addStep(path, text)` | Append-only — no drift check. |
 | `setStatus(path, newStatus, opts?)` | Verify the metadata block contains a Status line. On done-edges (close: prev → done, reopen: done → prev) also append a `Closed.` / `Reopened.` line to `## Timeline`. Returns `TransitionResult` with `timelineAppended` non-null exactly when a timeline line was written. |
+| `setNext(path, fields, expected)` | Replace `next`, `next_reason` and `next_blocked_by` together, or remove them when `fields.next` is null. Answers `saved`, `changed` with what the README says now when that is not `expected`, or `refused` with a message; only `saved` wrote something. The comparison and the write share the file's queue. |
 | `createProject(input)` | Allocate `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/` from the canonical kind template. Returns `{ slug, readmePath }`. |
 | `createProjectNote(projectPath, slug)` | Create `<projectPath>/notes/NN-<slug>.md`. Scans `notes/` for the highest existing `NN-` prefix, increments by one, sanitises the slug, writes an empty file, returns the absolute path. |
 | `setProjectStar(slug, starred)` | Star or unstar one project, writing the conception's `starredProjects` list — a **config** write, not a tree write, so no README is touched and nothing lands in git. Returns the new full slug list; the key is removed when the list empties. |
@@ -106,7 +107,7 @@ The terminal pane spawns and drives node-pty sessions. Lifecycle: `termSpawn` �
 | `termSpawn(request)` | Allocate a pty (setsid → own process group), return session id and resolved cwd. A `side: 'code'` spawn carrying a `repo` first stops every existing code-side session for that repo, so a repo never has two dev servers racing on one port. |
 | `termRestart(id)` | Relaunch an **exited** session with its original command, cwd, and side, retiring the dead row. Returns the new `{ id, cwd }`. Rejects for an unknown id or a session that is still running. Backs the **Restart** action on an abnormally-exited tab. |
 | `termWrite(id, data)` | Forward stdin bytes. |
-| `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler, so that paste does not depend on the page's own clipboard permission. |
+| `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler, because no page has the permission to read the clipboard. |
 | `termResize(id, cols, rows)` | `TIOCSWINSZ` on the pty. |
 | `termGeometry(id)` | The pty's current winsize, or `null` for an unknown session. Main owns the pty, so this is the only authoritative geometry — the renderer writes size but is never told it. Read when hydrating a hidden tab so the snapshot is replayed at the size its frame was drawn for. |
 | `termClose(id)` | Run the kill pipeline: `SIGTERM` → optional `force_stop` → 500ms wait → `SIGKILL` on the process group. |

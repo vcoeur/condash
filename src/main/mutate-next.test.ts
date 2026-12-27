@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseHeader } from '../shared/header';
-import { clearNext, setNext } from './mutate';
+import { changeNext, clearNext, setNext } from './mutate';
 
 const SLUG = '2026-05-01-cart';
 const API = '2026-04-01-api';
@@ -164,6 +164,104 @@ describe('setNext', () => {
     await expect(setNext(readme, 'agent', null, [])).rejects.toThrow(
       'condash projects rewrite-headers',
     );
+  });
+});
+
+describe('changeNext', () => {
+  const NOTHING = { next: null, nextReason: null, nextBlockedBy: [] };
+  const AGENT = { ...NOTHING, next: 'agent' };
+
+  beforeEach(async () => {
+    const dir = join(root, 'projects', '2026-04', API);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(join(dir, 'README.md'), '# API\n', 'utf8');
+  });
+
+  it('writes over what the user had seen, and says what it wrote', async () => {
+    await write(PLAIN);
+    const blocked = { next: 'blocked', nextReason: ' Two parts ', nextBlockedBy: [API] };
+    const fields = { ...blocked, nextReason: 'Two parts' };
+    expect(await changeNext(root, readme, blocked, NOTHING)).toEqual({ outcome: 'saved', fields });
+    expect(parseHeader(await read())).toMatchObject(fields);
+    expect(await changeNext(root, readme, NOTHING, fields)).toEqual({
+      outcome: 'saved',
+      fields: NOTHING,
+    });
+    expect(await read()).toBe(PLAIN);
+  });
+
+  it.each([
+    ['another state', 'next: working\n', { ...NOTHING, next: 'working' }],
+    ['another reason', 'next: agent\nnext_reason: "New"\n', { ...AGENT, nextReason: 'New' }],
+    [
+      'another project',
+      `next: agent\nnext_blocked_by:\n  - ${API}\n`,
+      { ...AGENT, nextBlockedBy: [API] },
+    ],
+  ])('writes nothing over %s', async (_name, lines, current) => {
+    await write(withNext(lines));
+    for (const fields of [NOTHING, { ...NOTHING, next: 'user', nextReason: 'Mine' }]) {
+      expect(await changeNext(root, readme, fields, AGENT)).toEqual({
+        outcome: 'changed',
+        current,
+      });
+      expect(await read()).toBe(withNext(lines));
+    }
+  });
+
+  it('refuses a state on a project done meanwhile, but still clears it', async () => {
+    const done = withNext('').replace('status: now', 'status: done');
+    await write(done);
+    expect(await changeNext(root, readme, { ...NOTHING, next: 'working' }, AGENT)).toEqual({
+      outcome: 'refused',
+      message: 'The project is done: nothing moves it next',
+    });
+    expect(await read()).toBe(done);
+    expect(await changeNext(root, readme, NOTHING, AGENT)).toEqual({
+      outcome: 'changed',
+      current: NOTHING,
+    });
+  });
+
+  it.each([
+    ['next_reason', 'next: user\nnext_reason: [A, or B]\n', { ...NOTHING, next: 'user' }],
+    ['next_blocked_by', `next: agent\nnext_blocked_by: {a: b}\n`, AGENT],
+  ])('refuses to replace a %s of the wrong type', async (field, lines, seen) => {
+    await write(withNext(lines));
+    for (const fields of [NOTHING, { ...NOTHING, next: 'working' }]) {
+      expect(await changeNext(root, readme, fields, seen)).toEqual({
+        outcome: 'refused',
+        message: `The README has a value that condash cannot read in \`${field}\`: correct it by hand`,
+      });
+      expect(await read()).toBe(withNext(lines));
+    }
+  });
+
+  it('compares after the writes that came before it', async () => {
+    await write(PLAIN);
+    const [first, second] = await Promise.all([
+      changeNext(root, readme, AGENT, NOTHING),
+      changeNext(root, readme, { ...NOTHING, next: 'working' }, NOTHING),
+    ]);
+    expect(first.outcome).toBe('saved');
+    expect(second).toEqual({ outcome: 'changed', current: AGENT });
+    expect(await read()).toBe(withNext('next: agent\n'));
+  });
+
+  it.each([
+    [
+      'a blocking project that does not exist',
+      { next: 'blocked', nextBlockedBy: [SCHEMA] },
+      SCHEMA,
+    ],
+    ['what the writer refuses', { next: 'user' }, 'needs a reason'],
+  ])('gives the message for %s', async (_name, fields, message) => {
+    await write(PLAIN);
+    expect(await changeNext(root, readme, { ...NOTHING, ...fields }, NOTHING)).toEqual({
+      outcome: 'refused',
+      message: expect.stringContaining(message),
+    });
+    expect(await read()).toBe(PLAIN);
   });
 });
 

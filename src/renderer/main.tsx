@@ -63,6 +63,7 @@ import { useConfigBindings } from './hooks/use-config-bindings';
 import { useVoiceEnabled } from './hooks/use-voice-enabled';
 import { useModals } from './hooks/use-modals';
 import { useProjectActions } from './hooks/use-project-actions';
+import { useNextChange } from './hooks/use-next-change';
 import { useTreeActions } from './hooks/use-tree-actions';
 import { useRepoActions } from './hooks/use-repo-actions';
 import { useConception } from './hooks/use-conception';
@@ -554,6 +555,8 @@ function App() {
     handleToggleStar,
   } = projectActions;
 
+  const nextChange = useNextChange({ mutate, flashToast });
+
   // Open a deliverable by kind: wikilinks navigate within condash; file/URL
   // links route through the type-aware opener (PDF/HTML modal, browser, …).
   const openDeliverable = (deliverable: Deliverable): void => {
@@ -851,6 +854,7 @@ function App() {
                       onOpen={(p) => openProject(p.path)}
                       onToggleStep={handleToggleStep}
                       onChangeStatus={(path, status) => void handleDropOnColumn(path, status)}
+                      onChooseNext={(p, choice) => void nextChange.chooseNext(p, choice)}
                       onScreen={layout().projects}
                       flashToast={flashToast}
                       onWorkOn={(p) => void bridge.handleWorkOn(p)}
@@ -919,6 +923,7 @@ function App() {
                             onEditStepText={handleEditStepText}
                             onAddStep={handleAddStep}
                             onChangeStatus={(p, status) => void handleDropOnColumn(p.path, status)}
+                            onEditNext={nextChange.editNext}
                             onOpenReadme={handleOpenReadme}
                             onOpenFile={handleOpenProjectFile}
                             onOpenInEditor={handleOpenInEditor}
@@ -1199,6 +1204,8 @@ function App() {
         newProjectOpen={newProjectOpen}
         setNewProjectOpen={setNewProjectOpen}
         reloadProjects={reloadProjects}
+        nextChange={nextChange}
+        projects={projects}
         flashToast={flashToast}
         quitConfirmOpen={quitConfirmOpen}
         setQuitConfirmOpen={setQuitConfirmOpen}

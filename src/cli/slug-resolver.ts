@@ -60,6 +60,22 @@ export async function resolveSlug(conceptionPath: string, slug: string): Promise
   );
 }
 
+/**
+ * The full dated slugs of the projects that block another one, each checked to exist.
+ *
+ * @param conceptionPath root of the tree
+ * @param slugs full or short slugs
+ * @throws CliError as `resolveSlug` does, for the first slug that names no single item
+ */
+export async function resolveBlockingSlugs(
+  conceptionPath: string,
+  slugs: readonly string[],
+): Promise<string[]> {
+  const resolved: string[] = [];
+  for (const slug of slugs) resolved.push((await resolveSlug(conceptionPath, slug)).slug);
+  return resolved;
+}
+
 async function findCandidates(conceptionPath: string, slug: string): Promise<SlugCandidate[]> {
   const projectsRoot = join(conceptionPath, 'projects');
   const months = await readDirs(projectsRoot);

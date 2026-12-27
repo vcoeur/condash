@@ -47,10 +47,6 @@ export interface ProjectPreviewProps extends Omit<
   onOpenFile: (project: Project, path: string) => void;
   onOpenDeliverable: (deliverable: Deliverable) => void;
   onCreateNote: (project: Project) => void;
-  /** Full project list — used to resolve this item's parent (for the "Part
-   * of" banner) and its spin-off children (for the Subprojects section). */
-  allProjects: () => readonly Project[];
-  onOpenProject: (project: Project) => void;
   /** A window is open over the project. */
   covered: boolean;
   /** The step fields of every project, by README path. */
@@ -269,7 +265,10 @@ export function ProjectPreview(props: ProjectPreviewProps) {
               onScreen={onScreen()}
               forgeLink={forgeLink()}
               projectActions={props.projectActions}
+              allProjects={props.allProjects}
+              onOpenProject={props.onOpenProject}
               onChangeStatus={props.onChangeStatus}
+              onEditNext={props.onEditNext}
               onWorkOn={props.onWorkOn}
               onFocusTab={props.onFocusTab}
               onProjectAction={props.onProjectAction}

@@ -1,4 +1,4 @@
-import type { KnownNextActor, Project, Step, StepMarker } from '@shared/types';
+import type { KnownNextActor, NextFields, Project, Step, StepMarker } from '@shared/types';
 import { KNOWN_NEXT_ACTORS, KNOWN_STATUSES } from '@shared/types';
 import { countSteps, isBlockLifted } from '@shared/projects';
 import { appHandle } from '@shared/app-color';
@@ -109,6 +109,57 @@ export function nextIndicator(
     lines.push(blocker ? `• ${blocker.title}${done}` : `• ${slug} (not found)`);
   }
   return { state, label, tooltip: lines.join('\n') };
+}
+
+/** What the user can choose from, in the order of the menu and of the window. */
+export const NEXT_CHOICES: readonly { value: KnownNextActor | null; label: string }[] = [
+  { value: 'user', label: 'You' },
+  { value: 'agent', label: 'An agent' },
+  { value: 'working', label: 'Agent working' },
+  { value: 'blocked', label: 'Blocked' },
+  { value: null, label: 'Nothing' },
+];
+
+/** A copy that a later update of the project list cannot change. */
+export function nextFieldsOf(project: NextFields): NextFields {
+  const { next, nextReason, nextBlockedBy } = project;
+  return { next, nextReason, nextBlockedBy: [...nextBlockedBy] };
+}
+
+/** Whether replacing these fields would lose a reason or blocking projects. */
+export function hasNextDetails(fields: NextFields): boolean {
+  return fields.nextReason !== null || fields.nextBlockedBy.length > 0;
+}
+
+export function applyNext(items: Project[], path: string, fields: NextFields): Project[] {
+  return items.map((item) => (item.path === path ? { ...item, ...fields } : item));
+}
+
+const MAX_CANDIDATES = 6;
+
+/**
+ * The first projects to offer as blocking another one: not done, with the query
+ * in their title or their slug.
+ *
+ * @param projects every project, in the order to offer them
+ * @param query what the user typed
+ * @param excluded slugs never offered: the project itself, and those already chosen
+ */
+export function blockingCandidates(
+  projects: readonly Project[],
+  query: string,
+  excluded: readonly string[],
+): Project[] {
+  const wanted = query.trim().toLowerCase();
+  if (!wanted) return [];
+  return projects
+    .filter(
+      (project) =>
+        project.status !== 'done' &&
+        !excluded.includes(project.slug) &&
+        (project.title.toLowerCase().includes(wanted) || project.slug.includes(wanted)),
+    )
+    .slice(0, MAX_CANDIDATES);
 }
 
 /** Whether the project's card shows that it waits for the user. */

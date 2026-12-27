@@ -49,6 +49,7 @@ Clicking a card opens the item on the **right side**, in front of the pane that 
 - **Tabs.** A terminal icon marks the tab of an item linked to a terminal tab. Each open item has a tab in the line at the top, four at most: a fifth takes the place of the one you looked at longest ago. Closing a tab goes back to the item you saw before it. Each tab keeps its scroll position. A step you were typing, or an edit that could not be saved, is still there when you open its item again, unless you closed the tab, changed conception, or the item was deleted or renamed. When the tabs do not all fit, the mouse wheel scrolls them. Tabs last until condash closes or you change conception.
 - **Going back.** The button at the start of that line is named after the pane you came from and returns to it, as does any button of the right bar. `Esc` does not close an item.
 - **Header.** The title, the status menu, and a **Terminal** button that goes to the terminal tab linked to this item most recently. With no linked tab the button reads **Work on** and starts work on the item. The arrow beside it lists the project actions; **More** holds *Open directory*, *README.md*, *[Export as HTML](#export)* and *Copy link*.
+- **What it waits for.** Under the apps and the branch: the state, the whole reason, and the items that block this one as links, those already done marked as such. Click the line to [change it](#set-next). An item that says nothing shows a **Waits for…** button there, a `done` item nothing at all.
 - **Steps.** Click a step to edit it; `Enter` or a click elsewhere saves, `Esc` cancels. If the README changes meanwhile, the field stays on its step. When that step was rewritten or removed, a message says so and your text is not saved until you choose **Replace with mine** or **Add as a new step**; **Cancel** drops it.
 - **Sections.** The **Goal** comes first, then the steps, files, subprojects, activity, deliverables and the rest of the README. The links under the header name them in the same order with their counts and jump to their section; the one you are reading is in bold. The header and the links stay in place while the sections scroll; **Files** and **Activity** are always listed, the others only when they have content.
 
@@ -60,6 +61,7 @@ Right-click a card, or press `Shift+F10` or the menu key when the focus is in it
 
 - **Work on**, then your [project actions](../reference/config.md#terminalprojectactions): start work on the item in the terminal.
 - **Status**: the five values, the current one marked.
+- **Waits for**: [who or what moves the item next](#set-next), the present value marked. A `done` item does not have this row.
 - **Link to the focused tab**, and one **Unlink** entry per linked tab.
 - **Copy slug** and **Copy path**, the path being that of the README.
 
@@ -82,7 +84,16 @@ When an item's README says [who or what moves it next](../reference/readme-forma
 | Green open padlock | **No longer blocked**: every item that blocked it is done |
 | Question mark | A value that this condash does not know |
 
-There is no icon when the README does not say, nor on a `done` item. The icon only shows the state: change it with [`condash projects next`](../reference/cli.md#next).
+There is no icon when the README does not say, nor on a `done` item.
+
+#### Change it { #set-next }
+
+Right-click the card and choose under **Waits for**, or open the item and click the line under its apps. [`condash projects next`](../reference/cli.md#next) does the same from a terminal.
+
+- **An agent**, **Agent working** and **Nothing** apply at once from the menu. When that would lose a reason or blocking items, a small window opens instead, with your choice made.
+- **You** and **Blocked** always open the window: they need a reason, or for Blocked a blocking item.
+- **In the window**, `Enter` saves from the reason. To add a blocking item, type a part of its name and pick it from the list, which leaves out `done` items. **Clear** removes the state, the reason and the blocking items.
+- **When the README changed meanwhile**, nothing is written: the window shows what it says now, and writes only if you choose **Replace**.
 
 ### Parents and children { #families }
 
