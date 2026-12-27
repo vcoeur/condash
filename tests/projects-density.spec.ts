@@ -273,14 +273,13 @@ test.describe('Projects pane spacing', () => {
       const height = async () => (await card.boundingBox())!.height;
       // 2px for the font of another machine.
       expect(Math.abs((await height()) - 51)).toBeLessThanOrEqual(2);
-      const tile = async () => {
-        const [outer, glyph] = [
-          (await card.boundingBox())!,
-          (await card.locator('.kind-glyph').boundingBox())!,
-        ];
-        return { width: glyph.width, height: glyph.height, top: glyph.y - outer.y };
-      };
-      expect(await tile()).toMatchObject({ width: 32, height: 32 });
+      // The title and the kind start at the plain padding of the card.
+      const outer = (await card.boundingBox())!;
+      const title = (await card.locator('.title').boundingBox())!;
+      const glyph = (await card.locator('.kind-glyph').boundingBox())!;
+      expect(title.x - outer.x).toBe(10);
+      expect(glyph.x - outer.x).toBe(10);
+      expect(glyph.y).toBeGreaterThanOrEqual(title.y + title.height);
 
       const { id } = await page.evaluate(() =>
         window.condash.termSpawn({ side: 'my', command: 'sleep 60' }),
@@ -289,8 +288,6 @@ test.describe('Projects pane spacing', () => {
       await card.locator('.link-button').click();
       await expect(card.locator('.card-tab')).toHaveCount(1);
       expect(Math.abs((await height()) - 76)).toBeLessThanOrEqual(2);
-      // Beside the two lines above, not in the middle of three.
-      expect((await tile()).top).toBeCloseTo(9, 0);
     } finally {
       await booted.cleanup();
     }
@@ -381,7 +378,7 @@ test.describe('Projects pane spacing', () => {
           const context = new OffscreenCanvas(1, 1).getContext('2d', {
             willReadFrequently: true,
           })!;
-          // Painted one over the other, since a tile is translucent.
+          // Painted one over the other, since a background can be translucent.
           const luminance = (...layers: string[]): number => {
             for (const layer of layers) {
               context.fillStyle = layer;
@@ -418,7 +415,7 @@ test.describe('Projects pane spacing', () => {
     });
   }
 
-  test('the meta line stays inside a deeply nested card at the minimum pane width', async () => {
+  test('the meta line stays inside a deeply nested card at the minimum pane width, its icon whole', async () => {
     test.setTimeout(90_000);
     const slugs = Array.from({ length: 7 }, (_, index) => `2026-09-0${index + 1}-level`);
     const booted = await bootApp({
@@ -432,7 +429,7 @@ test.describe('Projects pane spacing', () => {
           const parent = index > 0 ? `parent: ${slugs[index - 1]}\n` : '';
           await writeFile(
             join(dir, 'README.md'),
-            `---\ndate: ${slug.slice(0, 10)}\nkind: project\nstatus: now\n${parent}apps:\n  - condash\n---\n\n# Level ${index}\n`,
+            `---\ndate: ${slug.slice(0, 10)}\nkind: project\nstatus: now\n${parent}apps:\n  - condash\n  - an-app-whose-name-is-longer-than-the-line\n---\n\n# Level ${index}\n`,
             'utf8',
           );
         }
@@ -457,6 +454,14 @@ test.describe('Projects pane spacing', () => {
           }).length,
       );
       expect(overflowing).toBe(0);
+      const icons = await page.locator('.row', { hasText: 'Level' }).evaluateAll((cards) =>
+        cards.map((card) => {
+          const icon = card.querySelector('.meta > .kind-glyph')!.getBoundingClientRect();
+          const apps = card.querySelector('.card-apps')!.getBoundingClientRect();
+          return { width: icon.width, height: icon.height, gap: apps.left - icon.right };
+        }),
+      );
+      expect(icons).toEqual(slugs.map(() => ({ width: 14, height: 14, gap: 6 })));
     } finally {
       await booted.cleanup();
     }

@@ -363,9 +363,9 @@ test('a title takes the room of the hidden buttons, and gives it back to them', 
       const [cardBox, title] = [await box(middle), await box(middle.locator('.title'))];
       return { title: title.width, height: cardBox.height, free: cardBox.width - title.width };
     };
-    // The tile of the kind, the paddings and borders of the card, and nothing else.
+    // The paddings and borders of the card, and nothing else.
     const atRest = await widths();
-    expect(atRest.free).toBeCloseTo(61, 0);
+    expect(atRest.free).toBeCloseTo(20, 0);
     for (const button of await buttons.all()) await expect(button).toHaveCSS('opacity', '0');
     const places = () => Promise.all([0, 1].map((index) => box(buttons.nth(index))));
     const placesAtRest = await places();

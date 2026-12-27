@@ -156,8 +156,8 @@ export function StepProgress(props: { counts: StepCounts }) {
  * All icons share a 16×16 viewBox, currentColor stroke, round caps and joins.
  * Stroke weights come from CSS, so the icons read consistently in every container.
  *
- * Each kind has its own shape (diamond / triangle / page), so that the colour of
- * the tile on a card is never the only sign. */
+ * Each kind has its own shape (diamond / triangle / page), the only sign of it:
+ * the icon has no colour of its own. */
 
 type KindEntry = { label: string; icon: () => JSX.Element };
 
@@ -228,8 +228,8 @@ const KIND: Record<Exclude<ItemKind, 'unknown'>, KindEntry> = {
   },
 };
 
-/* Kind glyph — outline icon that marks a card, on a coloured tile, or an
- * open project with its kind (project / incident / document). No text label: the icon
+/* Kind glyph — outline icon that marks a card or an open project with its kind
+ * (project / incident / document). No text label: the icon
  * carries the meaning, named by `aria-label` for a screen reader and `title`
  * for a tooltip. `role="img"` is what makes that `aria-label` count: a bare
  * span computes as `role=generic`, where ARIA prohibits the attribute and

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
@@ -21,7 +21,7 @@ test('every known kind shows its glyph', async () => {
         await mkdir(dir, { recursive: true });
         await writeFile(
           join(dir, 'README.md'),
-          `---\ndate: 2026-04-22\nkind: ${kind}\nstatus: now\n---\n\n# Some ${kind}\n`,
+          `---\ndate: 2026-04-22\nkind: ${kind}\nstatus: now\napps:\n  - condash\n---\n\n# Some ${kind}\n`,
           'utf8',
         );
       }
@@ -40,6 +40,8 @@ test('every known kind shows its glyph', async () => {
     // aria-label is `<title>, <status>` and never names the kind, so this glyph
     // is all that tells a screen-reader user an incident from a project, and its
     // aria-label only counts because of the role.
+    const shapes = new Set<string>();
+    const colours = new Set<string>();
     const grounds = new Set<string>();
     for (const [title, kind, label] of [
       ['Sample project', 'project', 'Project'],
@@ -52,18 +54,29 @@ test('every known kind shows its glyph', async () => {
       await expect(glyph).toHaveClass(/kind-glyph/);
       await expect(glyph).toHaveAttribute('title', label);
       await expect(glyph).toHaveAttribute('data-kind', kind);
-      grounds.add(await glyph.evaluate((element) => getComputedStyle(element).backgroundColor));
+      const look = await glyph.evaluate((element) => {
+        const { color, backgroundColor } = getComputedStyle(element);
+        return { shape: element.innerHTML, color, backgroundColor };
+      });
+      shapes.add(look.shape);
+      colours.add(look.color);
+      grounds.add(look.backgroundColor);
     }
-    expect(grounds.size).toBe(3);
+    // The shape alone tells the kind: a colour would read as an app or a status.
+    expect(shapes.size).toBe(3);
+    expect(colours.size).toBe(1);
+    expect([...grounds]).toEqual(['rgba(0, 0, 0, 0)']);
 
-    // A kind nobody knows leaves the place of its tile empty.
+    const leftOf = async (card: Locator, selector: string) =>
+      (await card.locator(selector).boundingBox())!.x;
+    const known = win.locator('article.row').filter({ hasText: 'Some document' });
+    expect(await leftOf(known, '.kind-glyph')).toBe(await leftOf(known, '.title'));
+    expect(await leftOf(known, '.card-apps')).toBeGreaterThan(await leftOf(known, '.kind-glyph'));
+
+    // A kind nobody knows has no icon, and the apps start the line.
     const unknown = win.locator('article.row').filter({ hasText: 'Some mystery' });
     await expect(unknown.locator('.kind-glyph')).toHaveCount(0);
-    const titleLeft = async (card: typeof unknown) =>
-      (await card.locator('.title').boundingBox())!.x;
-    expect(await titleLeft(unknown)).toBe(
-      await titleLeft(win.locator('article.row').filter({ hasText: 'Pager fired' })),
-    );
+    expect(await leftOf(unknown, '.card-apps')).toBe(await leftOf(unknown, '.title'));
   } finally {
     await booted.cleanup();
   }
