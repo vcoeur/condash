@@ -16,7 +16,7 @@ import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { ConfirmModal } from './confirm-modal';
 import { DialogPanel, UnsavedQuestion } from './modal';
-import { isInTopmostDialog } from './modal-helpers';
+import { ownsKey, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose, IconExternal } from './icons';
 import { IconEdit, IconPdf, IconSave, IconView } from './note-modal-parts/icons';
@@ -472,6 +472,7 @@ export function NoteModal(props: {
   const save = async (): Promise<boolean> => {
     if (
       !props.state ||
+      props.state.readOnly ||
       disposed ||
       reloading() ||
       saving() ||
@@ -551,7 +552,7 @@ export function NoteModal(props: {
   // user resolves the Save / Discard / Cancel dialog so edits aren't silently
   // lost when CodeMirror unmounts.
   const requestViewMode = () => {
-    if (saving() || reloading()) return;
+    if (props.state?.readOnly || saving() || reloading()) return;
     if (mode() !== 'edit') {
       setMode('edit');
       return;
@@ -659,31 +660,19 @@ export function NoteModal(props: {
     bodyRef?.focus();
   };
 
+  useModalEscHandler(
+    () => {
+      if (pendingViewSwitch()) cancelViewSwitch();
+      else if (findOpen()) closeFind();
+      else guardDirty('close', () => props.onClose());
+    },
+    () => bodyRef,
+  );
+
   const handleKeydown = (e: KeyboardEvent) => {
     if (!props.state) return;
     if (pendingDirtyAction()) return;
-
-    if (e.key === 'Escape') {
-      if (pendingViewSwitch()) {
-        e.preventDefault();
-        e.stopPropagation();
-        cancelViewSwitch();
-        return;
-      }
-      if (findOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        closeFind();
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      guardDirty('close', () => props.onClose());
-      return;
-    }
-
-    // The other keys belong to the dialog on top.
-    if (!isInTopmostDialog(bodyRef)) return;
+    if (!ownsKey(e, bodyRef)) return;
 
     const mod = e.ctrlKey || e.metaKey;
 

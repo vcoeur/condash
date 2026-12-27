@@ -63,12 +63,12 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | Shortcut | Action | Configurable |
 |---|---|---|
 | `Ctrl+K` / `Cmd+K` | Open the global search modal (same effect as `Ctrl+Shift+F`). | no |
-| `Escape` | Close the topmost modal | no |
+| `Escape` | Close the topmost modal, one layer per press. Typed in the terminal beside a modal, it goes to the shell | no |
 | `Tab` / `Shift+Tab` | In a window: go round its controls, without leaving it | no |
 | `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay | no |
 
-Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes.
+Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button.
 
 ## Menus
 
@@ -109,7 +109,7 @@ Status changes via the keyboard go through the same `setStatus` mutation as the 
 
 ## Note modal
 
-Active whenever a note preview (`.note-modal.open`) is on screen. Handled at capture phase so xterm / CodeMirror can't swallow them.
+Active while the note is the window on top and the focus is not in the terminal beside it. Handled at capture phase so CodeMirror can't swallow them. A note marked **read-only** ignores `Ctrl+E` and `Ctrl+S`.
 
 | Shortcut | Action |
 |---|---|
@@ -194,7 +194,7 @@ Copy writes the system clipboard through the browser's native [`navigator.clipbo
 | Screenshot-paste (`Ctrl+Shift+V`) | **Fires anyway** when the terminal pane is open, and suppresses xterm's own paste. |
 | `?` overlay, `Ctrl+K` search, move-tab | Yields. |
 | Project-card digits (`Ctrl+1..5`) | Yields when the target is an `<input>` / `<textarea>` / `<select>` / contenteditable, and it additionally ignores any keypress carrying `Alt` or `Shift`. |
-| Note-modal shortcuts | Handled at capture phase inside the modal, so xterm / CodeMirror cannot swallow them. |
+| Shortcuts of a window (note, Search, log viewer, …) and `Escape` | Work in its own fields, and yield to the terminal beside it. |
 
 The application-menu accelerators are owned by the OS menu bar and are unaffected by renderer focus entirely.
 

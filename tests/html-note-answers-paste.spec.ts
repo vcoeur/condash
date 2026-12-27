@@ -217,10 +217,8 @@ test('leaving the note from search closes the dialog, and asks about the other a
   const openPlain = async () => {
     await sendMenu(app, 'search');
     await window.locator('.search-modal-input').fill('Plain');
-    await expect(window.locator('.search-row', { hasText: 'Plain' }).first()).toBeAttached();
-    // By keyboard, since the dialog lies over the search window.
-    await window.locator('.search-modal-input').press('ArrowDown');
-    await window.locator('.search-modal-input').press('Enter');
+    // Not a real click, since the dialog lies over the search window and has its keys.
+    await window.locator('.search-row', { hasText: 'Plain' }).first().dispatchEvent('click');
   };
   try {
     await answerTo('who').fill('typed');

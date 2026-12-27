@@ -14,6 +14,7 @@ import {
 import { ALL_SCOPES, type SearchResults, type TreeEvent } from '@shared/types';
 import { groupHits } from './search/grouping';
 import { Modal } from './modal';
+import { ownsKey } from './modal-helpers';
 import { KnowledgeIcon, LogsIcon, ProjectsIcon, ResourcesIcon, SkillsIcon } from './icons';
 import { FileResultRow, LogResultRow, ProjectGroupRow } from './search-modal-parts/result-rows';
 import { SearchTips } from './search-modal-parts/search-tips';
@@ -262,6 +263,7 @@ export function SearchModal(props: {
   };
 
   const handleKeydown = (e: KeyboardEvent): void => {
+    if (!ownsKey(e, inputEl)) return;
     // Esc → close and backdrop dismissal are owned by the shared <Modal>
     // shell. This handler covers the search-specific arrow/Enter navigation.
     const rows = document.querySelectorAll('.search-row');

@@ -1,17 +1,21 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
 
 /**
- * Close a window on Escape while it is on top. It hears the key before every
- * `document` listener, so the windows under it never see what it consumed.
- * The Markdown note and Settings answer Escape themselves: they have more to
- * close than the window.
+ * Answer Escape for the window on top, before every `document` listener.
+ *
+ * @param onEscape Closes the window, or first what is open inside it.
+ * @param element Any element inside the window.
  */
-export function useModalEscHandler(onClose: () => void, panel: () => HTMLElement): void {
+export function useModalEscHandler(
+  onEscape: () => void,
+  element: () => HTMLElement | undefined,
+): void {
   const handleKey = (e: KeyboardEvent): void => {
-    if (e.key !== 'Escape' || !isInTopmostDialog(panel())) return;
+    if (e.key !== 'Escape' || !ownsKey(e, element())) return;
     e.preventDefault();
-    e.stopPropagation();
-    onClose();
+    // Once this window is closed, the next listener would find its own on top.
+    e.stopImmediatePropagation();
+    onEscape();
   };
   onMount(() => window.addEventListener('keydown', handleKey, true));
   onCleanup(() => window.removeEventListener('keydown', handleKey, true));
@@ -25,15 +29,23 @@ function topmostDialog(): HTMLElement | undefined {
     .at(-1);
 }
 
-/**
- * Whether a dialog may answer a key it hears on `document`: a dialog hidden
- * under another one hears it too.
- *
- * @param element Any element inside the dialog.
- */
-export function isInTopmostDialog(element: HTMLElement | undefined): boolean {
+function isInTopmostDialog(element: HTMLElement | undefined): boolean {
   const dialog = element?.closest('[aria-modal="true"]');
   return !!dialog && dialog === topmostDialog();
+}
+
+/** What keeps every key typed in it, Escape included: the terminal shown beside a
+ *  window, not its strip alone, and a shortcut field that records. */
+const KEEPS_ITS_KEYS = '.terminal-pane:not(.closed), .settings-shortcut--capturing';
+
+/**
+ * Whether a window may answer a key it hears on `document` or `window`, where it also
+ * hears the keys of the windows over it and of the terminal beside it.
+ *
+ * @param element Any element inside the window.
+ */
+export function ownsKey(event: KeyboardEvent, element: HTMLElement | undefined): boolean {
+  return isInTopmostDialog(element) && !(event.target as Element).closest(KEEPS_ITS_KEYS);
 }
 
 /** What takes the focus first in each open window or question. */

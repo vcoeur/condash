@@ -61,7 +61,7 @@
 }
 
 /* What is read fills its window, which would cover a ring drawn outside it. */
-.modal > :is(.modal-body, .mdx-body, .image-body, .shortcuts-grid):focus-visible,
+.modal > :is(.modal-body, .mdx-body, .image-body, .shortcuts-grid, .logs-transcript):focus-visible,
 .html-note-body > :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

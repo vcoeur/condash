@@ -9,7 +9,7 @@ import {
   Show,
 } from 'solid-js';
 import { Modal, UnsavedQuestion } from './modal';
-import { isInTopmostDialog } from './modal-helpers';
+import { ownsKey } from './modal-helpers';
 import { Button } from './actions';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { highlightCode } from './markdown';
@@ -232,7 +232,7 @@ export function MdxModal(props: {
   };
 
   const handleKeydown = (event: KeyboardEvent): void => {
-    if (!isInTopmostDialog(bodyRef)) return;
+    if (!ownsKey(event, bodyRef)) return;
     if (pendingClose() && event.key === 'Escape') {
       event.preventDefault();
       // The Modal shell hears Escape on `window` too, and would ask again.

@@ -199,7 +199,8 @@ export function ProjectPreview(props: ProjectPreviewProps) {
     const target = event.target as Element;
     if (!content || !onScreen() || event.ctrlKey || event.altKey || event.metaKey) return;
     if (!target.closest('.project-tab.current, .project-sections')) return;
-    const page = content.clientHeight * PAGE_SHARE;
+    // A whole number of pixels, so that a page back undoes a page forward.
+    const page = Math.round(content.clientHeight * PAGE_SHARE);
     const top = {
       PageUp: content.scrollTop - page,
       PageDown: content.scrollTop + page,

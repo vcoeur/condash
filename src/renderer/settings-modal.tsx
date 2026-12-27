@@ -54,6 +54,7 @@ import { SyncSection } from './settings-modal-parts/sections-sync';
 import { ActionBar, Button } from './actions';
 import { IconClose } from './icons';
 import { DialogPanel } from './modal';
+import { useModalEscHandler } from './modal-helpers';
 import './settings-modal.css';
 
 /**
@@ -227,24 +228,15 @@ export function SettingsModal(props: {
     props.onClose();
   };
 
-  const handleKeydown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (closeConfirm()) {
-        setCloseConfirm(false);
-        return;
-      }
-      attemptClose();
-    }
-  };
-
   let searchInput: HTMLInputElement | undefined;
   let keepEditingButton: HTMLButtonElement | undefined;
   // rAF guard for the scroller's onScroll → SECTIONS layout-read loop.
   let rafScheduled = false;
-  onMount(() => document.addEventListener('keydown', handleKeydown, true));
-  onCleanup(() => document.removeEventListener('keydown', handleKeydown, true));
+  // The question about unsaved edits is a window of its own.
+  useModalEscHandler(
+    () => (closeConfirm() ? setCloseConfirm(false) : attemptClose()),
+    () => (closeConfirm() ? keepEditingButton : searchInput),
+  );
 
   // Saved-at indicator timer — shared by both writers so we only ever have one
   // pending clear in-flight, and closing the modal mid-grace doesn't fire

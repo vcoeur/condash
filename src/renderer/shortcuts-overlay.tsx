@@ -1,5 +1,6 @@
 import { For, onCleanup, onMount } from 'solid-js';
 import { Modal } from './modal';
+import { ownsKey } from './modal-helpers';
 import './shortcuts-overlay.css';
 
 interface ShortcutEntry {
@@ -81,6 +82,7 @@ export function ShortcutsOverlay(props: { onClose: () => void }) {
   // surface, swallows every other shortcut so Ctrl+K / Ctrl+` etc. don't
   // fire underneath it.
   const handleKey = (e: KeyboardEvent): void => {
+    if (!ownsKey(e, grid)) return;
     if (e.key === '?') {
       e.preventDefault();
       e.stopPropagation();

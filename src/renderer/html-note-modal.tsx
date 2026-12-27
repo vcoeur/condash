@@ -39,7 +39,7 @@ import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-p
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { Modal, UnsavedQuestion } from './modal';
-import { isInTopmostDialog, placeLostFocus } from './modal-helpers';
+import { ownsKey, placeLostFocus } from './modal-helpers';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
@@ -448,7 +448,7 @@ export function HtmlNoteModal(props: {
 
   // On `window` and before the Modal shell, which would ask about the answers again.
   const handleKeydown = (event: KeyboardEvent): void => {
-    if (!isInTopmostDialog(body)) return;
+    if (!ownsKey(event, body)) return;
     if (event.key === 'Escape' && pendingLeave()) {
       event.preventDefault();
       event.stopImmediatePropagation();
