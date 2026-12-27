@@ -303,30 +303,237 @@ for (const [title, { dialog, name, first, scrolls, open }] of Object.entries(WIN
   });
 }
 
-/** A real key for whichever page has the focus, the one inside a webview included.
- *  `getFocusedWebContents` cannot tell by itself: it still names a page the focus has left. */
-async function pressAnywhere(
+/** A key that main sees first when a page hears it, as it does a real one. */
+async function pressThroughMain(
   { app, window }: BootedApp,
   keyCode: string,
-  modifiers: 'shift'[] = [],
+  modifiers: 'control'[] = [],
 ): Promise<void> {
   const isInPage = await window.evaluate(() => document.activeElement?.localName === 'webview');
   await app.evaluate(
     ({ BrowserWindow, webContents }, { isInPage, ...key }) => {
-      const target = isInPage
-        ? webContents.getFocusedWebContents()
-        : BrowserWindow.getAllWindows()[0].webContents;
-      target?.sendInputEvent({ type: 'keyDown', ...key });
-      target?.sendInputEvent({ type: 'keyUp', ...key });
+      const page = webContents.getAllWebContents().find((one) => one.getType() === 'webview');
+      const target =
+        isInPage && page?.focusedFrame ? page : BrowserWindow.getAllWindows()[0].webContents;
+      target.sendInputEvent({ type: 'keyDown', ...key });
+      target.sendInputEvent({ type: 'keyUp', ...key });
     },
     { isInPage, keyCode, modifiers },
   );
 }
 
-for (const { file, dialog, webview, takesKeys } of [
-  { file: 'page.html', dialog: '.html-modal', webview: '.html-webview', takesKeys: true },
-  // The PDF viewer hears real keys only: these tests can enter it, not leave it.
-  { file: 'paper.pdf', dialog: '.pdf-modal', webview: '.pdf-webview', takesKeys: false },
+/** A key that goes where a real one would, into a webview only if its page can hear it.
+ *  Those of the driver do, but skip the step in main that takes Escape from a page. */
+const pressAnywhere = (booted: BootedApp, key: string): Promise<void> =>
+  key === 'Escape' ? pressThroughMain(booted, key) : booted.window.keyboard.press(key);
+
+/** Run a script in the page of the open webview, for the test only. */
+const inPage = <Result>({ app }: BootedApp, script: string): Promise<Result> =>
+  app.evaluate(
+    ({ webContents }, script) =>
+      webContents
+        .getAllWebContents()
+        .find((one) => one.getType() === 'webview')!
+        // That of the contents would wait for all the files of the page.
+        .mainFrame.executeJavaScript(script),
+    script,
+  );
+
+/** Open the HTML page, check that it hears the keys, then close it. */
+async function readPage(booted: BootedApp, reload = false): Promise<void> {
+  const opener = await fromFile('page.html')(booted);
+  await booted.window.locator('.html-webview').waitFor();
+  for (const time of reload ? ['opened', 'loaded again'] : ['opened']) {
+    if (time === 'loaded again') {
+      await inPage(booted, 'window.isOld = true');
+      await booted.app.evaluate(({ webContents }) =>
+        webContents
+          .getAllWebContents()
+          .find((one) => one.getType() === 'webview')!
+          .reload(),
+      );
+    }
+    await expect
+      .poll(() => inPage(booted, '!window.isOld && !!document.querySelector("button")'))
+      .toBe(true);
+    // Chromium drops a scroll key pressed before the page is drawn.
+    await expect(async () => {
+      await pressAnywhere(booted, 'PageDown');
+      await expect
+        .poll(() => inPage<number>(booted, 'scrollY'), { timeout: 500 })
+        .toBeGreaterThan(100);
+    }, `Page Down in the page ${time}`).toPass({ timeout: 5000 });
+    await pressAnywhere(booted, 'Tab');
+    await expect
+      .poll(() => inPage(booted, 'document.activeElement.localName'), `Tab, page ${time}`)
+      .toBe('button');
+  }
+  await pressAnywhere(booted, 'Escape');
+  await expect(booted.window.locator('.html-modal')).toHaveCount(0);
+  await expect(opener).toBeFocused();
+}
+
+/** Without the second focus, one opening in four hears the keys by chance. */
+const OPENINGS = 6;
+
+test('page.html: the page hears the keys each time it opens or loads again', async () => {
+  test.setTimeout(90_000);
+  const booted = await boot();
+  try {
+    for (let opening = 1; opening <= OPENINGS; opening++) await readPage(booted, opening > 3);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Hold every request for a file of this name, until the returned function is called. */
+async function holdFile({ app }: BootedApp, name: string): Promise<() => Promise<void>> {
+  await app.evaluate(({ session }, name) => {
+    const held: (() => void)[] = ((globalThis as any).heldFiles = []);
+    session.defaultSession.webRequest.onBeforeRequest(
+      { urls: ['condash-file://*/*'] },
+      ({ url }, answer) => (url.endsWith(name) ? held.push(() => answer({})) : answer({})),
+    );
+  }, name);
+  return () =>
+    app.evaluate(() => {
+      for (const release of (globalThis as any).heldFiles.splice(0)) release();
+    });
+}
+
+test('page.html: the page hears the keys before all its files have come', async () => {
+  test.setTimeout(90_000);
+  const booted = await boot();
+  try {
+    const notes = join(booted.conceptionDir, 'projects/2026-04/2026-04-27-reader/notes');
+    const page = await readFile(join(notes, 'page.html'), 'utf8');
+    await writeFile(join(notes, 'page.html'), `${page}<script src="late.js"></script>`);
+    await holdFile(booted, 'late.js');
+    for (let opening = 1; opening <= OPENINGS; opening++) await readPage(booted);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('page.html: a page that comes late leaves the focus where the user put it', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+    const terminal = window.locator('.terminal-pane .xterm-helper-textarea');
+    await expect(terminal).toHaveCount(1);
+    const preview = window.locator('.html-modal');
+    for (const [elsewhere, go] of [
+      [preview.locator('button').first(), () => pressAnywhere(booted, 'Tab')],
+      [terminal, () => pressThroughMain(booted, '`', ['control'])],
+    ] as const) {
+      const release = await holdFile(booted, 'page.html');
+      await fromFile('page.html')(booted);
+      await expect
+        .poll(() => preview.locator('webview').evaluate((page) => page === document.activeElement))
+        .toBe(true);
+      await go();
+      await expect(elsewhere).toBeFocused();
+      await release();
+      await expect.poll(() => inPage(booted, 'document.querySelectorAll("button").length')).toBe(2);
+      await window.waitForTimeout(300);
+      await expect(elsewhere).toBeFocused();
+      await preview.getByRole('button', { name: 'Close' }).click();
+      await expect(preview).toHaveCount(0);
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const [file, webview] of [
+  ['page.html', '.html-webview'],
+  ['paper.pdf', '.pdf-webview'],
+]) {
+  test(`${file}: the shortcuts of the app work from the page`, async () => {
+    test.setTimeout(60_000);
+    const booted = await boot();
+    const { app, window } = booted;
+    try {
+      await fromFile(file)(booted);
+      await expect(window.locator(webview)).toBeFocused();
+      await expect
+        .poll(() =>
+          app.evaluate(
+            ({ webContents }) =>
+              !!webContents.getAllWebContents().find((one) => one.getType() === 'webview')
+                ?.focusedFrame,
+          ),
+        )
+        .toBe(true);
+      const terminal = window.locator('.terminal-pane:not(.closed)');
+      const search = window.locator('.search-modal');
+
+      // Made by a script, or typed as text: neither is for the app.
+      await inPage(
+        booted,
+        `for (const key of ['k', '\`'])
+           for (const type of ['keydown', 'keyup'])
+             document.body.dispatchEvent(
+               new KeyboardEvent(type, { key, ctrlKey: true, bubbles: true, composed: true }));`,
+      );
+      await pressThroughMain(booted, '?');
+      await window.waitForTimeout(300);
+      await expect(terminal).toHaveCount(0);
+      await expect(search).toHaveCount(0);
+      await expect(window.locator('.shortcuts-grid')).toHaveCount(0);
+
+      await pressThroughMain(booted, '`', ['control']);
+      await expect(terminal).toHaveCount(1);
+      await window.locator(webview).focus();
+      await pressThroughMain(booted, '`', ['control']);
+      await expect(terminal).toHaveCount(0);
+      await window.locator(webview).focus();
+      await pressThroughMain(booted, 'k', ['control']);
+      await expect(search.locator('input').first()).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('paper.pdf: Page Down scrolls once Tab has reached the pages', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot();
+  /** Whether the pages have the focus, and how far they are scrolled. */
+  const viewer = (): Promise<{ onPages: boolean; top: number }> =>
+    booted.app.evaluate(async ({ webContents }) => {
+      const page = webContents.getAllWebContents().find((one) => one.getType() === 'webview');
+      const isViewer = (frame: Electron.WebFrameMain): boolean =>
+        frame.url.startsWith('chrome-extension:');
+      const frame = page?.mainFrame.framesInSubtree.find(isViewer);
+      // It throws until the viewer is ready.
+      const top = await frame
+        ?.executeJavaScript('document.querySelector("pdf-viewer").viewport.position.y')
+        .catch(() => undefined);
+      const parent = page?.focusedFrame?.parent;
+      return { onPages: !!parent && isViewer(parent), top: top ?? -1 };
+    });
+  try {
+    await fromFile('paper.pdf')(booted);
+    await expect.poll(async () => (await viewer()).top).toBe(0);
+    await expect(async () => {
+      await pressAnywhere(booted, 'Tab');
+      await booted.window.waitForTimeout(50);
+      expect((await viewer()).onPages).toBe(true);
+    }).toPass({ intervals: [0], timeout: 20_000 });
+    await expect(booted.window.locator('.pdf-webview')).toBeFocused();
+    await pressAnywhere(booted, 'PageDown');
+    await expect.poll(async () => (await viewer()).top).toBeGreaterThan(100);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const { file, dialog, webview } of [
+  { file: 'page.html', dialog: '.html-modal', webview: '.html-webview' },
+  { file: 'paper.pdf', dialog: '.pdf-modal', webview: '.pdf-webview' },
 ]) {
   test(`${file}: Tab goes through the page and stays in the window`, async () => {
     test.setTimeout(60_000);
@@ -338,18 +545,22 @@ for (const { file, dialog, webview, takesKeys } of [
       await expect(page).toBeFocused();
       await expect
         .poll(() =>
-          booted.app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getType()),
+          booted.app.evaluate(({ webContents }) => {
+            const guest = webContents
+              .getAllWebContents()
+              .find((one) => one.getType() === 'webview');
+            return !!guest?.focusedFrame && !guest.isLoading();
+          }),
         )
-        .toBe('webview');
-      for (const modifiers of [[], ['shift']] as 'shift'[][]) {
-        let hasLeft = !takesKeys;
-        if (!takesKeys) await window.locator(`${dialog} button`).first().focus();
+        .toBe(true);
+      for (const key of ['Tab', 'Shift+Tab']) {
+        let hasLeft = false;
         const places: string[] = [];
         await expect(async () => {
-          await pressAnywhere(booted, 'Tab', modifiers);
+          await pressAnywhere(booted, key);
           await window.waitForTimeout(50);
           const place = await focusedPlace(window, dialog);
-          expect(place.inside, `Tab ${modifiers} went to ${place.name}`).toBe(true);
+          expect(place.inside, `${key} went to ${place.name}`).toBe(true);
           const isPage = await page.evaluate((element) => element === document.activeElement);
           hasLeft ||= !isPage;
           places.push(place.name);
@@ -1250,6 +1461,8 @@ for (const closed of ['selected', 'other']) {
       await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
       const tabs = window.locator('.terminal-tab');
       await expect(tabs).toHaveCount(2);
+      // A click made before the new tab is selected loses to it.
+      await expect(tabs.nth(1)).toHaveClass(/active/);
       await tabs.first().click();
       await expect.poll(() => isShellFocused(window)).toBe(true);
       await window.keyboard.type('before');

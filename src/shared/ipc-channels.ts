@@ -45,6 +45,9 @@ export const EVENT_CHANNELS = {
   voicePartial: 'voice-partial',
   /** The page of a webview was ended because it overloaded the main process. */
   previewStopped: 'preview-stopped',
+  /** A key with a modifier pressed in the page of a webview, or `null` once the window
+   *  has lost the keyboard. */
+  pageKey: 'page-key',
 } as const;
 
 /**

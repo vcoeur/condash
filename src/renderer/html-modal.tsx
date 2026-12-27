@@ -1,6 +1,7 @@
 import { createResource, createSignal, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
+import { GuestPage } from './guest-page';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './html-modal.css';
@@ -116,10 +117,6 @@ export function HtmlModal(props: {
             }
           >
             {(src) => (
-              // Hardened webview: Node off, context isolated, OS-sandboxed. The
-              // `will-attach-webview` handler in main/index.ts re-applies these
-              // if the attribute is ever dropped.
-              //
               // Deliberately NO `partition` — same lesson as the PDF viewer
               // (3.19.4): a custom partition runs in a non-default session.
               // Worse here, the `condash-file://` protocol handler is registered
@@ -127,14 +124,13 @@ export function HtmlModal(props: {
               // the document or its relative assets at all (blank). The page is
               // isolated by the content policy of the protocol answer instead,
               // and main asks before a link leaves for the system browser.
-              <webview
+              <GuestPage
                 ref={(element) => {
                   page = element;
                   preview.setWebview(element);
                 }}
                 src={src}
                 class="html-webview"
-                webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"
               />
             )}
           </Show>

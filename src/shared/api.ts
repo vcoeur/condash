@@ -604,7 +604,16 @@ export interface CondashApi {
   /** The page of a webview was ended because it asked too much of the main
    *  process. `webContentsId` tells which webview. Returns an unsubscribe. */
   onPreviewStopped(callback: (webContentsId: number) => void): () => void;
+  /** A key that the user pressed with Ctrl, Alt or Cmd in the page of a webview, or
+   *  `null` once the window has lost the keyboard. Returns an unsubscribe. */
+  onPageKey(callback: (key: PageKey | null) => void): () => void;
 }
+
+/** A key pressed in the page of a webview, as `KeyboardEvent` gives it. */
+export type PageKey = { type: 'keydown' | 'keyup' } & Pick<
+  KeyboardEvent,
+  'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'repeat'
+>;
 
 /** A file-watcher status notice surfaced to the user (W3). */
 export interface WatcherStatusMessage {
