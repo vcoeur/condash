@@ -487,7 +487,7 @@ test('a page gets no permission, and the app keeps its clipboard', async () => {
     app.evaluate(({ clipboard }) => clipboard.readText());
   try {
     await window.evaluate(() => navigator.clipboard.writeText('from the app'));
-    expect(await window.evaluate(() => navigator.clipboard.readText())).toBe('from the app');
+    expect(await clipboardText()).toBe('from the app');
 
     await openPreview(window, app, 'page.html');
     // Before any click: afterwards a page may replace the clipboard, as in a browser.

@@ -404,8 +404,7 @@ export interface CondashApi {
    */
   voiceSpeak(id: string): Promise<VoiceSpeakResult>;
   /** Read the system clipboard via the main process. Used by the terminal's
-   * Ctrl+V handler, so that paste does not depend on the page's own
-   * clipboard-read permission. */
+   * Ctrl+V handler, because no page has the clipboard-read permission. */
   clipboardReadText(): Promise<string>;
   termResize(id: string, cols: number, rows: number): Promise<void>;
   /** The pty's current winsize, or null for an unknown session. Main owns the

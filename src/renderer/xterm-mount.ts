@@ -266,8 +266,8 @@ export function mountXterm(
     // has that mode on (opencode's TUI relies on it to treat a multi-line
     // paste as one block). We can't lean on xterm.js's native paste here —
     // the Electron menu's paste role does not reliably deliver a paste event
-    // to the hidden textarea. Reading in main (the clipboardReadText IPC) also
-    // keeps paste independent of the page's own clipboard-read permission.
+    // to the hidden textarea. The read is in main (the clipboardReadText IPC)
+    // because the page has no clipboard-read permission.
     if (ctrl && !ev.shiftKey && !ev.altKey && (ev.key === 'v' || ev.key === 'V')) {
       ev.preventDefault();
       void window.condash
