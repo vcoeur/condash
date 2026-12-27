@@ -8,6 +8,7 @@
     "tests/**/*.spec.ts",
     "scripts/*.mjs",
     "src/renderer/html-note-export/page-script.ts",
+    "src/renderer/diagnostics-channel-stub.ts",
     "build/*.cjs"
   ],
   "project": ["src/**/*.{ts,tsx}"],
