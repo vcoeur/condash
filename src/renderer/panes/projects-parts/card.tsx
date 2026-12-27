@@ -157,7 +157,6 @@ export function Card(props: {
       onKeyDown={handleKeyDown}
       onContextMenu={handleContextMenu}
     >
-      <KindGlyph kind={props.item.kind} />
       <div class="title-line">
         <h3 class="title">
           <span class="title-text">{props.item.title}</span>
@@ -220,6 +219,7 @@ export function Card(props: {
       </div>
 
       <div class="meta">
+        <KindGlyph kind={props.item.kind} />
         <Show when={props.item.apps.length > 0}>
           <span class="card-apps">
             <For each={props.item.apps}>
