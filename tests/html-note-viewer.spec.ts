@@ -678,10 +678,12 @@ test('Save in the leave question does not leave after Cancel, or with newer text
     await waitForWrite();
     await answer.fill('one two three');
     await finishWrite();
-    await expect(modal.locator('.modal-saved')).toBeVisible();
+    // The mark of the first save may still be there: only the file tells of this one.
+    await expect.poll(saved).toContain('<textarea>one two</textarea>');
+    // The app takes the next save once it knows that this one is over.
+    await expect(modal.getByRole('button', { name: 'Save answers' })).toBeEnabled();
     await expect(question).toContainText('1 answer is not saved');
     await expect(answer).toHaveValue('one two three');
-    expect(await saved()).toContain('<textarea>one two</textarea>');
 
     await save.click();
     await waitForWrite();
