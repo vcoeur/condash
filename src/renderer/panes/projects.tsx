@@ -1,4 +1,12 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from 'solid-js';
 import type { ActionTemplate, Project, Step } from '@shared/types';
 import './projects-pane.css';
 import './app-pill.css';
@@ -13,7 +21,7 @@ import {
   projectsTabGroups,
 } from './projects-parts/data';
 import { ProjectsFilterBar } from './projects-parts/filter-bar';
-import type { OpenProject } from './projects-parts/card';
+import type { ChangeStatus, OpenProject } from './projects-parts/card';
 import { CardMenu, type CardMenuRequest } from './projects-parts/card-menu';
 import { GroupBlock } from './projects-parts/cards';
 import { buildFamilyIndex } from './projects-parts/tree';
@@ -237,12 +245,31 @@ export function ProjectsView(props: {
       return drawn.get(neighbour) ?? left?.querySelector<HTMLElement>('.group-header') ?? undefined;
     };
   };
-  // The card is mounted again in its new section, or not drawn there.
-  const changeStatus = (path: string, status: string): void => {
+  // A card that changes place is moved or mounted again, and loses the focus. The
+  // list gives it back whatever the cause, and never scrolls for it.
+  let placeOfFocus: (() => HTMLElement | undefined) | undefined;
+  createComputed(() => {
+    groups();
+    family();
+    const focused = document.activeElement as HTMLElement;
+    const card = cardsIn(stack).find((other) => other.contains(focused));
+    const place = card && placeOf(card.dataset.path!);
+    placeOfFocus = place && (() => (focused.isConnected ? focused : place()));
+  });
+  createEffect(() => {
+    groups();
+    family();
+    if (document.activeElement === document.body) placeOfFocus?.()?.focus({ preventScroll: true });
+  });
+  const changeStatus: ChangeStatus = (path, status, { reveal }) => {
     const hadFocus = cardOf(path)?.contains(document.activeElement);
     const place = placeOf(path);
     props.onChangeStatus(path, status);
-    if (hadFocus && document.activeElement === document.body) place()?.focus();
+    const target = place();
+    // `focus()` does not scroll to what already has the focus.
+    if (reveal && hadFocus && target?.contains(document.activeElement)) {
+      target.scrollIntoView({ block: 'nearest' });
+    }
   };
   return (
     <div class="projects-pane" role="region" aria-label="Projects">
@@ -342,7 +369,7 @@ export function ProjectsView(props: {
         projectActions={props.projectActions}
         onWorkOn={props.onWorkOn}
         onProjectAction={props.onProjectAction}
-        onChangeStatus={changeStatus}
+        onChangeStatus={(path, status) => changeStatus(path, status, { reveal: true })}
         flashToast={props.flashToast}
       />
     </div>

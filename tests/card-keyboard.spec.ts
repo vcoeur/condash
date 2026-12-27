@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
 
@@ -207,6 +207,69 @@ test('a card reached with an arrow is never under the header of its section', as
       expect(await clearOfHeader(page), `press ${presses}`).toBeGreaterThanOrEqual(0);
     }
     expect(await focusedTitle(page)).toBe('Item 0');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+const scrollTop = (page: Page) =>
+  page.locator('.projects-stack').evaluate((element) => element.scrollTop);
+
+test('a status change that is refused gives the focus back to the card, without a scroll', async () => {
+  const booted = await boot(25);
+  const dir = join(booted.conceptionDir, 'projects', '2026-05', '2026-05-31-parent');
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await expect(cardOf(page, 'Item 24')).toBeAttached();
+    const parent = cardOf(page, 'Parent');
+    // The README is replaced through a temporary file in its folder.
+    await chmod(dir, 0o555);
+    await parent.focus();
+    await page.keyboard.press('Control+3');
+    await expect(page.locator('.toast')).toContainText('Status change failed');
+    await expect(parent).toHaveAttribute('data-status-card', 'now');
+    await expect(parent).toBeFocused();
+    // Where the key had brought the card, not back at the top.
+    expect(await scrollTop(page)).toBeGreaterThan(600);
+  } finally {
+    await chmod(dir, 0o755);
+    await booted.cleanup();
+  }
+});
+
+test('a focused card whose status changes on disk keeps the focus, without a scroll', async () => {
+  const booted = await boot(25);
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await expect(cardOf(page, 'Item 24')).toBeAttached();
+    const write = (status: string) =>
+      writeFile(
+        join(booted.conceptionDir, 'projects', '2026-05', '2026-05-28-item', 'README.md'),
+        `---\ndate: 2026-05-28\nkind: project\nstatus: ${status}\n---\n\n# Item 0\n`,
+        'utf8',
+      );
+    const item = page.locator('article.row', { has: page.getByText('Item 0', { exact: true }) });
+    await item.focus();
+    const before = await scrollTop(page);
+    await write('later');
+    await expect(item).toHaveAttribute('data-status-card', 'later', { timeout: 10_000 });
+    await expect(item).toBeFocused();
+    expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(80);
+
+    // `done` is closed: `later` is empty now, so its header takes the focus.
+    await write('done');
+    await expect(item).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator('.group-block[data-status="later"] .group-header')).toBeFocused();
+    expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(80);
+
+    // A focus that is elsewhere stays there.
+    const filter = page.locator('.projects-filter-input');
+    await filter.focus();
+    await write('later');
+    await expect(item).toHaveCount(1, { timeout: 10_000 });
+    await expect(filter).toBeFocused();
   } finally {
     await booted.cleanup();
   }

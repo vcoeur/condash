@@ -1,7 +1,7 @@
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { Project } from '@shared/types';
 import { Caret } from '../../icons';
-import { Card, type OpenProject } from './card';
+import { Card, type ChangeStatus, type OpenProject } from './card';
 import { overStatus } from './card-drag';
 import type { CardMenuRequest } from './card-menu';
 import { ChildLines, ChildrenLine, LineStatus } from './children-line';
@@ -18,7 +18,7 @@ import {
 interface CardContext {
   openProject: OpenProject | null;
   onOpen: (project: Project) => void;
-  onChangeStatus: (path: string, newStatus: string) => void;
+  onChangeStatus: ChangeStatus;
   onToggleStar: (project: Project) => void;
   onFocusTab: (sid: string) => void;
   onMenu: (request: CardMenuRequest) => void;
@@ -104,32 +104,16 @@ export function GroupBlock(
 }
 
 function SectionBody(props: { group: Group; family: FamilyIndex; cards: CardContext }) {
-  let body: HTMLDivElement | undefined;
-  let focused: Element | null = null;
-  let focusedCard: string | undefined;
-  const cards = (): HTMLElement[] => [...(body?.querySelectorAll<HTMLElement>('.row') ?? [])];
-  const tree = createMemo<SectionTree | undefined>((previous) => {
-    focused = document.activeElement;
-    focusedCard = cards().find((card) => card.contains(focused))?.dataset.path;
-    return buildSectionTree(props.group.items, props.family, previous);
-  });
-  // A card that changes place is moved, or mounted again under another parent:
-  // the keyboard stays on what it was on, or else on the card.
-  createEffect(() => {
-    tree();
-    if (!focusedCard || document.activeElement !== document.body) return;
-    const target = focused?.isConnected
-      ? (focused as HTMLElement)
-      : cards().find((card) => card.dataset.path === focusedCard);
-    target?.focus({ preventScroll: true });
-  });
+  const tree = createMemo<SectionTree>((previous) =>
+    buildSectionTree(props.group.items, props.family, previous),
+  );
   return (
-    <div class="group-body" ref={body}>
-      <For each={tree()!.rootKeys}>
+    <div class="group-body">
+      <For each={tree().rootKeys}>
         {(key) => (
           <TreeEntry
             nodeKey={key}
-            tree={tree()!}
+            tree={tree()}
             section={props.group.status}
             bySlug={props.family.bySlug}
             cards={props.cards}

@@ -19,6 +19,9 @@ export interface OpenProject {
   onScreen: boolean;
 }
 
+/** `reveal` scrolls the list to what has the focus after the change. */
+export type ChangeStatus = (path: string, status: string, options: { reveal: boolean }) => void;
+
 /** What keeps its own click: a press there neither opens nor drags the card. */
 const CARD_CLICK_EXCLUDE = 'button, .title-actions';
 
@@ -39,7 +42,7 @@ export function Card(props: {
   onToggleStar: (project: Project) => void;
   /** Bring a linked terminal tab to the front. */
   onFocusTab: (sid: string) => void;
-  onChangeStatus: (path: string, newStatus: string) => void;
+  onChangeStatus: ChangeStatus;
   onMenu: (request: CardMenuRequest) => void;
 }) {
   let cardEl!: HTMLElement;
@@ -65,7 +68,9 @@ export function Card(props: {
     card: () => cardEl,
     exclude: CARD_CLICK_EXCLUDE,
     onDrop: (status) => {
-      if (status !== props.item.status) props.onChangeStatus(props.item.path, status);
+      if (status === props.item.status) return;
+      // The list stays where the drag left it.
+      props.onChangeStatus(props.item.path, status, { reveal: false });
     },
   });
 
@@ -96,7 +101,7 @@ export function Card(props: {
     if (!status || status === props.item.status) return;
     event.preventDefault();
     event.stopPropagation();
-    props.onChangeStatus(props.item.path, status);
+    props.onChangeStatus(props.item.path, status, { reveal: true });
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {

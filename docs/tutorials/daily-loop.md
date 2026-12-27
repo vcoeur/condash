@@ -122,7 +122,7 @@ gh pr create --fill
 
 Once the PR is open and `gh` can see it, an **Open PR #N** badge appears on the item's card and in the repo row's **Open with…** menu.
 
-The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the open item's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
+The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the open item's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, a choice in its **right-click menu**, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
 
 The item moves from the `NOW` section to `REVIEW`. The Projects pane is one scrolling stack of sections in the fixed order `now`, `review`, `later`, `backlog`, `done`, plus a trailing `?` for any item whose status isn't one of those five. The `?` section only appears once some item carries an unrecognised status. The demo tree in the screenshot below has one such item; see [Status values](../reference/readme-format.md#status).
 

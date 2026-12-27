@@ -182,3 +182,83 @@ test('dropping in the indent beside a child changes the status, and gives no par
     await booted.cleanup();
   }
 });
+
+for (const { status, focused } of [
+  { status: 'done', focused: 'Item 1' },
+  { status: 'review', focused: 'Item 0' },
+]) {
+  test(`a card dropped on ${status} after a scroll leaves the list where it is`, async () => {
+    const booted = await bootApp({
+      globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
+      prepare: async (conceptionDir) => {
+        const add = async (slug: string, title: string, itemStatus: string) => {
+          const dir = join(conceptionDir, 'projects', '2026-05', slug);
+          await mkdir(dir, { recursive: true });
+          await writeFile(
+            join(dir, 'README.md'),
+            `---\ndate: ${slug.slice(0, 10)}\nkind: project\nstatus: ${itemStatus}\n---\n\n# ${title}\n`,
+            'utf8',
+          );
+        };
+        for (let index = 0; index < 20; index++) {
+          const day = String(28 - index).padStart(2, '0');
+          await add(`2026-05-${day}-item`, `Item ${index}`, 'now');
+          await add(`2026-05-${day}-other`, `Other ${index}`, 'review');
+        }
+        await add('2026-05-01-finished', 'Finished', 'done');
+      },
+    });
+    try {
+      const { window } = booted;
+      await window.setViewportSize({ width: 1200, height: 600 });
+      await expect(window.locator('article.row')).toHaveCount(41);
+      const stack = window.locator('.projects-stack');
+      const scrollTop = () => stack.evaluate((element) => element.scrollTop);
+      const lane = window.locator(`.group-block[data-status="${status}"]`);
+
+      const box = (await window.locator('article.row', { hasText: 'Item 0' }).boundingBox())!;
+      const x = box.x + 200;
+      await window.mouse.move(x, box.y + 16);
+      await window.mouse.down();
+      await window.mouse.move(x, box.y + 60, { steps: 5 });
+      // The wheel turns until the end of the section is in view.
+      const hidden = async () => {
+        const [list, target] = [await stack.boundingBox(), await lane.boundingBox()];
+        return target!.y + target!.height - (list!.y + list!.height);
+      };
+      await expect
+        .poll(async () => {
+          const rest = await hidden();
+          if (rest > 0) await window.mouse.wheel(0, Math.ceil(rest) + 20);
+          return rest;
+        })
+        .toBeLessThanOrEqual(0);
+      let settled = -1;
+      await expect
+        .poll(async () => {
+          const previous = settled;
+          settled = await scrollTop();
+          return settled === previous;
+        })
+        .toBe(true);
+      const end = (await lane.boundingBox())!;
+      await window.mouse.move(x, end.y + end.height - 16, { steps: 5 });
+      await expect(lane).toHaveClass(/drag-over/);
+      const before = await scrollTop();
+      expect(before).toBeGreaterThan(600);
+
+      await window.mouse.up();
+      await expect(lane.locator('.count')).toHaveText(status === 'done' ? '2' : '21');
+      const { top, limit } = await stack.evaluate((element) => ({
+        top: element.scrollTop,
+        limit: element.scrollHeight - element.clientHeight,
+      }));
+      // The browser may take off the height of the card that left above.
+      expect(Math.abs(top - Math.min(before, limit))).toBeLessThanOrEqual(box.height + 20);
+      const title = window.getByText(focused, { exact: true });
+      await expect(window.locator('article.row', { has: title })).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
