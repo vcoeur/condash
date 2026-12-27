@@ -614,6 +614,8 @@ test('a click never opens what was printed before under the pointer', async () =
     expect((await state(app)).opened).toEqual([]);
     await window.keyboard.press('Escape');
     await expect(window.locator('.note-modal')).toHaveCount(0);
+    // The closed viewer repaints the terminal, and a resize clears a hovered link.
+    await ready(window, id, '\nFirst change');
 
     // The path that wraps: only its second row is printed over, under the pointer.
     await hoverLabel(window, id, 'First change');

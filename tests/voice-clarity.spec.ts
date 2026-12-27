@@ -246,8 +246,7 @@ test('successful voice reports never replay after leaving the target tab or colu
     await moved.dispatchEvent('dragstart', { dataTransfer });
     await page.locator('.terminal-split-dropzone').dispatchEvent('drop', { dataTransfer });
     await expect(page.locator('.terminal-column')).toHaveCount(2);
-    // A terminal shown in a column takes the focus back once its repaint ends,
-    // and the voice controls follow the focused column.
+    // Let the repaint of the terminal just shown end before the next step.
     const settle = () => page.waitForTimeout(700);
     await settle();
     await page.locator(`.terminal-tab[data-sid="${target.id}"]`).click();

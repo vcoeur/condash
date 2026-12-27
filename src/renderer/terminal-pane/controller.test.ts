@@ -231,7 +231,7 @@ interface Harness {
   controller: {
     activeIdIn(col: Column): string | null;
     setActiveIn(col: Column, id: string | null): void;
-    refreshSession(id: string | null, opts?: { onlyIfAltBuffer?: boolean; auto?: boolean }): void;
+    refreshSession(id: string): void;
     restartTab(id: string): void;
     registerHost(col: Column, el: HTMLDivElement): void;
   };
@@ -279,6 +279,8 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
         left: controller.activeIdIn('left'),
         right: controller.activeIdIn('right'),
       });
+      // An endless loop of microtasks would hang the run: end it here instead.
+      if (activeIdWrites.length > 1000) disposeRoot();
     });
 
     controller.registerHost('left', fakeElement());
@@ -540,7 +542,7 @@ describe('controller: a manual Refresh is never swallowed (F4)', () => {
     await settle();
 
     // Start a nudge and press Refresh while its 160 ms hold is still running.
-    harness.controller.refreshSession('a', { auto: true });
+    harness.controller.refreshSession('a');
     await vi.advanceTimersByTimeAsync(40);
     const during = harness.term('a')!.resizes.length;
     harness.controller.refreshSession('a');
@@ -549,6 +551,38 @@ describe('controller: a manual Refresh is never swallowed (F4)', () => {
     const after = harness.term('a')!.resizes.slice(during);
     // The user's request produced its own dip once the first hold ended.
     expect(after.some(([, rows]) => rows === 49)).toBe(true);
+  });
+});
+
+describe('controller: a repaint never undoes a later choice', () => {
+  it('ends on the last of two tabs chosen in the same task', async () => {
+    const harness = await createHarness();
+    harness.sessions(['a', 'b', 'c']);
+    await settle();
+    const writesBefore = harness.activeIdWrites.length;
+
+    harness.controller.setActiveIn('left', 'a');
+    harness.controller.setActiveIn('left', 'b');
+    await settle();
+
+    expect(harness.controller.activeIdIn('left')).toBe('b');
+    // Each repaint used to select its own tab again, for ever.
+    expect(harness.activeIdWrites.length - writesBefore).toBe(2);
+  });
+
+  it('drops a queued Refresh whose tab was left', async () => {
+    const harness = await createHarness();
+    harness.sessions(['a', 'b']);
+    await settle();
+
+    harness.controller.refreshSession('b');
+    await vi.advanceTimersByTimeAsync(40);
+    harness.controller.refreshSession('b');
+    await vi.advanceTimersByTimeAsync(40);
+    harness.controller.setActiveIn('left', 'a');
+    await settle();
+
+    expect(harness.controller.activeIdIn('left')).toBe('a');
   });
 });
 

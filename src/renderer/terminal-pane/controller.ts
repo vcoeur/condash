@@ -332,6 +332,12 @@ export function createTerminalController(props: TerminalPaneProps) {
     term.focus();
   };
 
+  /** Focus a terminal after a wait. The focus selects its tab, so it must not go
+   *  to a tab or a column that the user has left meanwhile. */
+  const focusIfStillChosen = (id: string, term: XtermHandle['term']): void => {
+    if (activeIdIn(activeColumn()) === id) focusTerm(term);
+  };
+
   /** Focus + fit the active DOM Terminal, if one exists. */
   const focusActiveDom = (): void => {
     const id = activeIdIn(activeColumn());
@@ -699,9 +705,8 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
     for (const col of activated) {
       // Resolved in the microtask, not here: a click that landed during the
-      // restore has already queued its own repaint, and re-asserting the id this
-      // loop saw would fight it.
-      queueMicrotask(() => refreshSession(activeIdIn(col), autoRefreshOpts()));
+      // restore has already queued its own repaint.
+      queueMicrotask(() => repaintSession(activeIdIn(col), autoRefreshOpts()));
     }
     // Reconcile the exited/memory fields onto the existing tabs while preserving
     // object identity: the main process rebroadcasts the FULL snapshot every 2.5 s
@@ -1041,10 +1046,9 @@ export function createTerminalController(props: TerminalPaneProps) {
   // hydrate faithfully and are left alone. Diffing each column's active id
   // against its previous value fires on any change to a *different* tab —
   // including a column's first activation, which hydrates from a snapshot like
-  // every other and used to be skipped — and ignores the no-op signal re-fire
-  // `refreshSession` makes when it re-asserts the active id. Deferred to a
-  // microtask so we don't write the active-id signal from inside an effect;
-  // `refreshSession` itself decides, once the tab has hydrated, whether the
+  // every other and used to be skipped — and ignores a no-op signal re-fire.
+  // Deferred to a microtask so we don't write a signal from inside an effect;
+  // `repaintSession` itself decides, once the tab has hydrated, whether the
   // alt-buffer condition holds.
   let prevActive: { left: string | null; right: string | null } = { left: null, right: null };
   /** Depth of an in-progress bulk activation (`reconcile`'s insert loop). While
@@ -1065,7 +1069,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (bulkActivations > 0) return;
     for (const target of targets) {
       queueMicrotask(() =>
-        refreshSession(target.id, { onlyIfAltBuffer: target.onlyIfAltBuffer, auto: true }),
+        repaintSession(target.id, { onlyIfAltBuffer: target.onlyIfAltBuffer, auto: true }),
       );
     }
   });
@@ -1119,7 +1123,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       // two. The reads happen here, inside the microtask, so this effect keeps
       // tracking only `open` and `masked`.
       for (const col of ['left', 'right'] as Column[]) {
-        refreshSession(activeIdIn(col), autoRefreshOpts());
+        repaintSession(activeIdIn(col), autoRefreshOpts());
       }
     });
   });
@@ -1165,8 +1169,7 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  serialize/hydrate round-trip (see `terminal-worker` / internals §terminal-
    *  worker): `SerializeAddon` can't perfectly reproduce a mid-repaint TUI's
    *  cursor and scroll-region state, so the snapshot hydrated on tab-switch may
-   *  carry stale rows. Scrollback is kept. The session is promoted to its
-   *  column's active DOM Terminal first so there is a live terminal to resize.
+   *  carry stale rows. Scrollback is kept.
    *
    *  `onlyIfAltBuffer` restricts the nudge to a session currently on the
    *  alternate screen buffer — i.e. a live full-screen TUI, the only kind whose
@@ -1240,22 +1243,27 @@ export function createTerminalController(props: TerminalPaneProps) {
   };
 
   /**
-   * Repaint a session. `auto` marks a repaint condash asked for rather than the
-   * user, and it is the single flag behind both stand-down rules: an automatic
-   * request may skip a frame already proven exact (it would only shear the
+   * Repaint a session that is on screen. It never selects a tab or a column: it
+   * runs after a wait, when the user may have chosen another one, and two
+   * repaints that each selected their tab would call each other for ever.
+   *
+   * `auto` marks a repaint condash asked for rather than the user, and it is the
+   * single flag behind both stand-down rules: an automatic request may skip a frame already proven exact (it would only shear the
    * bottom row off a correct alternate-screen frame), and may skip a nudge
    * already in flight for the same terminal. A *manual* Refresh does neither —
    * the user pressing it IS the signal that the screen is wrong, whatever the
    * geometry says, so it is unconditional and, if a hold is in flight, queued
    * behind it rather than dropped.
    */
-  const refreshSession = (
+  const repaintSession = (
     id: string | null,
     opts?: { onlyIfAltBuffer?: boolean; auto?: boolean },
   ): void => {
     if (!id) return;
     const tab = tabs().find((t) => t.id === id);
-    if (!tab) return;
+    if (!tab || activeIdIn(tab.column) !== id) return;
+    // The column that had the focus may have lost its last tab.
+    if (!activeIdIn(activeColumn())) setActiveColumn(tab.column);
     countRepaint('started');
     /** Record this repaint as finished, once. Every exit path below calls it —
      *  including the nudge's timers and the chain's error tail — so a test
@@ -1267,13 +1275,6 @@ export function createTerminalController(props: TerminalPaneProps) {
       counted = true;
       countRepaint('settled');
     };
-    // Promote the session to its column's active DOM Terminal so there is a live
-    // terminal to resize — but only when it isn't already active. Re-asserting an
-    // unchanged active id still allocates a new signal object, which re-runs the
-    // focus effect → a chained `syncVisibility` → `focusActiveDom`, and that
-    // extra fit is exactly what used to collapse the nudge dip.
-    if (activeIdIn(tab.column) !== id) setActiveIn(tab.column, id);
-    if (activeColumn() !== tab.column) setActiveColumn(tab.column);
     // The handle this pass claimed the nudge for, so the error path releases its
     // own claim and never a later handle's.
     let claimed: XtermHandle | undefined;
@@ -1292,16 +1293,17 @@ export function createTerminalController(props: TerminalPaneProps) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
         const handle = xterms.get(id);
         // The pure decision: skip (no live terminal — demoted / closed /
-        // re-mounted mid-hydration), focus-only (the alt-buffer opt-out excluded a
-        // faithfully-hydrated shell, or the terminal is too short to give up a
-        // row), or nudge. `bufferType` is read post-hydrate so it reflects the
-        // snapshot just replayed.
+        // re-mounted mid-hydration — or another tab chosen meanwhile),
+        // focus-only (the alt-buffer opt-out excluded a faithfully-hydrated
+        // shell, or the terminal is too short to give up a row), or nudge.
+        // `bufferType` is read post-hydrate so it reflects the snapshot just
+        // replayed.
         // The frame is still exact only if nothing has resized the grid since the
         // hydrate — a fit to a differently-sized host means the pty geometry
         // changed under it and the frame does need a repaint.
         const exact = exactHydrates.get(id);
         const action = decideRefreshAction({
-          mounted: Boolean(handle),
+          mounted: Boolean(handle && activeIdIn(handle.column) === id),
           bufferType: handle?.term.buffer.active.type,
           rows: handle?.term.rows,
           onlyIfAltBuffer: opts?.onlyIfAltBuffer ?? false,
@@ -1327,14 +1329,14 @@ export function createTerminalController(props: TerminalPaneProps) {
           // `tooShort`: a ≤1-row terminal can't lose a row.
           // `frameExact`: the grid already IS the pty's screen; nudging it would
           // only shear its bottom row (automatic repaints only).
-          focusTerm(live.term);
+          focusIfStillChosen(id, live.term);
           markSettled();
           return;
         }
         // A nudge is already holding this exact terminal one row short — two
         // refreshes raced for it (clicking a tab while the pane is closed asks
         // via both the switch and the reopening; the context-menu Refresh
-        // re-asserts the active id and re-enters through the switch effect).
+        // selects the tab and so enters through the switch effect too).
         // Dipping again only takes another row and lets the first timer restore
         // early; the hold already in flight is the one the TUI samples.
         if (nudging.isHeldBy(id, live)) {
@@ -1342,7 +1344,7 @@ export function createTerminalController(props: TerminalPaneProps) {
           // *user* one must never be swallowed — this whole bug class is "I had
           // to press Refresh", so a press that lands mid-hold has to queue behind
           // it rather than disappear.
-          if (!opts?.auto) setTimeout(() => refreshSession(id, opts), REPAINT_NUDGE_MS);
+          if (!opts?.auto) setTimeout(() => repaintSession(id, opts), REPAINT_NUDGE_MS);
           // The requeued press counts as its own repaint when it runs; this one
           // resized nothing and is done.
           markSettled();
@@ -1409,7 +1411,7 @@ export function createTerminalController(props: TerminalPaneProps) {
             return;
           }
           try {
-            focusTerm(live.term);
+            focusIfStillChosen(id, live.term);
           } catch {
             /* term disposed */
           }
@@ -1419,6 +1421,17 @@ export function createTerminalController(props: TerminalPaneProps) {
         if (claimed) nudging.release(id, claimed);
         markSettled();
       });
+  };
+
+  /** The user's Refresh: select the tab, so that its terminal is live, and repaint
+   *  it. Re-asserting an unchanged active id still allocates a new signal object,
+   *  which re-runs the focus effect, and that extra fit collapses the nudge dip. */
+  const refreshSession = (id: string): void => {
+    const tab = tabs().find((t) => t.id === id);
+    if (!tab) return;
+    if (activeIdIn(tab.column) !== id) setActiveIn(tab.column, id);
+    if (activeColumn() !== tab.column) setActiveColumn(tab.column);
+    repaintSession(id);
   };
 
   // ---- exposed handle ----

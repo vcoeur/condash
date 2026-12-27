@@ -35,8 +35,26 @@ export function withSettingsQueue<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Far above the time of a write, short enough for a start that waits for it. */
+const QUEUED_WRITES_WAIT_MS = 1000;
+
 /**
- * Wait for every queued settings write to settle. Test-only surface —
+ * Wait for the settings writes already queued, so that a page reloaded right
+ * after a change starts from that change. A failed write counts as finished, and
+ * a stuck one is left behind after `QUEUED_WRITES_WAIT_MS`: a slightly old
+ * setting is better than a window that never starts.
+ */
+export async function waitForQueuedSettings(): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, QUEUED_WRITES_WAIT_MS);
+  });
+  await Promise.race([drainSettingsQueue(), limit]);
+  clearTimeout(timer);
+}
+
+/**
+ * Wait for every queued settings write to settle, without a limit. In tests,
  * `afterEach` calls this so the in-flight opportunistic rewrite from
  * `getTreeExpansion` (and any future fire-and-forget queue user)
  * finishes before the next test's `vi.doMock('../user-data-dir', …)`
