@@ -1,10 +1,10 @@
 import { createEffect, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import type { ActionTemplate, Project } from '@shared/types';
+import type { ActionTemplate, KnownNextActor, Project } from '@shared/types';
 import { ActionMenuLabel } from '../../action-dropdown-button';
 import { createDropdownMenu } from '../../dropdown-menu';
 import { activeSession, linkedTabsOf, linkProject, unlinkProjectFromTab } from '../../link-store';
-import { PROJECT_SECTION_ORDER } from './data';
+import { NEXT_CHOICES, PROJECT_SECTION_ORDER } from './data';
 
 export const NO_TAB_TO_LINK = 'Open a terminal tab first, then link this project';
 
@@ -16,7 +16,7 @@ export interface CardMenuRequest {
   fromKeyboard: boolean;
 }
 
-/** Left and Right, along the statuses only. */
+/** Left and Right, along one row of choices only. */
 function moveInRow(event: KeyboardEvent): void {
   const entry = event.target as HTMLElement;
   const next =
@@ -40,6 +40,7 @@ export function CardMenu(props: {
   onWorkOn: (project: Project) => void;
   onProjectAction: (project: Project, action: ActionTemplate) => void;
   onChangeStatus: (path: string, status: string) => void;
+  onChooseNext: (project: Project, choice: KnownNextActor | null) => void;
   flashToast: (message: string, kind?: 'success' | 'error' | 'info') => void;
 }) {
   const menu = createDropdownMenu({ align: 'left', onScreen: () => props.onScreen });
@@ -122,7 +123,7 @@ export function CardMenu(props: {
               </For>
               <div class="action-dropdown-menu-divider" role="separator" />
               <div
-                class="card-menu-status"
+                class="card-menu-choices"
                 role="group"
                 aria-labelledby="card-menu-status"
                 onKeyDown={moveInRow}
@@ -145,6 +146,30 @@ export function CardMenu(props: {
                   )}
                 </For>
               </div>
+              <Show when={shown().status !== 'done'}>
+                <div
+                  class="card-menu-choices"
+                  role="group"
+                  aria-labelledby="card-menu-next"
+                  onKeyDown={moveInRow}
+                >
+                  <span id="card-menu-next" class="card-menu-heading">
+                    Waits for
+                  </span>
+                  <For each={NEXT_CHOICES}>
+                    {(option) => (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={shown().next === option.value}
+                        onClick={choose((chosen) => props.onChooseNext(chosen, option.value))}
+                      >
+                        {option.label}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
               <div class="action-dropdown-menu-divider" role="separator" />
               <Show when={linkable()}>
                 <button

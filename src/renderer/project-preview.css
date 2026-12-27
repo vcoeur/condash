@@ -128,6 +128,77 @@
   margin: 0 8px;
 }
 
+.project-next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* Its text lines up with the title, its padding shows on hover only. */
+.project-next-button {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-next-button:hover {
+  background: var(--bg-hover);
+}
+
+.project-next-button:focus-visible,
+.project-blocker:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.project-next-text {
+  min-width: 0;
+}
+
+.project-next-state {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Under the words, past the icon. */
+.project-blockers {
+  padding-left: 26px;
+}
+
+.project-blockers > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-blocker {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-blocker:hover {
+  text-decoration: underline;
+}
+
 .project-beam {
   display: flex;
   gap: 3px;

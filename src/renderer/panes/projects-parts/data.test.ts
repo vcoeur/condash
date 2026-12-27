@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Project, Step, StepMarker, TimelineEntry } from '../../../shared/types';
 import {
   applyProjectFilter,
+  blockingCandidates,
   cardTooltip,
   collectAppHandles,
   doneMonth,
@@ -63,6 +64,22 @@ function projectAt(slug: string, status: string, path = `/p/${slug}`): Project {
     timeline: [],
   } as Project;
 }
+
+describe('blockingCandidates', () => {
+  it('offers the projects that are not done, by title or slug, six at most', () => {
+    const cart = { ...projectAt('2026-05-01-cart', 'now'), title: 'Shopping Basket' };
+    const paid = projectAt('2026-05-02-cart-paid', 'done');
+    const api = projectAt('2026-05-03-cart-api', 'later');
+    const slugs = (query: string, excluded: string[] = []): string[] =>
+      blockingCandidates([cart, paid, api], query, excluded).map((project) => project.slug);
+    expect(slugs('CART')).toEqual([cart.slug, api.slug]);
+    expect(slugs(' basket ')).toEqual([cart.slug]);
+    expect(slugs('cart', [cart.slug])).toEqual([api.slug]);
+    expect(slugs(' ')).toEqual([]);
+    const many = Array.from({ length: 9 }, (_, index) => projectAt(`2026-05-01-p${index}`, 'now'));
+    expect(blockingCandidates(many, 'p', [])).toHaveLength(6);
+  });
+});
 
 describe('cardTooltip', () => {
   it('gives the slug and the last activity, and the branch when there is one', () => {

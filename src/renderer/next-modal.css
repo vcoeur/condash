@@ -1,0 +1,104 @@
+/* The window that says who or what moves a project next. Its fields are those of
+ * the "New project" window. */
+.next-modal {
+  width: var(--modal-w-sm);
+}
+
+.next-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+}
+
+.next-project {
+  margin: 0;
+  color: var(--text-body);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.next-modal .new-project-radio:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.next-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.next-blockers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next-blockers > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.next-blocker-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In the flow, so that it is never cut by the window. */
+.next-candidates {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.next-candidates > .next-note {
+  padding: 5px 8px;
+}
+
+.next-candidate {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.next-candidate:hover {
+  background: var(--bg-hover);
+}
+
+.next-candidate[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+
+.next-candidate-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.next-now {
+  margin: 4px 0;
+  color: var(--text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.next-clear {
+  margin-right: auto;
+}

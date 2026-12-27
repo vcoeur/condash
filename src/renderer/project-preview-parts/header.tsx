@@ -1,10 +1,12 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { ActionTemplate, Project } from '@shared/types';
 import { KNOWN_STATUSES } from '@shared/types';
 import { shortSlug } from '@shared/projects';
 import { appPillText } from '@shared/app-color';
 import { KindGlyph } from '../panes/projects';
+import { nextIndicator } from '../panes/projects-parts/data';
+import { NextIcon } from '../panes/projects-parts/icons';
 import { ChevronDownIcon, MoreIcon, TerminalIcon } from '../icons';
 import { ActionDropdownButton } from '../action-dropdown-button';
 import { Button, IconButton } from '../actions';
@@ -173,8 +175,77 @@ function StepBeam(props: { project: Project }) {
   );
 }
 
+/** Who or what moves the project next. One button in both cases, so that the
+ *  focus stays on it when the state comes or goes. */
+function NextLine(props: {
+  project: Project;
+  allProjects: () => readonly Project[];
+  onEdit: () => void;
+  onOpenProject: (project: Project) => void;
+}) {
+  const bySlug = createMemo(() => new Map(props.allProjects().map((other) => [other.slug, other])));
+  const indicator = createMemo(() => nextIndicator(props.project, bySlug()));
+  return (
+    <div class="project-next">
+      <button
+        type="button"
+        class="project-next-button"
+        title="Change what this project waits for"
+        onClick={() => props.onEdit()}
+      >
+        <Show when={indicator()} fallback="Waits for…">
+          {(shown) => (
+            <>
+              <span aria-hidden="true">
+                <NextIcon {...shown()} />
+              </span>
+              <span class="project-next-text">
+                <span class="project-next-state">{shown().label}</span>
+                <Show when={props.project.nextReason}> — {props.project.nextReason}</Show>
+              </span>
+            </>
+          )}
+        </Show>
+      </button>
+      <Show when={indicator() && props.project.nextBlockedBy.length > 0}>
+        <div class="project-blockers">
+          {indicator()?.state === 'lifted' ? 'Was blocked by:' : 'Blocked by:'}
+          <ul>
+            <For each={props.project.nextBlockedBy}>
+              {(slug) => (
+                <li>
+                  <Show when={bySlug().get(slug)} fallback={`${slug} (not found)`}>
+                    {(blocker) => (
+                      <>
+                        <button
+                          type="button"
+                          class="project-blocker"
+                          title={`Open ${blocker().title}`}
+                          onClick={() => props.onOpenProject(blocker())}
+                        >
+                          {blocker().title}
+                        </button>
+                        {blocker().status === 'done' ? ' (done)' : ''}
+                      </>
+                    )}
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 export interface ProjectHeaderProps {
   project: Project;
+  /** Every project, to name those that block this one. */
+  allProjects: () => readonly Project[];
+  onOpenProject: (project: Project) => void;
+  /** Change who or what moves the project next. */
+  onEditNext: (project: Project) => void;
   /** False while another project, a pane or a window hides this one. */
   onScreen: boolean;
   /** Web address of the project's folder, when its host is known. */
@@ -292,6 +363,14 @@ export function ProjectHeader(props: ProjectHeaderProps) {
           {projectDay(props.project.slug)}
         </span>
       </p>
+      <Show when={props.project.status !== 'done'}>
+        <NextLine
+          project={props.project}
+          allProjects={props.allProjects}
+          onEdit={() => props.onEditNext(props.project)}
+          onOpenProject={props.onOpenProject}
+        />
+      </Show>
       <StepBeam project={props.project} />
       <Show when={exportedReadme()} keyed>
         {(readmePath) => (

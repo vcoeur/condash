@@ -7,7 +7,7 @@ import {
   onCleanup,
   Show,
 } from 'solid-js';
-import type { ActionTemplate, Project, Step } from '@shared/types';
+import type { ActionTemplate, KnownNextActor, Project, Step } from '@shared/types';
 import './projects-pane.css';
 import './app-pill.css';
 import {
@@ -56,6 +56,7 @@ export function ProjectsView(props: {
   onOpen: (project: Project) => void;
   onToggleStep: (project: Project, step: Step) => void;
   onChangeStatus: (path: string, newStatus: string) => void;
+  onChooseNext: (project: Project, choice: KnownNextActor | null) => void;
   /** False while the pane is hidden; it stays mounted then. */
   onScreen: boolean;
   onWorkOn: (project: Project) => void;
@@ -370,6 +371,7 @@ export function ProjectsView(props: {
         onWorkOn={props.onWorkOn}
         onProjectAction={props.onProjectAction}
         onChangeStatus={(path, status) => changeStatus(path, status, { reveal: true })}
+        onChooseNext={props.onChooseNext}
         flashToast={props.flashToast}
       />
     </div>

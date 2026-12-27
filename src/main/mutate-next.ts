@@ -1,14 +1,10 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  FRONTMATTER_DELIMITER_LINE,
-  hasInvalidYamlHeader,
-  parseHeader,
-  type HeaderFields,
-} from '../shared/header';
-import { KNOWN_NEXT_ACTORS } from '../shared/types';
-import { validation } from '../cli/output';
+import { FRONTMATTER_DELIMITER_LINE, hasInvalidYamlHeader, parseHeader } from '../shared/header';
+import { KNOWN_NEXT_ACTORS, type NextChangeResult, type NextFields } from '../shared/types';
+import { CliError, validation } from '../cli/output';
+import { resolveBlockingSlugs } from '../cli/slug-resolver';
 import { atomicWrite } from './atomic-write';
 import { detectEol, withFileQueue } from './mutate-shared';
 import { renderNextLines } from './rewrite-headers';
@@ -18,7 +14,14 @@ import { renderNextLines } from './rewrite-headers';
  * replaces the lines of these fields and leaves every other line as it was.
  */
 
-type NextFields = Pick<HeaderFields, 'next' | 'nextReason' | 'nextBlockedBy'>;
+const NO_NEXT: NextFields = { next: null, nextReason: null, nextBlockedBy: [] };
+
+/** The README says something else than what the caller had seen. */
+class NextChangedError extends Error {
+  constructor(readonly current: NextFields) {
+    super('The README changed meanwhile');
+  }
+}
 
 const NEXT_KEY_LINE = /^(?:next|next_reason|next_blocked_by)[ \t]*:/;
 /** A line that belongs to the key above it: a list item or an indented line. */
@@ -32,6 +35,7 @@ const CONTINUATION_LINE = /^(?:[ \t]+\S|-(?:\s|$))/;
  * @param reason one line that says why; required for `user`, and for `blocked`
  *   when no blocking project is given
  * @param blockedBy full dated slugs of the blocking projects, only for `blocked`
+ * @param expected when given, what the README must still say for the write to happen
  * @throws CliError (validation), with nothing written, when the values do not go
  *   together, the project is done, or its header cannot be edited safely
  */
@@ -40,6 +44,7 @@ export async function setNext(
   value: string,
   reason: string | null,
   blockedBy: readonly string[],
+  expected?: NextFields,
 ): Promise<NextFields> {
   if (!(KNOWN_NEXT_ACTORS as readonly string[]).includes(value)) {
     validation(`Next '${value}' not in {${KNOWN_NEXT_ACTORS.join(', ')}}`);
@@ -59,7 +64,7 @@ export async function setNext(
     validation('A project cannot block itself');
   }
   const fields = { next: value, nextReason, nextBlockedBy: [...new Set(blockedBy)] };
-  await replaceNextFields(readmePath, fields);
+  await replaceNextFields(readmePath, fields, expected);
   return fields;
 }
 
@@ -67,20 +72,58 @@ export async function setNext(
  * Remove what was stated about who or what moves a project next.
  *
  * @param readmePath the project's README
+ * @param expected when given, what the README must still say for the write to happen
  * @throws CliError (validation), with nothing written, when the header cannot be
  *   edited safely
  */
-export async function clearNext(readmePath: string): Promise<void> {
-  await replaceNextFields(readmePath, { next: null, nextReason: null, nextBlockedBy: [] });
+export async function clearNext(readmePath: string, expected?: NextFields): Promise<void> {
+  await replaceNextFields(readmePath, NO_NEXT, expected);
 }
 
-async function replaceNextFields(readmePath: string, fields: NextFields): Promise<void> {
+/**
+ * The change as the app asks for it: only over what the user had on screen, and
+ * with a refusal as an answer rather than an exception.
+ *
+ * @param conceptionPath root of the tree that holds the blocking projects
+ * @param readmePath the project's README
+ * @param fields what to write; a null `next` removes the three fields
+ * @param expected what the user had on screen
+ */
+export async function changeNext(
+  conceptionPath: string,
+  readmePath: string,
+  fields: NextFields,
+  expected: NextFields,
+): Promise<NextChangeResult> {
+  try {
+    if (fields.next === null) {
+      await clearNext(readmePath, expected);
+      return { outcome: 'saved', fields: NO_NEXT };
+    }
+    const blockedBy = await resolveBlockingSlugs(conceptionPath, fields.nextBlockedBy);
+    const saved = await setNext(readmePath, fields.next, fields.nextReason, blockedBy, expected);
+    return { outcome: 'saved', fields: saved };
+  } catch (error) {
+    if (error instanceof NextChangedError) return { outcome: 'changed', current: error.current };
+    if (error instanceof CliError) return { outcome: 'refused', message: error.message };
+    throw error;
+  }
+}
+
+async function replaceNextFields(
+  readmePath: string,
+  fields: NextFields,
+  expected?: NextFields,
+): Promise<void> {
   await withFileQueue(readmePath, async () => {
     const raw = await fs.readFile(readmePath, 'utf8');
     if (hasInvalidYamlHeader(raw)) {
       validation('The YAML of the header is invalid: correct it by hand');
     }
     const before = parseHeader(raw);
+    const { next, nextReason, nextBlockedBy } = before;
+    const current: NextFields = { next, nextReason, nextBlockedBy };
+    if (expected && !isDeepStrictEqual(current, expected)) throw new NextChangedError(current);
     if (fields.next && before.status === 'done') {
       validation('The project is done: nothing moves it next');
     }

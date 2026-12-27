@@ -57,6 +57,7 @@ The Settings modal does not: it holds its baseline for as long as it is open, so
 | `editStepText(path, lineIndex, expectedText, newText)` | Compare line's existing text to `expectedText`. |
 | `addStep(path, text)` | Append-only — no drift check. |
 | `setStatus(path, newStatus, opts?)` | Verify the metadata block contains a Status line. On done-edges (close: prev → done, reopen: done → prev) also append a `Closed.` / `Reopened.` line to `## Timeline`. Returns `TransitionResult` with `timelineAppended` non-null exactly when a timeline line was written. |
+| `setNext(path, fields, expected)` | Replace `next`, `next_reason` and `next_blocked_by` together, or remove them when `fields.next` is null. Answers `saved`, `changed` with what the README says now when that is not `expected`, or `refused` with a message; only `saved` wrote something. The comparison and the write share the file's queue. |
 | `createProject(input)` | Allocate `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/` from the canonical kind template. Returns `{ slug, readmePath }`. |
 | `createProjectNote(projectPath, slug)` | Create `<projectPath>/notes/NN-<slug>.md`. Scans `notes/` for the highest existing `NN-` prefix, increments by one, sanitises the slug, writes an empty file, returns the absolute path. |
 | `setProjectStar(slug, starred)` | Star or unstar one project, writing the conception's `starredProjects` list — a **config** write, not a tree write, so no README is touched and nothing lands in git. Returns the new full slug list; the key is removed when the list empties. |

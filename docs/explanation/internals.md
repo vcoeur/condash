@@ -78,13 +78,14 @@ Every write call carries the *expected* state of the file region it's about to c
   Failure settlement belongs to `projects-store`: the original intent is registered before the mutation awaits IPC. Only a still-owned intent may issue a targeted `getProject` read or apply its response. Newer local intent, watcher arrival (including an unchanged marker), accepted full-list publication, conception departure/return and disposal supersede it; a late rejection cannot become newest just because its catch ran last. Local intent and repair settlement also invalidate older list/patch reads. An accepted repair replaces only an existing row's steps/counts, preserving list-owned metadata and projection; a missing project removes the row. Main's drift refusal is unchanged. If the repair read fails too, the renderer restores the immutable snapshot from before the local optimistic chain and explicitly reports `Steps reload failed: … Showing previous snapshot; refresh to retry.` This fallback is stale state, not a claim about current disk. The original mutation error remains in the toast.
 - `editStepText(path, lineIndex, expectedText, newText)` — same idea for step text edits.
 - `setStatus(path, newStatus)` — only updates the status line in the metadata block, refuses if the line is missing. The single primitive handles both header shapes: `status:` inside a `---`-delimited YAML frontmatter block, or the legacy `**Status**:` bold-prose line.
+- `setNext(path, fields, expected)` — the three `next` fields together. The comparison with `expected` happens inside the file's write queue (`changeNext` in `mutate-next.ts`), and a mismatch comes back as an answer with the present values, which the window shows before it offers to replace them.
 - `writeNote(path, expectedContent, newContent)` — full-file drift check; renderer surfaces a "reload before saving" toast on mismatch.
 
 The reason: the user is *also* editing these files in their IDE. condash never assumes it's the only writer. See [Mutation model](../reference/mutations.md) for the user-facing contract.
 
 ### 2. Per-file write queue + atomic rename
 
-The mutation modules (`mutate-steps.ts`, `mutate-status.ts`, `write-config.ts`) serialise writes per path through `withFileQueue` (`mutate-shared.ts`); the index regenerator and the header migration join the same per-path queue for their writes. Concurrent toggles on the same file never interleave; failures don't poison the queue.
+The mutation modules (`mutate-steps.ts`, `mutate-status.ts`, `mutate-next.ts`, `write-config.ts`) serialise writes per path through `withFileQueue` (`mutate-shared.ts`); the index regenerator and the header migration join the same per-path queue for their writes. Concurrent toggles on the same file never interleave; failures don't poison the queue.
 
 Every rewrite of an existing file is `tmp` → `fsync` → `rename` (`atomic-write.ts`). A crash mid-write never produces a half-written file.
 

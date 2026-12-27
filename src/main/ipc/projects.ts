@@ -10,6 +10,8 @@ import {
   pruneStarredSlugs,
 } from '../../shared/projects';
 import type {
+  NextChangeResult,
+  NextFields,
   Project,
   ProjectCreateInput,
   ProjectCreateResult,
@@ -24,7 +26,14 @@ import {
   requireCreatableName,
   resolveCreateParent,
 } from '../files';
-import { addStep, editStepText, toggleStep, transitionStatus, writeNote } from '../mutate';
+import {
+  addStep,
+  changeNext,
+  editStepText,
+  toggleStep,
+  transitionStatus,
+  writeNote,
+} from '../mutate';
 import { createProjectNote, readNote } from '../note';
 import { parseReadmeCached } from '../parse-cache';
 import { readProjectForExport, readProjectImage } from '../project-export';
@@ -37,6 +46,7 @@ import {
   requireConception,
   requireMainWindowSender,
   requireNonEmptyString,
+  requireOptionalStringArray,
   requireRecord,
   requireString,
   requireStringArray,
@@ -55,6 +65,15 @@ async function assertUnderConception(path: string): Promise<void> {
     throw new Error('no conception path is set');
   }
   await requirePathUnder(path, conceptionPath);
+}
+
+function requireNextFields(channel: string, value: unknown): NextFields {
+  const { next, nextReason, nextBlockedBy } = requireRecord(channel, value);
+  return {
+    next: next === null ? null : requireString(channel, next),
+    nextReason: nextReason === null ? null : requireString(channel, nextReason),
+    nextBlockedBy: requireOptionalStringArray(channel, nextBlockedBy) ?? [],
+  };
 }
 
 /**
@@ -255,6 +274,26 @@ export function registerProjectsIpc(): void {
         }
       }
       return result;
+    },
+  );
+
+  ipcMain.handle(
+    'setNext',
+    async (event, path: unknown, fields: unknown, expected: unknown): Promise<NextChangeResult> => {
+      requireMainWindowSender(event);
+      const readmePath = requireNonEmptyString('setNext', path);
+      const wanted = requireNextFields('setNext', fields);
+      const seen = requireNextFields('setNext', expected);
+      await assertUnderConception(readmePath);
+      return requireConception(async (conceptionPath) => {
+        const result = await changeNext(conceptionPath, readmePath, wanted, seen);
+        if (result.outcome === 'saved') {
+          await touchDirtyMarker(conceptionPath, 'projects').catch((err) => {
+            console.error('[setNext] touchDirtyMarker failed', err);
+          });
+        }
+        return result;
+      });
     },
   );
 
