@@ -21,5 +21,5 @@ export {
   type TransitionOpts,
   type TransitionResult,
 } from './mutate-status';
-export { setNext, clearNext } from './mutate-next';
+export { changeNext, setNext, clearNext } from './mutate-next';
 export { writeNote } from './write-config';

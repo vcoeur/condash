@@ -9,7 +9,7 @@ import {
 import { checkBranchState } from '../../main/worktree-ops';
 import { touchDirtyMarker } from '../../main/dirty';
 import { KNOWN_STATUSES } from '../../shared/types';
-import { resolveSlug } from '../slug-resolver';
+import { resolveBlockingSlugs, resolveSlug } from '../slug-resolver';
 import { CliError, ExitCodes, emit, validation, type OutputContext } from '../output';
 import { readHeader } from '../../main/header-io';
 import { parseHeader } from '../../shared/header';
@@ -105,10 +105,7 @@ export async function nextCommand(
       throw new CliError(ExitCodes.USAGE, '--by needs at least one project');
     }
     const candidate = await resolveSlug(conceptionPath, slug);
-    const blockedBy: string[] = [];
-    for (const blocker of blockers) {
-      blockedBy.push((await resolveSlug(conceptionPath, blocker)).slug);
-    }
+    const blockedBy = await resolveBlockingSlugs(conceptionPath, blockers);
     const fields = await setNext(candidate.readmePath, value, reason, blockedBy);
     const dirtyMarkerTouched = await touchDirtyMarker(conceptionPath, 'projects');
     emit(

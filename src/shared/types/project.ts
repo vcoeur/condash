@@ -13,6 +13,16 @@ export type KnownNextActor = 'user' | 'agent' | 'working' | 'blocked';
 
 export const KNOWN_NEXT_ACTORS: readonly KnownNextActor[] = ['user', 'agent', 'working', 'blocked'];
 
+/** The header fields that say who or what moves a project next. */
+export type NextFields = Pick<Project, 'next' | 'nextReason' | 'nextBlockedBy'>;
+
+/** What came of a change of these fields. Only `saved` wrote something. */
+export type NextChangeResult =
+  | { outcome: 'saved'; fields: NextFields }
+  /** The README no longer said what the caller had seen, but `current`. */
+  | { outcome: 'changed'; current: NextFields }
+  | { outcome: 'refused'; message: string };
+
 export interface StepCounts {
   todo: number;
   doing: number;

@@ -10,6 +10,8 @@ import type {
   HelpDocName,
   KnowledgeNode,
   LayoutState,
+  NextChangeResult,
+  NextFields,
   OpenPullRequest,
   OpenWithSlotKey,
   PathLocation,
@@ -273,6 +275,13 @@ export interface CondashApi {
     newStatus: string,
     opts?: { summary?: string },
   ): Promise<TransitionResult>;
+  /**
+   * State who or what moves a project next (`next`, `next_reason` and
+   * `next_blocked_by` together), or remove that with a null `next`. Nothing is
+   * written when the README no longer says `expected`, or when the values are
+   * refused: the answer tells which.
+   */
+  setNext(path: string, fields: NextFields, expected: NextFields): Promise<NextChangeResult>;
   /**
    * Create a new project / incident / document under
    * `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/`. The renderer's "+ New
