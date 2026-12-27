@@ -1,6 +1,7 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import type { RawRepo, RawSubmoduleRepo } from '@shared/config-types';
 import { type BindTextFn, type DndHandlers, moveItem } from './data';
+import { EditableRows } from './editable-rows';
 import { Button } from '../actions';
 import { Caret } from '../icons';
 
@@ -75,15 +76,9 @@ export function RepoRow(props: {
   };
   const nameMissing = (): boolean => hasContent() && !obj().name?.trim() && !obj().path?.trim();
 
-  // Collapse state per row, keyed by the row's idPrefix (which is stable
-  // for the lifetime of the conception's repository list — adding/
-  // removing entries shifts indices, but each row's open state is
-  // visually scoped enough that drift is acceptable).
+  // Follows the row while Settings is open. It is stored by position, so the next
+  // opening may find it on a neighbour once rows were moved or removed.
   const [open, setOpen] = createSignal(readRepoOpen(props.idPrefix, false));
-  // Force-open when the row is invalid so the user sees the affected fields
-  // without an extra click; same for actively-dragging rows so the drag
-  // image is the summary header (not the expanded form).
-  const effectiveOpen = (): boolean => open() && !nameMissing();
   const toggleOpen = (): void => {
     const next = !open();
     setOpen(next);
@@ -110,7 +105,7 @@ export function RepoRow(props: {
       classList={{
         'settings-repo-row--dragging': props.dnd?.isDragging(props.index) ?? false,
         'settings-repo-row--drop-target': props.dnd?.isDropTarget(props.index) ?? false,
-        'settings-repo-row--collapsed': !effectiveOpen(),
+        'settings-repo-row--collapsed': !open(),
       }}
       data-invalid={nameMissing() ? 'true' : undefined}
       draggable={props.dnd ? true : undefined}
@@ -142,11 +137,11 @@ export function RepoRow(props: {
         <button
           type="button"
           class="settings-repo-toggle"
-          aria-expanded={effectiveOpen()}
-          aria-label={effectiveOpen() ? 'Collapse repository' : 'Expand repository'}
+          aria-expanded={open()}
+          aria-label={open() ? 'Collapse repository' : 'Expand repository'}
           onClick={toggleOpen}
         >
-          <Caret expanded={effectiveOpen()} />
+          <Caret expanded={open()} />
         </button>
         <input
           type="text"
@@ -161,9 +156,13 @@ export function RepoRow(props: {
             (v) => patchObj({ name: v }),
           )}
         />
-        <Show when={!effectiveOpen()}>
-          <span class="settings-repo-summary" onClick={toggleOpen}>
-            {summary()}
+        <Show when={!open()}>
+          <span
+            class="settings-repo-summary"
+            classList={{ 'settings-label-error': nameMissing() }}
+            onClick={toggleOpen}
+          >
+            {nameMissing() ? 'A name or path is required' : summary()}
           </span>
         </Show>
         <Button
@@ -193,15 +192,13 @@ export function RepoRow(props: {
           ×
         </Button>
       </div>
-      <Show when={nameMissing()}>
-        <p class="settings-repo-name-error">
-          A name or path is required when the row has other fields.
-        </p>
-      </Show>
-      <Show when={effectiveOpen()}>
+      <Show when={open()}>
         <div class="settings-repo-row-detail">
           <label>
-            <span>Path</span>
+            {/* As for the id of a launcher, no line of its own. */}
+            <Show when={nameMissing()} fallback={<span>Path</span>}>
+              <span class="settings-label-error">Path — or a name, required</span>
+            </Show>
             <input
               type="text"
               placeholder="defaults to name"
@@ -306,10 +303,10 @@ export function RepoRow(props: {
         <Show when={submodules().length > 0}>
           <div class="settings-repo-submodules">
             <span class="settings-field-label">Sub repos</span>
-            <For each={submodules()}>
+            <EditableRows each={submodules()}>
               {(sub, idx) => (
                 <RepoRow
-                  entry={sub}
+                  entry={sub()}
                   idPrefix={`${props.idPrefix}.sub[${idx()}]`}
                   index={idx()}
                   total={submodules().length}
@@ -323,7 +320,7 @@ export function RepoRow(props: {
                   }
                 />
               )}
-            </For>
+            </EditableRows>
           </div>
         </Show>
         <div class="settings-list-actions">

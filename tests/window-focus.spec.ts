@@ -381,6 +381,7 @@ test('windows over windows give the focus back one by one', async () => {
     await expect(drawing.first()).toBeFocused();
     await sendMenu(booted.app, 'help-configuration');
     await expect(window.locator('.help-modal .modal-body')).toBeFocused();
+    await expect(window.locator('.help-modal .modal-body h1')).toBeVisible();
     await goRound(window, '.help-modal', 'Tab');
     await window.keyboard.press('Escape');
     await expect(window.locator('.help-modal')).toHaveCount(0);
@@ -1236,6 +1237,199 @@ test('beside a window, a terminal that is asked for or left by another takes the
     await booted.cleanup();
   }
 });
+
+const isShellFocused = (page: Page): Promise<boolean> =>
+  page.evaluate(() => !!document.activeElement?.closest('.terminal-pane .xterm'));
+
+for (const closed of ['selected', 'other']) {
+  test(`beside a window, closing the ${closed} tab from its menu leaves the focus in the terminal`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+      const tabs = window.locator('.terminal-tab');
+      await expect(tabs).toHaveCount(2);
+      await tabs.first().click();
+      await expect.poll(() => isShellFocused(window)).toBe(true);
+      await window.keyboard.type('before');
+      const kept = await tabs.nth(closed === 'selected' ? 1 : 0).getAttribute('data-sid');
+      await tabs.nth(closed === 'selected' ? 0 : 1).click({ button: 'right' });
+      await window.getByRole('menuitem', { name: 'Close', exact: true }).click();
+      await expect(tabs).toHaveCount(1);
+      await expect.poll(() => isShellFocused(window)).toBe(true);
+      await window.keyboard.type('after');
+      const shown = (): Promise<string> =>
+        window.evaluate(async (sid) => (await window.condash.termAttach(sid!))?.output ?? '', kept);
+      await expect.poll(shown).toBe(closed === 'selected' ? 'after' : 'beforeafter');
+
+      // The last tab leaves nothing to type in.
+      await tabs.click({ button: 'right' });
+      await window.getByRole('menuitem', { name: 'Close', exact: true }).click();
+      await expect(tabs).toHaveCount(0);
+      await expect(window.locator('.search-modal-input')).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const { beside, item } of ['a window', 'no window'].flatMap((beside) =>
+  ['Unlink from', 'Unlink all'].map((item) => ({ beside, item })),
+)) {
+  test(`beside ${beside}, ${item} in the menu of a tab leaves the focus in the terminal`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+      const shell = window.locator('.terminal-pane .xterm-helper-textarea');
+      await expect(shell).toHaveCount(1);
+      const link = window.locator('article.row .link-button');
+      await expect(link).toHaveCount(2);
+      await link.first().click();
+      await expect(link).toHaveCount(1);
+      await link.first().click();
+      await expect(link).toHaveCount(0);
+      if (beside === 'a window') {
+        await BESIDE_THE_TERMINAL.Search(booted);
+        await window.keyboard.press('Control+`');
+      }
+      await shell.focus();
+      await window.locator('.terminal-tab').click({ button: 'right' });
+      await window.getByRole('menuitem', { name: item }).first().click();
+      await expect(window.getByRole('menuitem')).toHaveCount(0);
+      await expect(link).toHaveCount(item === 'Unlink from' ? 1 : 2);
+      await expect(shell).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('beside a window, a click on the empty part of the tab strip leaves the focus in the terminal', async () => {
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+    const strip = window.locator('.terminal-column.active .terminal-tabs');
+    const { width, height } = (await strip.boundingBox())!;
+    await strip.click({ position: { x: width - 8, y: height / 2 } });
+    await expect(window.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Every new session fails, once `failSpawn` says so. */
+async function holdSpawns({ app }: BootedApp): Promise<{ failSpawn: () => Promise<void> }> {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('termSpawn');
+    const failure = new Promise((_, reject) => {
+      (globalThis as any).__failSpawn = () => reject(new Error('No shell.'));
+    });
+    failure.catch(() => undefined);
+    ipcMain.handle('termSpawn', () => failure);
+  });
+  return { failSpawn: () => app.evaluate(() => (globalThis as any).__failSpawn()) };
+}
+
+async function chooseNewShell(page: Page): Promise<void> {
+  await page.locator('.terminal-tab-dropdown').click();
+  await page.locator('.terminal-tab-dropdown-menu').getByText('New shell').click();
+}
+
+for (const { title, isWindowClosed, then } of [
+  { title: 'gives the focus to the window', isWindowClosed: false, then: '.search-modal-input' },
+  {
+    title: 'whose window is closed gives the focus to the project',
+    isWindowClosed: true,
+    then: '.project-tab.current .project-tab-open',
+  },
+]) {
+  test(`a first shell that fails to start ${title}`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      const search = await BESIDE_THE_TERMINAL.Search(booted);
+      await window.keyboard.press('Control+`');
+      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
+      const { failSpawn } = await holdSpawns(booted);
+      await chooseNewShell(window);
+      await expect(window.locator('.terminal-column.active .terminal-host')).toBeFocused();
+      if (isWindowClosed) {
+        await window.keyboard.press('Escape');
+        await expect(search).toHaveCount(0);
+      }
+      await failSpawn();
+      await expect(window.locator(then)).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('beside a window, showing a terminal with no tab leaves the focus in the window', async () => {
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    const search = await BESIDE_THE_TERMINAL.Search(booted);
+    await window.keyboard.press('Control+`');
+    await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
+    await expect(search.locator('.search-modal-input')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('beside a window, a shell that fails to start leaves the focus in the terminal', async () => {
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+    const { failSpawn } = await holdSpawns(booted);
+    await chooseNewShell(window);
+    await failSpawn();
+    await expect(window.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const leave of ['a click', 'a press, then Tab before its end,']) {
+  test(`${leave} that loses the focus without a blur keeps the next key in the window`, async () => {
+    const booted = await boot();
+    const { window } = booted;
+    try {
+      await WINDOWS['New project'].open(booted);
+      const panel = window.locator('.new-project-modal');
+      const field = panel.locator('.new-project-input');
+      await expect(field).toBeFocused();
+      // The form is drawn again as the field is left, while the browser moves the focus.
+      await field.evaluate((element) => {
+        element.addEventListener('change', () => {
+          const body = element.closest('.new-project-body')!;
+          body.replaceWith(body.cloneNode(true));
+        });
+      });
+      await window.keyboard.type('typed');
+      await panel.getByRole('button', { name: 'edit' }).hover();
+      await window.mouse.down();
+      if (leave === 'a click') await window.mouse.up();
+      else {
+        await expect
+          .poll(() => window.evaluate(() => document.activeElement === document.body))
+          .toBe(true);
+        await window.keyboard.press('Tab');
+      }
+      // On the window itself or in it.
+      await expect
+        .poll(async () => (await focusedPlace(window, '.new-project-modal')).inside)
+        .toBe(true);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
 
 for (const answer of ['Discard', 'Save']) {
   test(`${answer}, then the note of a link: closing it gives the focus back`, async () => {

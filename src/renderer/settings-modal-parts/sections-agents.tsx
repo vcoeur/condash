@@ -6,9 +6,10 @@
  * Ozone backend) — order via the ↑/↓ buttons.
  */
 
-import { For, Show, type JSX } from 'solid-js';
+import { Show, type JSX } from 'solid-js';
 import type { Agent } from '@shared/types';
 import { type BindTextFn, type RawConfig } from './data';
+import { EditableRows } from './editable-rows';
 import { SectionShell } from './section-shell';
 import { Button } from '../actions';
 
@@ -74,17 +75,17 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
       }
     >
       <div class="settings-bucket">
-        <For each={agents()}>
+        <EditableRows each={agents()}>
           {(entry, index) => (
-            <div class="settings-agent-card" data-invalid={idMissing(entry) ? 'true' : undefined}>
+            <div class="settings-agent-card" data-invalid={idMissing(entry()) ? 'true' : undefined}>
               <div class="settings-agent-card-head">
                 <span class="settings-agent-card-title">
-                  <Show when={entry.favorite === true}>
+                  <Show when={entry().favorite === true}>
                     <span class="settings-agent-card-star" title="Favourite" aria-hidden="true">
                       ★
                     </span>
                   </Show>
-                  {entry.label.trim() || `Agent ${index() + 1}`}
+                  {entry().label.trim() || `Agent ${index() + 1}`}
                 </span>
                 <span class="settings-agent-row-actions">
                   <Button
@@ -124,7 +125,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                     placeholder="Claude · Kimi"
                     {...props.bindText(
                       `global.agents[${index()}].label`,
-                      () => entry.label,
+                      () => entry().label,
                       (v) => updateField(index(), { label: v }),
                     )}
                   />
@@ -136,34 +137,35 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                     placeholder="claude-kimi"
                     {...props.bindText(
                       `global.agents[${index()}].command`,
-                      () => entry.command,
+                      () => entry().command,
                       (v) => updateField(index(), { command: v }),
                     )}
                   />
                 </label>
                 <label>
-                  <span>Id</span>
+                  {/* In place of the name of the field: a line of its own would move what is
+                      below away from the click that leaves another field. */}
+                  <Show when={idMissing(entry())} fallback={<span>Id</span>}>
+                    <span class="settings-label-error">Id — required to launch</span>
+                  </Show>
                   <input
                     type="text"
                     placeholder="claude-kimi"
-                    classList={{ 'settings-input--invalid': idMissing(entry) }}
-                    aria-invalid={idMissing(entry)}
+                    classList={{ 'settings-input--invalid': idMissing(entry()) }}
+                    aria-invalid={idMissing(entry())}
                     {...props.bindText(
                       `global.agents[${index()}].id`,
-                      () => entry.id,
+                      () => entry().id,
                       (v) => updateField(index(), { id: v }),
                     )}
                   />
                 </label>
-                <Show when={idMissing(entry)}>
-                  <p class="settings-repo-name-error">Id is required to launch this agent.</p>
-                </Show>
               </div>
               <div class="settings-agent-card-flags">
                 <label class="settings-checkbox">
                   <input
                     type="checkbox"
-                    checked={entry.favorite === true}
+                    checked={entry().favorite === true}
                     onChange={(e) =>
                       void updateField(index(), { favorite: e.currentTarget.checked || undefined })
                     }
@@ -176,7 +178,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                 <label class="settings-checkbox">
                   <input
                     type="checkbox"
-                    checked={entry.promptFlags === true}
+                    checked={entry().promptFlags === true}
                     onChange={(e) =>
                       void updateField(index(), {
                         promptFlags: e.currentTarget.checked || undefined,
@@ -190,7 +192,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
               </div>
             </div>
           )}
-        </For>
+        </EditableRows>
         <div class="settings-list-actions">
           <Button variant="default" onClick={() => void addAgent()}>
             + Add agent

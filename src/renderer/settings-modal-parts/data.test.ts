@@ -258,6 +258,15 @@ describe('patchActionTemplate', () => {
     expect(next).toEqual([{ label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' }]);
   });
 
+  it('keeps blank rows, the edited one included, while another field is typed', () => {
+    const blank = { label: '', template: '' };
+    expect(patchActionTemplate([blank, blank], 1, { agent: 'claude' })).toEqual([
+      blank,
+      { ...blank, agent: 'claude' },
+    ]);
+    expect(patchActionTemplate([{ ...blank, label: 'Typed' }], 0, { label: '' })).toEqual([blank]);
+  });
+
   it('produces a schema-valid payload through buildSavePayload + actionTemplateSchema', () => {
     const actions = patchActionTemplate(undefined, 0, {
       label: 'Claude review',

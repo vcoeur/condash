@@ -114,17 +114,32 @@ export function focusTopWindow(): void {
   if (panel && isUnder && !panel.contains(document.activeElement)) focusWindow(panel);
 }
 
+/** A control that lost the focus to nothing, as it was at that moment. */
+interface LostFocus {
+  control: HTMLElement;
+  isInTerminal: boolean;
+  isByPointer: boolean;
+}
+
+/** Whether the browser may be moving the focus into the web page or the PDF that a window
+ *  shows. It is on nothing meanwhile, and the control that lost it could still have it. */
+function mayBeEnteringPage(last: LostFocus, panel: HTMLElement): boolean {
+  return !last.isByPointer && isUsable(last.control) && !!panel.querySelector('webview');
+}
+
 /**
  * While a window or a question is open, a focus that falls on nothing goes to it. Called
  * once, for the whole app.
  *
- * The browser fires `blur` without a `relatedTarget` whenever a control that has the focus
- * is disabled, hidden, moved or removed, so the page itself is not watched. Only `disabled`
+ * The browser fires `blur` without a `relatedTarget` when a control that has the focus is
+ * disabled, hidden, moved or removed, so the page itself is not watched. Only `disabled`
  * is: a button disabled for less than a frame would keep the focus or not, by chance.
+ * No `blur` comes when the control that is about to get the focus is removed first: the
+ * end of each press checks for it, and so does Tab (`useDialogFocus`).
  */
 export function keepFocusInWindows(): void {
   let isPointerDown = false;
-  let lost: { control: HTMLElement; isInTerminal: boolean; isByPointer: boolean } | null = null;
+  let lost: LostFocus | null = null;
 
   const placeFocus = (): void => {
     const last = lost;
@@ -133,10 +148,9 @@ export function keepFocusInWindows(): void {
     if (!document.hasFocus() || isAnyMenuOpen() || isFocusRestorePending()) return;
     const panel = activeWindow();
     if (!panel || !isFocusLost()) return;
-    // The browser may be moving the focus into the page of the window, which takes a while.
-    if (last && !last.isByPointer && isUsable(last.control) && panel.querySelector('webview'))
-      return;
-    if (last?.isInTerminal && document.querySelector('.terminal-tab')) holdFocusForTerminal();
+    if (last && mayBeEnteringPage(last, panel)) return;
+    const hasSelectedTab = !!document.querySelector('.terminal-column.active .terminal-tab');
+    if (last?.isInTerminal && hasSelectedTab) focusTerminal();
     // A control that was only moved can take it again; a disabled or removed one cannot.
     else if (last && windowOf(last.control) === panel) last.control.focus({ preventScroll: true });
     if (isFocusLost()) focusWindow(panel);
@@ -163,7 +177,7 @@ export function keepFocusInWindows(): void {
   // The click may open a menu, or ask for the terminal: it goes first.
   const handlePointerEnd = (): void => {
     isPointerDown = false;
-    if (lost) setTimeout(placeFocus);
+    setTimeout(placeFocus);
   };
   // The focus that leaves the page of a window is on nothing until the next control has it.
   const handleAppFocus = (): void => void setTimeout(placeFocus);
@@ -208,11 +222,31 @@ function focusContainer(container: HTMLElement): void {
   container.focus();
 }
 
-/** Beside a window, a focus meant for a terminal that is not ready waits on its host:
- *  on `body`, the window would take it. Does nothing while the terminal is hidden. */
-function holdFocusForTerminal(): void {
+/** Focus the terminal of the selected tab, and no other: the focus selects its tab. */
+function focusReadyTerminal(): boolean {
+  const tab = document.querySelector<HTMLElement>('.terminal-column.active .terminal-tab.active');
+  const terminal = document
+    .getElementById(`terminal-${tab?.dataset.sid}`)
+    ?.querySelector<HTMLElement>('.xterm-helper-textarea');
+  if (!terminal || !isUsable(terminal)) return false;
+  terminal.focus({ preventScroll: true });
+  return true;
+}
+
+/** Beside a window, give the focus to the terminal. One that is not ready takes it later
+ *  from its host: on `body`, the window would take it. Does nothing while it is hidden. */
+function focusTerminal(): void {
   const host = document.querySelector<HTMLElement>('.terminal-column.active .terminal-host');
-  if (host?.getClientRects().length) focusContainer(host);
+  if (host?.getClientRects().length && !focusReadyTerminal()) focusContainer(host);
+}
+
+/** The terminal that was asked for will not come: a focus that waits for it on its host
+ *  goes to the selected terminal, else to the window on top or to the right side. */
+export function stopWaitingForTerminal(): void {
+  const focused = document.activeElement as HTMLElement | null;
+  if (!focused?.matches('.terminal-host')) return;
+  focused.blur();
+  if (!focusReadyTerminal()) placeLostFocus();
 }
 
 /** Give a lost focus to the right side: the tab of the project on screen, else
@@ -279,12 +313,21 @@ export function terminalMayTakeFocus(): boolean {
   return !!focused.closest('.terminal-pane') && !focusedField();
 }
 
+/** Whether the terminal pane has the focus, elsewhere than in one of its fields. */
+export function isFocusInTerminalPane(): boolean {
+  return document.activeElement !== document.body && terminalMayTakeFocus();
+}
+
+/** Whether any tab is open in the terminal pane. */
+export function hasTerminalTab(): boolean {
+  return !!document.querySelector('.terminal-tab');
+}
+
 /** The user asks for the terminal, which may only be ready later: what has the
  *  focus gives it up now, and the terminal takes it from nothing or from its host. */
 export function leaveFocusToTerminal(): void {
-  const isInPane = document.activeElement !== document.body && terminalMayTakeFocus();
   if (activeWindow()) {
-    if (!isInPane) holdFocusForTerminal();
+    if (!isFocusInTerminalPane()) focusTerminal();
   } else if (!terminalMayTakeFocus()) focusedElement()?.blur();
 }
 
@@ -355,7 +398,11 @@ export function useDialogFocus(panel: () => HTMLElement, options: DialogFocusOpt
     if (event.key !== 'Tab' || !isInTopmostDialog(panel())) return;
     const focused = document.activeElement;
     const first = firstTabStop(panel());
-    if (event.shiftKey && (focused === first || focused === panel())) {
+    if (isFocusLost() && activeWindow() === panel()) {
+      // From nothing, the browser would go on behind the window.
+      event.preventDefault();
+      first?.focus();
+    } else if (event.shiftKey && (focused === first || focused === panel())) {
       // From the end, the browser goes on to the last stop of the panel.
       isGoingBack = true;
       (panel().lastElementChild as HTMLElement).focus({ preventScroll: true });

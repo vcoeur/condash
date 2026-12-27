@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js';
+import { batch, createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { onMount, onCleanup } from 'solid-js';
 import type {
   CardMinWidthPrefs,
@@ -354,12 +354,15 @@ export function SettingsModal(props: {
       },
       onChange: (e) => {
         const next = e.currentTarget.value;
-        setTextDrafts((d) => {
-          const copy = { ...d };
-          delete copy[id];
-          return copy;
+        // At once: between the two, the field would show its old value and lose the caret.
+        batch(() => {
+          setTextDrafts((d) => {
+            const copy = { ...d };
+            delete copy[id];
+            return copy;
+          });
+          void save(next);
         });
-        void save(next);
       },
     };
   };

@@ -6,7 +6,7 @@
  * `<root>/.agents/skills/`) are hard-coded post-reframe.
  */
 
-import { For, type JSX } from 'solid-js';
+import { type JSX } from 'solid-js';
 import type { Platform } from '@shared/types';
 import {
   type BindTextFn,
@@ -15,6 +15,7 @@ import {
   WORKTREES_PLACEHOLDER,
   pick,
 } from './data';
+import { EditableRows } from './editable-rows';
 import { LabeledField } from './fields';
 import { SectionShell } from './section-shell';
 import { Button } from '../actions';
@@ -99,17 +100,15 @@ export function WorkspaceSection(props: WorkspaceSectionProps): JSX.Element {
             'that default rather than extending it — keep main and master here if you still want them protected.'
           }
         >
-          <For each={branches()}>
+          <EditableRows each={branches()}>
             {(entry, index) => (
               <div class="settings-list-row">
                 <input
                   type="text"
                   placeholder="release/*"
                   aria-label={`Branch pattern ${index() + 1}`}
-                  {...props.bindText(
-                    `conception.long_lived_branches[${index()}]`,
-                    () => entry,
-                    (v) => setBranch(index(), v),
+                  {...props.bindText(`conception.long_lived_branches[${index()}]`, entry, (v) =>
+                    setBranch(index(), v),
                   )}
                 />
                 <Button
@@ -123,7 +122,7 @@ export function WorkspaceSection(props: WorkspaceSectionProps): JSX.Element {
                 </Button>
               </div>
             )}
-          </For>
+          </EditableRows>
           <div class="settings-list-actions">
             <Button variant="default" onClick={() => void addBranch()}>
               + Add branch

@@ -9,6 +9,7 @@
 import { createSignal, For, Show, type JSX } from 'solid-js';
 import { isSectionMarker, type RawRepo } from '@shared/config-types';
 import { type BindTextFn, OPEN_WITH_SLOTS, type RawConfig } from './data';
+import { EditableRows } from './editable-rows';
 import { RepoRow } from './repo-row';
 import { SectionRow } from './section-row';
 import { SectionShell } from './section-shell';
@@ -111,13 +112,13 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
       }
     >
       <div class="settings-bucket">
-        <For each={repos()}>
+        <EditableRows each={repos()}>
           {(entry, index) => (
             <Show
-              when={!isSectionMarker(entry)}
+              when={!isSectionMarker(entry())}
               fallback={
                 <SectionRow
-                  entry={entry as { section: string }}
+                  entry={entry() as { section: string }}
                   idPrefix={`repo[${index()}]`}
                   index={index()}
                   total={repos().length}
@@ -130,7 +131,7 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
               }
             >
               <RepoRow
-                entry={entry as Exclude<RawRepo, { section: string }>}
+                entry={entry() as Exclude<RawRepo, { section: string }>}
                 idPrefix={`repo[${index()}]`}
                 index={index()}
                 total={repos().length}
@@ -142,7 +143,7 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
               />
             </Show>
           )}
-        </For>
+        </EditableRows>
         <div class="settings-list-actions">
           <Button variant="default" onClick={() => void addRepo()}>
             + Add repo

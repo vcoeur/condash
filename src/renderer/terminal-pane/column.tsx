@@ -5,6 +5,7 @@ import { isAbnormalDeath } from '@shared/term-death-shape';
 import { ProjectsIcon, RefreshIcon, TerminalIcon } from '../icons';
 import type { LinkedProject } from '../terminal-pane';
 import { createDropdownMenu } from '../dropdown-menu';
+import { isFocusInTerminalPane } from '../modal-helpers';
 import { SpawnDropdown } from './column-parts/spawn-dropdown';
 import { VoiceControls } from './column-parts/voice-controls';
 import type { DragDropController } from './drag-drop';
@@ -111,6 +112,8 @@ export interface TerminalColumnProps {
   onCancelRename: () => void;
   /** The name field closed and left the focus on nothing. */
   onRenameEnd: () => void;
+  /** An action of the menu of a tab is done, and the terminal had the focus before. */
+  onReturnToTerminal: () => void;
   onCloseTab: (id: string) => void;
   onSpawnShell: (col: Column, agentId: string | null) => void;
   onSaveBuffer: (col: Column) => void;
@@ -153,6 +156,18 @@ export function TerminalColumn(props: TerminalColumnProps) {
   // which tab it was opened on so the action targets the right session.
   const ctxMenu = createDropdownMenu({ align: 'left' });
   const [ctxTabId, setCtxTabId] = createSignal<string | null>(null);
+  // The press that opens the menu takes the focus off the terminal.
+  let terminalHadFocus = false;
+  const rememberFocus = (): void => {
+    if (!ctxMenu.isOpen()) terminalHadFocus = isFocusInTerminalPane();
+  };
+  /** Run an action that asks for nothing new: the focus stays in the terminal if it had it. */
+  const runInPlace = (action: (id: string) => void): void => {
+    const id = ctxTabId();
+    ctxMenu.close();
+    if (terminalHadFocus) props.onReturnToTerminal();
+    if (id) action(id);
+  };
   // Projects linked to the menu's tab — reactive to both the open-tab choice
   // and the store, so the unlink items stay current while the menu is up.
   const ctxProjects = (): { slug: string; label: string }[] => {
@@ -235,6 +250,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
                     e.stopPropagation();
                     props.onActivateTab(props.col, id);
                   }}
+                  onPointerDown={rememberFocus}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -527,11 +543,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
                   <button
                     class="terminal-tab-context-menu-item danger"
                     role="menuitem"
-                    onClick={() => {
-                      const id = ctxTabId();
-                      ctxMenu.close();
-                      if (id) unlinkProjectFromTab(project.slug, id);
-                    }}
+                    onClick={() => runInPlace((id) => unlinkProjectFromTab(project.slug, id))}
                   >
                     Unlink from {project.slug}
                   </button>
@@ -541,11 +553,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
                 <button
                   class="terminal-tab-context-menu-item danger"
                   role="menuitem"
-                  onClick={() => {
-                    const id = ctxTabId();
-                    ctxMenu.close();
-                    if (id) unlinkAllForTab(id);
-                  }}
+                  onClick={() => runInPlace(unlinkAllForTab)}
                 >
                   Unlink all projects ({ctxProjects().length})
                 </button>
@@ -555,11 +563,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
             <button
               class="terminal-tab-context-menu-item danger"
               role="menuitem"
-              onClick={() => {
-                const id = ctxTabId();
-                ctxMenu.close();
-                if (id) props.onCloseTab(id);
-              }}
+              onClick={() => runInPlace(props.onCloseTab)}
             >
               Close
             </button>
