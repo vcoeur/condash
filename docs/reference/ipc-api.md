@@ -106,7 +106,7 @@ The terminal pane spawns and drives node-pty sessions. Lifecycle: `termSpawn` �
 | `termSpawn(request)` | Allocate a pty (setsid → own process group), return session id and resolved cwd. A `side: 'code'` spawn carrying a `repo` first stops every existing code-side session for that repo, so a repo never has two dev servers racing on one port. |
 | `termRestart(id)` | Relaunch an **exited** session with its original command, cwd, and side, retiring the dead row. Returns the new `{ id, cwd }`. Rejects for an unknown id or a session that is still running. Backs the **Restart** action on an abnormally-exited tab. |
 | `termWrite(id, data)` | Forward stdin bytes. |
-| `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler, so that paste does not depend on the page's own clipboard permission. |
+| `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler, because no page has the permission to read the clipboard. |
 | `termResize(id, cols, rows)` | `TIOCSWINSZ` on the pty. |
 | `termGeometry(id)` | The pty's current winsize, or `null` for an unknown session. Main owns the pty, so this is the only authoritative geometry — the renderer writes size but is never told it. Read when hydrating a hidden tab so the snapshot is replayed at the size its frame was drawn for. |
 | `termClose(id)` | Run the kill pipeline: `SIGTERM` → optional `force_stop` → 500ms wait → `SIGKILL` on the process group. |

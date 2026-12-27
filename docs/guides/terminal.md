@@ -194,7 +194,7 @@ Press `Ctrl+Shift+V` (configurable as `terminal.screenshot_paste_shortcut`) anyw
 
 Typical use: take a screenshot of a failing test → `Ctrl+Shift+V` → the path appears → prefix with `cat ` or drop into a `gh issue create --body-file ` command.
 
-Regular text paste (`Ctrl+V`) reads the system clipboard in the main process (`clipboardReadText` IPC) and feeds it through `term.paste()`, so bracketed-paste mode is honoured — agent TUIs (e.g. opencode) see a multi-line paste as a single block. Copy (`Ctrl+C`, when there's a selection) writes the clipboard via the renderer's `navigator.clipboard`. Paste reads in the main process so that it does not depend on the page's own clipboard permission.
+Regular text paste (`Ctrl+V`) reads the system clipboard in the main process (`clipboardReadText` IPC) and feeds it through `term.paste()`, so bracketed-paste mode is honoured — agent TUIs (e.g. opencode) see a multi-line paste as a single block. Copy (`Ctrl+C`, when there's a selection) writes the clipboard via the renderer's `navigator.clipboard`. Paste reads in the main process because condash gives no page, its own included, the permission to read the clipboard.
 
 A key held down when a terminal takes the focus does nothing there until you release it: `Enter` held on **Work on**, for example, does not submit the text.
 

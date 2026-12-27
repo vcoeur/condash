@@ -234,6 +234,13 @@ function isWebview(contents: Electron.WebContents | null): contents is Electron.
   return contents?.getType() === 'webview';
 }
 
+/** The permissions that let a page read the clipboard. No page needs them: the
+ *  user's paste does not use them, and the terminal's paste reads in main. */
+const CLIPBOARD_READ_PERMISSIONS: ReadonlySet<string> = new Set([
+  'clipboard-read',
+  'deprecated-sync-clipboard-read',
+]);
+
 function updateWindowTitle(path: string | null): void {
   if (!mainWindow) return;
   mainWindow.setTitle(windowTitleFor(path));
@@ -557,13 +564,17 @@ app.whenReady().then(async () => {
   watchFileRequests(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
   // notifications and full screen included. `media`, for push-to-talk
-  // dictation, goes only to the app's own top-level window contents. Every
-  // other permission class keeps the no-handler default (auto-approve), which
-  // the app's own clipboard use relies on. The OS mic prompt fires only on
-  // first use, never at boot.
+  // dictation, goes only to the app's own top-level window contents. No page
+  // may read the clipboard. Every other permission class keeps the no-handler
+  // default (auto-approve), which the app's copy buttons rely on. The OS mic
+  // prompt fires only on first use, never at boot.
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     if (isWebview(webContents)) {
       countWebviewCall(webContents);
+      callback(false);
+      return;
+    }
+    if (CLIPBOARD_READ_PERMISSIONS.has(permission)) {
       callback(false);
       return;
     }
@@ -581,6 +592,7 @@ app.whenReady().then(async () => {
         countWebviewCall(webContents);
         return false;
       }
+      if (CLIPBOARD_READ_PERMISSIONS.has(permission)) return false;
       if (permission !== 'media') return true;
       return details.mediaType === 'audio' && isOwnWindowContents(webContents);
     },
