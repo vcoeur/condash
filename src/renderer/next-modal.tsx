@@ -124,7 +124,6 @@ export function NextModal(props: {
       class="next-modal"
       title="Waits for"
       ariaLabel={`Waits for: ${project.title}`}
-      managesFocus
       firstFocus={() =>
         (firstChoice === 'user' ? reasonField : undefined) ??
         (firstChoice === 'blocked' ? blockerField : undefined) ??
