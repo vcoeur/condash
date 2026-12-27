@@ -231,6 +231,72 @@ for (const [name, elsewhere] of [
   });
 }
 
+const findButton = (page: Page) => page.locator('[data-label="find"]').first();
+
+test('a hidden tab that ends by itself leaves the focus on a button of the strip', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await findButton(page).focus();
+    // The end of its input ends `cat`.
+    await page.evaluate((sid) => window.condash.termWrite(sid, '\x04'), ids[0]);
+    await expect(page.locator('.terminal-tab')).toHaveCount(1);
+    await page.waitForTimeout(500);
+    await expect(findButton(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.terminal-search-input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expectTypingReaches(page, ids[1], [ids[1]]);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the end of a repaint leaves the focus on a button of the strip', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await holdFrames(page);
+    await tab(page, ids[0]).click();
+    await repaintHeld(page, ids[0]);
+    await findButton(page).focus();
+    await releaseFrames(page);
+    await repaintsSettled(page);
+    await expect(findButton(page)).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const beside of ['no window', 'Settings']) {
+  test(`beside ${beside}, a button of the strip that asks for a terminal gives it the focus`, async () => {
+    const { booted, ids } = await bootTerminals(1);
+    const { window: page } = booted;
+    try {
+      if (beside === 'Settings') {
+        await sendMenu(booted.app, 'open-settings');
+        await expect(page.locator('.settings-search')).toBeFocused();
+        await page.keyboard.press('Control+`');
+      }
+      const terminalOf = (id: string) => page.locator(`#terminal-${id} .xterm-helper-textarea`);
+      await tab(page, ids[0]).locator('.terminal-tab-refresh').press('Enter');
+      await expect(terminalOf(ids[0])).toBeFocused();
+      await repaintsSettled(page);
+
+      await page.locator('.terminal-tab-dropdown').press('Enter');
+      await expect(page.locator('.terminal-tab-dropdown-menu')).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.terminal-tab')).toHaveCount(2);
+      const added = await page.locator('.terminal-tab').nth(1).getAttribute('data-sid');
+      await expect(terminalOf(added!)).toBeFocused();
+      await repaintsSettled(page);
+      await expect(terminalOf(added!)).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
 test('the Find field opened while a tab repaints keeps the focus', async () => {
   const { booted, ids } = await bootTerminals(2);
   const { window: page } = booted;

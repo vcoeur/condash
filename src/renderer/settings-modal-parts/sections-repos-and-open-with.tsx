@@ -113,13 +113,13 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
     >
       <div class="settings-bucket">
         <EditableRows each={repos()}>
-          {(entry, index) => (
+          {(entry, index, key) => (
             <Show
               when={!isSectionMarker(entry())}
               fallback={
                 <SectionRow
                   entry={entry() as { section: string }}
-                  idPrefix={`repo[${index()}]`}
+                  rowKey={key}
                   index={index()}
                   total={repos().length}
                   bindText={props.bindText}
@@ -132,6 +132,7 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
             >
               <RepoRow
                 entry={entry() as Exclude<RawRepo, { section: string }>}
+                rowKey={key}
                 idPrefix={`repo[${index()}]`}
                 index={index()}
                 total={repos().length}

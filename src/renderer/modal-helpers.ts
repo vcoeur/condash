@@ -305,17 +305,23 @@ export function focusedField(): HTMLElement | null {
   return isField ? focused : null;
 }
 
+/** Whether a terminal has the focus, or its host does while it waits for one. */
+function isFocusInTerminal(): boolean {
+  return !!focusedElement()?.closest('.terminal-host');
+}
+
 /** Whether the terminal may take the focus by itself: from nothing, unless a closing
- *  dialog is about to place it, or from its own pane, but never from a field. */
+ *  dialog is about to place it, or from a terminal, but never from a control, those of
+ *  its own strip included. */
 export function terminalMayTakeFocus(): boolean {
   const focused = focusedElement();
   if (!focused || focused === document.body) return !isFocusRestorePending();
-  return !!focused.closest('.terminal-pane') && !focusedField();
+  return isFocusInTerminal();
 }
 
 /** Whether the terminal pane has the focus, elsewhere than in one of its fields. */
 export function isFocusInTerminalPane(): boolean {
-  return document.activeElement !== document.body && terminalMayTakeFocus();
+  return !!focusedElement()?.closest('.terminal-pane') && !focusedField();
 }
 
 /** Whether any tab is open in the terminal pane. */
@@ -327,7 +333,9 @@ export function hasTerminalTab(): boolean {
  *  focus gives it up now, and the terminal takes it from nothing or from its host. */
 export function leaveFocusToTerminal(): void {
   if (activeWindow()) {
-    if (!isFocusInTerminalPane()) focusTerminal();
+    if (!isFocusInTerminal()) focusTerminal();
+    // A terminal that is hidden takes nothing: the window does, not a button of the strip.
+    if (!isFocusInTerminal() && isFocusInTerminalPane()) focusedElement()?.blur();
   } else if (!terminalMayTakeFocus()) focusedElement()?.blur();
 }
 

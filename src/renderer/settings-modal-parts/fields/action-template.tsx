@@ -1,6 +1,7 @@
 import { Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { ActionTemplate } from '@shared/types';
+import type { BindTextFn } from '../data';
 import { EditableRows } from '../editable-rows';
 import { Subgroup } from './primitives';
 
@@ -18,15 +19,7 @@ export function ActionTemplateSection(props: {
    *  new-project action fires before any project exists, so there is nothing
    *  for its tab to link to. */
   showLink?: boolean;
-  bindText: (
-    id: string,
-    persisted: () => string | undefined,
-    save: (value: string) => Promise<void>,
-  ) => {
-    value: string;
-    onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-    onChange: (e: Event & { currentTarget: HTMLInputElement }) => void;
-  };
+  bindText: BindTextFn;
   items: () => ActionTemplate[];
   patch: (index: number, patch: Partial<ActionTemplate>) => Promise<void>;
   add: () => Promise<void>;
@@ -37,7 +30,7 @@ export function ActionTemplateSection(props: {
     <>
       <p class="settings-field-hint">{props.hint}</p>
       <EditableRows each={props.items()}>
-        {(action, idx) => (
+        {(action, idx, key) => (
           <div class="settings-launcher-row">
             <label>
               <span>Label</span>
@@ -45,7 +38,7 @@ export function ActionTemplateSection(props: {
                 type="text"
                 placeholder="Claude review"
                 {...props.bindText(
-                  `${props.idPrefix}.${idx()}.label`,
+                  `${props.idPrefix}.${key}.label`,
                   () => action().label || undefined,
                   (v) => props.patch(idx(), { label: v }),
                 )}
@@ -57,7 +50,7 @@ export function ActionTemplateSection(props: {
                 type="text"
                 placeholder='claude "review project {shortSlug}"'
                 {...props.bindText(
-                  `${props.idPrefix}.${idx()}.template`,
+                  `${props.idPrefix}.${key}.template`,
                   () => action().template || undefined,
                   (v) => props.patch(idx(), { template: v }),
                 )}
@@ -69,7 +62,7 @@ export function ActionTemplateSection(props: {
                 type="text"
                 placeholder="claude-deepseek-v4-pro (blank = focused tab)"
                 {...props.bindText(
-                  `${props.idPrefix}.${idx()}.agent`,
+                  `${props.idPrefix}.${key}.agent`,
                   () => action().agent || undefined,
                   (v) => props.patch(idx(), { agent: v || undefined }),
                 )}

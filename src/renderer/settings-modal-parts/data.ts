@@ -660,6 +660,7 @@ export interface DndHandlers {
   isDropTarget: (index: number) => boolean;
 }
 
+/** Binds a text field of Settings. In a list, `id` is made of the key of the row. */
 export type BindTextFn = (
   id: string,
   persisted: () => string | undefined,
@@ -667,7 +668,8 @@ export type BindTextFn = (
 ) => {
   value: string;
   onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-  onChange: (e: Event & { currentTarget: HTMLInputElement }) => void;
+  onChange: () => void;
+  onBlur: () => void;
 };
 
 export function moveItem<T>(arr: T[], index: number, delta: -1 | 1): T[] {

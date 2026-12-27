@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
@@ -56,6 +56,8 @@ interface ListCase {
   read: (files: { global: any; conception: any }) => Item[];
   /** A list whose rows do not move. */
   isFixed?: boolean;
+  /** The settings in which the row has a neighbour of its own kind. */
+  withNeighbour?: Record<string, unknown>;
 }
 
 async function expand(row: Locator): Promise<void> {
@@ -108,6 +110,7 @@ const LISTS: Record<string, ListCase> = {
     key: 'section',
     next: { row: 1, field: 0, key: 'name' },
     tabStop: '[title="Move down"]',
+    withNeighbour: { repositories: [{ section: 'Sites' }, { section: 'Tools' }, { name: 'site' }] },
     read: ({ conception }) => reposOf(conception.repositories),
   },
   'sub repos': {
@@ -153,8 +156,10 @@ const LISTS: Record<string, ListCase> = {
   },
 };
 
-async function openSettings(): Promise<Settings> {
-  const booted = await bootApp({ globalConfig: GLOBAL_CONFIG, extraConfig: CONCEPTION_CONFIG });
+async function openSettings(
+  conception: Record<string, unknown> = CONCEPTION_CONFIG,
+): Promise<Settings> {
+  const booted = await bootApp({ globalConfig: GLOBAL_CONFIG, extraConfig: conception });
   await sendMenu(booted.app, 'open-settings');
   const modal = booted.window.locator('.settings-modal');
   await expect(modal.locator('.settings-search')).toBeFocused();
@@ -163,12 +168,21 @@ async function openSettings(): Promise<Settings> {
 
 /** Save, and compare what a list holds in its settings file. */
 async function expectSaved(
-  { booted, modal }: Settings,
+  settings: Settings,
   read: ListCase['read'],
   expected: Item[],
 ): Promise<void> {
-  await modal.locator('.settings-save').click();
-  await expect(modal.locator('.settings-save')).toBeDisabled();
+  const save = settings.modal.locator('.settings-save');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expectOnDisk(settings, read, expected);
+}
+
+async function expectOnDisk(
+  { booted }: Settings,
+  read: ListCase['read'],
+  expected: Item[],
+): Promise<void> {
   const parse = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
   await expect
     .poll(async () =>
@@ -181,10 +195,12 @@ async function expectSaved(
 }
 
 /** The items of a list as they are at first, changed by `edit`. */
-function edited(list: ListCase, edit: (items: Item[]) => void): Item[] {
-  const items = structuredClone(
-    list.read({ global: GLOBAL_CONFIG, conception: CONCEPTION_CONFIG }),
-  );
+function edited(
+  list: ListCase,
+  edit: (items: Item[]) => void,
+  conception: Record<string, unknown> = CONCEPTION_CONFIG,
+): Item[] {
+  const items = structuredClone(list.read({ global: GLOBAL_CONFIG, conception }));
   edit(items);
   return items;
 }
@@ -377,3 +393,209 @@ for (const { title, add, rows, field } of [
     }
   });
 }
+
+const TYPINGS: Record<string, (field: Locator) => Promise<void>> = {
+  'typed then erased': async (field) => {
+    await field.press('End');
+    await field.pressSequentially('x');
+    await field.press('Backspace');
+  },
+  'typed then typed again as it was': async (field) => {
+    const value = await field.inputValue();
+    await field.press('Control+a');
+    await field.pressSequentially(value);
+  },
+};
+
+/** What the first field of a row holds is what names it in its file. */
+const firstField = (row: Locator): Locator => row.locator('input[type="text"]').first();
+
+for (const [title, list] of Object.entries(LISTS)) {
+  for (const [typing, type] of Object.entries(TYPINGS)) {
+    for (const act of list.isFixed ? ['Remove'] : ['Move down', 'Remove']) {
+      test(`${title}: a value ${typing}, then ${act}, changes no other row`, async () => {
+        const settings = await openSettings(list.withNeighbour);
+        try {
+          const rows = await list.rows(settings);
+          const field = firstField(rows.nth(list.row));
+          await field.click();
+          await type(field);
+          await rows.nth(list.row).getByTitle(act).first().click();
+          await expectSaved(
+            settings,
+            list.read,
+            edited(
+              list,
+              (items) => {
+                const [item] = items.splice(list.row, 1);
+                if (act === 'Move down') items.splice(list.row + 1, 0, item);
+              },
+              list.withNeighbour,
+            ),
+          );
+        } finally {
+          await settings.booted.cleanup();
+        }
+      });
+    }
+  }
+
+  test(`${title}: Save reached with the keyboard from the field saves what is typed`, async () => {
+    const settings = await openSettings();
+    const { booted, window, modal } = settings;
+    try {
+      const field = (await list.rows(settings))
+        .nth(list.row)
+        .locator('input[type="text"]')
+        .nth(list.field);
+      await field.click();
+      await window.keyboard.press('Control+a');
+      await window.keyboard.type('typed');
+      const save = modal.locator('.settings-save');
+      const isOnSave = (): Promise<boolean> =>
+        save.evaluate((button) => button === document.activeElement);
+      for (let presses = 0; presses < 200 && !(await isOnSave()); presses++) {
+        await window.keyboard.press('Shift+Tab');
+      }
+      await expect(save).toBeFocused();
+      await window.keyboard.press('Enter');
+      await expect(save).toBeDisabled();
+      await expectOnDisk(
+        settings,
+        list.read,
+        edited(list, (items) => write(items, list.row, list.key, 'typed')),
+      );
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+/** Save while a field keeps the focus, then type in it before the file is written. */
+async function saveThenType(modal: Locator, field: Locator, text: string): Promise<void> {
+  const input = await field.elementHandle();
+  await modal.locator('.settings-save').evaluate(
+    (save, { input, text }) => {
+      (save as HTMLButtonElement).click();
+      (input as HTMLInputElement).focus();
+      document.execCommand('insertText', false, text);
+    },
+    { input, text },
+  );
+}
+
+test('a value typed during a save stays in its field, and is saved next', async () => {
+  const settings = await openSettings();
+  const { booted, window, modal } = settings;
+  try {
+    const labels = modal.locator('.settings-agent-card').locator('input[type="text"]').first();
+    await labels.click();
+    await window.keyboard.type('A ');
+    await saveThenType(modal, labels, 'B ');
+    await expect(labels).toHaveValue(/B /);
+    await expect(modal.locator('.settings-save')).toBeEnabled();
+    const typed = await labels.inputValue();
+    await window.keyboard.press('Tab');
+    await expectSaved(
+      settings,
+      LISTS.launchers.read,
+      edited(LISTS.launchers, (items) => write(items, 0, 'label', typed)),
+    );
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a value typed in a row that its file no longer has is dropped with the row', async () => {
+  const settings = await openSettings();
+  const { booted, window, modal } = settings;
+  try {
+    const rows = await LISTS['protected branches'].rows(settings);
+    await modal.getByRole('textbox', { name: /^Worktrees path/ }).click();
+    await window.keyboard.type('/tmp/worktrees');
+    await window.keyboard.press('Tab');
+    const path = join(booted.conceptionDir, '.condash', 'settings.json');
+    const onDisk = JSON.parse(await readFile(path, 'utf8'));
+    await writeFile(path, JSON.stringify({ ...onDisk, long_lived_branches: ['release'] }, null, 2));
+    await saveThenType(modal, firstField(rows.first()), 'typed');
+    await expect(rows).toHaveCount(1);
+    await expect(firstField(rows)).toHaveValue('release');
+    await expect(modal.locator('.settings-save')).toBeDisabled();
+    await expectOnDisk(settings, LISTS['protected branches'].read, ['release']);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Escape in a field asks about unsaved edits only when its text has changed', async () => {
+  const settings = await openSettings();
+  const { booted, window, modal } = settings;
+  try {
+    const question = window.locator('.settings-confirm');
+    const field = firstField((await LISTS.repositories.rows(settings)).nth(1));
+    await field.click();
+    await window.keyboard.press('Control+a');
+    await window.keyboard.type('typed');
+    await window.keyboard.press('Escape');
+    await expect(question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+    await window.keyboard.press('Tab');
+    await window.keyboard.press('Tab');
+    await expect(question.getByRole('button', { name: 'Save and close' })).toBeFocused();
+    await window.keyboard.press('Enter');
+    await expect(modal).toHaveCount(0);
+    await expectOnDisk(
+      settings,
+      LISTS.repositories.read,
+      edited(LISTS.repositories, (items) => write(items, 1, 'name', 'typed')),
+    );
+
+    await sendMenu(booted.app, 'open-settings');
+    await expect(modal.locator('.settings-search')).toBeFocused();
+    await topRepos(modal).nth(1).locator('.settings-repo-name').first().click();
+    await window.keyboard.type('x');
+    await expect(modal.locator('.settings-save')).toBeEnabled();
+    await window.keyboard.press('Backspace');
+    await window.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a text typed then erased outside the lists leaves nothing to save', async () => {
+  const { booted, window, modal } = await openSettings();
+  try {
+    const save = modal.locator('.settings-save');
+    for (const field of [
+      modal.getByRole('textbox', { name: /^Worktrees path/ }),
+      modal.locator('.settings-open-with input').first(),
+      modal.getByRole('textbox', { name: /^Shell/ }).first(),
+    ]) {
+      await field.click();
+      await window.keyboard.type('x');
+      await expect(save).toBeEnabled();
+      await window.keyboard.press('Backspace');
+      await window.keyboard.press('Tab');
+      await expect(save).toBeDisabled();
+    }
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a blank branch is not written, and leaves nothing to save', async () => {
+  const branches = { long_lived_branches: ['main', 'release'] };
+  const settings = await openSettings(branches);
+  const { booted, window, modal } = settings;
+  try {
+    const rows = await LISTS['protected branches'].rows(settings);
+    await modal.getByRole('button', { name: '+ Add branch' }).click();
+    await expect(rows).toHaveCount(3);
+    await expectSaved(settings, LISTS['protected branches'].read, branches.long_lived_branches);
+    await expect(rows).toHaveCount(2);
+    await window.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});

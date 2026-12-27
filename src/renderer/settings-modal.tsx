@@ -17,6 +17,7 @@ import type {
 import { DEFAULT_CARD_MIN_WIDTH, DEFAULT_UI_FONT_CATEGORY } from '@shared/types';
 import {
   addActionTemplate,
+  type BindTextFn,
   buildSavePayload,
   type ColorEntry,
   moveActionTemplate,
@@ -137,8 +138,8 @@ export function SettingsModal(props: {
   //   object as it would be saved. Non-null means the user has staged at
   //   least one mutation that hasn't reached disk. Cleared by Save or Discard.
   // - **Text drafts** (textDrafts): per-input-id ephemeral string for
-  //   mid-typing UX. Commits to its tree draft on blur via the saver
-  //   registered by `bindText`. Cleared on flush.
+  //   mid-typing UX. Commits to its tree draft when the field is left, via the
+  //   saver registered by `bindText`. Cleared on flush.
   const [globalDraft, setGlobalDraft] = createSignal<RawConfig | null>(null);
   const [conceptionDraft, setConceptionDraft] = createSignal<RawConfig | null>(null);
   const [textDrafts, setTextDrafts] = createSignal<Record<string, string>>({});
@@ -329,55 +330,63 @@ export function SettingsModal(props: {
 
   // --- Draft-buffered text input -------------------------------------
 
-  const draftSavers = new Map<string, (value: string) => Promise<void> | void>();
+  /** What stages the text of each field on the page. */
+  const draftSavers = new Map<string, (value: string) => Promise<void>>();
+
+  const dropTextDraft = (id: string): void => {
+    setTextDrafts((drafts) => {
+      if (!(id in drafts)) return drafts;
+      const { [id]: _dropped, ...others } = drafts;
+      return others;
+    });
+  };
+
+  /** Stage the text typed in a field, unless the field has left the page. */
+  const stageTextDraft = (id: string): void => {
+    const typed = textDrafts()[id];
+    if (typed === undefined) return;
+    // At once: between the two, the field would show its old value and lose the caret.
+    batch(() => {
+      dropTextDraft(id);
+      void draftSavers.get(id)?.(typed);
+    });
+  };
 
   /**
-   * Bind a text input. On every keystroke the value lives in `textDrafts`; on
-   * blur it commits via `save`, which stages it into the tree draft. Nothing
-   * reaches disk until Save is clicked.
+   * Bind a text input. On every keystroke the value lives in `textDrafts`; when the
+   * field is left it is staged into the tree draft. Nothing reaches disk until Save
+   * is clicked.
+   *
+   * @param id Names the field for as long as it is on the page. In a list, it is made
+   *   of the key of the row, never of its position, which another row may take.
+   * @param persisted The staged or saved value.
+   * @param save Stages a value.
    */
-  const bindText = (
-    id: string,
-    persisted: () => string | undefined,
-    save: (value: string) => Promise<void> | void,
-  ): {
-    value: string;
-    onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-    onChange: (e: Event & { currentTarget: HTMLInputElement }) => void;
-  } => {
+  const bindText: BindTextFn = (id, persisted, save) => {
     draftSavers.set(id, save);
+    onCleanup(() => {
+      draftSavers.delete(id);
+      // A field that is only updated is bound again by then.
+      queueMicrotask(() => {
+        if (!draftSavers.has(id)) dropTextDraft(id);
+      });
+    });
     return {
       value: textDrafts()[id] ?? persisted() ?? '',
       onInput: (e) => {
-        const next = e.currentTarget.value;
-        setTextDrafts((d) => ({ ...d, [id]: next }));
+        const typed = e.currentTarget.value;
+        if (typed === (persisted() ?? '')) dropTextDraft(id);
+        else setTextDrafts((drafts) => ({ ...drafts, [id]: typed }));
       },
-      onChange: (e) => {
-        const next = e.currentTarget.value;
-        // At once: between the two, the field would show its old value and lose the caret.
-        batch(() => {
-          setTextDrafts((d) => {
-            const copy = { ...d };
-            delete copy[id];
-            return copy;
-          });
-          void save(next);
-        });
-      },
+      onChange: () => stageTextDraft(id),
+      // The browser sends no `change` for a text that ends as it began.
+      onBlur: () => stageTextDraft(id),
     };
   };
 
-  /** Drain the text-draft layer into tree drafts. First step of any flush so
-   *  typed-but-unblurred edits aren't lost. */
-  const drainTextDrafts = async (): Promise<void> => {
-    const snapshot = textDrafts();
-    const ids = Object.keys(snapshot);
-    if (ids.length === 0) return;
-    setTextDrafts({});
-    for (const id of ids) {
-      const saver = draftSavers.get(id);
-      if (saver) await saver(snapshot[id]);
-    }
+  /** Stage what is typed in a field that was not left. First step of any flush. */
+  const drainTextDrafts = (): void => {
+    batch(() => Object.keys(textDrafts()).forEach(stageTextDraft));
   };
 
   const serialiseDraft = (draft: RawConfig): string =>
@@ -420,7 +429,11 @@ export function SettingsModal(props: {
     onWritten: (written: string) => void,
   ): Promise<boolean> => {
     const next = serialiseDraft(draft);
-    if (next === expected) return false;
+    if (next === expected) {
+      // Such as a blank row, which is never written: nothing is left to save.
+      onWritten(expected);
+      return false;
+    }
     let written: string;
     try {
       written = await write(expected, next);
@@ -448,7 +461,7 @@ export function SettingsModal(props: {
   /** Persist all staged drafts in one round. Writes proceed in parallel across
    *  the two files but each goes through its own CAS guard. */
   const flushDrafts = async (): Promise<void> => {
-    await drainTextDrafts();
+    drainTextDrafts();
     if (!globalDraft() && !conceptionDraft()) {
       setSavedAt(Date.now());
       scheduleSavedAtClear();

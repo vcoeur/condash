@@ -154,8 +154,9 @@ export function SpawnDropdown(props: {
   };
 
   const select = (value: string | null) => {
-    props.onSpawn(value);
+    // First: the menu gives the focus back to its button, and the shell then takes it.
     menu.close();
+    props.onSpawn(value);
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {

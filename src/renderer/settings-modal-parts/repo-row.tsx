@@ -44,6 +44,9 @@ type RepoRowObject = Exclude<RepoRowEntry, string>;
 
 export function RepoRow(props: {
   entry: RepoRowEntry;
+  /** The key of the row in its list. */
+  rowKey: number;
+  /** The place of the row, under which its open state is stored. */
   idPrefix: string;
   index: number;
   total: number;
@@ -151,7 +154,7 @@ export function RepoRow(props: {
           aria-invalid={nameMissing()}
           aria-label="Repository name (required)"
           {...props.bindText(
-            `${props.idPrefix}.name`,
+            `repo.${props.rowKey}.name`,
             () => obj().name,
             (v) => patchObj({ name: v }),
           )}
@@ -203,7 +206,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="defaults to name"
               {...props.bindText(
-                `${props.idPrefix}.path`,
+                `repo.${props.rowKey}.path`,
                 () => obj().path,
                 (v) => patchObj({ path: v || undefined }),
               )}
@@ -215,7 +218,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="defaults to name (e.g. kasten)"
               {...props.bindText(
-                `${props.idPrefix}.handle`,
+                `repo.${props.rowKey}.handle`,
                 () => obj().handle,
                 (v) => patchObj({ handle: v || undefined }),
               )}
@@ -227,7 +230,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="Friendly subtitle"
               {...props.bindText(
-                `${props.idPrefix}.label`,
+                `repo.${props.rowKey}.label`,
                 () => obj().label,
                 (v) => patchObj({ label: v || undefined }),
               )}
@@ -239,7 +242,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="make dev"
               {...props.bindText(
-                `${props.idPrefix}.run`,
+                `repo.${props.rowKey}.run`,
                 () => obj().run,
                 (v) => patchObj({ run: v || undefined }),
               )}
@@ -251,7 +254,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="fuser -k 5600/tcp"
               {...props.bindText(
-                `${props.idPrefix}.force_stop`,
+                `repo.${props.rowKey}.force_stop`,
                 () => obj().force_stop,
                 (v) => patchObj({ force_stop: v || undefined }),
               )}
@@ -263,7 +266,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="npm install"
               {...props.bindText(
-                `${props.idPrefix}.install`,
+                `repo.${props.rowKey}.install`,
                 () => obj().install,
                 (v) => patchObj({ install: v || undefined }),
               )}
@@ -275,7 +278,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="main"
               {...props.bindText(
-                `${props.idPrefix}.pinned_branch`,
+                `repo.${props.rowKey}.pinned_branch`,
                 () => obj().pinned_branch,
                 (v) => patchObj({ pinned_branch: v || undefined }),
               )}
@@ -287,7 +290,7 @@ export function RepoRow(props: {
               type="text"
               placeholder=".env, .env.local"
               {...props.bindText(
-                `${props.idPrefix}.env`,
+                `repo.${props.rowKey}.env`,
                 () => (obj().env ?? []).join(', '),
                 async (v) => {
                   const list = v
@@ -304,9 +307,10 @@ export function RepoRow(props: {
           <div class="settings-repo-submodules">
             <span class="settings-field-label">Sub repos</span>
             <EditableRows each={submodules()}>
-              {(sub, idx) => (
+              {(sub, idx, key) => (
                 <RepoRow
                   entry={sub()}
+                  rowKey={key}
                   idPrefix={`${props.idPrefix}.sub[${idx()}]`}
                   index={idx()}
                   total={submodules().length}

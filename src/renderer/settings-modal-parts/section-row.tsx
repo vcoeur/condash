@@ -11,7 +11,8 @@ import { Button } from '../actions';
  */
 export function SectionRow(props: {
   entry: { section: string };
-  idPrefix: string;
+  /** The key of the row in its list. */
+  rowKey: number;
   index: number;
   total: number;
   bindText: BindTextFn;
@@ -61,7 +62,7 @@ export function SectionRow(props: {
           class="settings-repo-section-name"
           placeholder="Section heading"
           {...props.bindText(
-            `${props.idPrefix}.section`,
+            `repo.${props.rowKey}.section`,
             () => props.entry.section,
             (v) => props.onPatch({ section: v }),
           )}

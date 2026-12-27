@@ -89,7 +89,7 @@ Fix the *class*: derive list memos from the **narrowest** input, via an intermed
 
 Fixed in PR [#289](https://github.com/vcoeur/condash/pull/289), v4.19.4.
 
-**A list edited in place needs keys of its own.** In Settings, an edit replaces the edited item, and a save replaces them all, so a `<For>` over the items rebuilds the row while the browser is leaving its field: the next key and the click are lost. `<Index>` keeps the row, but not with its item when it moves. `EditableRows` (`src/renderer/settings-modal-parts/editable-rows.tsx`) keys each row and finds its item again after each edit: the same object, else the same content, else the same place. Covered by `tests/settings-rows-focus.spec.ts`.
+**A list edited in place needs keys of its own.** In Settings, an edit replaces the edited item, and a save replaces them all, so a `<For>` over the items rebuilds the row while the browser is leaving its field: the next key and the click are lost. `<Index>` keeps the row, but not with its item when it moves. `EditableRows` (`src/renderer/settings-modal-parts/editable-rows.tsx`) keys each row and finds its item again after each edit: the same object, else the same content, else the same place. The text being typed in a row is kept under that key too (`bindText` in `settings-modal.tsx`), never under the position of the row: the browser sends no `change` for a text that ends as it began, so a draft can outlive the edit, and the row that took the position was saved with it. A draft is staged when its field is left, dropped when its text is again what is saved, and dropped with its row. Covered by `tests/settings-rows-focus.spec.ts`.
 
 ## A bespoke Esc branch over the shared `Modal` shell needs `stopImmediatePropagation` (v4.100.0)
 

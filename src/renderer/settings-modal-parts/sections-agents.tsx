@@ -76,7 +76,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
     >
       <div class="settings-bucket">
         <EditableRows each={agents()}>
-          {(entry, index) => (
+          {(entry, index, key) => (
             <div class="settings-agent-card" data-invalid={idMissing(entry()) ? 'true' : undefined}>
               <div class="settings-agent-card-head">
                 <span class="settings-agent-card-title">
@@ -124,7 +124,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                     type="text"
                     placeholder="Claude · Kimi"
                     {...props.bindText(
-                      `global.agents[${index()}].label`,
+                      `global.agents.${key}.label`,
                       () => entry().label,
                       (v) => updateField(index(), { label: v }),
                     )}
@@ -136,7 +136,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                     type="text"
                     placeholder="claude-kimi"
                     {...props.bindText(
-                      `global.agents[${index()}].command`,
+                      `global.agents.${key}.command`,
                       () => entry().command,
                       (v) => updateField(index(), { command: v }),
                     )}
@@ -154,7 +154,7 @@ export function AgentsSection(props: AgentsSectionProps): JSX.Element {
                     classList={{ 'settings-input--invalid': idMissing(entry()) }}
                     aria-invalid={idMissing(entry())}
                     {...props.bindText(
-                      `global.agents[${index()}].id`,
+                      `global.agents.${key}.id`,
                       () => entry().id,
                       (v) => updateField(index(), { id: v }),
                     )}

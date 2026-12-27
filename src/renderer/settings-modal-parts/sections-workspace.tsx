@@ -101,13 +101,13 @@ export function WorkspaceSection(props: WorkspaceSectionProps): JSX.Element {
           }
         >
           <EditableRows each={branches()}>
-            {(entry, index) => (
+            {(entry, index, key) => (
               <div class="settings-list-row">
                 <input
                   type="text"
                   placeholder="release/*"
                   aria-label={`Branch pattern ${index() + 1}`}
-                  {...props.bindText(`conception.long_lived_branches[${index()}]`, entry, (v) =>
+                  {...props.bindText(`conception.long_lived_branches.${key}`, entry, (v) =>
                     setBranch(index(), v),
                   )}
                 />

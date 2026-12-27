@@ -10,6 +10,7 @@ import type {
   TerminalXtermPrefs,
 } from '@shared/types';
 import {
+  type BindTextFn,
   type ColorEntry,
   CURSOR_STYLES,
   pick,
@@ -26,15 +27,7 @@ import { ShortcutCapture } from './shortcut';
  *  colours. Shared between Global and Conception tabs. */
 export function TerminalFields(props: {
   target: SettingsTab;
-  bindText: (
-    id: string,
-    persisted: () => string | undefined,
-    save: (value: string) => Promise<void>,
-  ) => {
-    value: string;
-    onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-    onChange: (e: Event & { currentTarget: HTMLInputElement }) => void;
-  };
+  bindText: BindTextFn;
   prefs: () => TerminalPrefs;
   xterm: () => TerminalXtermPrefs;
   setString: (key: (typeof TERMINAL_STRING_FIELDS)[number]['key'], value: string) => Promise<void>;
