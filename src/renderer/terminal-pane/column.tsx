@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { Agent, TermDeath } from '@shared/types';
 import { isAbnormalDeath } from '@shared/term-death-shape';
@@ -38,6 +38,11 @@ function memTitle(tab: Tab): string {
     `Memory: ${used} of ${formatMem(tab.memMaxBytes)} cap` +
     (memWarn(tab) ? ' — approaching cap; this tab will be killed at the cap' : '')
   );
+}
+
+/** The verdict of a tab whose row is kept on screen after its end. */
+function abnormalDeath(tab: Tab): TermDeath | undefined {
+  return tab.death && isAbnormalDeath(tab.death) ? tab.death : undefined;
 }
 
 /** Very short verdict text for the tab strip, where horizontal room is scarce.
@@ -137,6 +142,13 @@ export interface TerminalColumnProps {
  *  imperatively by the parent (so they can be re-parented across columns
  *  on drag-drop without losing their buffer). */
 export function TerminalColumn(props: TerminalColumnProps) {
+  // Each change of a tab makes a new object: the rows are keyed by id, so that a row,
+  // with its name field, its drag and its hover, stays in place.
+  const tabIds = createMemo(() => props.tabs.map((tab) => tab.id));
+  /** The tab of a row; the last one known while a closed tab loses its row. */
+  const tabOf = (id: string): (() => Tab) =>
+    createMemo<Tab>((last) => props.tabs.find((tab) => tab.id === id) ?? last!);
+
   // Right-click context menu (Close / Rename), anchored at the cursor. Tracks
   // which tab it was opened on so the action targets the right session.
   const ctxMenu = createDropdownMenu({ align: 'left' });
@@ -150,18 +162,19 @@ export function TerminalColumn(props: TerminalColumnProps) {
 
   // Hover popover listing the projects the tab under the cursor is linked to.
   // Unlinked tabs keep the plain native title tooltip.
-  const [hovered, setHovered] = createSignal<Tab | null>(null);
+  const [hoveredId, setHoveredId] = createSignal<string | null>(null);
+  const hovered = (): Tab | undefined => props.tabs.find((tab) => tab.id === hoveredId());
   const [hoverAt, setHoverAt] = createSignal<{ top: number; left: number } | null>(null);
   // Live dictation partial from this column's voice controls — non-null
   // exactly while a realtime stream is live. Rendered as the temporary
   // caption strip under the tab row; never typed into the terminal.
   const [voicePartial, setVoicePartial] = createSignal<string | null>(null);
   const [voiceReport, setVoiceReport] = createSignal<{ sid: string; text: string } | null>(null);
-  const popoverRelevant = (tab: Tab): boolean => linkedProjectsOf(tab.id).length > 0;
-  const openTabPopover = (tab: Tab, el: HTMLElement): void => {
-    if (!popoverRelevant(tab)) return;
+  const popoverRelevant = (id: string): boolean => linkedProjectsOf(id).length > 0;
+  const openTabPopover = (id: string, el: HTMLElement): void => {
+    if (!popoverRelevant(id)) return;
     const rect = el.getBoundingClientRect();
-    setHovered(tab);
+    setHoveredId(id);
     setHoverAt({ top: rect.bottom + 4, left: rect.left });
   };
 
@@ -196,151 +209,157 @@ export function TerminalColumn(props: TerminalColumnProps) {
           onDrop={(e) => props.dnd.onDropOnStrip(e, props.col)}
           onClick={() => props.onActivateColumn(props.col)}
         >
-          <For each={props.tabs}>
-            {(tab) => (
-              <div
-                class={`terminal-tab app-pill-${tab.colorSlot ?? 0}`}
-                data-sid={tab.id}
-                classList={{
-                  active: tab.id === props.activeId,
-                  exited: tab.exited !== undefined,
-                  renaming: tab.id === props.renamingId,
-                  dragging: props.dnd.draggingId() === tab.id,
-                  'drop-before':
-                    props.dnd.dropTarget().id === tab.id &&
-                    props.dnd.draggingId() !== null &&
-                    props.dnd.draggingId() !== tab.id,
-                }}
-                draggable={tab.id !== props.renamingId}
-                onDragStart={(e) => props.dnd.onDragStart(e, tab.id)}
-                onDragEnd={props.dnd.onDragEndTab}
-                onDragOver={(e) => props.dnd.onDragOverTab(e, tab.id, props.col)}
-                onDrop={(e) => props.dnd.onDropOnTab(e, tab.id, props.col)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  props.onActivateTab(props.col, tab.id);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setCtxTabId(tab.id);
-                  ctxMenu.openAt(e.clientX, e.clientY);
-                }}
-                onDblClick={() => props.onRequestRename(tab.id)}
-                onMouseEnter={(e) => openTabPopover(tab, e.currentTarget)}
-                onMouseLeave={() => setHovered(null)}
-                // When the tab has linked projects, the hover popover replaces
-                // the native tooltip (showing both would stack two). Otherwise lead with the full
-                // title so a hover reveals truncated text, and append the cwd
-                // when the shell reported one.
-                title={
-                  popoverRelevant(tab)
-                    ? undefined
-                    : tab.cwd
-                      ? `${displayName(tab)} — ${tab.cwd}`
-                      : displayName(tab)
-                }
-              >
-                <Show when={tab.busy && tab.exited === undefined && tab.id !== props.renamingId}>
-                  <span class="terminal-tab-busy" aria-hidden="true" />
-                </Show>
-                <Show
-                  when={tab.id === props.renamingId}
-                  fallback={<span class="terminal-tab-label">{displayName(tab)}</span>}
-                >
-                  <input
-                    class="terminal-tab-rename"
-                    type="text"
-                    value={displayName(tab)}
-                    ref={(el) => queueMicrotask(() => el && (el.focus(), el.select()))}
-                    onClick={(e) => e.stopPropagation()}
-                    onBlur={(e) => {
-                      // Escape removes the field, which blurs it too.
-                      if (tab.id !== props.renamingId) return;
-                      props.onCommitRename(tab.id, e.currentTarget.value);
-                      if (!e.relatedTarget) props.onRenameEnd();
-                    }}
-                    onKeyDown={(e) => {
-                      // Enter and Escape answer the input method while it composes.
-                      if (e.isComposing) {
-                        e.stopPropagation();
-                        return;
-                      }
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        props.onCancelRename();
-                        props.onRenameEnd();
-                      }
-                      e.stopPropagation();
-                    }}
-                  />
-                </Show>
-                <Show
-                  when={
-                    tab.exited === undefined &&
-                    tab.memBytes !== undefined &&
-                    tab.id !== props.renamingId
+          <For each={tabIds()}>
+            {(id) => {
+              const tab = tabOf(id);
+              return (
+                <div
+                  class={`terminal-tab app-pill-${tab().colorSlot ?? 0}`}
+                  data-sid={id}
+                  classList={{
+                    active: id === props.activeId,
+                    exited: tab().exited !== undefined,
+                    renaming: id === props.renamingId,
+                    dragging: props.dnd.draggingId() === id,
+                    'drop-before':
+                      props.dnd.dropTarget().id === id &&
+                      props.dnd.draggingId() !== null &&
+                      props.dnd.draggingId() !== id,
+                  }}
+                  draggable={id !== props.renamingId}
+                  onDragStart={(e) => props.dnd.onDragStart(e, id)}
+                  onDragEnd={props.dnd.onDragEndTab}
+                  onDragOver={(e) => props.dnd.onDragOverTab(e, id, props.col)}
+                  onDrop={(e) => props.dnd.onDropOnTab(e, id, props.col)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.onActivateTab(props.col, id);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setCtxTabId(id);
+                    ctxMenu.openAt(e.clientX, e.clientY);
+                  }}
+                  onDblClick={() => props.onRequestRename(id)}
+                  onMouseEnter={(e) => openTabPopover(id, e.currentTarget)}
+                  onMouseLeave={() => setHoveredId(null)}
+                  // When the tab has linked projects, the hover popover replaces
+                  // the native tooltip (showing both would stack two). Otherwise lead with the full
+                  // title so a hover reveals truncated text, and append the cwd
+                  // when the shell reported one.
+                  title={
+                    popoverRelevant(id)
+                      ? undefined
+                      : tab().cwd
+                        ? `${displayName(tab())} — ${tab().cwd}`
+                        : displayName(tab())
                   }
                 >
-                  <span
-                    class="terminal-tab-mem"
-                    classList={{ warn: memWarn(tab) }}
-                    title={memTitle(tab)}
+                  <Show when={tab().busy && tab().exited === undefined && id !== props.renamingId}>
+                    <span class="terminal-tab-busy" aria-hidden="true" />
+                  </Show>
+                  <Show
+                    when={id === props.renamingId}
+                    fallback={<span class="terminal-tab-label">{displayName(tab())}</span>}
                   >
-                    {formatMem(tab.memBytes!)}
-                  </span>
-                </Show>
-                {/* Death verdict — the whole reason an abnormally-exited row is
-                 *  kept on screen. Without it a killed tab was indistinguishable
-                 *  from one the user closed. */}
-                <Show when={tab.death && isAbnormalDeath(tab.death)}>
-                  <span
-                    class="terminal-tab-death"
-                    classList={{ oom: tab.death!.kind.startsWith('oom-') }}
-                    title={deathTitle(tab.death!)}
+                    <input
+                      class="terminal-tab-rename"
+                      type="text"
+                      // Read once: a new title must not replace what is typed.
+                      value={untrack(() => displayName(tab()))}
+                      ref={(el) => queueMicrotask(() => el && (el.focus(), el.select()))}
+                      onClick={(e) => e.stopPropagation()}
+                      onBlur={(e) => {
+                        // Escape removes the field, which blurs it too.
+                        if (id !== props.renamingId) return;
+                        props.onCommitRename(id, e.currentTarget.value);
+                        if (!e.relatedTarget) props.onRenameEnd();
+                      }}
+                      onKeyDown={(e) => {
+                        // Enter and Escape answer the input method while it composes.
+                        if (e.isComposing) {
+                          e.stopPropagation();
+                          return;
+                        }
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          props.onCancelRename();
+                          props.onRenameEnd();
+                        }
+                        e.stopPropagation();
+                      }}
+                    />
+                  </Show>
+                  <Show
+                    when={
+                      tab().exited === undefined &&
+                      tab().memBytes !== undefined &&
+                      id !== props.renamingId
+                    }
                   >
-                    {shortDeathLabel(tab.death!)}
-                  </span>
-                </Show>
-                <Show when={tab.death && isAbnormalDeath(tab.death)}>
-                  <button
-                    type="button"
-                    class="terminal-tab-restart"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      props.onRestartTab(tab.id);
-                    }}
-                    onDblClick={(e) => e.stopPropagation()}
-                    title="Relaunch this session (same command and directory)"
-                    aria-label="Restart terminal"
-                  >
-                    Restart
-                  </button>
-                </Show>
-                {/* In every live tab but shown on the selected one only: the tabs
-                 *  wrap, so a tab that grew when selected could change the height
-                 *  of the terminal. Stops propagation so it neither re-activates
-                 *  the tab nor starts a rename on double-click. */}
-                <Show when={tab.exited === undefined && tab.id !== props.renamingId}>
-                  <button
-                    type="button"
-                    class="terminal-tab-refresh"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      props.onRefreshTab(tab.id);
-                    }}
-                    onDblClick={(e) => e.stopPropagation()}
-                    title="Repaint this terminal (fixes a stale buffer after tab-switch)"
-                    aria-label="Refresh terminal"
-                  >
-                    <RefreshIcon />
-                  </button>
-                </Show>
-              </div>
-            )}
+                    <span
+                      class="terminal-tab-mem"
+                      classList={{ warn: memWarn(tab()) }}
+                      title={memTitle(tab())}
+                    >
+                      {formatMem(tab().memBytes!)}
+                    </span>
+                  </Show>
+                  {/* Death verdict — the whole reason an abnormally-exited row is
+                   *  kept on screen. Without it a killed tab was indistinguishable
+                   *  from one the user closed. */}
+                  <Show when={abnormalDeath(tab())}>
+                    {(death) => (
+                      <span
+                        class="terminal-tab-death"
+                        classList={{ oom: death().kind.startsWith('oom-') }}
+                        title={deathTitle(death())}
+                      >
+                        {shortDeathLabel(death())}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={abnormalDeath(tab())}>
+                    <button
+                      type="button"
+                      class="terminal-tab-restart"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        props.onRestartTab(id);
+                      }}
+                      onDblClick={(e) => e.stopPropagation()}
+                      title="Relaunch this session (same command and directory)"
+                      aria-label="Restart terminal"
+                    >
+                      Restart
+                    </button>
+                  </Show>
+                  {/* In every live tab but shown on the selected one only: the tabs
+                   *  wrap, so a tab that grew when selected could change the height
+                   *  of the terminal. Stops propagation so it neither re-activates
+                   *  the tab nor starts a rename on double-click. */}
+                  <Show when={tab().exited === undefined && id !== props.renamingId}>
+                    <button
+                      type="button"
+                      class="terminal-tab-refresh"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        props.onRefreshTab(id);
+                      }}
+                      onDblClick={(e) => e.stopPropagation()}
+                      title="Repaint this terminal (fixes a stale buffer after tab-switch)"
+                      aria-label="Refresh terminal"
+                    >
+                      <RefreshIcon />
+                    </button>
+                  </Show>
+                </div>
+              );
+            }}
           </For>
           <Show when={hovered()}>
             {(tab) => (
