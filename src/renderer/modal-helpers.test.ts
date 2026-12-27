@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoot } from 'solid-js';
 import { isFocusRestorePending, useDialogFocus } from './modal-helpers';
 
-const body = { closest: () => null };
+const body = { closest: () => null, getRootNode: () => fakeDocument };
 const fakeDocument = {
   body,
   activeElement: body as unknown,
@@ -25,6 +25,14 @@ describe('isFocusRestorePending', () => {
   beforeEach(() => {
     fakeDocument.activeElement = body;
     vi.stubGlobal('document', fakeDocument);
+    vi.stubGlobal('ShadowRoot', class {});
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
   });
   afterEach(() => vi.unstubAllGlobals());
 

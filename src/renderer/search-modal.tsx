@@ -301,6 +301,8 @@ export function SearchModal(props: {
     props.onClose();
   };
   const openFileAndClose = (path: string, projectPath?: string, projectTitle?: string): void => {
+    // A result is a new place: closing it must not lead back to where Search was opened.
+    (document.activeElement as HTMLElement | null)?.blur();
     props.onOpenFile(path, projectPath, projectTitle);
     props.onClose();
   };

@@ -63,12 +63,12 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | Shortcut | Action | Configurable |
 |---|---|---|
 | `Ctrl+K` / `Cmd+K` | Open the global search modal (same effect as `Ctrl+Shift+F`). | no |
-| `Escape` | Close the topmost modal, one layer per press. Typed in the terminal beside a modal, it goes to the shell | no |
+| `Escape` | Close the open menu, else the topmost modal, one layer per press. Typed in the terminal beside a modal, it goes to the shell | no |
 | `Tab` / `Shift+Tab` | In a window: go round its controls, without leaving it | no |
 | `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay | no |
 
-Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button.
+Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work.
 
 ## Menus
 
@@ -109,14 +109,14 @@ Status changes via the keyboard go through the same `setStatus` mutation as the 
 
 ## Note modal
 
-Active while the note is the window on top and the focus is not in the terminal beside it. Handled at capture phase so CodeMirror can't swallow them. A note marked **read-only** ignores `Ctrl+E` and `Ctrl+S`.
+Active while the note is the window on top and the focus is not in the terminal beside it, nor in a field of its strip. Handled at capture phase so CodeMirror can't swallow them. A note marked **read-only** ignores `Ctrl+E` and `Ctrl+S`.
 
 | Shortcut | Action |
 |---|---|
 | `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (view mode only — edit mode falls through to the browser's native find) |
 | `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode. The editor takes the focus, and the text takes it back |
-| `Escape` | Close the Find bar if open, else close the modal |
-| `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (when the Find bar is focused) |
+| `Escape` | Close the Find bar if open, else close the modal. `Ctrl+E` closes the Find bar too |
+| `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (while the Find bar is open). On a focused button or link, `Enter` presses it |
 
 Inside the CodeMirror edit pane:
 
@@ -194,7 +194,7 @@ Copy writes the system clipboard through the browser's native [`navigator.clipbo
 | Screenshot-paste (`Ctrl+Shift+V`) | **Fires anyway** when the terminal pane is open, and suppresses xterm's own paste. |
 | `?` overlay, `Ctrl+K` search, move-tab | Yields. |
 | Project-card digits (`Ctrl+1..5`) | Yields when the target is an `<input>` / `<textarea>` / `<select>` / contenteditable, and it additionally ignores any keypress carrying `Alt` or `Shift`. |
-| Shortcuts of a window (note, Search, log viewer, …) and `Escape` | Work in its own fields, and yield to the terminal beside it. |
+| Shortcuts of a window (note, Search, log viewer, …) and `Escape` | Work in its own fields, and yield to the terminal beside it and to the fields of its pane, not to the buttons of its strip. |
 
 The application-menu accelerators are owned by the OS menu bar and are unaffected by renderer focus entirely.
 

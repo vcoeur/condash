@@ -2,7 +2,7 @@ import { createMemo, createSignal } from 'solid-js';
 import type { LayoutState, WorkingSurface } from '@shared/types';
 import { DEFAULT_PROJECTS_SPLIT, MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
-import { leaveFocusToTerminal } from '../modal-helpers';
+import { focusTopWindow, leaveFocusToTerminal } from '../modal-helpers';
 
 /** Renderer-side default; mirrors the main-process `DEFAULT_LAYOUT`. Used as
  *  the pre-load signal value and to back-fill fields a persisted layout
@@ -145,8 +145,10 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
   };
 
   const toggleTerminal = (): void => {
-    if (layout().terminal) updateLayout({ terminal: false });
-    else showTerminal();
+    if (layout().terminal) {
+      updateLayout({ terminal: false });
+      focusTopWindow();
+    } else showTerminal();
   };
   const selectWorking = (next: WorkingSurface): void => updateLayout({ working: next });
   const toggleWorking = (next: WorkingSurface): void =>

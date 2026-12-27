@@ -1,14 +1,35 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 /** Every window takes the focus, keeps it and gives it back, with real keys only. */
 
-const PDF = resolve(
-  __dirname,
-  'fixtures/conception-demo/projects/2026-04/2026-04-08-search-crash-large-logs/deliverables/incident-report.pdf',
-);
+/** Eight pages with their number, which the viewer can load and scroll. */
+function pdfOfEightPages(): string {
+  const pages = Array.from({ length: 8 }, (_, page) => {
+    const text = `BT /F1 40 Tf 100 600 Td (Page ${page + 1}) Tj ET`;
+    return [
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + page * 2} 0 R>>`,
+      `<</Length ${text.length}>>stream\n${text}\nendstream`,
+    ];
+  });
+  const kids = pages.map((_, page) => `${4 + page * 2} 0 R`).join(' ');
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    `<</Type/Pages/Count ${pages.length}/Kids[${kids}]>>`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    ...pages.flat(),
+  ];
+  let text = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = text.length;
+    text += `${index + 1} 0 obj${object}endobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  return `${text}xref\n0 ${size}\n0000000000 65535 f \n${offsets.join('')}trailer<</Size ${size}/Root 1 0 R>>\nstartxref\n${text.length}\n%%EOF`;
+}
 const PARAGRAPHS = Array.from({ length: 80 }, (_, line) => `Line ${line} of the text.`);
 const HTML_PARAGRAPHS = PARAGRAPHS.map((text) => `<p>${text}</p>`).join('\n');
 const DRAWING =
@@ -16,6 +37,7 @@ const DRAWING =
 /** A radio group last: from its checked entry, Tab leaves the whole group. */
 const HTML_NOTE = `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="condash-note" content="note"><title>Asking</title><h1>Asking</h1>
+<p><a href="01-long.md">The text</a> <a href="plan.mdx">The page</a></p>
 ${HTML_PARAGRAPHS}
 <fieldset class="question" name="which"><legend>Which?</legend>
 <label><input type="radio" name="which" value="one" checked> One</label>
@@ -35,7 +57,7 @@ async function seed(root: string): Promise<void> {
     'notes/picture.svg': DRAWING,
   };
   for (const [name, text] of Object.entries(files)) await writeFile(join(project, name), text);
-  await copyFile(PDF, join(project, 'notes', 'paper.pdf'));
+  await writeFile(join(project, 'notes', 'paper.pdf'), pdfOfEightPages());
   const started = new Date();
   const logs = join(
     root,
@@ -702,3 +724,344 @@ for (const [title, open] of Object.entries(BESIDE_THE_TERMINAL)) {
     }
   });
 }
+
+/** A session in the terminal, shown beside the window that `open` opens. */
+async function showBeside(
+  booted: BootedApp,
+  open: (booted: BootedApp) => Promise<unknown>,
+): Promise<void> {
+  const { window } = booted;
+  await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+  const shell = window.locator('.terminal-pane .xterm-helper-textarea');
+  await expect(shell).toHaveCount(1);
+  await open(booted);
+  await window.keyboard.press('Control+`');
+  await expect(shell).toBeFocused();
+}
+
+/** Escape from a button of the terminal strip closes what the window has open. The
+ *  terminal, once shown, may take the focus back from its strip a few times. */
+async function escapeFromStrip(page: Page, closes: Locator): Promise<void> {
+  await expect(async () => {
+    await page.locator('.terminal-tab-dropdown').press('Escape');
+    await expect(closes).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+}
+
+for (const { title, open, menu, chosen } of [
+  {
+    title: 'menu of a tab',
+    open: (page: Page) => page.locator('.terminal-tab').click({ button: 'right' }),
+    menu: '.terminal-tab-context-menu',
+    chosen: '.terminal-tab-context-menu-item:focus',
+  },
+  {
+    title: 'menu that opens a tab',
+    open: (page: Page) => page.locator('.terminal-tab-dropdown').click(),
+    menu: '.terminal-tab-dropdown-menu',
+    chosen: '.highlighted',
+  },
+]) {
+  test(`the ${title} keeps its keys beside a window`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      const search = window.locator('.search-modal');
+      await open(window);
+      await window.keyboard.press('ArrowDown');
+      await expect(window.locator(menu).locator(chosen)).toHaveCount(1);
+      await expect(search.locator('.search-row[data-selected]')).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(window.locator(menu)).toHaveCount(0);
+      await expect(search).toBeVisible();
+      await escapeFromStrip(window, search);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const terminal of ['collapsed', 'shown']) {
+  test(`the name field of a tab keeps its keys beside a window, terminal ${terminal}`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      const search = window.locator('.search-modal');
+      await search.locator('.search-modal-input').press('ArrowDown');
+      await expect(search.locator('.search-row[data-selected]')).toHaveCount(1);
+      if (terminal === 'collapsed') await window.keyboard.press('Control+`');
+      await expect(window.locator('.terminal-pane.closed')).toHaveCount(
+        terminal === 'collapsed' ? 1 : 0,
+      );
+      const label = window.locator('.terminal-tab-label');
+      const oldName = await label.innerText();
+      const field = window.locator('.terminal-tab-rename');
+      for (const [key, name] of [
+        ['Escape', oldName],
+        ['Enter', 'renamed'],
+      ]) {
+        await window.locator('.terminal-tab').click({ button: 'right' });
+        await window.getByRole('menuitem', { name: 'Rename' }).click();
+        await expect(field).toBeFocused();
+        await window.keyboard.type('renamed');
+        await window.keyboard.press(key);
+        await expect(label).toHaveText(name);
+        await expect(search).toBeVisible();
+      }
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('beside a note, Escape closes the Find field of the terminal, then the note from a button', async () => {
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    await showBeside(booted, BESIDE_THE_TERMINAL['a note being searched']);
+    const note = window.locator('.note-modal');
+    const field = window.locator('.terminal-search-input');
+    await window.keyboard.press('Control+f');
+    await expect(field).toBeFocused();
+    await window.keyboard.type('x');
+    await window.keyboard.press('Enter');
+    await expect(note.locator('.find-count')).toHaveText('1 / 80');
+    await window.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+    await expect(note.locator('.find-bar')).toBeVisible();
+    await escapeFromStrip(window, note.locator('.find-bar'));
+    await escapeFromStrip(window, note);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('an Enter held on a shortcut field is not recorded', async () => {
+  const booted = await boot();
+  const { window } = booted;
+  try {
+    await WINDOWS.Settings.open(booted);
+    const shortcut = window.locator('.settings-modal .settings-shortcut').first();
+    await shortcut.focus();
+    await window.keyboard.down('Enter');
+    await expect(shortcut).toHaveClass(/capturing/);
+    for (let repeats = 0; repeats < 3; repeats++) await window.keyboard.down('Enter');
+    await window.keyboard.up('Enter');
+    await expect(shortcut).toHaveClass(/capturing/);
+    await window.keyboard.press('Control+j');
+    await expect(shortcut).toHaveText('Ctrl+J');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a window replaced by another leaves it what had opened it', async () => {
+  const booted = await boot();
+  const { app, window } = booted;
+  try {
+    const opener = await fromFile('01-long.md')(booted);
+    const note = window.locator('.note-modal');
+    const link = note.getByRole('link', { name: 'The page' });
+    await link.focus();
+    await sendMenu(app, 'about');
+    await expect(window.locator('.about-modal')).toBeVisible();
+    await sendMenu(app, 'help-configuration');
+    await expect(window.locator('.help-modal .modal-body')).toBeFocused();
+    await window.keyboard.press('Escape');
+    await expect(link).toBeFocused();
+    await window.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a note chosen in Search gives the focus to its project, not to what opened Search', async () => {
+  const booted = await boot();
+  const { window } = booted;
+  try {
+    await WINDOWS.Search.open(booted);
+    const search = window.locator('.search-modal');
+    await search.locator('.search-modal-input').fill('Line 7 of');
+    await search.locator('.search-file-row', { hasText: '01-long' }).first().click();
+    await expect(window.locator('.note-modal .modal-body')).toBeFocused();
+    await window.keyboard.press('Escape');
+    await expect(window.locator('.project-tab.current .project-tab-open')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const [name, dialog] of [
+  ['The text', '.note-modal'],
+  ['The page', '.mdx-modal'],
+]) {
+  test(`a note opened in place of an HTML note gives the focus back: ${name}`, async () => {
+    const booted = await boot();
+    const { window } = booted;
+    try {
+      const opener = await fromFile('ask.note.html')(booted);
+      const note = window.locator('.html-note-modal');
+      await note.getByRole('link', { name }).press('Enter');
+      const next = window.locator(dialog);
+      await expect(next.locator('.modal-body, .mdx-body')).toBeFocused();
+      await expect(note).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(next).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+/** Buttons that are disabled while they work, by the window and what has the focus after. */
+const BUSY_BUTTONS: Record<
+  string,
+  { open: (booted: BootedApp) => Promise<unknown>; dialog: string; button: string; then: string }
+> = {
+  'Reload of a note': {
+    open: fromFile('01-long.md'),
+    dialog: '.note-modal',
+    button: 'Reload',
+    then: '.modal-body',
+  },
+  'Export of a note': {
+    open: fromFile('01-long.md'),
+    dialog: '.note-modal',
+    button: 'Export as PDF',
+    then: '.modal-body',
+  },
+  'Save answers of an HTML note': {
+    open: (booted) => BESIDE_THE_TERMINAL['an answered HTML note'](booted),
+    dialog: '.html-note-modal',
+    button: 'Save answers',
+    then: '.html-note-frame',
+  },
+  'Export of an HTML note': {
+    open: fromFile('ask.note.html'),
+    dialog: '.html-note-modal',
+    button: 'Export as PDF',
+    then: '.html-note-frame',
+  },
+  'Save answers of an MDX note': {
+    open: (booted) => BESIDE_THE_TERMINAL['an answered MDX note'](booted),
+    dialog: '.mdx-modal',
+    button: 'Save answers',
+    then: '.mdx-body',
+  },
+  'Export of an MDX note': {
+    open: fromFile('plan.mdx'),
+    dialog: '.mdx-modal',
+    button: 'Export as PDF',
+    then: '.mdx-body',
+  },
+};
+
+for (const [title, { open, dialog, button, then }] of Object.entries(BUSY_BUTTONS)) {
+  test(`${title}: the text takes the focus of the disabled button`, async () => {
+    const booted = await boot();
+    const { app, window } = booted;
+    try {
+      await app.evaluate(({ dialog }) => {
+        dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' });
+      });
+      await open(booted);
+      const panel = window.locator(dialog);
+      await panel.getByRole('button', { name: button, exact: true }).press('Enter');
+      await expect(panel.locator(then)).toBeFocused();
+      // Still there once the work is over.
+      if (button === 'Save answers') await expect(panel.locator('.modal-saved')).toBeVisible();
+      else await expect(panel.getByRole('button', { name: button, exact: true })).toBeEnabled();
+      await expect(panel.locator(then)).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('Save by its button leaves the focus in the editor, at the same place', async () => {
+  const booted = await boot();
+  const { window, conceptionDir } = booted;
+  try {
+    const file = join(conceptionDir, 'projects/2026-04/2026-04-27-reader/notes/01-long.md');
+    const note = await BESIDE_THE_TERMINAL['a note being edited'](booted);
+    const editor = note.locator('.cm-content');
+    await note.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(note.locator('.modal-dirty')).toHaveCount(0);
+    await window.keyboard.type('More. ');
+    await expect(editor).toContainText('Unsaved. More. # Long');
+
+    // The file changed since, so the note cannot be saved.
+    await writeFile(file, 'Changed elsewhere.\n');
+    await window.keyboard.press('Control+e');
+    const question = window.getByRole('alertdialog', { name: 'Unsaved changes' });
+    await question.getByRole('button', { name: 'Save' }).press('Enter');
+    await expect(note.locator('.modal-error')).toBeVisible();
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await window.keyboard.press('Enter');
+    await expect(editor).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const [title, first] of [
+  ['a note', '.modal-body'],
+  ['a note being edited', '.cm-content'],
+  ['an answered HTML note', '.html-note-frame'],
+  ['an answered MDX note', '.mdx-body'],
+  ['a session log', '.logs-transcript'],
+]) {
+  test(`hiding the terminal beside ${title} gives the focus to the window`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await showBeside(booted, BESIDE_THE_TERMINAL[title] ?? fromFile('01-long.md'));
+      await window.keyboard.press('Control+`');
+      await expect(window.locator('[aria-modal="true"]').locator(first)).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('the buttons of the Find bar of a note answer Enter themselves', async () => {
+  const booted = await boot();
+  const { window } = booted;
+  try {
+    const note = await BESIDE_THE_TERMINAL['a note being searched'](booted);
+    await note.locator('.find-bar').getByTitle('Previous').press('Enter');
+    await expect(note.locator('.find-count')).toHaveText('80 / 80');
+    await note.locator('.find-bar').getByTitle('Close').press('Enter');
+    await expect(note.locator('.find-bar')).toHaveCount(0);
+    await expect(note.locator('.modal-body')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Ctrl+E closes the Find bar, so Enter and Escape are for the editor', async () => {
+  const booted = await boot();
+  const { window } = booted;
+  try {
+    const note = await BESIDE_THE_TERMINAL['a note being searched'](booted);
+    await window.keyboard.press('Control+e');
+    const editor = note.locator('.cm-content');
+    await expect(editor).toBeFocused();
+    await window.keyboard.type('Typed.');
+    await window.keyboard.press('Enter');
+    await expect(editor.locator('.cm-line').first()).toHaveText('Typed.');
+    await window.keyboard.press('Escape');
+    const prompt = window.getByRole('alertdialog', { name: 'Close with unsaved changes?' });
+    await expect(prompt).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    await expect(editor).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});

@@ -216,7 +216,6 @@ export function HtmlNoteModal(props: {
         setOutdated(false);
         setError(null);
       });
-      placeLostFocus();
     } catch (cause) {
       setError(`Could not reload the note: ${messageOf(cause)}`);
     } finally {

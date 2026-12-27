@@ -39,6 +39,8 @@ export function ShortcutCapture(props: {
   const handleKey = (e: KeyboardEvent): void => {
     e.preventDefault();
     e.stopPropagation();
+    // The Enter that started the capture, still held down.
+    if (e.repeat) return;
     if (e.key === 'Escape') {
       setCapturing(false);
       return;

@@ -4,6 +4,8 @@ import type { LayoutState } from '@shared/types';
 import { clampSplit, maskTerminal, splitColumns, useLayout } from './use-layout';
 
 vi.mock('../bootstrap', () => ({ getBootstrap: () => new Promise(() => {}) }));
+const focusTopWindow = vi.hoisted(() => vi.fn());
+vi.mock('../modal-helpers', () => ({ focusTopWindow, leaveFocusToTerminal: vi.fn() }));
 
 describe('rail and programmatic layout changes', () => {
   it('toggles every working pane without changing Projects and keeps selection idempotent', () => {
@@ -28,6 +30,7 @@ describe('rail and programmatic layout changes', () => {
     }
     controller.toggleWorking('skills');
     controller.toggleTerminal();
+    expect(focusTopWindow).toHaveBeenCalledOnce();
     expect(setLayout).toHaveBeenLastCalledWith({
       ...base,
       projects: false,

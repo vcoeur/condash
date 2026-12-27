@@ -555,6 +555,7 @@ export function NoteModal(props: {
     if (props.state?.readOnly || saving() || reloading()) return;
     if (mode() !== 'edit') {
       setMode('edit');
+      setFindOpen(false);
       return;
     }
     if (dirty()) {
@@ -697,7 +698,9 @@ export function NoteModal(props: {
       return;
     }
 
-    if (findOpen() && (e.key === 'Enter' || e.key === 'F3')) {
+    // A focused button or link answers Enter itself.
+    const isEnter = e.key === 'Enter' && !(e.target as Element).closest('button, a');
+    if (findOpen() && (isEnter || e.key === 'F3')) {
       e.preventDefault();
       stepFind(e.shiftKey ? -1 : 1);
     }
@@ -734,7 +737,7 @@ export function NoteModal(props: {
       <DialogPanel
         class="modal note-modal"
         ariaLabel={props.state?.title ?? props.state?.path}
-        firstFocus={() => bodyRef}
+        firstFocus={() => editor?.view.contentDOM ?? bodyRef}
         shows={() => props.state?.path}
       >
         <header class="modal-head">

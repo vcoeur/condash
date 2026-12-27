@@ -320,13 +320,14 @@ function App() {
     });
   // Search and New project close in the same update as the project opens, so that
   // the terminal they hid finds the focus already taken when it returns.
-  const openProjectFromWindow = (path: string, afterwards?: () => void): void =>
+  const openProjectFromWindow = (path: string, openOver?: () => void): void =>
     batch(() => {
       setActiveModal(null);
       changeRightSide(() => {
         showProject(path);
-        queueMicrotask(focusRightSide);
-        afterwards?.();
+        // What opens over the project takes the focus itself.
+        if (openOver) openOver();
+        else queueMicrotask(focusRightSide);
       });
     });
   const openProjectNote = (projectPath: string, notePath: string, projectTitle: string): void =>
