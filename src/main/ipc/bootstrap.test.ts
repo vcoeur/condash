@@ -152,6 +152,69 @@ describe('bootstrap IPC', () => {
     );
   });
 
+  describe('with a settings write still queued', () => {
+    const layoutOf = (boot: unknown) => (boot as { layout: { working: string } }).layout.working;
+    const older = { ...richSettings, layout: { ...richSettings.layout, working: 'code' } };
+
+    /** Queue a write of the `logs` pane that waits for `release`. */
+    async function holdWrite() {
+      const { updateSettings } = await import('../settings');
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const written = updateSettings(async (cur) => {
+        await held;
+        return { ...cur, layout: { ...richSettings.layout, working: 'logs' } };
+      });
+      return { release, written };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('starts from the change that was being written', async () => {
+      await writeSettings(older);
+      const { release } = await holdWrite();
+      const boot = handlers.bootstrap(trustedEvent);
+      const first = await Promise.race([
+        boot.then(() => 'started'),
+        new Promise((resolve) => setTimeout(() => resolve('waiting'), 50)),
+      ]);
+      release();
+      expect(layoutOf(await boot)).toBe('logs');
+      expect(first).toBe('waiting');
+    });
+
+    it('starts from the file when the write fails', async () => {
+      await writeSettings(older);
+      const { updateSettings } = await import('../settings');
+      const failed = updateSettings(() => {
+        throw new Error('disk full');
+      });
+      const boot = handlers.bootstrap(trustedEvent);
+      await expect(failed).rejects.toThrow('disk full');
+      expect(layoutOf(await boot)).toBe('code');
+    });
+
+    it('starts from the file when the write never ends', async () => {
+      await writeSettings(older);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { release, written } = await holdWrite();
+      const boot = handlers.bootstrap(trustedEvent);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(layoutOf(await boot)).toBe('code');
+      release();
+      await written;
+    });
+
+    it('waits for no timer when nothing is queued', async () => {
+      await writeSettings(older);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      expect(layoutOf(await handlers.bootstrap(trustedEvent))).toBe('code');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   it('exposes exactly the documented BootstrapData keys', async () => {
     await writeSettings(richSettings);
     const boot = (await handlers.bootstrap(trustedEvent)) as Record<string, unknown>;
