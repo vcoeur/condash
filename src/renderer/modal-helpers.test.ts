@@ -26,13 +26,6 @@ describe('isFocusRestorePending', () => {
     fakeDocument.activeElement = body;
     vi.stubGlobal('document', fakeDocument);
     vi.stubGlobal('ShadowRoot', class {});
-    vi.stubGlobal(
-      'MutationObserver',
-      class {
-        observe(): void {}
-        disconnect(): void {}
-      },
-    );
   });
   afterEach(() => vi.unstubAllGlobals());
 

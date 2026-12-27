@@ -68,7 +68,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay | no |
 
-Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work.
+Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window.
 
 ## Menus
 

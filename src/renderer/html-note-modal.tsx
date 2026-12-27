@@ -39,7 +39,7 @@ import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-p
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { Modal, UnsavedQuestion } from './modal';
-import { ownsKey, placeLostFocus } from './modal-helpers';
+import { ownsKey } from './modal-helpers';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
@@ -339,22 +339,26 @@ export function HtmlNoteModal(props: {
     const isSaved = await save();
     // The reader may have cancelled during the write, or typed more.
     const isStillAsked = pendingLeave() === request;
-    if (isSaved) closeMootQuestion();
-    if (!isStillAsked) return;
-    if (!isSaved) setPendingLeave(null);
-    else if (!isAnythingUnsaved(answers())) request?.leave();
+    // In one update: what opens in place of the note reads its opener from the question.
+    batch(() => {
+      if (isSaved) closeMootQuestion();
+      if (!isStillAsked) return;
+      if (!isSaved) setPendingLeave(null);
+      else if (!isAnythingUnsaved(answers())) request?.leave();
+    });
   };
   const dismissLost = (): void => {
     setAnswers(dismissLostAnswers(answers()));
     closeMootQuestion();
-    placeLostFocus();
   };
   const discardAndLeave = (): void => {
     const request = pendingLeave();
-    setPendingLeave(null);
-    // Leaving goes through the guard again, which must find nothing to ask about.
-    setAnswers({ ...noAnswers, saved: answers().saved });
-    request?.leave();
+    batch(() => {
+      setPendingLeave(null);
+      // Leaving goes through the guard again, which must find nothing to ask about.
+      setAnswers({ ...noAnswers, saved: answers().saved });
+      request?.leave();
+    });
   };
 
   /** Follow a link to a file, which anybody may have written: not out of the conception. */

@@ -63,6 +63,11 @@ export function isKeyOfOpenMenu(event: KeyboardEvent): boolean {
   return [...menus].some((takesKey) => takesKey(event));
 }
 
+const [openMenuCount, setOpenMenuCount] = createSignal(0);
+
+/** Whether a menu is open anywhere. Reactive. */
+export const isAnyMenuOpen = (): boolean => openMenuCount() > 0;
+
 /** What the arrows stop on. A checkbox is the entry of a multiple choice. */
 const ENTRY_SELECTOR = 'button:enabled, input[type="checkbox"]:enabled';
 
@@ -110,6 +115,11 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   };
   createEffect(() => {
     if (options.onScreen?.() === false) setOpen(false);
+  });
+  createEffect(() => {
+    if (!openSig()) return;
+    setOpenMenuCount((count) => count + 1);
+    onCleanup(() => setOpenMenuCount((count) => count - 1));
   });
 
   const positionMenu = (): void => {

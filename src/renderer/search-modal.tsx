@@ -14,7 +14,7 @@ import {
 import { ALL_SCOPES, type SearchResults, type TreeEvent } from '@shared/types';
 import { groupHits } from './search/grouping';
 import { Modal } from './modal';
-import { ownsKey } from './modal-helpers';
+import { isEnterOnControl, ownsKey } from './modal-helpers';
 import { KnowledgeIcon, LogsIcon, ProjectsIcon, ResourcesIcon, SkillsIcon } from './icons';
 import { FileResultRow, LogResultRow, ProjectGroupRow } from './search-modal-parts/result-rows';
 import { SearchTips } from './search-modal-parts/search-tips';
@@ -263,12 +263,16 @@ export function SearchModal(props: {
   };
 
   const handleKeydown = (e: KeyboardEvent): void => {
-    if (!ownsKey(e, inputEl)) return;
+    if (!ownsKey(e, inputEl) || isEnterOnControl(e)) return;
+    // The terminal strip beside Search has the arrows of its own menu.
+    if (!inputEl?.closest('.search-modal')?.contains(e.target as Node)) return;
     // Esc → close and backdrop dismissal are owned by the shared <Modal>
     // shell. This handler covers the search-specific arrow/Enter navigation.
     const rows = document.querySelectorAll('.search-row');
     const totalVisibleResults = rows.length;
     if (totalVisibleResults === 0) return;
+    // The selection belongs to the field: from a filter, Enter would press the filter.
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') inputEl?.focus();
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setSelectedIndex((i) => Math.min(i + 1, totalVisibleResults - 1));

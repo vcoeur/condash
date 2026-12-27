@@ -1065,3 +1065,226 @@ test('Ctrl+E closes the Find bar, so Enter and Escape are for the editor', async
     await booted.cleanup();
   }
 });
+
+/** What each button answers itself while a result of Search is selected. */
+const BESIDE_A_RESULT: Record<string, (page: Page, selected: Locator) => Promise<void>> = {
+  'an arrow on New shell': async (page, selected) => {
+    await page.locator('.terminal-tab-dropdown').press('ArrowUp');
+    await page.locator('.terminal-tab-dropdown').press('ArrowDown');
+    await page.locator('.terminal-tab-dropdown').press('ArrowDown');
+    await expect(selected).toHaveCount(1);
+    await expect(page.locator('.search-row').first()).toHaveAttribute('data-selected');
+  },
+  'Enter on a button of the terminal strip': async (page, selected) => {
+    await page.locator('.terminal-header-action[data-label="find"]').press('Enter');
+    await expect(page.locator('.terminal-search-input')).toBeFocused();
+    await expect(selected).toHaveCount(1);
+  },
+  'Enter on a filter': async (page, selected) => {
+    const filter = page.locator('.search-modal').getByRole('radio', { name: 'Projects' });
+    await filter.press('Enter');
+    await expect(filter).toHaveAttribute('aria-checked', 'true');
+    await expect(selected).toHaveCount(0);
+    // An arrow then Enter still opens the result.
+    await page.keyboard.press('ArrowDown');
+    await expect(selected).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.search-modal')).toHaveCount(0);
+  },
+};
+
+for (const [title, act] of Object.entries(BESIDE_A_RESULT)) {
+  test(`${title} leaves the selected result of Search alone`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      await expect(window.locator('.search-row').nth(1)).toBeVisible();
+      await window.locator('.search-modal-input').press('ArrowDown');
+      const selected = window.locator('.search-row[data-selected]');
+      await expect(selected).toHaveCount(1);
+      await act(window, selected);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const button of ['Reload and keep my answers', 'Export as PDF']) {
+  test(`${button}, pressed under the question of its note, gives the focus to the question`, async () => {
+    const booted = await boot();
+    const { app, window, conceptionDir } = booted;
+    try {
+      await app.evaluate(({ dialog }) => {
+        dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' });
+      });
+      const note = await BESIDE_THE_TERMINAL['an answered HTML note'](booted);
+      const file = join(conceptionDir, 'projects/2026-04/2026-04-27-reader/notes/ask.note.html');
+      await writeFile(file, HTML_NOTE.replace('</h1>', '</h1><p>Changed elsewhere.</p>'));
+      await window.keyboard.press('Control+s');
+      await expect(note.locator('.modal-error')).toBeVisible();
+      await window.keyboard.press('Escape');
+      const cancel = window
+        .getByRole('alertdialog', { name: 'Unsaved answers' })
+        .getByRole('button', { name: 'Cancel' });
+      await expect(cancel).toBeFocused();
+      await note.getByRole('button', { name: button, exact: true }).click();
+      await expect(note.locator('.modal-error')).toHaveCount(0);
+      await expect(note.getByRole('button', { name: 'Export as PDF' })).toBeEnabled();
+      await expect(cancel).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const terminal of ['collapsed', 'shown']) {
+  test(`the menu of a tab gives the focus to the window, terminal ${terminal}`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      // Until its repaint is over, a terminal just shown takes the focus from nothing.
+      await expect
+        .poll(() =>
+          window.evaluate(() => {
+            const repaints = window.__condashRepaints;
+            return !!repaints && repaints.started === repaints.settled;
+          }),
+        )
+        .toBe(true);
+      const field = window.locator('.search-modal-input');
+      if (terminal === 'collapsed') {
+        await window.keyboard.press('Control+`');
+        await expect(field).toBeFocused();
+      }
+      const tab = window.locator('.terminal-tab');
+      const menu = window.locator('.terminal-tab-context-menu');
+      for (const arrows of [0, 1]) {
+        await tab.click({ button: 'right' });
+        await expect(menu).toBeVisible();
+        for (let press = 0; press < arrows; press++) await window.keyboard.press('ArrowDown');
+        await expect(menu.locator(':focus')).toHaveCount(arrows);
+        await window.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+        await expect(field).toBeFocused();
+      }
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const { terminal, key } of ['collapsed', 'shown'].flatMap((state) =>
+  ['Escape', 'Enter'].map((key) => ({ terminal: state, key })),
+)) {
+  test(`${key} in the name field of a tab beside a window places the focus, terminal ${terminal}`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      if (terminal === 'collapsed') await window.keyboard.press('Control+`');
+      await window.locator('.terminal-tab').click({ button: 'right' });
+      await window.getByRole('menuitem', { name: 'Rename' }).click();
+      const field = window.locator('.terminal-tab-rename');
+      await expect(field).toBeFocused();
+      await window.keyboard.press(key);
+      await expect(field).toHaveCount(0);
+      const then =
+        terminal === 'collapsed' ? '.search-modal-input' : '.terminal-pane .xterm-helper-textarea';
+      await expect(window.locator(then)).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('beside a window, a terminal that is asked for or left by another takes the focus', async () => {
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    const field = window.locator('.search-modal-input');
+    await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+    const tabs = window.locator('.terminal-tab');
+    const activeSid = (): Promise<string | null> =>
+      window.locator('.terminal-tab.active').getAttribute('data-sid');
+    const first = await activeSid();
+    const isShellFocused = (): Promise<boolean> =>
+      window.evaluate(() => !!document.activeElement?.closest('.terminal-pane .xterm'));
+
+    await field.focus();
+    await window.locator('.terminal-tab-dropdown').click();
+    await window.locator('.terminal-tab-dropdown-menu').getByText('New shell').click();
+    await expect(tabs).toHaveCount(2);
+    await expect.poll(activeSid).not.toBe(first);
+    await expect.poll(isShellFocused).toBe(true);
+
+    await field.focus();
+    await tabs.first().click();
+    await expect.poll(activeSid).toBe(first);
+    await expect.poll(isShellFocused).toBe(true);
+
+    // The end of a shell leaves the focus to the next one, and the last one to the window.
+    await window.evaluate((sid) => window.condash.termClose(sid!), first);
+    await expect(tabs).toHaveCount(1);
+    await expect.poll(isShellFocused).toBe(true);
+    await window.evaluate((sid) => window.condash.termClose(sid!), await activeSid());
+    await expect(tabs).toHaveCount(0);
+    await expect(field).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const answer of ['Discard', 'Save']) {
+  test(`${answer}, then the note of a link: closing it gives the focus back`, async () => {
+    const booted = await boot();
+    const { window } = booted;
+    try {
+      const note = await BESIDE_THE_TERMINAL['an answered HTML note'](booted);
+      await note.getByRole('link', { name: 'The text' }).press('Enter');
+      await window
+        .getByRole('alertdialog', { name: 'Unsaved answers' })
+        .getByRole('button', { name: answer })
+        .press('Enter');
+      const next = window.locator('.note-modal');
+      await expect(next.locator('.modal-body')).toBeFocused();
+      await expect(note).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(next).toHaveCount(0);
+      await expect(fileButton(window, 'ask.note.html')).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const action of ['moved', 'removed']) {
+  test(`a launcher ${action} in Settings leaves the focus in the window`, async () => {
+    const booted = await boot();
+    const { window } = booted;
+    try {
+      await WINDOWS.Settings.open(booted);
+      const settings = window.locator('.settings-modal');
+      const cards = settings.locator('.settings-agent-card');
+      for (let count = 1; count <= 3; count++) {
+        await settings.getByRole('button', { name: '+ Add agent' }).press('Enter');
+        await expect(cards).toHaveCount(count);
+      }
+      if (action === 'removed') {
+        await cards.nth(1).getByTitle('Remove agent').press('Enter');
+        await expect(cards).toHaveCount(2);
+      } else {
+        await cards.nth(0).getByTitle('Move down').press('Enter');
+        await expect(cards.nth(1).getByTitle('Move down')).toBeFocused();
+        // At the end of the list, the button is disabled.
+        await window.keyboard.press('Enter');
+        await expect(cards.nth(1).getByTitle('Move down')).not.toBeFocused();
+      }
+      await expect(settings.locator('.settings-search')).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}

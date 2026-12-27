@@ -23,7 +23,7 @@ import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
-import { focusRightSide, placeLostFocus } from './modal-helpers';
+import { focusRightSide, keepFocusInWindows, placeLostFocus } from './modal-helpers';
 import { ProjectsView } from './panes/projects';
 import { KnowledgeView } from './panes/knowledge';
 import { CodeView } from './panes/code';
@@ -87,6 +87,8 @@ import './action-dropdown-button.css';
 import './welcome-screen.css';
 
 function App() {
+  keepFocusInWindows();
+
   // --- Toast first so every downstream hydration call can surface a
   //     failure to the user as soon as the IPC resolves ---
   const { toast, flashToast } = useToast();

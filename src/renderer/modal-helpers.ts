@@ -1,5 +1,5 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
-import { isKeyOfOpenMenu } from './dropdown-menu';
+import { isAnyMenuOpen, isKeyOfOpenMenu } from './dropdown-menu';
 
 /**
  * Answer Escape for the window on top, before every `document` listener.
@@ -53,6 +53,12 @@ export function ownsKey(event: KeyboardEvent, element: HTMLElement | undefined):
   );
 }
 
+/** Whether Enter presses the button or the link it is typed on, so that no window may
+ *  give it another meaning. */
+export function isEnterOnControl(event: KeyboardEvent): boolean {
+  return event.key === 'Enter' && !!(event.target as Element).closest('button, a');
+}
+
 /** What takes the focus first in each open window or question. */
 const firstFocusOf = new WeakMap<Element, () => HTMLElement | undefined>();
 
@@ -88,20 +94,98 @@ function focusWindow(panel: HTMLElement): void {
   if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
 }
 
-/** Whether nothing on screen has the focus. */
-function isFocusLost(): boolean {
-  // A control hidden along with its view keeps the focus until the next frame.
-  return (
-    document.activeElement === document.body || !document.activeElement?.getClientRects().length
-  );
+/** Whether a control is on screen and enabled. */
+function isUsable(control: Element): boolean {
+  return control.getClientRects().length > 0 && !control.matches(':disabled');
 }
 
-/** Give the focus to the window on top when a window under it still has it, or nothing. */
+/** Whether nothing on screen has the focus. */
+function isFocusLost(): boolean {
+  const focused = document.activeElement;
+  // A control hidden or disabled keeps the focus until the next frame.
+  return !focused || focused === document.body || !isUsable(focused);
+}
+
+/** Give the focus to the window on top when a window under it still has it. */
 export function focusTopWindow(): void {
   const panel = activeWindow();
   const focused = focusedElement();
-  const isUnder = isFocusLost() || (focused && windowOf(focused));
+  const isUnder = focused && windowOf(focused);
   if (panel && isUnder && !panel.contains(document.activeElement)) focusWindow(panel);
+}
+
+/**
+ * While a window or a question is open, a focus that falls on nothing goes to it. Called
+ * once, for the whole app.
+ *
+ * The browser fires `blur` without a `relatedTarget` whenever a control that has the focus
+ * is disabled, hidden, moved or removed, so the page itself is not watched. Only `disabled`
+ * is: a button disabled for less than a frame would keep the focus or not, by chance.
+ */
+export function keepFocusInWindows(): void {
+  let isPointerDown = false;
+  let lost: { control: HTMLElement; isInTerminal: boolean; isByPointer: boolean } | null = null;
+
+  const placeFocus = (): void => {
+    const last = lost;
+    lost = null;
+    // An open menu hears its keys from anywhere, and a closing window places the focus.
+    if (!document.hasFocus() || isAnyMenuOpen() || isFocusRestorePending()) return;
+    const panel = activeWindow();
+    if (!panel || !isFocusLost()) return;
+    // The browser may be moving the focus into the page of the window, which takes a while.
+    if (last && !last.isByPointer && isUsable(last.control) && panel.querySelector('webview'))
+      return;
+    if (last?.isInTerminal && document.querySelector('.terminal-tab')) holdFocusForTerminal();
+    // A control that was only moved can take it again; a disabled or removed one cannot.
+    else if (last && windowOf(last.control) === panel) last.control.focus({ preventScroll: true });
+    if (isFocusLost()) focusWindow(panel);
+  };
+  const loseFocus = (control: HTMLElement): void => {
+    // Read now: a removed control is still in its place, for the last time.
+    lost = {
+      control,
+      isInTerminal: !!control.closest('.terminal-pane'),
+      isByPointer: isPointerDown,
+    };
+    if (!isPointerDown) queueMicrotask(placeFocus);
+  };
+  const handleBlur = (event: FocusEvent): void => {
+    if (!event.relatedTarget) loseFocus(event.target as HTMLElement);
+  };
+  const disabledControls = new MutationObserver(() => {
+    const focused = document.activeElement;
+    if (focused?.matches(':disabled')) loseFocus(focused as HTMLElement);
+  });
+  const handlePointerDown = (): void => {
+    isPointerDown = true;
+  };
+  // The click may open a menu, or ask for the terminal: it goes first.
+  const handlePointerEnd = (): void => {
+    isPointerDown = false;
+    if (lost) setTimeout(placeFocus);
+  };
+  // The focus that leaves the page of a window is on nothing until the next control has it.
+  const handleAppFocus = (): void => void setTimeout(placeFocus);
+
+  // `blur` and not `focusout`, which a field removed by its own `blur` never sends.
+  document.addEventListener('blur', handleBlur, true);
+  disabledControls.observe(document.body, { attributeFilter: ['disabled'], subtree: true });
+  document.addEventListener('pointerdown', handlePointerDown, true);
+  document.addEventListener('pointerup', handlePointerEnd, true);
+  document.addEventListener('pointercancel', handlePointerEnd, true);
+  window.addEventListener('focus', handleAppFocus);
+  createEffect(
+    on(isAnyMenuOpen, (isOpen) => !isOpen && queueMicrotask(placeFocus), { defer: true }),
+  );
+  onCleanup(() => {
+    document.removeEventListener('blur', handleBlur, true);
+    disabledControls.disconnect();
+    document.removeEventListener('pointerdown', handlePointerDown, true);
+    document.removeEventListener('pointerup', handlePointerEnd, true);
+    document.removeEventListener('pointercancel', handlePointerEnd, true);
+    window.removeEventListener('focus', handleAppFocus);
+  });
 }
 
 function firstTabStop(panel: HTMLElement): HTMLElement | undefined {
@@ -122,6 +206,13 @@ function focusContainer(container: HTMLElement): void {
     if (document.activeElement !== container) container.removeAttribute('tabindex');
   };
   container.focus();
+}
+
+/** Beside a window, a focus meant for a terminal that is not ready waits on its host:
+ *  on `body`, the window would take it. Does nothing while the terminal is hidden. */
+function holdFocusForTerminal(): void {
+  const host = document.querySelector<HTMLElement>('.terminal-column.active .terminal-host');
+  if (host?.getClientRects().length) focusContainer(host);
 }
 
 /** Give a lost focus to the right side: the tab of the project on screen, else
@@ -189,9 +280,12 @@ export function terminalMayTakeFocus(): boolean {
 }
 
 /** The user asks for the terminal, which may only be ready later: what has the
- *  focus gives it up now, and the terminal takes it from nothing. */
+ *  focus gives it up now, and the terminal takes it from nothing or from its host. */
 export function leaveFocusToTerminal(): void {
-  if (!terminalMayTakeFocus()) focusedElement()?.blur();
+  const isInPane = document.activeElement !== document.body && terminalMayTakeFocus();
+  if (activeWindow()) {
+    if (!isInPane) holdFocusForTerminal();
+  } else if (!terminalMayTakeFocus()) focusedElement()?.blur();
 }
 
 /** Focus what opened a window, unless another window now covers it. A terminal
@@ -261,25 +355,16 @@ export function useDialogFocus(panel: () => HTMLElement, options: DialogFocusOpt
     if (event.key !== 'Tab' || !isInTopmostDialog(panel())) return;
     const focused = document.activeElement;
     const first = firstTabStop(panel());
-    if (focused === document.body && activeWindow() === panel()) {
-      event.preventDefault();
-      first?.focus();
-    } else if (event.shiftKey && (focused === first || focused === panel())) {
+    if (event.shiftKey && (focused === first || focused === panel())) {
       // From the end, the browser goes on to the last stop of the panel.
       isGoingBack = true;
       (panel().lastElementChild as HTMLElement).focus({ preventScroll: true });
       isGoingBack = false;
     }
   };
-  // A button that gets disabled as it starts its work would leave the focus nowhere.
-  const disabledControls = new MutationObserver(() => {
-    if (activeWindow() === panel() && document.activeElement?.matches(':disabled'))
-      focusWindow(panel());
-  });
   onMount(() => {
     firstFocusOf.set(panel(), options.firstFocus);
     if (opener) openedFrom.set(panel(), { opener, window: openerWindow });
-    disabledControls.observe(panel(), { attributeFilter: ['disabled'], subtree: true });
     document.addEventListener('keydown', handleTab, true);
     if (activeWindow() === panel() && !panel().contains(document.activeElement)) {
       focusWindow(panel());
@@ -293,7 +378,6 @@ export function useDialogFocus(panel: () => HTMLElement, options: DialogFocusOpt
     ),
   );
   onCleanup(() => {
-    disabledControls.disconnect();
     document.removeEventListener('keydown', handleTab, true);
     const focused = document.activeElement;
     // In another dialog counts too: the discard prompt closes along with its editor.

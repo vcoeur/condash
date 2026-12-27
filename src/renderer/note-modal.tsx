@@ -16,7 +16,7 @@ import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { ConfirmModal } from './confirm-modal';
 import { DialogPanel, UnsavedQuestion } from './modal';
-import { ownsKey, useModalEscHandler } from './modal-helpers';
+import { isEnterOnControl, ownsKey, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose, IconExternal } from './icons';
 import { IconEdit, IconPdf, IconSave, IconView } from './note-modal-parts/icons';
@@ -359,7 +359,6 @@ export function NoteModal(props: {
     if (m !== 'edit' && editor) {
       editor.destroy();
       editor = null;
-      if (document.activeElement === document.body) bodyRef?.focus();
     }
   });
 
@@ -698,8 +697,7 @@ export function NoteModal(props: {
       return;
     }
 
-    // A focused button or link answers Enter itself.
-    const isEnter = e.key === 'Enter' && !(e.target as Element).closest('button, a');
+    const isEnter = e.key === 'Enter' && !isEnterOnControl(e);
     if (findOpen() && (isEnter || e.key === 'F3')) {
       e.preventDefault();
       stepFind(e.shiftKey ? -1 : 1);
