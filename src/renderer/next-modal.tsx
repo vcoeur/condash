@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { NextFields, Project } from '@shared/types';
 import { ActionBar, Button, IconButton } from './actions';
 import type { NextChange, NextWindow } from './hooks/use-next-change';
@@ -34,6 +34,7 @@ export function NextModal(props: {
   let reasonField: HTMLInputElement | undefined;
   let blockerField: HTMLInputElement | undefined;
   let saving = false;
+  let pressing = false;
 
   const bySlug = createMemo(() => new Map(props.projects().map((other) => [other.slug, other])));
   const candidates = createMemo(() =>
@@ -82,6 +83,29 @@ export function NextModal(props: {
     setBlockers((slugs) => slugs.filter((other) => other !== slug));
     blockerField?.focus();
   };
+
+  // Closing the list moves the buttons, so a press closes it only once its click
+  // is over: a click counts only when both its ends are on the same button.
+  const onPress = (): void => {
+    pressing = true;
+  };
+  const onRelease = (): void => {
+    pressing = false;
+    setTimeout(() => {
+      if (document.activeElement !== blockerField) setListOpen(false);
+    });
+  };
+  onMount(() => {
+    window.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('pointerup', onRelease, true);
+    window.addEventListener('pointercancel', onRelease, true);
+  });
+  onCleanup(() => {
+    window.removeEventListener('pointerdown', onPress, true);
+    window.removeEventListener('pointerup', onRelease, true);
+    window.removeEventListener('pointercancel', onRelease, true);
+  });
+
   const onBlockerKey = (event: KeyboardEvent): void => {
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (step !== 0) {
@@ -108,8 +132,10 @@ export function NextModal(props: {
         choices.querySelector('input') ??
         undefined
       }
-      // Escape closes the list first. A click outside has already closed it.
-      onClose={() => (listOpen() ? setListOpen(false) : props.onClose())}
+      // Escape closes the list first; a click elsewhere has taken the focus from it.
+      onClose={() =>
+        listOpen() && document.activeElement === blockerField ? setListOpen(false) : props.onClose()
+      }
     >
       <div class="next-body">
         <p class="next-project">{project.title}</p>
@@ -202,7 +228,7 @@ export function NextModal(props: {
               value={query()}
               onInput={(event) => search(event.currentTarget.value)}
               onKeyDown={onBlockerKey}
-              onBlur={() => setListOpen(false)}
+              onBlur={() => !pressing && setListOpen(false)}
             />
             <Show when={listOpen()}>
               <div

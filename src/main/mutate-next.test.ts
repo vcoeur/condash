@@ -209,6 +209,34 @@ describe('changeNext', () => {
     }
   });
 
+  it('refuses a state on a project done meanwhile, but still clears it', async () => {
+    const done = withNext('').replace('status: now', 'status: done');
+    await write(done);
+    expect(await changeNext(root, readme, { ...NOTHING, next: 'working' }, AGENT)).toEqual({
+      outcome: 'refused',
+      message: 'The project is done: nothing moves it next',
+    });
+    expect(await read()).toBe(done);
+    expect(await changeNext(root, readme, NOTHING, AGENT)).toEqual({
+      outcome: 'changed',
+      current: NOTHING,
+    });
+  });
+
+  it.each([
+    ['next_reason', 'next: user\nnext_reason: [A, or B]\n', { ...NOTHING, next: 'user' }],
+    ['next_blocked_by', `next: agent\nnext_blocked_by: {a: b}\n`, AGENT],
+  ])('refuses to replace a %s of the wrong type', async (field, lines, seen) => {
+    await write(withNext(lines));
+    for (const fields of [NOTHING, { ...NOTHING, next: 'working' }]) {
+      expect(await changeNext(root, readme, fields, seen)).toEqual({
+        outcome: 'refused',
+        message: `The README has a value that condash cannot read in \`${field}\`: correct it by hand`,
+      });
+      expect(await read()).toBe(withNext(lines));
+    }
+  });
+
   it('compares after the writes that came before it', async () => {
     await write(PLAIN);
     const [first, second] = await Promise.all([

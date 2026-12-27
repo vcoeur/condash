@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { ProjectFileEntry } from '@shared/types';
 import { Button, IconButton } from '../actions';
+import { errorMessage } from '../error-message';
 import { Caret, FolderIcon, IconExternal } from '../icons';
 import { IconNewFile, IconNewFolder } from './icons';
 import {
@@ -18,14 +19,6 @@ import {
 interface CreateDraft {
   dirRelPath: string;
   kind: 'file' | 'dir';
-}
-
-/** Strip the Electron IPC wrapper ("Error invoking remote method '…': Error:
- * <msg>") down to the handler's own message. */
-function errorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const idx = raw.lastIndexOf('Error: ');
-  return idx === -1 ? raw : raw.slice(idx + 'Error: '.length);
 }
 
 const INDENT_PX = 14;

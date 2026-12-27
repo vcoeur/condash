@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js';
 import type { KnownNextActor, NextChangeResult, NextFields, Project } from '@shared/types';
+import { errorMessage } from '../error-message';
 import type { ProjectsStore } from '../projects-store';
 import { applyNext, hasNextDetails, nextFieldsOf } from '../panes/projects-parts/data';
 import type { UseToast } from './use-toast';
@@ -40,7 +41,7 @@ export function useNextChange(deps: {
       if (result.outcome === 'saved') show(path, result.fields);
       return result;
     } catch (error) {
-      return { outcome: 'refused', message: (error as Error).message };
+      return { outcome: 'refused', message: errorMessage(error) };
     }
   };
 

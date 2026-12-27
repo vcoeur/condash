@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
 
 /** Who or what moves a project next, changed from the menu of its card and from the
@@ -137,6 +137,64 @@ test('Blocked takes projects from the list, and the open project links to them',
     await writeItem(conceptionDir, CART, 'now', 'next: user\nnext_reason: From outside\n');
     await expect(lineOf(page)).toHaveText('Waiting for you — From outside', { timeout: 10_000 });
     await expect(iconOf(page)).toHaveAttribute('data-next', 'user');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('one slow click is enough on each button while the list is open', async () => {
+  const before = 'next: blocked\nnext_reason: Theirs';
+  const { page, saved, conceptionDir, cleanup } = await boot(`${before}\n`);
+  try {
+    const dialog = windowOf(page);
+    const list = dialog.getByRole('listbox');
+    const button = (name: string): Locator => dialog.getByRole('button', { name, exact: true });
+    const pressWithListOpen = async (target: Locator): Promise<void> => {
+      await chooseFromMenu(page, 'Blocked');
+      await dialog.getByLabel('Reason').fill('Mine');
+      await dialog.getByRole('combobox').pressSequentially('s');
+      await expect(list.getByRole('option')).toHaveCount(2);
+      await target.hover();
+      await page.mouse.down();
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await expect(list).toHaveCount(0);
+    };
+
+    await pressWithListOpen(button('Save'));
+    await expect(dialog).toHaveCount(0);
+    expect(await saved()).toBe('next: blocked\nnext_reason: "Mine"');
+
+    await writeItem(conceptionDir, CART, 'now', `${before}\n`);
+    await expect(iconOf(page)).toHaveAttribute('title', /Theirs/, { timeout: 10_000 });
+    for (const name of ['Cancel', 'Close']) {
+      await pressWithListOpen(button(name));
+      await expect(dialog, name).toHaveCount(0);
+      expect(await saved(), name).toBe(before);
+    }
+
+    await pressWithListOpen(dialog.getByText('An agent', { exact: true }));
+    await expect(dialog.getByRole('radio', { name: 'An agent' })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    await pressWithListOpen(button('Clear'));
+    await expect(dialog).toHaveCount(0);
+    expect(await saved()).toBe('');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a README that is gone is refused in plain words', async () => {
+  const { page, conceptionDir, cleanup } = await boot();
+  try {
+    await chooseFromMenu(page, 'You');
+    await windowOf(page).getByLabel('Reason').fill('Mine');
+    await rm(dirname(readmeOf(conceptionDir, CART)), { recursive: true });
+    await windowOf(page).getByRole('button', { name: 'Save' }).click();
+    await expect(windowOf(page).getByRole('alert')).toHaveText(/^path does not resolve: /);
+    await expect(windowOf(page).getByLabel('Reason')).toHaveValue('Mine');
   } finally {
     await cleanup();
   }

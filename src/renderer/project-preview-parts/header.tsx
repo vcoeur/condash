@@ -225,7 +225,9 @@ function NextLine(props: {
                         >
                           {blocker().title}
                         </button>
-                        {blocker().status === 'done' ? ' (done)' : ''}
+                        <Show when={blocker().status === 'done'}>
+                          <span class="project-blocker-done"> (done)</span>
+                        </Show>
                       </>
                     )}
                   </Show>

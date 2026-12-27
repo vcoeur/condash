@@ -199,6 +199,11 @@
   text-decoration: underline;
 }
 
+/* In the light theme the muted text looks like the link beside it. */
+.project-blocker-done {
+  color: var(--text);
+}
+
 .project-beam {
   display: flex;
   gap: 3px;

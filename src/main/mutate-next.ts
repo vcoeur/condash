@@ -35,7 +35,8 @@ const CONTINUATION_LINE = /^(?:[ \t]+\S|-(?:\s|$))/;
  * @param reason one line that says why; required for `user`, and for `blocked`
  *   when no blocking project is given
  * @param blockedBy full dated slugs of the blocking projects, only for `blocked`
- * @param expected when given, what the README must still say for the write to happen
+ * @param expected when given, what the README must still say for the write to happen;
+ *   fields of the wrong type are then refused instead of replaced
  * @throws CliError (validation), with nothing written, when the values do not go
  *   together, the project is done, or its header cannot be edited safely
  */
@@ -72,7 +73,8 @@ export async function setNext(
  * Remove what was stated about who or what moves a project next.
  *
  * @param readmePath the project's README
- * @param expected when given, what the README must still say for the write to happen
+ * @param expected when given, what the README must still say for the write to happen;
+ *   fields of the wrong type are then refused instead of removed
  * @throws CliError (validation), with nothing written, when the header cannot be
  *   edited safely
  */
@@ -123,10 +125,16 @@ async function replaceNextFields(
     const before = parseHeader(raw);
     const { next, nextReason, nextBlockedBy } = before;
     const current: NextFields = { next, nextReason, nextBlockedBy };
-    if (expected && !isDeepStrictEqual(current, expected)) throw new NextChangedError(current);
+    // Ahead of the comparison: a question about replacing would end in this refusal.
     if (fields.next && before.status === 'done') {
       validation('The project is done: nothing moves it next');
     }
+    // The app shows such a value as absent, so the user cannot know it would be lost.
+    if (expected && before.nextMistyped.length > 0) {
+      const names = before.nextMistyped.map((name) => `\`${name}\``).join(', ');
+      validation(`The README has a value that condash cannot read in ${names}: correct it by hand`);
+    }
+    if (expected && !isDeepStrictEqual(current, expected)) throw new NextChangedError(current);
     const updated = withNextFields(raw, fields);
     // The edit works on lines, so YAML it does not expect could be cut in the
     // middle. The parser has the last word before anything is written.
