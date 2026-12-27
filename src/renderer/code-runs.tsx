@@ -8,6 +8,7 @@ import type { TermSession, RepoEntry, TerminalXtermPrefs, Worktree } from '@shar
 import type { MountedTerm } from './xterm-mount';
 import { rendererPerf } from './perf-renderer';
 import { decideFit, MAX_FIT_ATTEMPTS } from './terminal-pane/fit-when-ready';
+import { createTransitionBuffers } from './terminal-pane/transition-buffers';
 import { Caret } from './icons';
 import { StopIcon } from './icons';
 
@@ -24,15 +25,15 @@ interface CodeRunRowsProps {
  *  subscription — N rows meant N main↔renderer bridge listeners and N
  *  per-event no-op id checks. Rows now claim/release a slot in these
  *  Maps on mount/cleanup. */
-type DataHandler = (data: string) => void;
+type DataHandler = (data: string, epoch: number) => void;
 type ExitHandler = (code: number) => void;
 
 export function CodeRunRows(props: CodeRunRowsProps) {
   const dataHandlers = new Map<string, DataHandler>();
   const exitHandlers = new Map<string, ExitHandler>();
 
-  const offData = window.condash.onTermData(({ id, data }) => {
-    dataHandlers.get(id)?.(data);
+  const offData = window.condash.onTermData(({ id, data, epoch }) => {
+    dataHandlers.get(id)?.(data, epoch);
   });
   const offExit = window.condash.onTermExit(({ id, code }) => {
     exitHandlers.get(id)?.(code);
@@ -116,6 +117,11 @@ function CodeRunRow(props: {
   let host: HTMLDivElement | undefined;
   let mounted: MountedTerm | null = null;
   let mountPromise: Promise<void> | null = null;
+  // Main does not order `termData` against the `termAttach` reply: output that
+  // comes before the Terminal exists waits here, and output older than the
+  // attach is skipped, since the replay holds it.
+  const parked = createTransitionBuffers();
+  let attachedEpoch = 0;
   // Set by onCleanup. A mount completing after the row unmounted would
   // otherwise leak a live Terminal on a detached element, pinned in
   // `liveTerms` forever — dispose it immediately instead.
@@ -141,6 +147,7 @@ function CodeRunRow(props: {
       // bail before creating the Terminal (mountXterm itself is synchronous).
       if (disposed || !expanded() || !props.visible) {
         mountPromise = null;
+        parked.clear();
         return;
       }
       mounted = mountXterm(xtermElement, props.session.id, {
@@ -148,6 +155,9 @@ function CodeRunRow(props: {
         geometry: geometry ?? undefined,
         prefs: props.xtermPrefs,
       });
+      attachedEpoch = attach?.epoch ?? 0;
+      parked.dropBefore(props.session.id, attachedEpoch);
+      mounted.term.write(parked.take(props.session.id));
     })();
     return mountPromise;
   };
@@ -208,8 +218,12 @@ function CodeRunRow(props: {
   // state. The parent fans events out via the shared Map keyed on session
   // id so there is one main↔renderer bridge listener total, not one per
   // row.
-  props.dataHandlers.set(props.session.id, (data) => {
-    if (!mounted) return;
+  props.dataHandlers.set(props.session.id, (data, epoch) => {
+    if (!mounted) {
+      if (mountPromise) parked.buffer(props.session.id, data, epoch);
+      return;
+    }
+    if (epoch < attachedEpoch) return;
     // F6's production counter. Every chunk is parsed into this row's terminal
     // whether or not the row is expanded — the mount is deliberately kept alive
     // across a collapse — so a collapsed row costs a full ANSI parse per chunk
