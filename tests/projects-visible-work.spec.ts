@@ -88,7 +88,7 @@ const projectsToggle = (booted: HiddenBoot) =>
     .getByRole('button', { name: 'Projects', exact: true });
 
 const badge = (booted: HiddenBoot, number: number) =>
-  booted.booted.window.locator('.pane-projects .pr-badge').filter({ hasText: `#${number}` });
+  booted.booted.window.locator('.pane-projects .pr-badge').filter({ hasText: `PR ${number}` });
 
 test('a hidden Projects pane issues zero PR lookups on boot', async () => {
   const ctx = await bootHidden();
@@ -214,8 +214,12 @@ test('a visible boot paints card badges from the released batch payload', async 
     await expect(booted.window.locator('.pane-projects .pr-badge')).toHaveCount(0);
 
     // The batch's payload arrives from the test — no network, no `gh`.
+    const card = booted.window.locator('article.row', { hasText: 'Fixture PR probe' });
+    const height = async () => (await card.boundingBox())!.height;
+    const withoutBadge = await height();
     await gate!.releaseWithValue(0, [prPayload(7, 'feature-probe')]);
     await expect(badge(ctx, 7)).toBeVisible();
+    expect(await height()).toBe(withoutBadge);
     await sleep(SETTLE_MS);
     expect(await gate!.count()).toBe(1);
     await gate!.uninstall();

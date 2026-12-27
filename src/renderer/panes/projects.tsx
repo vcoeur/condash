@@ -1,4 +1,12 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from 'solid-js';
 import type { ActionTemplate, Project, Step } from '@shared/types';
 import './projects-pane.css';
 import './app-pill.css';
@@ -13,7 +21,9 @@ import {
   projectsTabGroups,
 } from './projects-parts/data';
 import { ProjectsFilterBar } from './projects-parts/filter-bar';
-import { GroupBlock, type OpenProject } from './projects-parts/cards';
+import type { ChangeStatus, OpenProject } from './projects-parts/card';
+import { CardMenu, type CardMenuRequest } from './projects-parts/card-menu';
+import { GroupBlock } from './projects-parts/cards';
 import { buildFamilyIndex } from './projects-parts/tree';
 import { starredSlugs } from '../star-store';
 import { activeSession, linkedProjectsOf } from '../link-store';
@@ -33,7 +43,6 @@ const SEARCH_DEBOUNCE_MS = 150;
 export {
   applyStatus,
   applyStepMarker,
-  firstDate,
   groupByStatus,
   lastDate,
   nextMarker,
@@ -46,17 +55,19 @@ export function ProjectsView(props: {
   openProject: OpenProject | null;
   onOpen: (project: Project) => void;
   onToggleStep: (project: Project, step: Step) => void;
-  onDropProject: (path: string, newStatus: string) => void;
+  onChangeStatus: (path: string, newStatus: string) => void;
+  /** False while the pane is hidden; it stays mounted then. */
+  onScreen: boolean;
   onWorkOn: (project: Project) => void;
   /** Flip the card's star. The starred state itself is read straight from the
    * star store by each Card; only the write is threaded, like every other card
    * action. */
   onToggleStar: (project: Project) => void;
-  /** Focus a linked terminal tab from a card row's arrow. Goes through the
-   * terminal bridge (switchTo + open the pane), never "Work on". */
+  /** Bring a linked terminal tab to the front, in its pane. */
   onFocusTab: (sid: string) => void;
-  projectActions?: ActionTemplate[];
-  onProjectAction?: (project: Project, action: ActionTemplate) => void;
+  projectActions: ActionTemplate[];
+  onProjectAction: (project: Project, action: ActionTemplate) => void;
+  flashToast: (message: string, kind?: 'success' | 'error' | 'info') => void;
   /** Open the "New project" modal — the default row of the toolbar's `+ New`
    * dropdown. The dropdown is absent when this is not provided. */
   onNewProject?: () => void;
@@ -198,6 +209,68 @@ export function ProjectsView(props: {
   const groups = createMemo<Group[]>((prev) => projectsTabGroups(filteredBuckets(), prev));
   // Families span sections and ignore the filter, so this reads every bucket.
   const family = createMemo(() => buildFamilyIndex(props.buckets));
+  const matches = createMemo<ReadonlySet<Project> | null>(() =>
+    filterActive() ? new Set([...filteredBuckets().values()].flat()) : null,
+  );
+
+  const [menuRequest, setMenuRequest] = createSignal<CardMenuRequest | null>(null);
+  const projectAt = (path: string): Project | undefined => {
+    for (const items of props.buckets.values()) {
+      const found = items.find((project) => project.path === path);
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  let stack: HTMLElement | undefined;
+  const cardsIn = (container: HTMLElement | undefined): HTMLElement[] => [
+    ...(container?.querySelectorAll<HTMLElement>('.row') ?? []),
+  ];
+  const cardOf = (path: string): HTMLElement | undefined =>
+    cardsIn(stack).find((card) => card.dataset.path === path);
+  /** Remembers where a card is. Asked later, gives that card, wherever it is drawn,
+   *  else what took its place: the next card, the previous one, or the header. */
+  const placeOf = (path: string): (() => HTMLElement | undefined) => {
+    const section = cardOf(path)?.closest<HTMLElement>('.group-block');
+    const paths = cardsIn(section ?? undefined).map((card) => card.dataset.path);
+    const index = paths.indexOf(path);
+    const nearest = [...paths.slice(index + 1), ...paths.slice(0, index).reverse()];
+    return () => {
+      const card = cardOf(path);
+      if (card) return card;
+      // The section of unknown statuses goes away with its last card.
+      const left = section?.isConnected ? section : stack;
+      const drawn = new Map(cardsIn(left).map((other) => [other.dataset.path, other]));
+      const neighbour = nearest.find((other) => drawn.has(other));
+      return drawn.get(neighbour) ?? left?.querySelector<HTMLElement>('.group-header') ?? undefined;
+    };
+  };
+  // A card that changes place is moved or mounted again, and loses the focus. The
+  // list gives it back whatever the cause, and never scrolls for it.
+  let placeOfFocus: (() => HTMLElement | undefined) | undefined;
+  createComputed(() => {
+    groups();
+    family();
+    const focused = document.activeElement as HTMLElement;
+    const card = cardsIn(stack).find((other) => other.contains(focused));
+    const place = card && placeOf(card.dataset.path!);
+    placeOfFocus = place && (() => (focused.isConnected ? focused : place()));
+  });
+  createEffect(() => {
+    groups();
+    family();
+    if (document.activeElement === document.body) placeOfFocus?.()?.focus({ preventScroll: true });
+  });
+  const changeStatus: ChangeStatus = (path, status, { reveal }) => {
+    const hadFocus = cardOf(path)?.contains(document.activeElement);
+    const place = placeOf(path);
+    props.onChangeStatus(path, status);
+    const target = place();
+    // `focus()` does not scroll to what already has the focus.
+    if (reveal && hadFocus && target?.contains(document.activeElement)) {
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  };
   return (
     <div class="projects-pane" role="region" aria-label="Projects">
       <div class="projects-toolbar">
@@ -250,7 +323,13 @@ export function ProjectsView(props: {
       </div>
       <div class="projects-list">
         <div class="open-card-join" aria-hidden="true" />
-        <div class="projects-stack" ref={scrollRef}>
+        <div
+          class="projects-stack"
+          ref={(element) => {
+            stack = element;
+            scrollRef(element);
+          }}
+        >
           <Show when={filterActive() && matchCount() === 0}>
             <div class="projects-empty projects-filter-empty">
               No item matches the current filters.
@@ -272,17 +351,27 @@ export function ProjectsView(props: {
                 forceOpen={filterActive()}
                 openProject={props.openProject}
                 onOpen={props.onOpen}
-                onDropProject={props.onDropProject}
-                onWorkOn={props.onWorkOn}
+                onChangeStatus={changeStatus}
                 onToggleStar={props.onToggleStar}
                 onFocusTab={props.onFocusTab}
-                projectActions={props.projectActions}
-                onProjectAction={props.onProjectAction}
+                onMenu={setMenuRequest}
+                matches={matches()}
               />
             )}
           </For>
         </div>
       </div>
+      <CardMenu
+        request={menuRequest()}
+        projectAt={projectAt}
+        placeOf={placeOf}
+        onScreen={props.onScreen}
+        projectActions={props.projectActions}
+        onWorkOn={props.onWorkOn}
+        onProjectAction={props.onProjectAction}
+        onChangeStatus={(path, status) => changeStatus(path, status, { reveal: true })}
+        flashToast={props.flashToast}
+      />
     </div>
   );
 }

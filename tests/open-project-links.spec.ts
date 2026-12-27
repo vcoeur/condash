@@ -168,7 +168,7 @@ test('a linked project is marked, and its name in the terminal bar opens it', as
     await expect(linkedName(page)).toHaveCount(0);
     await link(page, 'Alpha');
     await expect(linkedName(page)).toHaveText('Alpha');
-    await expect(card(page, 'Alpha').locator('.linked-tabs-toggle svg')).toHaveCount(2);
+    await expect(card(page, 'Alpha').locator('.card-tab.focused')).toHaveCount(1);
 
     // The latest link gives the name.
     await link(page, 'Bravo');

@@ -2,7 +2,7 @@
 //
 // One persisted map of many-to-many relations — `slug → sid → record` —
 // mediating every surface that reads or writes a link: the card's Link button
-// and Linked-tabs block, the Active-tab filter, the tab strip's hover popover
+// and list of linked tabs, the Active-tab filter, the tab strip's hover popover
 // and context menu, and the controller's focus mirror / prune / re-point
 // lifecycle hooks. Cross-pane (cards + tab strip + filter), so it lives here
 // beside `star-store.ts` rather than under `terminal-pane/`.

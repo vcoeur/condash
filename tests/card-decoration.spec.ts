@@ -105,7 +105,6 @@ test('a card linked to the focused tab wears the whole-card highlight, and it cl
     // the whole card: a 1px accent inset ring around the card while the
     // background stays exactly neutral. The unlinked sibling stays bare.
     await sample.locator('.link-button').click();
-    await expect(sample).toHaveClass(/linked-any/);
     await expect(sample).toHaveClass(/linked-active/);
     await win.mouse.move(0, 0);
     expect(await sample.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(neutralBg);
@@ -113,10 +112,11 @@ test('a card linked to the focused tab wears the whole-card highlight, and it cl
     expect(await sibling.evaluate((el) => getComputedStyle(el).boxShadow)).not.toContain('inset');
 
     // Focus moves to a NEW, unlinked tab → the ring clears and the background
-    // stays neutral; the card keeps only the subtle fold accent.
+    // stays neutral; the card keeps only its tab.
     await spawnTab(win, 'printf "B\n"; sleep 30');
     await win.mouse.move(0, 0);
     await expect(sample).not.toHaveClass(/linked-active/);
+    await expect(sample.locator('.card-tab')).toHaveCount(1);
     expect(await sample.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(neutralBg);
     expect(await sample.evaluate((el) => getComputedStyle(el).boxShadow)).not.toContain('inset');
     void tab;

@@ -65,9 +65,10 @@ const card = (scope: Locator, title: string): Locator =>
   scope.locator('article.row').filter({ hasText: title });
 const titles = (scope: Locator): Promise<string[]> =>
   scope.locator('.title-text').allTextContents();
+const counts = (scope: Locator): Locator => scope.locator('.child-count');
 const box = async (locator: Locator) => (await locator.boundingBox())!;
 
-test('a family is a tree: order, indent, lines, fold and tab order', async () => {
+test('a family is a tree: order, indent, lines, counts and tab order', async () => {
   const booted = await boot(FAMILY);
   try {
     const page = booted.window;
@@ -93,8 +94,11 @@ test('a family is a tree: order, indent, lines, fold and tab order', async () =>
       expect(child.x + child.width).toBeCloseTo(root.x + root.width, 1);
     }
 
-    // Painted, not only declared: a line starts at the parent's bottom edge and
-    // reaches the child at its elbow, 11px left of it.
+    // Painted, not only declared: a line starts at the bottom edge of the counts
+    // and reaches the child at its elbow, 11px left of it.
+    const line = await box(now.locator('.children-line').first());
+    expect(line.y).toBeGreaterThan(root.y + root.height);
+    expect(line.y + line.height).toBeLessThan(middle.y);
     const lineBox = await card(now, 'middle').evaluate((element) => {
       const entry = element.parentElement!;
       const style = getComputedStyle(entry, '::before');
@@ -102,9 +106,9 @@ test('a family is a tree: order, indent, lines, fold and tab order', async () =>
       return { x: left + parseFloat(style.left), y: top + parseFloat(style.top) };
     });
     expect(lineBox.x).toBeCloseTo(middle.x - 11, 1);
-    expect(lineBox.y).toBeCloseTo(root.y + root.height, 1);
+    expect(lineBox.y).toBeCloseTo(line.y + line.height, 1);
     await page.mouse.move(0, 0);
-    const clip = { x: root.x, y: root.y + root.height + 1, width: 20, height: 40 };
+    const clip = { x: root.x, y: line.y + line.height + 1, width: 20, height: 40 };
     const png = (await page.screenshot({ clip })).toString('base64');
     const painted = await page.evaluate(async (base64) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -118,41 +122,43 @@ test('a family is a tree: order, indent, lines, fold and tab order', async () =>
       return {
         fromParent: inked(around.map((x) => [x, 1])),
         downwards: inked(around.map((x) => [x, 36])),
-        toChild: inked([28, 29, 30, 31].map((y) => [15, y])),
+        toChild: inked([25, 26, 27, 28, 29].map((y) => [15, y])),
       };
     }, png);
     expect(painted).toEqual({ fromParent: true, downwards: true, toChild: true });
 
-    // The fold ends the family, closed at first.
-    const fold = now.locator('.other-children-toggle');
-    await expect(fold).toHaveCount(1);
-    await expect(fold).toHaveText('and 1 in review, 1 in done');
-    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    // Only the count of the cards on screen starts open.
+    const [inNow, inReview, inDone] = [0, 1, 2].map((index) => counts(now).nth(index));
+    await expect(counts(now)).toHaveText(['2 in now', '1 in review', '1 in done', '1 in now']);
+    await expect(inNow).toHaveAttribute('aria-expanded', 'true');
+    for (const count of [inReview, inDone]) {
+      await expect(count).toHaveAttribute('aria-expanded', 'false');
+    }
     await expect(now.locator('.other-child')).toHaveCount(0);
-    await fold.click();
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await inReview.click();
+    await expect(now.locator('.other-child')).toHaveText(['reviewedreview']);
+    await inDone.click();
     await expect(now.locator('.other-child')).toHaveText(['reviewedreview', 'finisheddone']);
     await expect(page.locator('.project-preview')).toHaveCount(0);
 
     // Tab follows the visual order.
     const focusOrder = await now
-      .locator('article.row, .project-line')
+      .locator('article.row, .project-line, .child-count')
       .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().top));
     expect(focusOrder).toEqual([...focusOrder].sort((a, b) => a - b));
-    await card(now, 'twin').focus();
-    for (let presses = 0; presses < 12; presses++) {
-      if (await fold.evaluate((element) => element === document.activeElement)) break;
-      await page.keyboard.press('Tab');
-    }
-    await expect(fold).toBeFocused();
+    await inDone.focus();
     await page.keyboard.press('Tab');
-    await expect(now.locator('.other-child').first()).toBeFocused();
+    await expect(card(now, 'middle')).toBeFocused();
 
-    // Folding the section unmounts it, and the fold comes back open.
+    // Each count folds its own, and folding the section forgets nothing.
+    await inNow.click();
+    expect(await titles(now)).toEqual(['alone', 'root', 'Sample project']);
+    await expect(now.locator('.other-child')).toHaveCount(2);
     await now.locator('.group-header').click();
-    await expect(fold).toHaveCount(0);
+    await expect(counts(now)).toHaveCount(0);
     await now.locator('.group-header').click();
-    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(counts(now)).toHaveText(['2 in now', '1 in review', '1 in done']);
+    expect(await titles(now)).toEqual(['alone', 'root', 'Sample project']);
 
     await now.locator('.other-child', { hasText: 'finished' }).click();
     await expect(page.locator('.project-preview:visible .project-title')).toHaveText('finished');
@@ -182,9 +188,8 @@ test('an absent parent is named above its children, and opens from there', async
       'twin',
       'Sample project',
     ]);
-    await expect(now.locator('.other-children-toggle')).toHaveText(
-      'and 1 in review, 1 in later, 1 in done',
-    );
+    const family = now.getByRole('group', { name: 'Subprojects of root' });
+    await expect(counts(family)).toHaveText(['1 in now', '1 in review', '1 in later', '1 in done']);
     // Under its link as under a card, and the link that leads nowhere is text.
     expect((await box(card(now, 'leaf'))).x - (await box(links.nth(1))).x).toBe(20);
     expect(await links.evaluateAll((elements) => elements.map((el) => el.tagName))).toEqual([
@@ -196,9 +201,12 @@ test('an absent parent is named above its children, and opens from there', async
 
     // From the other side, the parent stands under a link to its own parent.
     await expect(section(page, 'later').locator('.parent-link')).toHaveText('Parent:rootnow');
-    await expect(section(page, 'later').locator('.other-children-toggle')).toHaveText([
-      'and 1 in now',
-      'and 1 in now, 1 in review, 1 in done',
+    await expect(counts(section(page, 'later'))).toHaveText([
+      '1 in now',
+      '1 in review',
+      '1 in later',
+      '1 in done',
+      '1 in now',
     ]);
   } finally {
     await booted.cleanup();
@@ -229,9 +237,14 @@ test('a filtered-out project counts as absent, and a loop shows each project onc
     await page.locator('.projects-filter-input').fill('twin');
     await expect(now.locator('.title-text')).toHaveText(['twin']);
     await expect(now.locator('.parent-link')).toHaveText('Parent:rootnow');
-    await expect(now.locator('.other-children-toggle')).toHaveText(
-      'and 1 hidden by the filter, 1 in review, 1 in done',
-    );
+    await expect(counts(now)).toHaveText([
+      '1 in now',
+      '1 hidden by the filter',
+      '1 in review',
+      '1 in done',
+    ]);
+    await counts(now).nth(1).click();
+    await expect(now.locator('.other-child')).toHaveText(['middlenow']);
     await expect(now.locator('.count')).toHaveText('1');
   } finally {
     await booted.cleanup();
@@ -256,11 +269,13 @@ test('a change elsewhere keeps every other card mounted', async () => {
           .map((element) => element.querySelector('.title-text')!.textContent),
       );
 
-    // A child of another section moves on: the fold follows, no card remounts.
+    // A child of another section moves on: the counts follow, no card remounts.
     const { conceptionDir } = booted;
     await writeItem(conceptionDir, { ...FAMILY[4], status: 'later' });
-    const fold = now.locator('.other-children-toggle');
-    await expect(fold).toHaveText('and 1 in later, 1 in done', { timeout: 10_000 });
+    const family = now.getByRole('group', { name: 'Subprojects of root' });
+    await expect(counts(family)).toHaveText(['2 in now', '1 in later', '1 in done', '1 in now'], {
+      timeout: 10_000,
+    });
     expect(await remounted()).toEqual(['reviewed']);
 
     // A card changes in place, among its mounted neighbours.
@@ -348,11 +363,11 @@ test('a title takes the room of the hidden buttons, and gives it back to them', 
       const [cardBox, title] = [await box(middle), await box(middle.locator('.title'))];
       return { title: title.width, height: cardBox.height, free: cardBox.width - title.width };
     };
-    // Both side paddings and borders of the card, and nothing else.
+    // The tile of the kind, the paddings and borders of the card, and nothing else.
     const atRest = await widths();
-    expect(atRest.free).toBeCloseTo(20, 0);
+    expect(atRest.free).toBeCloseTo(61, 0);
     for (const button of await buttons.all()) await expect(button).toHaveCSS('opacity', '0');
-    const places = () => Promise.all([0, 1, 2].map((index) => box(buttons.nth(index))));
+    const places = () => Promise.all([0, 1].map((index) => box(buttons.nth(index))));
     const placesAtRest = await places();
 
     const shown = async (state: string) => {
@@ -378,11 +393,9 @@ test('a title takes the room of the hidden buttons, and gives it back to them', 
     // Link is disabled without a terminal tab, so Tab passes it.
     await middle.focus();
     await shown('focus');
-    for (const button of ['.work-on', '.star-toggle']) {
-      await page.keyboard.press('Tab');
-      await expect(middle.locator(button)).toBeFocused();
-      await shown(`focus on ${button}`);
-    }
+    await page.keyboard.press('Tab');
+    await expect(middle.locator('.star-toggle')).toBeFocused();
+    await shown('focus on the star');
     await page.keyboard.press('Enter');
     await expect(middle.locator('.star-toggle')).toHaveClass(/starred/);
 
@@ -391,7 +404,7 @@ test('a title takes the room of the hidden buttons, and gives it back to them', 
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     expect(await box(middle.locator('.star-toggle'))).toEqual(star);
     const title = await box(middle.locator('.title'));
-    expect(star.x - (title.x + title.width)).toBeCloseTo(10, 0);
+    expect(star.x - (title.x + title.width)).toBeCloseTo(8, 0);
   } finally {
     await booted.cleanup();
   }
@@ -424,6 +437,8 @@ test('a drag and the keyboard move one project, never its children', async () =>
     await card(now, 'middle').focus();
     await page.keyboard.press('Control+2');
     await expect.poll(() => statusOf(MIDDLE)).toBe('review');
+    // The keyboard stays on the project it moved.
+    await expect(card(section(page, 'review'), 'middle')).toBeFocused();
     for (const item of [FAMILY[2], FAMILY[3]]) expect(await statusOf(item.slug)).toBe('now');
   } finally {
     await booted.cleanup();
@@ -609,7 +624,7 @@ for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width: 1400, height: 900 });
       const leaf = card(section(page, 'now'), 'leaf');
       const atRest = await box(leaf);
-      await section(page, 'now').locator('.other-children-toggle').first().click();
+      await counts(section(page, 'now')).filter({ hasText: 'in done' }).first().click();
       await leaf.click();
       await page.mouse.move(0, 0);
       await expect(leaf).toHaveAttribute('aria-current', 'true');
@@ -628,3 +643,108 @@ for (const theme of ['light', 'dark']) {
     }
   });
 }
+
+test('each parent remembers its counts, also after a restart', async () => {
+  const booted = await boot([
+    ...FAMILY,
+    { slug: `${day(8)}-other`, status: 'now' },
+    { slug: `${day(9)}-kid`, status: 'now', parent: `${day(8)}-other` },
+    { slug: `${day(10)}-late`, status: 'review', parent: `${day(8)}-other` },
+  ]);
+  try {
+    const family = (page: Page, title: string) =>
+      section(page, 'now').getByRole('group', { name: `Subprojects of ${title}` });
+    const expectState = async (page: Page) => {
+      await expect(family(page, 'root').locator('.title-text')).toHaveCount(0);
+      await expect(family(page, 'root').locator('.other-child')).toHaveText(['reviewedreview']);
+      await expect(family(page, 'other').locator('.title-text')).toHaveText(['kid']);
+      await expect(family(page, 'other').locator('.other-child')).toHaveCount(0);
+    };
+    const root = family(booted.window, 'root');
+    await counts(root).filter({ hasText: 'in review' }).click();
+    await counts(root).filter({ hasText: '2 in now' }).click();
+    await expectState(booted.window);
+    const { window } = await booted.restart();
+    await expectState(window);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a closed count says that a project it hides waits for the user', async () => {
+  const booted = await boot(FAMILY);
+  try {
+    const page = booted.window;
+    const now = section(page, 'now');
+    const family = now.getByRole('group', { name: 'Subprojects of root' });
+    const waiting = page.getByRole('img', { name: 'One of them waits for you' });
+    await expect(counts(family).first()).toHaveText('2 in now');
+    await expect(waiting).toHaveCount(0);
+
+    // `leaf` is two levels under `root`, `reviewed` is one of its short lines.
+    for (const item of [FAMILY[3], FAMILY[4]]) {
+      const readme = readmePath(booted.conceptionDir, item.slug);
+      const text = await readFile(readme, 'utf8');
+      await writeFile(readme, text.replace('kind: project', 'kind: project\nnext: user'), 'utf8');
+    }
+    const inReview = counts(family).filter({ hasText: 'in review' });
+    await expect(inReview.getByRole('img')).toBeVisible({ timeout: 10_000 });
+    await expect(card(now, 'leaf').locator('.next-icon')).toBeVisible({ timeout: 10_000 });
+    await expect(waiting).toHaveCount(1);
+    await counts(family).first().click();
+    await expect(waiting).toHaveCount(2);
+
+    // Once open, the short line says it itself.
+    await inReview.click();
+    await expect(waiting).toHaveCount(1);
+    const line = now.locator('.other-child', { hasText: 'reviewed' });
+    await expect(line.getByRole('img', { name: 'Waiting for you' })).toBeVisible();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a filter opens the count that hides a match, and gives the folds back', async () => {
+  const booted = await boot(FAMILY);
+  try {
+    const page = booted.window;
+    const now = section(page, 'now');
+    const family = now.getByRole('group', { name: 'Subprojects of root' });
+    const filter = page.locator('.projects-filter-input');
+    await expect(counts(family).first()).toHaveText('2 in now');
+    await counts(family).first().click();
+    await expect(titles(now)).resolves.toEqual(['alone', 'root', 'Sample project']);
+    const stored = () =>
+      page.evaluate(() => localStorage.getItem('condash:projects:section-collapse'));
+    const before = await stored();
+
+    // Every README of the family but `root` and `reviewed` lacks the word.
+    for (const slug of [ROOT, FAMILY[4].slug, FAMILY[2].slug]) {
+      const readme = readmePath(booted.conceptionDir, slug);
+      await writeFile(readme, `${await readFile(readme, 'utf8')}\nAn orchid.\n`, 'utf8');
+    }
+    await filter.fill('orchid');
+    await expect(now.locator('.title-text')).toHaveText(['root', 'twin'], { timeout: 10_000 });
+    await expect(counts(family)).toHaveText([
+      '1 in now',
+      '1 hidden by the filter',
+      '1 in review',
+      '1 in done',
+    ]);
+    await expect(family.locator('.other-child')).toHaveText(['reviewedreview']);
+    for (const label of ['1 in now', '1 in review']) {
+      const count = counts(family).filter({ hasText: label });
+      await expect(count).toHaveAttribute('title', 'Held open by the filter');
+      // Marked disabled for assistive tools: Playwright would wait for it.
+      await count.click({ force: true });
+      await expect(count).toHaveAttribute('aria-expanded', 'true');
+    }
+    expect(await stored()).toBe(before);
+
+    await filter.fill('');
+    await expect(now.locator('.title-text')).toHaveText(['alone', 'root', 'Sample project']);
+    await expect(now.locator('.other-child')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});

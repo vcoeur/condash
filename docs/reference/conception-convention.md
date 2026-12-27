@@ -80,7 +80,7 @@ The status lifecycle, as a flow:
 
 `now` and `review` are the active path: work ships into `review`, and a positive signal (a merge, a verification) closes it to `done`. A negative signal sends it back to `now` for rework, and a `done` item reopens to `now` the same way. `later` and `backlog` are waiting states outside the active path — they hold an agreed-but-unscheduled item until it is picked up.
 
-The parser normalises the value to lowercase and preserves it verbatim — there is **no silent rewrite** to `backlog`. Unknown values log a parser warning, sort after every known value (per `statusOrder` in [`src/shared/projects.ts`](https://github.com/vcoeur/condash/blob/main/src/shared/projects.ts)), and make the card sprout a red `!? <value>` badge next to its status pill so typos (`wip`, `active`, …) stick out until corrected. A `status:` line that is absent altogether defaults to `backlog` (no badge). See [README format — Status](readme-format.md#status) for the full rule. Inside the dashboard, status changes via drag-and-drop rewrite the status line in place — `status:` for YAML-frontmatter READMEs, `**Status**:` for legacy bold-prose READMEs. See [mutations](mutations.md).
+The parser normalises the value to lowercase and preserves it verbatim — there is **no silent rewrite** to `backlog`. Unknown values log a parser warning, sort after every known value (per `statusOrder` in [`src/shared/projects.ts`](https://github.com/vcoeur/condash/blob/main/src/shared/projects.ts)), and make the card sprout a red `!? <value>` badge so typos (`wip`, `active`, …) stick out until corrected. A `status:` line that is absent altogether defaults to `backlog` (no badge). See [README format — Status](readme-format.md#status) for the full rule. Inside the dashboard, status changes via drag-and-drop rewrite the status line in place — `status:` for YAML-frontmatter READMEs, `**Status**:` for legacy bold-prose READMEs. See [mutations](mutations.md).
 
 ## Steps
 
@@ -120,7 +120,7 @@ The parser preserves source order. Drag-and-drop reorder rewrites the affected s
 
 ## Deliverables
 
-The outputs an item produces — reports, executables, deployed pages, links — surfaced on the project card and the open project. Declared in a section literally named `## Deliverables`:
+The outputs an item produces — reports, executables, deployed pages, links — surfaced on the open project. Declared in a section literally named `## Deliverables`:
 
 ```markdown
 ## Deliverables
@@ -141,7 +141,7 @@ Each line is a markdown link or a wikilink, with an optional trailing comment:
 | Separator | optional em-dash (`—`), hyphen (`-`), or colon (`:`) |
 | Comment | optional free text after the separator, shown beside the label |
 
-`mailto:` and in-page `#anchor` targets are ignored. The parser ([`src/main/parse.ts`](https://github.com/vcoeur/condash/blob/main/src/main/parse.ts)) stops at the next `##` heading; lines that match none of the forms are silently skipped — a typo means the deliverable disappears from the card, no error.
+`mailto:` and in-page `#anchor` targets are ignored. The parser ([`src/main/parse.ts`](https://github.com/vcoeur/condash/blob/main/src/main/parse.ts)) stops at the next `##` heading; lines that match none of the forms are silently skipped — a typo means the deliverable disappears from the open project, no error.
 
 See [Deliverables and PDFs](../guides/deliverables.md) for how each item opens (in-app viewers, external browser, OS default app), the download route, and the built-in PDF viewer.
 

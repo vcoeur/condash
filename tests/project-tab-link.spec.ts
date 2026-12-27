@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
@@ -9,19 +9,10 @@ import { bootApp } from './fixtures/electron-app';
  * What warrants an app-level spec: the link is a renderer-only feature, but
  * its wiring crosses surfaces — the controller's focus mirror (a createEffect
  * over controller signals feeding a module store), the card's Link button
- * (disabled/enabled by that mirror), the "Linked tabs" fold in the card's
- * relations zone (caret + count + per-tab focus/unlink rows, collapsed by
- * default and persisted per card), the decoration classes, the Active-tab
- * filter, the tab hover popover, the context menu, and the prune/re-point
- * lifecycle hooks. Unit tests pin the store and the controller pieces; these
- * tests drive the real gestures against the built app.
- *
- * The card-side surface was reworked per the user's v2 review of the built
- * render: the meta-row chip + portaled popover are gone, replaced by the
- * relations-zone fold; the left-edge accent strips are gone too, so the
- * decoration classes key the fold's subtle/strong accent — and, since the
- * 2026-08-24 hierarchy-highlight project, `linked-active` additionally wears
- * the plain accent state on the whole card (see card-decoration.spec.ts).
+ * (disabled/enabled by that mirror), the line of linked tabs on the card, its
+ * right-click menu, the Active-tab filter, the tab hover popover, the tab's own
+ * menu, and the prune/re-point lifecycle hooks. Unit tests pin the store and the
+ * controller pieces; these tests drive the real gestures against the built app.
  *
  * The fixture ships `2026-04-26-sample` in `now`; `prepare` adds an older
  * sibling so "one tab links two projects" has a second card.
@@ -64,6 +55,13 @@ async function linksOnDisk(
 }
 
 const sampleCard = (window: Page) => window.locator('article.row', { hasText: 'Sample project' });
+const tabsOf = (window: Page) => sampleCard(window).locator('.card-tab:not(.card-tabs-more)');
+
+/** Pick an entry of the card's right-click menu. */
+async function chooseInMenu(window: Page, card: Locator, name: string | RegExp): Promise<void> {
+  await card.click({ button: 'right' });
+  await window.locator('.card-menu').getByRole('menuitem', { name }).first().click();
+}
 
 test('the Link button is disabled with no focused tab and enabled once a tab is open', async () => {
   const booted = await bootApp();
@@ -78,145 +76,122 @@ test('the Link button is disabled with no focused tab and enabled once a tab is 
   }
 });
 
-test('linking adds one relation — the card gains the fold header, its row, and the decoration', async () => {
+test('linking adds the tab to the card, focused and marked', async () => {
   const booted = await bootApp();
   try {
     const win = booted.window;
     const tab = await spawnTab(win, 'printf "READY\n"; sleep 30');
-
-    await sampleCard(win).locator('.link-button').click();
-
-    // The focused tab is the linked one → the strong state immediately.
     const card = sampleCard(win);
+    await card.locator('.link-button').click();
+
     await expect(card).toHaveClass(/linked-active/);
-    await expect(card).toHaveClass(/linked-any/);
-
-    // The Linked-tabs fold lives in the relations zone — collapsed by
-    // default: the header carries the count, no rows are mounted yet.
-    const toggle = card.locator('button.linked-tabs-toggle');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(toggle.locator('.linked-tabs-toggle-count')).toHaveText('1');
-    await expect(card.locator('.link-row')).toHaveCount(0);
-
-    // Expanding opens the per-tab rows. A plain spawned shell carries no
-    // OSC 7 / repo, so the label captured at link time is the generic 'shell'.
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(card.locator('.link-row')).toHaveCount(1);
-    await expect(card.locator('.link-row-label')).toHaveText('shell');
+    // A plain spawned shell carries no OSC 7 / repo: its label is the generic one.
+    await expect(tabsOf(win)).toHaveText(['shell']);
+    await expect(tabsOf(win)).toHaveAttribute('aria-current', 'true');
+    // The Link button is gone with the click: the focus goes to what it added.
+    await expect(card.locator('.link-button')).toHaveCount(0);
+    await expect(tabsOf(win)).toBeFocused();
     await expect
       .poll(() => linksOnDisk(win), { timeout: 5000 })
       .toMatchObject({ '2026-04-26-sample': { [tab]: { label: 'shell' } } });
-
-    // The focused tab is already linked → the Link button is gone; the fold
-    // (visible by construction in this state) is where unlinking lives.
-    await expect(sampleCard(win).locator('.link-button')).toHaveCount(0);
-    await expect(card.locator('.link-row')).toHaveCount(1);
-    await expect(toggle.locator('.linked-tabs-toggle-count')).toHaveText('1');
-    await expect
-      .poll(() => linksOnDisk(win), { timeout: 5000 })
-      .toMatchObject({ '2026-04-26-sample': { [tab]: { label: 'shell' } } });
+    await expect(win.locator('.project-preview')).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }
 });
 
-test('the Linked tabs fold is collapsed by default, expands on click, and persists per card', async () => {
+test('a card shows three linked tabs, then the others behind a count', async () => {
   const booted = await bootApp();
   try {
     const win = booted.window;
-    await spawnTab(win, 'printf "READY\n"; sleep 30');
-    await sampleCard(win).locator('.link-button').click();
-
-    const toggle = sampleCard(win).locator('button.linked-tabs-toggle');
-    // A real button carrying the disclosure state; collapsed → no rows.
-    expect(await toggle.evaluate((el) => el.tagName)).toBe('BUTTON');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(sampleCard(win).locator('.link-row')).toHaveCount(0);
-
-    // The toggle is in the card's click-exclusion set: expanding must not
-    // also open the card's own preview.
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(sampleCard(win).locator('.link-row')).toHaveCount(1);
-    await win.waitForTimeout(300);
-    await expect(win.locator('.project-preview')).toHaveCount(0);
-
-    // The row's dead area (the label/glyph, not the focus/unlink buttons) is
-    // excluded too: clicking it must not open the card's preview, nor would
-    // a press there start a card drag.
-    await sampleCard(win).locator('.link-row-label').click();
-    await win.waitForTimeout(300);
-    await expect(win.locator('.project-preview')).toHaveCount(0);
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-
-    // The expanded state is persisted in the same localStorage collapse map
-    // the sections use, under `links.<slug>`.
-    await expect
-      .poll(
-        () =>
-          win.evaluate(() => {
-            const raw = localStorage.getItem('condash:projects:section-collapse');
-            return raw ? JSON.parse(raw)['links.2026-04-26-sample'] : undefined;
-          }),
-        { timeout: 5000 },
-      )
-      .toBe(true);
-
-    // A renderer reload remounts the card — the fold must come back open, not
-    // snap shut (the link itself survives too: both maps live in localStorage,
-    // and the pty outlives the reload in the main process).
-    await win.reload();
-    await win.waitForLoadState('domcontentloaded');
-    const toggleAfterReload = sampleCard(win).locator('button.linked-tabs-toggle');
-    await expect(toggleAfterReload).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 });
-    await expect(sampleCard(win).locator('.link-row')).toHaveCount(1);
-
-    // And it folds back — the stored value flips to false.
-    await toggleAfterReload.click();
-    await expect(toggleAfterReload).toHaveAttribute('aria-expanded', 'false');
-    await expect
-      .poll(
-        () =>
-          win.evaluate(() => {
-            const raw = localStorage.getItem('condash:projects:section-collapse');
-            return raw ? JSON.parse(raw)['links.2026-04-26-sample'] : undefined;
-          }),
-        { timeout: 5000 },
-      )
-      .toBe(false);
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('many-to-many — one project links two tabs; both rows survive, decoration drops to subtle', async () => {
-  const booted = await bootApp();
-  try {
-    const win = booted.window;
-    const a = await spawnTab(win, 'printf "A\n"; sleep 30');
-    await sampleCard(win).locator('.link-button').click();
-    // Spawning a second tab moves the focus off the first — the card drops
-    // from the strong to the subtle strength.
-    await spawnTab(win, 'printf "B\n"; sleep 30');
-    await sampleCard(win).locator('.link-button').click();
-    // A THIRD, unlinked tab: now neither linked tab is focused, so the card
-    // reads in the subtle strength (any-live) rather than strong (focused).
-    await spawnTab(win, 'printf "C\n"; sleep 30');
-
     const card = sampleCard(win);
-    const toggle = card.locator('button.linked-tabs-toggle');
-    await expect(toggle.locator('.linked-tabs-toggle-count')).toHaveText('2');
-    // Open the fold: both rows, in link order.
-    await toggle.click();
-    await expect(card.locator('.link-row')).toHaveCount(2);
-    await expect(card.locator('.link-row-label')).toHaveText(['shell', 'shell']);
-    await expect(card).toHaveClass(/linked-any/);
+    const more = card.locator('.card-tabs-more');
+    const sids: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      sids.push(await spawnTab(win, 'sleep 60'));
+      await card.locator('.link-button').click();
+      await expect(more).toHaveCount(index < 3 ? 0 : 1);
+    }
+    await expect(tabsOf(win)).toHaveCount(3);
+    await expect(more).toHaveText('+2');
+    await expect(more).toHaveAccessibleName('Show 2 more linked tabs, the focused one among them');
+    // The focused tab is behind it, and the focus went there.
+    await expect(more).toHaveClass(/focused/);
+    await expect(more).toBeFocused();
+    const line = card.locator('.card-tabs');
+    const oneLine = (await line.boundingBox())!.height;
+    expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+    await win.keyboard.press('Enter');
+    await expect(tabsOf(win)).toHaveCount(5);
+    await expect(more).toHaveText('less');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect(more).not.toHaveClass(/focused/);
+    await expect(more).toBeFocused();
+    await expect(tabsOf(win).nth(4)).toHaveAttribute('aria-current', 'true');
+    await expect(win.locator('.project-preview')).toHaveCount(0);
+
+    // Another tab in front: the count is not marked any more once closed again.
+    await tabsOf(win).first().click();
+    await expect(win.locator(`[data-sid="${sids[0]}"]`)).toHaveClass(/active/);
+    await expect(tabsOf(win).first()).toHaveClass(/focused/);
+    await more.click();
+    await expect(more).toHaveText('+2');
+    await expect(more).not.toHaveClass(/focused/);
+    expect((await line.boundingBox())!.height).toBe(oneLine);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a click on a linked tab brings it to the front, and the mark follows', async () => {
+  const booted = await bootApp();
+  try {
+    const win = booted.window;
+    const card = sampleCard(win);
+    const a = await spawnTab(win, 'printf "A\n"; sleep 30');
+    await card.locator('.link-button').click();
+    const b = await spawnTab(win, 'printf "B\n"; sleep 30');
+    await card.locator('.link-button').click();
+    // A third, unlinked tab: none of the two is marked.
+    const c = await spawnTab(win, 'printf "C\n"; sleep 30');
+    await expect(tabsOf(win)).toHaveCount(2);
+    await expect(card.locator('.card-tab.focused')).toHaveCount(0);
     await expect(card).not.toHaveClass(/linked-active/);
 
-    // Focus the first linked tab again → strong state returns.
-    await win.locator(`[data-sid="${a}"]`).click();
+    await tabsOf(win).first().click();
+    await expect(win.locator(`[data-sid="${a}"]`)).toHaveClass(/active/);
+    for (const sid of [b, c]) {
+      await expect(win.locator(`[data-sid="${sid}"]`)).not.toHaveClass(/active/);
+    }
     await expect(card).toHaveClass(/linked-active/);
+    await expect(tabsOf(win).first()).toHaveClass(/focused/);
+    await expect(tabsOf(win).nth(1)).not.toHaveClass(/focused/);
+    await expect(win.locator('.project-preview')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a dragged card leaves its line of tabs behind', async () => {
+  const booted = await bootApp();
+  try {
+    const win = booted.window;
+    const card = sampleCard(win);
+    const plain = (await card.boundingBox())!;
+    await spawnTab(win, 'sleep 30');
+    await card.locator('.link-button').click();
+    await expect.poll(async () => (await card.boundingBox())!.height).toBeGreaterThan(plain.height);
+    const { x, y } = (await card.boundingBox())!;
+    await win.mouse.move(x + 150, y + 15);
+    await win.mouse.down();
+    await win.mouse.move(x + 150, y + 45, { steps: 4 });
+    const ghost = win.locator('body > article.row[aria-hidden="true"]');
+    await expect(ghost).toHaveCount(1);
+    await expect(ghost.locator('.card-tabs')).toHaveCount(0);
+    expect((await ghost.boundingBox())!.height).toBeCloseTo(plain.height, 0);
+    await win.mouse.up();
+    await expect(ghost).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }
@@ -244,52 +219,26 @@ test('the open project’s Terminal button goes to the tab linked last', async (
   }
 });
 
-test('the focus arrow activates the linked tab', async () => {
+test('the menu of the card unlinks exactly one tab; the last one takes the line away', async () => {
   const booted = await bootApp();
   try {
     const win = booted.window;
-    const a = await spawnTab(win, 'printf "A\n"; sleep 30');
-    await sampleCard(win).locator('.link-button').click();
-    const b = await spawnTab(win, 'printf "B\n"; sleep 30');
-    await expect(win.locator(`[data-sid="${b}"]`)).toHaveClass(/active/);
-
-    // The focus arrow lives in the fold now — expand it first.
-    await sampleCard(win).locator('button.linked-tabs-toggle').click();
-    await sampleCard(win).locator('.link-row-focus').first().click();
-
-    await expect(win.locator(`[data-sid="${a}"]`)).toHaveClass(/active/);
-    await expect(win.locator(`[data-sid="${b}"]`)).not.toHaveClass(/active/);
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('unlink one from the fold clears exactly that relation; the last row removes the fold', async () => {
-  const booted = await bootApp();
-  try {
-    const win = booted.window;
+    const card = sampleCard(win);
     await spawnTab(win, 'printf "A\n"; sleep 30');
-    await sampleCard(win).locator('.link-button').click();
+    await card.locator('.link-button').click();
     const b = await spawnTab(win, 'printf "B\n"; sleep 30');
-    await sampleCard(win).locator('.link-button').click();
-    // Unlink lives in the fold — expand it and remove the first row.
-    const toggle = sampleCard(win).locator('button.linked-tabs-toggle');
-    await toggle.click();
-    await expect(sampleCard(win).locator('.link-row')).toHaveCount(2);
-    await sampleCard(win).locator('.link-row-unlink').first().click();
+    await card.locator('.link-button').click();
+    await expect(tabsOf(win)).toHaveCount(2);
 
-    // One row left → the fold stays open; the header drops to "1".
-    await expect(sampleCard(win).locator('.link-row')).toHaveCount(1);
-    await expect(toggle.locator('.linked-tabs-toggle-count')).toHaveText('1');
+    await chooseInMenu(win, card, 'Unlink “shell”');
+    await expect(tabsOf(win)).toHaveCount(1);
     await expect
-      .poll(() => linksOnDisk(win), { timeout: 5000 })
-      .toMatchObject({ '2026-04-26-sample': { [b]: { label: 'shell' } } });
+      .poll(async () => Object.keys((await linksOnDisk(win))['2026-04-26-sample'] ?? {}))
+      .toEqual([b]);
 
-    // Unlink the last tab → the whole fold disappears (no links, no fold —
-    // no popover-style close logic needed), and the decoration with it.
-    await sampleCard(win).locator('.link-row-unlink').click();
-    await expect(sampleCard(win).locator('button.linked-tabs-toggle')).toHaveCount(0);
-    await expect(sampleCard(win)).not.toHaveClass(/linked-any/);
+    await chooseInMenu(win, card, 'Unlink “shell”');
+    await expect(card.locator('.card-tabs')).toHaveCount(0);
+    await expect(card).not.toHaveClass(/linked-active/);
     await expect.poll(() => linksOnDisk(win), { timeout: 5000 }).toEqual({});
   } finally {
     await booted.cleanup();
@@ -317,17 +266,11 @@ test('the tab context menu unlinks one project, and unlink-all clears every rela
       menu.locator('.terminal-tab-context-menu-item', { hasText: 'Unlink all projects (2)' }),
     ).toHaveCount(1);
 
-    // Unlink ALL — both cards lose their link surface in one write. The fold
-    // toggle is the card's only signal now, so its disappearance is the "no
-    // rows" assertion.
+    // Unlink ALL — both cards lose their line of tabs in one write.
     await menu
       .locator('.terminal-tab-context-menu-item', { hasText: 'Unlink all projects (2)' })
       .click();
-    await expect(sampleCard(win).locator('button.linked-tabs-toggle')).toHaveCount(0);
-    await expect(
-      win.locator('article.row', { hasText: 'Alpha project' }).locator('button.linked-tabs-toggle'),
-    ).toHaveCount(0);
-    await expect(sampleCard(win)).not.toHaveClass(/linked-any/);
+    await expect(win.locator('.card-tabs')).toHaveCount(0);
     await expect.poll(() => linksOnDisk(win), { timeout: 5000 }).toEqual({});
 
     // Unlink ONE from the menu — re-link just the sample card first. With a
@@ -348,7 +291,7 @@ test('the tab context menu unlinks one project, and unlink-all clears every rela
     await menu2
       .locator('.terminal-tab-context-menu-item', { hasText: 'Unlink from 2026-04-26-sample' })
       .click();
-    await expect(sampleCard(win).locator('button.linked-tabs-toggle')).toHaveCount(0);
+    await expect(sampleCard(win).locator('.card-tabs')).toHaveCount(0);
     await expect.poll(() => linksOnDisk(win), { timeout: 5000 }).toEqual({});
   } finally {
     await booted.cleanup();
@@ -419,21 +362,18 @@ test('hovering a linked tab lists its projects in the popover', async () => {
   }
 });
 
-test('closing a tab clears every relation of it — the fold and decoration go away', async () => {
+test('closing a tab clears every relation of it — its place on the card goes away', async () => {
   const booted = await bootApp();
   try {
     const win = booted.window;
     const tab = await spawnTab(win, 'printf "READY\n"; sleep 30');
     await sampleCard(win).locator('.link-button').click();
-    const toggle = sampleCard(win).locator('button.linked-tabs-toggle');
-    await expect(toggle.locator('.linked-tabs-toggle-count')).toHaveText('1');
+    await expect(tabsOf(win)).toHaveCount(1);
 
     await win.evaluate((sid) => window.condash.termClose(sid), tab);
 
-    // The fold is the card's only link surface — its disappearance is the
-    // "rows gone" signal, and with it the decoration.
-    await expect(sampleCard(win).locator('button.linked-tabs-toggle')).toHaveCount(0);
-    await expect(sampleCard(win)).not.toHaveClass(/linked-any/);
+    await expect(sampleCard(win).locator('.card-tabs')).toHaveCount(0);
+    await expect(sampleCard(win)).not.toHaveClass(/linked-active/);
     await expect.poll(() => linksOnDisk(win), { timeout: 5000 }).toEqual({});
   } finally {
     await booted.cleanup();
@@ -454,9 +394,7 @@ test('a Restart re-points the links onto the new session id', async () => {
       timeout: 15_000,
     });
     await sampleCard(win).locator('.link-button').click();
-    await expect(
-      sampleCard(win).locator('button.linked-tabs-toggle .linked-tabs-toggle-count'),
-    ).toHaveText('1');
+    await expect(tabsOf(win)).toHaveCount(1);
 
     await win.locator(`[data-sid="${session.id}"] .terminal-tab-restart`).click();
 
@@ -477,11 +415,8 @@ test('a Restart re-points the links onto the new session id', async () => {
       return raw ? Object.keys(JSON.parse(raw)['2026-04-26-sample'] ?? {}) : [];
     });
     expect(sids[0]).not.toBe(session.id);
-    // The fold opens to the re-pointed relation: one row, and the label
-    // captured at link time ('shell') rides the re-point untouched.
-    await sampleCard(win).locator('button.linked-tabs-toggle').click();
-    await expect(sampleCard(win).locator('.link-row')).toHaveCount(1);
-    await expect(sampleCard(win).locator('.link-row-label')).toHaveText('shell');
+    // One tab, whose label captured at link time rides the re-point untouched.
+    await expect(tabsOf(win)).toHaveText(['shell']);
   } finally {
     await booted.cleanup();
   }
@@ -494,10 +429,7 @@ test('firing Work on links the focused tab — no Link click involved', async ()
     const tab = await spawnTab(win, 'printf "READY\n"; sleep 30');
 
     const card = sampleCard(win);
-    await card.locator('.action-dropdown-button').click();
-    const menu = win.locator('.action-dropdown-menu');
-    await menu.waitFor({ state: 'visible' });
-    await menu.locator('.action-dropdown-menu-item').filter({ hasText: 'Work on' }).click();
+    await chooseInMenu(win, card, 'Work on');
 
     await expect(card).toHaveClass(/linked-active/);
     await expect
@@ -523,26 +455,19 @@ test('a configured action links only when it sets the link flag', async () => {
   try {
     const win = booted.window;
     const tab = await spawnTab(win, 'printf "READY\n"; sleep 30');
-    const menu = win.locator('.action-dropdown-menu');
     const alphaCard = win.locator('article.row', { hasText: 'Alpha project' });
-
-    const fire = async (card: ReturnType<typeof sampleCard>, label: string): Promise<void> => {
-      await card.locator('.action-dropdown-button').click();
-      await menu.waitFor({ state: 'visible' });
-      await menu.locator('.action-dropdown-menu-item').filter({ hasText: label }).click();
-    };
 
     // Two different cards, so the flagless assertion is not vacuous: firing the
     // flagged one on the OTHER card gives a positive signal that the pipeline
     // ran, and only then is the first card's absence from the map evidence.
-    await fire(sampleCard(win), 'Plain review');
-    await fire(alphaCard, 'Linking review');
+    await chooseInMenu(win, sampleCard(win), 'Plain review');
+    await chooseInMenu(win, alphaCard, 'Linking review');
 
     await expect(alphaCard).toHaveClass(/linked-active/);
     await expect
       .poll(() => linksOnDisk(win), { timeout: 5000 })
       .toEqual({ '2026-04-20-alpha': { [tab]: { label: 'shell', linkedAt: expect.any(String) } } });
-    await expect(sampleCard(win)).not.toHaveClass(/linked-any/);
+    await expect(sampleCard(win).locator('.card-tabs')).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

@@ -54,6 +54,9 @@ changes; leaving the window cancels that held recording without inserting text.
 
 | Shortcut | Action |
 |---|---|
+| `Up` / `Down` | Previous / next card |
+| `Enter` | Open the item; the focus stays on the card |
+| `Shift+F10` / menu key | Open the menu of the card |
 | `Ctrl+1` … `Ctrl+5` | Set the focused card's status (`now`, `review`, `later`, `backlog`, `done`) |
 
 ## Note modal

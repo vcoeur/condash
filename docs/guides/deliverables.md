@@ -7,9 +7,9 @@ description: The `## Deliverables` section syntax, filename conventions, PDF gen
 
 > **Audience.** Daily user.
 
-**When to read this.** Your item produces a tangible output — a report, a design doc, an incident post-mortem — and you want it to show up on the card with a download link and an embedded viewer.
+**When to read this.** Your item produces a tangible output — a report, a design doc, an incident post-mortem — and you want it to show up on the open item with a download link and an embedded viewer.
 
-Deliverables are a first-class concept: a `## Deliverables` section in a README lists one or more artifacts, and condash renders them on the project card and the open project, and opens each in a type-appropriate viewer. The former cross-project [Deliverables pane](deliverables-pane.md) is retired.
+Deliverables are a first-class concept: a `## Deliverables` section in a README lists one or more artifacts, and condash renders them on the open project, and opens each in a type-appropriate viewer. The former cross-project [Deliverables pane](deliverables-pane.md) is retired.
 
 A deliverable item can be **any local file** (PDF, Markdown, HTML, image, …), an **http(s) URL** (e.g. a deployed page), or a **`[[wikilink]]`** to another conception item. PDF-only was the pre-3.20 behaviour.
 
@@ -33,7 +33,7 @@ Per line, one of:
 - [[<slug>]] — <optional comment>                # wikilink (or [[<slug>|<label>]])
 ```
 
-- **Label** — text shown on the card and in the viewer header. For a bare wikilink the slug is used; `[[slug|label]]` overrides it.
+- **Label** — text shown on the open item and in the viewer header. For a bare wikilink the slug is used; `[[slug|label]]` overrides it.
 - **Target** — a local file relative to the item's directory (any extension), an absolute `http(s)://` URL kept verbatim, or a `[[slug]]` wikilink to another conception item. `mailto:` and in-page `#anchor` links are ignored.
 - **Comment** (optional, after ` — `, `-`, or `:`) — a one-line note shown next to the label, for any item type.
 
@@ -124,7 +124,7 @@ Items that ship a deliverable go through a pattern:
 
 If the deliverable is a living document (a standards doc, a runbook), skip the `done` status — leave the item in `review` and keep regenerating when needed. The status model is yours to interpret.
 
-Do **not** check multiple versioned PDFs into the deliverables directory (`…-v1.pdf`, `…-v2.pdf`). Keep one canonical filename and rely on git for history. The card renders every entry **listed in the section** — of any type, not just PDFs — never every file on disk.
+Do **not** check multiple versioned PDFs into the deliverables directory (`…-v1.pdf`, `…-v2.pdf`). Keep one canonical filename and rely on git for history. The open item lists every entry **listed in the section** — of any type, not just PDFs — never every file on disk.
 
 ## Next
 

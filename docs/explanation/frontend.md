@@ -166,15 +166,26 @@ The committed PNGs under `docs/assets/screenshots/` come from a rendering enviro
 
 ## A family is shown by position, not on the card
 
-In the Projects pane, children stand under their parent, 20px to the right, with a thin line from the parent's bottom edge to each of them. The card itself says nothing about its family. This replaced coloured card edges in a hue per family, and "Part of" / "Subprojects" rows on the cards.
+In the Projects pane, children stand under their parent, 20px to the right, with a thin line from the bottom edge of the counts under the parent to each of them. The card itself says nothing about its family. This replaced coloured card edges in a hue per family, and "Part of" / "Subprojects" rows on the cards.
 
 - **The lines belong to the wrappers.** `.project-children > *::before` and `::after` draw them in the padding of `.project-children`. A card has `contain: layout paint`, so anything it drew outside its box would be clipped; the section has the same containment, and the lines stay inside it.
 - **Keys, not objects, drive the loops.** `<For>` compares by reference. Iterating over tree nodes would remount a whole family when one member changes, so the loops iterate over string keys and each entry reads its node through a memo. `buildSectionTree` hands back the previous node when nothing in it changed, which stops the update there.
+- **A count per status folds its own children.** The same status means cards, open by default; any other means short lines, closed by default. The state is kept per parent and per count, and a filter opens a count without writing it. A closed count carries the person icon when opening it would show a project that waits for the user, deeper children included.
 - **Four variants were rejected**: a dashed box around the link to an absent parent, an arrow before "Parent:", a tree without lines, and hanging children from the grandparent when their own parent is absent.
 
-## Link state lives on the Linked-tabs fold (v4.117.0)
+## A project card shows what helps to choose
 
-A card's side edges stay neutral: a status-coloured left edge was tried and removed because it reads as a parent marker, and the manual card ↔ terminal-tab link must not use an edge either. Since v4.117.0 (PR #546) the link state is signalled on the card by the **Linked-tabs fold** at the bottom of the card: `.row .linked-tabs-banner` with a `.linked-tabs-toggle` header (caret + "Linked tabs" + count, collapsed by default, persisted per card under `links.<slug>` in the same localStorage collapse map as the sections). The header is accent-tinted with a **full-width accent underline** — the border-width is a constant 2px in both strengths so the expanded rows never shift; the subtle/strong pair is carried by underline saturation (55% accent mix for linked-any, solid for linked-active) plus an accent-filled count pill in the strong state. `.linked-any` / `.linked-active` are the semantic row hooks for that distinction. Two earlier presentations were tried and rejected: an always-visible bottom "Linked tabs" block (too tall — every linked card grew a full row list) and a meta-row chip pill opening a portaled popover (visual review rejected the pill UX, and the popover rows duplicated the chip's count). **Do not re-propose either** — if the fold ever needs to change, extend it. The tab side stays undecorated: a tab's linked projects appear only in its hover popover and context menu.
+The card answers three questions at a glance: what kind of item, for which app, and does it wait for something. So the kind is a coloured tile on two lines' height, the apps are labels, and the state icon has a fixed place at the right. What only identifies an item (slug, date, branch) is in the tooltip, and what acts on it is in the right-click menu, except **Link** and the star, which stay one click away. A card is 51px high, 76px with its tabs.
+
+- **One tooltip for the card** is the native `title`: it needs no code to place or close it. The parts with something of their own to say (tile, state icon, badges) have their own.
+- **One menu for all cards.** `CardMenu` is mounted once by the pane, not in each card, and closes when its project goes away or when the list scrolls under it. It keeps the path of its card, not the element: a project that changes section gets a new one.
+- **`Enter` and the arrows work only when the card itself has the focus.** A key pressed on a button inside it bubbles up, and would open the project as well.
+
+## The linked tabs are a line of the card
+
+A card's side edges stay neutral: a status-coloured left edge was tried and removed because it reads as a parent marker, and the link between a card and a terminal tab must not use an edge either. The tabs are on the third line of the card, each one a button that focuses it, three at most and then a count. `.linked-active` on the card and `.focused` on the tab say that the terminal's focused tab is linked. Unlinking is in the card's menu, so that a click aimed at a tab can never undo its link.
+
+Three earlier presentations were rejected: a block that listed every tab (a card with many tabs grew too tall), a chip that opened a popover, and a "Linked tabs" fold, closed by default, that took a line to say only how many there were. The tab side stays undecorated: a tab's linked projects appear only in its hover popover and context menu.
 
 ## A spawned terminal tab is not addressable yet — name the tab, don't wait for it (v4.120.0)
 
