@@ -30,8 +30,7 @@ async function bootTerminals(
   const booted = await bootApp({
     globalConfig: {
       layout: { projects: true, terminal: true },
-      // A new memory figure redraws the tab, which closes its name field.
-      terminal: { memory: { enabled: false }, ...terminal },
+      terminal,
     },
   });
   const { window: page } = booted;
@@ -350,6 +349,124 @@ test('Enter saves the name of a tab once', async () => {
     });
     await expect(tab(page, ids[0]).locator('.terminal-tab-label')).toHaveText('renamed');
     expect(saves).toBe(1);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Let `cat` print one line of its own, here a sequence of the terminal. */
+const print = (page: Page, id: string, text: string) =>
+  page.evaluate(([sid, data]) => window.condash.termWrite(sid, data), [id, `${text}\n`]);
+
+/** Send the list of the terminals again, with another memory figure for `id`. */
+async function setMemory({ app, window: page }: BootedApp, id: string): Promise<void> {
+  const sessions = await page.evaluate(() => window.condash.termList());
+  const changed = sessions.map((session) =>
+    session.id === id ? { ...session, memBytes: 5 * 1024 ** 3 } : session,
+  );
+  await app.evaluate(({ BrowserWindow }, list) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('termSessions', list);
+  }, changed);
+}
+
+/** What changes in a tab, and how it shows once the name field is closed. */
+const CHANGES: Record<
+  string,
+  {
+    change: (booted: BootedApp, id: string) => Promise<void>;
+    shown: string;
+    terminal?: Record<string, unknown>;
+  }
+> = {
+  'its title': {
+    change: ({ window: page }, id) => print(page, id, '\x1b]0;New title\x07'),
+    shown: '.terminal-tab-label',
+  },
+  'its folder': {
+    change: ({ window: page }, id) => print(page, id, '\x1b]7;file://host/new/folder\x07'),
+    shown: '.terminal-tab[title*="/new/folder"]',
+  },
+  'its busy state': {
+    change: ({ window: page }, id) => print(page, id, '\x1b]9;4;3\x07'),
+    shown: '.terminal-tab-busy',
+  },
+  'its memory figure': {
+    change: setMemory,
+    shown: '.terminal-tab-mem:text-is("5.0G")',
+    // A real figure would replace the one of the test.
+    terminal: { memory: { enabled: false } },
+  },
+};
+
+for (const [name, { change, shown, terminal }] of Object.entries(CHANGES)) {
+  test(`a tab that changes ${name} during its rename keeps the name field`, async () => {
+    const { booted, ids } = await bootTerminals(1, terminal);
+    const { window: page } = booted;
+    try {
+      await typeName(page, ids[0]);
+      for (let presses = 0; presses < 3; presses++) await page.keyboard.press('ArrowLeft');
+      const field = (await renameField(page).elementHandle())!;
+      await change(booted, ids[0]);
+      // Then a title, which shows in the tooltip: the change before it is done too.
+      await print(page, ids[0], '\x1b]0;Last title\x07');
+      await expect(tab(page, ids[0])).toHaveAttribute('title', /Last title|new.folder/);
+      expect(
+        await field.evaluate((element: HTMLInputElement) => [
+          element === document.activeElement,
+          element.value,
+          element.selectionStart,
+          element.selectionEnd,
+        ]),
+      ).toEqual([true, 'renamed', 4, 4]);
+      await page.keyboard.type('XY');
+      await page.keyboard.press('Enter');
+      await expect(tab(page, ids[0]).locator('.terminal-tab-label')).toHaveText('renaXYmed');
+      await expect.poll(() => savedName(page, ids[0])).toBe('renaXYmed');
+      await expect(page.locator(shown)).toHaveCount(1);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('a tab that changes during its drag keeps its row and can be dropped', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    const [left, right] = ids;
+    const row = (await tab(page, right).elementHandle())!;
+    const from = (await row.boundingBox())!;
+    await page.mouse.move(from.x + 15, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 5 });
+    await expect(tab(page, right)).toHaveClass(/dragging/);
+    await print(page, right, '\x1b]0;New title\x07');
+    await expect(tab(page, right).locator('.terminal-tab-label')).toHaveText('New title');
+    expect(await row.evaluate((element) => element.isConnected)).toBe(true);
+    await expect(tab(page, right)).toHaveClass(/dragging/);
+    const zone = (await page.locator('.terminal-split-dropzone').boundingBox())!;
+    await page.mouse.move(zone.x + zone.width / 2, zone.y + zone.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const columns = page.locator('.terminal-column');
+    await expect(columns).toHaveCount(2);
+    await expect(columns.last().locator('.terminal-tab')).toHaveAttribute('data-sid', right);
+    await expect(columns.first().locator('.terminal-tab')).toHaveAttribute('data-sid', left);
+    await expect(page.locator('.dragging')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the list of projects under the pointer follows the title of its tab', async () => {
+  const { booted, ids } = await bootTerminals(1);
+  const { window: page } = booted;
+  try {
+    await projectCard(page).locator('.link-button').click();
+    await tab(page, ids[0]).hover();
+    const title = page.locator('.terminal-tab-popover-title');
+    await expect(title).toBeVisible();
+    await print(page, ids[0], '\x1b]0;New title\x07');
+    await expect(title).toHaveText('New title');
   } finally {
     await booted.cleanup();
   }

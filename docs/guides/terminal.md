@@ -41,7 +41,7 @@ Tab titles depend on how the tab was spawned:
 - **Launcher option** — labelled with the entry's `title` if set, otherwise the `command` (e.g. `Claude`, `claude`, `python -m notebook`). The label is **pinned**: OSC 7 cwd updates do *not* override it.
 - **Code-card "open in term"** — labelled `<repo> · <branch>` (e.g. `condash · my-feature`). Also pinned, so the branch stays visible even after the shell `cd`s inside the worktree.
 
-A manual double-click rename always wins: `Enter` or a click elsewhere saves the new name, `Escape` keeps the old one. The full path shows in the title attribute.
+A manual double-click rename always wins: `Enter` or a click elsewhere saves the new name, `Escape` keeps the old one. The tab may change meanwhile, with a new title from its program for example: what you are typing stays. The full path shows in the title attribute.
 
 **A clean `exit 0` auto-closes its tab, and so does a Stop you asked for** — the one exception being a Stop during which the cgroup OOM killer fired, which counts as abnormal precisely because "something here ran out of memory" is news you didn't have. An abnormal exit *keeps* its row, badged with a verdict (out of memory, SIGKILL, `exited — code N`, …) and a **Restart** button, so a tab that died while you were away can still be read. See [Troubleshooting → A terminal tab disappeared](troubleshooting.md#a-terminal-tab-disappeared) for the verdicts. If you want the buffer before a close lands, use the toolbar's **Save buffer** button (powered by xterm's serialize addon).
 
@@ -196,7 +196,9 @@ Typical use: take a screenshot of a failing test → `Ctrl+Shift+V` → the path
 
 Regular text paste (`Ctrl+V`) reads the system clipboard in the main process (`clipboardReadText` IPC) and feeds it through `term.paste()`, so bracketed-paste mode is honoured — agent TUIs (e.g. opencode) see a multi-line paste as a single block. Copy (`Ctrl+C`, when there's a selection) writes the clipboard via the renderer's `navigator.clipboard`. Paste reads in the main process so that it does not depend on the page's own clipboard permission.
 
-A program may write to the system clipboard (OSC 52, selection `c`, `p` or none) while its terminal is shown and the condash window has the focus. A terminal already opened still counts as shown when the terminal pane is closed or its run row is collapsed. Output replayed into a terminal, after a reload for example, writes nothing. A program can never read the clipboard: a read request gets no answer.
+A key held down when a terminal takes the focus does nothing there until you release it: `Enter` held on **Work on**, for example, does not submit the text.
+
+A program may write to the system clipboard (OSC 52, selection `c`, `p` or none) while its terminal is shown and the condash window has the focus. Text that is not valid UTF-8 is refused. A terminal already opened still counts as shown when the terminal pane is closed or its run row is collapsed. Output replayed into a terminal, after a reload for example, writes nothing. A program can never read the clipboard: a read request gets no answer.
 
 ## Configuration surface
 

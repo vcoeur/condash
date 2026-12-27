@@ -674,9 +674,8 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
     // Reconcile the exited/memory fields onto the existing tabs while preserving
     // object identity: the main process rebroadcasts the FULL snapshot every 2.5 s
-    // (the memory sampler), and a fresh `{ ...t }` per tab churned every
-    // reference-keyed row's `<For>` mount — busy-dot animations restarted, hover
-    // popovers died — even when nothing changed. Build an id→snapshot map (drops
+    // (the memory sampler), and a fresh `{ ...t }` per tab would update every row
+    // even when nothing changed. Build an id→snapshot map (drops
     // the O(n²) `snap.find` in the map) and return the SAME object when
     // exited/memBytes/memMaxBytes are unchanged, allocating only on a real change;
     // return `prev` unchanged when no tab moved so the signal doesn't even notify
@@ -930,7 +929,6 @@ export function createTerminalController(props: TerminalPaneProps) {
   };
 
   const commitRename = (id: string, value: string) => {
-    // First: the write below draws the tab again, without its field.
     setRenamingId(null);
     const trimmed = value.trim();
     setTabs((prev) =>

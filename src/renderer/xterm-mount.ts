@@ -15,6 +15,7 @@ import { LigaturesAddon } from '@xterm/addon-ligatures';
 import '@xterm/xterm/css/xterm.css';
 
 import type { TerminalXtermPrefs } from '@shared/types';
+import { isHeldFromElsewhere } from './held-keys';
 import { liveTerms } from './xterm-registry';
 import { PromptDecorations } from './prompt-decorations';
 import { webglPool, type WebglSlot } from './webgl-pool';
@@ -144,7 +145,7 @@ function clipboardWrite(data: string): string | null {
   if (separator < 0 || (selection !== '' && !/[cp]/.test(selection))) return null;
   try {
     const bytes = Uint8Array.from(atob(data.slice(separator + 1)), (char) => char.charCodeAt(0));
-    return new TextDecoder().decode(bytes) || null;
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes) || null;
   } catch {
     return null;
   }
@@ -244,6 +245,11 @@ export function mountXterm(
   // ---- write/data wiring + clipboard copy/paste (Ctrl+C / Ctrl+V) ----
   term.attachCustomKeyEventHandler((ev) => {
     if (ev.type !== 'keydown') return true;
+    // The Enter that asked for this terminal, still held down, would submit in it.
+    if (isHeldFromElsewhere(ev)) {
+      ev.preventDefault();
+      return false;
+    }
     const ctrl = ev.ctrlKey && !ev.metaKey;
     if (ctrl && !ev.shiftKey && !ev.altKey && (ev.key === 'c' || ev.key === 'C')) {
       const sel = term.getSelection();
@@ -346,8 +352,9 @@ export function mountXterm(
   let replaying = Boolean(options.replay);
   term.parser.registerOscHandler(52, (data) => {
     const text = replaying ? null : clipboardWrite(data);
-    // Refused while the window does not have the focus.
-    if (text) void navigator.clipboard.writeText(text).catch(() => undefined);
+    // Refused while the window does not have the focus. An exception here would stop
+    // the parser for good.
+    if (text) void navigator.clipboard?.writeText(text).catch(() => undefined);
     return true;
   });
   if (options.replay) term.write(options.replay, () => (replaying = false));
