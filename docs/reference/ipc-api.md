@@ -28,7 +28,7 @@ Verb names are **camelCase** (e.g. `toggleStep`, `termSpawn`) on both sides of t
 
 | Verb | Returns | What it does |
 |---|---|---|
-| `bootstrap()` | `BootstrapData` | One-shot mount-time bundle: the active conception path plus every startup settings value (theme, layout, welcome flag, card min-widths, tree expansion, branch filter, skills scope, open-with slots, terminal prefs) in a single round-trip backed by one `readSettings()` in main. The renderer calls it once at startup so its stores skip the serial `getConceptionPath` gate and the ~15 individual settings getters; the getters remain for reloads. Owned by `ipc/bootstrap.ts`. |
+| `bootstrap()` | `BootstrapData` | One-shot mount-time bundle: the active conception path plus every startup settings value (theme, layout, welcome flag, card min-widths, tree expansion, branch filter, skills scope, open-with slots, terminal prefs) in a single round-trip backed by one `readSettings()` in main. It first waits, for one second at most, for the settings writes already queued, so a page reloaded right after a change starts from it. The renderer calls it once at startup so its stores skip the serial `getConceptionPath` gate and the ~15 individual settings getters; the getters remain for reloads. Owned by `ipc/bootstrap.ts`. |
 
 ## Tree reads
 
