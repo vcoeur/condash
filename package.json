@@ -49,7 +49,6 @@
     "@codemirror/state": "^6.6.0",
     "@codemirror/view": "^6.41.1",
     "@csstools/css-tokenizer": "^4.0.3",
-    "@xterm/addon-clipboard": "0.3.0-beta.338",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-image": "0.10.0-beta.335",
     "@xterm/addon-ligatures": "0.11.0-beta.334",

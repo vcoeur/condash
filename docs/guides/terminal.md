@@ -196,7 +196,7 @@ Typical use: take a screenshot of a failing test → `Ctrl+Shift+V` → the path
 
 Regular text paste (`Ctrl+V`) reads the system clipboard in the main process (`clipboardReadText` IPC) and feeds it through `term.paste()`, so bracketed-paste mode is honoured — agent TUIs (e.g. opencode) see a multi-line paste as a single block. Copy (`Ctrl+C`, when there's a selection) writes the clipboard via the renderer's `navigator.clipboard`. Paste reads in the main process so that it does not depend on the page's own clipboard permission.
 
-A program in the terminal may write to the system clipboard (OSC 52, selection `c`, `p` or none), but never read it: a read request gets an empty answer.
+A program may write to the system clipboard (OSC 52, selection `c`, `p` or none) while its terminal is shown and the condash window has the focus. A terminal already opened still counts as shown when the terminal pane is closed or its run row is collapsed. Output replayed into a terminal, after a reload for example, writes nothing. A program can never read the clipboard: a read request gets no answer.
 
 ## Configuration surface
 

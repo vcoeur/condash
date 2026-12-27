@@ -21,16 +21,23 @@ export async function seedCodeRun(root: string, script: string): Promise<void> {
   );
 }
 
-/** Start that run from the Code pane, show its terminal and return its session id. */
-export async function openCodeRun(window: Page): Promise<string> {
+/** Start that run from the Code pane, leave its row closed and return its session id. */
+export async function startCodeRun(window: Page): Promise<string> {
   await window
     .locator('.repo-row')
     .filter({ hasText: '#cedar' })
     .getByRole('button', { name: 'Run', exact: true })
     .click();
   await window.getByRole('tab', { name: /^Active runs / }).click();
-  await window.locator('.code-run-head').click();
+  await window.locator('.code-run-head').waitFor();
   return window.evaluate(
     async () => (await window.condash.termList()).find((session) => session.side === 'code')!.id,
   );
+}
+
+/** Start that run, show its terminal and return its session id. */
+export async function openCodeRun(window: Page): Promise<string> {
+  const id = await startCodeRun(window);
+  await window.locator('.code-run-head').click();
+  return id;
 }

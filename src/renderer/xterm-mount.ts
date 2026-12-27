@@ -7,7 +7,6 @@ import { Terminal, type FontWeight, type IDecoration } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { ClipboardAddon, type IClipboardProvider } from '@xterm/addon-clipboard';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SerializeAddon } from '@xterm/addon-serialize';
@@ -134,19 +133,22 @@ function buildTheme(
   };
 }
 
-/** OSC 52 for programs: they may write the clipboard, never read it, since a
- * file shown with `cat` or a remote host can send the request. */
-const writeOnlyClipboard: IClipboardProvider = {
-  // An empty answer, so that a program that asks does not wait.
-  readText: () => '',
-  writeText(selection, text) {
-    // The addon passes '' for invalid base64: it must not empty the clipboard.
-    if (!text) return;
-    // `selection` can name several targets; none means the default one.
-    if (selection !== '' && !/[cp]/.test(selection)) return;
-    return navigator.clipboard.writeText(text);
-  },
-};
+/** Clipboard text of an OSC 52 write, or null when there is nothing to write.
+ * A read request (`?`) is not base64, so it gives null and no answer: whatever
+ * is sent back lands on the shell's input line, and a file shown with `cat` can
+ * send the request. */
+function clipboardWrite(data: string): string | null {
+  const separator = data.indexOf(';');
+  const selection = data.slice(0, separator);
+  // `selection` can name several targets; none means the default one.
+  if (separator < 0 || (selection !== '' && !/[cp]/.test(selection))) return null;
+  try {
+    const bytes = Uint8Array.from(atob(data.slice(separator + 1)), (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes) || null;
+  } catch {
+    return null;
+  }
+}
 
 /** Build an xterm bound to a session id, attach it to the given host element,
  * wire write/resize/data handlers + Ctrl+C-copy / Ctrl+V-paste, and replay
@@ -222,8 +224,6 @@ export function mountXterm(
   // registered after the WebLinksAddon so OSC 8 and bare URLs keep their ranges,
   // and xterm drops intersecting lower-priority provider links.
   term.registerLinkProvider(documentLinks.pathProvider);
-
-  term.loadAddon(new ClipboardAddon(undefined, writeOnlyClipboard));
 
   // Unicode 11 width tables.
   const unicode11 = new Unicode11Addon();
@@ -341,7 +341,16 @@ export function mountXterm(
     }
   }
 
-  if (options.replay) term.write(options.replay);
+  // A replay is output from before: its clipboard writes must not replace what
+  // the user copied since. xterm calls back before it parses the next chunk.
+  let replaying = Boolean(options.replay);
+  term.parser.registerOscHandler(52, (data) => {
+    const text = replaying ? null : clipboardWrite(data);
+    // Refused while the window does not have the focus.
+    if (text) void navigator.clipboard.writeText(text).catch(() => undefined);
+    return true;
+  });
+  if (options.replay) term.write(options.replay, () => (replaying = false));
 
   term.onData((data) => {
     void window.condash.termWrite(sessionId, data);
