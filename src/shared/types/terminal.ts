@@ -410,7 +410,8 @@ export interface TermDataMessage {
   /** Flow-control epoch of the session at send time. The preload ack echoes it
    *  back so an ack that raced a flow reset (renderer re-attach) is ignored
    *  instead of debiting the fresh epoch's backlog, and the terminal pane skips
-   *  data older than the epoch `termAttach` returned: its replay holds it. */
+   *  data older than the epoch `termAttach` returned: its replay covers it, up
+   *  to the last 64,000 characters. */
   epoch: number;
 }
 

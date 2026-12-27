@@ -438,7 +438,8 @@ export interface CondashApi {
   termList(): Promise<TermSession[]>;
   /** Pull the buffered output for an existing session, used on renderer
    * mount to replay history into a freshly-created xterm. `termData` of an
-   * epoch older than the returned one is already part of `output`. */
+   * epoch older than the returned one precedes the end of `output`, which keeps
+   * only the last 64,000 characters. */
   termAttach(id: string): Promise<{ output: string; exited?: number; epoch: number } | null>;
   /** Re-side a session — used by the Code-pane pop-out button to surface a
    * running dev server in the bottom "My terms" pane. */

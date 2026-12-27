@@ -286,12 +286,14 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
     return { action: 'deny' };
   });
 
-  // Any re-navigation (manual reload, the render-process-gone recovery reload)
-  // discards the page's JS context and with it the termAck listener — reset
+  // A new page in the window (manual reload, the render-process-gone recovery
+  // reload) discards the JS context and with it the termAck listener — reset
   // flow control for every session bound to this window so bytes counted
   // in-flight to the old context can't pin a pty paused forever (L2). Covers
   // code-side sessions, which the renderer's reconcile never re-attaches.
-  win.webContents.on('did-start-loading', () => {
+  // Not `did-start-loading`: a preview or an iframe fires it too, and a reset
+  // under a live page loses the output not sent yet.
+  win.webContents.on('did-navigate', () => {
     resetFlowsForWebContents(win.webContents);
   });
 

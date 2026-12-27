@@ -544,6 +544,9 @@ export function attachTerminal(
 ): { output: string; exited?: number; epoch: number } | null {
   const s = sessions.get(id);
   if (!s) return null;
+  // The page may already show this session, and then replays nothing: send it
+  // the pending batch. A terminal that does replay skips it by its epoch.
+  if (s.webContents === sender) s.flow.flush();
   // Reset flow control on EVERY re-attach: the previous page's JS context — and
   // with it its `termAck` listener — is gone, so it will never ack the bytes
   // still outstanding to it (which would pin the pty paused forever), and any
@@ -585,7 +588,7 @@ export function attachTerminal(
 }
 
 /** Reset flow control for EVERY session bound to `wc`. Wired to the window's
- * `did-start-loading` (a reload / crash-recovery re-navigation): the old page's
+ * `did-navigate` (a reload / crash-recovery re-navigation): the old page's
  * JS context — and its `termAck` listener — is gone, so bytes counted in-flight
  * to it can never be acked. `attachTerminal` covers only sessions the fresh
  * renderer re-attaches, which its reconcile does for `my`-side tabs alone; a

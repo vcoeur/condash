@@ -79,7 +79,7 @@ contains delivered presence/count/offset, renderer presence/count and attributio
 Delivered-present/final-absent indicates a post-receipt discrepancy, including
 retention. Absent delivery is labelled upstream-loss attribution unavailable:
 there is no independent main-side evidence. Never call `termAttach` for census;
-every attach resets flow and can drop pending renderer batches.
+every attach resets flow and sends the pending renderer batch early.
 
 Retention is a **wrapped-row** calculation at measured fitted columns, including
 control rows. A 1,023-character line occupies six rows near 180 columns; the burst

@@ -175,6 +175,17 @@ describe('terminals attach ↔ flow seam (M8a)', () => {
     expect(pty.resume).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the batch still waiting when the page attaches again', async () => {
+    const wc = makeWebContents();
+    const { id, pty } = await spawnSession(wc);
+    pty.onDataCb!('WAITING');
+    const attach = attachTerminal(id, wc as unknown as WebContents);
+    // Older than the reply: a terminal that replays skips it, one already on
+    // screen writes it.
+    expect(termDataPayloads(wc)).toEqual([{ id, data: 'WAITING', epoch: attach!.epoch - 1 }]);
+    expect(attach!.output).toBe('WAITING');
+  });
+
   it('resetFlowsForWebContents resets every session bound to that frame and no other (L2)', async () => {
     const wc1 = makeWebContents();
     const wc2 = makeWebContents();
