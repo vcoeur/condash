@@ -846,7 +846,8 @@ const flood = (app: ElectronApplication, ending: string): Promise<boolean> =>
     const webview = webContents
       .getAllWebContents()
       .find((c) => c.getType() === 'webview' && c.getURL().endsWith(end));
-    for (let i = 0; i <= 1000; i++) webview?.emit('page-title-updated');
+    // Over twice the limit: the burst may fall across two of the one-second counts.
+    for (let i = 0; i <= 2000; i++) webview?.emit('page-title-updated');
     return webview !== undefined;
   }, ending);
 
