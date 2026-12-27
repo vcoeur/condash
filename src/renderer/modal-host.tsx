@@ -6,7 +6,16 @@
 // (signal accessor, setter, handler, or sub-controller object) passed straight
 // through from App, so the modals render exactly when and how they did inline.
 
-import { createComputed, createEffect, createSignal, For, Show, type JSX } from 'solid-js';
+import {
+  batch,
+  createComputed,
+  createEffect,
+  createSignal,
+  For,
+  on,
+  Show,
+  type JSX,
+} from 'solid-js';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { NoteModal } from './note-modal';
 import { PdfModal } from './pdf-modal';
@@ -23,6 +32,7 @@ import { NextModal } from './next-modal';
 import { AboutModal } from './about-modal';
 import { ConfirmModal } from './confirm-modal';
 import { ShortcutsOverlay } from './shortcuts-overlay';
+import { focusTopWindow } from './modal-helpers';
 import type { ModalRouter } from './modal-router';
 import type { ProjectsStore } from './projects-store';
 import type { UseModals } from './hooks/use-modals';
@@ -42,7 +52,7 @@ import type { UsePromptModal } from './hooks/use-prompt-modal';
  *  reuse the owning hook / store interfaces so the surface stays exact. */
 export interface ModalHostProps {
   liveViewEvents: () => TreeEvent[];
-  requestFocusReturn: UseModals['requestFocusReturn'];
+  settingsButton: () => HTMLElement | undefined;
   /** Close the window on screen and open a project, by its README path, in a tab
    *  of the right side, which takes the focus. */
   openProject: (path: string) => void;
@@ -232,6 +242,8 @@ export function ModalHost(props: ModalHostProps) {
     bringToTop('htmlNote');
     setHtmlNotePath(path);
   };
+  // Moving a window that is already open to the top opens nothing.
+  createEffect(on(documentOrder, focusTopWindow, { defer: true }));
   /** Its question must not stay under a window opened over the note. */
   const uncoverHtmlNote = (): void => {
     bringToTop('htmlNote');
@@ -285,17 +297,22 @@ export function ModalHost(props: ModalHostProps) {
           onClose={() => router.closeChildModal(() => setHtmlNotePath(null))}
           onOpenInEditor={handleOpenInEditor}
           onReveal={(p) => void window.condash.showInFolder(p)}
-          onOpenMarkdown={(path) => {
-            setHtmlNotePath(null);
-            router.navigateInModal({ path, readOnly: true });
-          }}
+          // In one update: the other window must find the focus on the link.
+          onOpenMarkdown={(path) =>
+            batch(() => {
+              setHtmlNotePath(null);
+              router.navigateInModal({ path, readOnly: true });
+            })
+          }
           onOpenImage={(path) => setImagePath(path)}
           onOpenHtml={(path) => setHtmlPath(path)}
           onOpenPdf={(path) => setPdfPath(path)}
-          onOpenMdx={(path) => {
-            setHtmlNotePath(null);
-            openMdx(path);
-          }}
+          onOpenMdx={(path) =>
+            batch(() => {
+              setHtmlNotePath(null);
+              openMdx(path);
+            })
+          }
           onOpenHtmlNote={openHtmlNote}
           registerGuard={setHtmlNoteGuard}
           onAsk={uncoverHtmlNote}
@@ -396,7 +413,7 @@ export function ModalHost(props: ModalHostProps) {
           onChangeUiFonts={handleUiFontsChange}
           onChangeVoiceEnabled={onChangeVoiceEnabled}
           onChangeVoicePptShortcut={onChangeVoicePptShortcut}
-          onFocusReturn={props.requestFocusReturn}
+          settingsButton={props.settingsButton}
           onClose={() => setSettingsOpen(false)}
         />
       </Show>

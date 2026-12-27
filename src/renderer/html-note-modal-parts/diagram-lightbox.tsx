@@ -79,7 +79,6 @@ export function DiagramLightbox(props: { diagram: LightboxDiagram; onClose: () =
         ariaLabel={`Diagram: ${props.diagram.title}`}
         title={props.diagram.title}
         onClose={() => props.onClose()}
-        managesFocus
         headExtra={
           <>
             <Button

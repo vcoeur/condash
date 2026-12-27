@@ -40,7 +40,11 @@ import {
 } from './visibility-plan';
 import { mountForSession, type XtermHandle } from './mount-session';
 import { TerminalWorkerManager } from '../terminal-worker-manager';
-import { leaveFocusToTerminal, terminalMayTakeFocus } from '../modal-helpers';
+import {
+  leaveFocusToTerminal,
+  stopWaitingForTerminal,
+  terminalMayTakeFocus,
+} from '../modal-helpers';
 import { rendererPerf } from '../perf-renderer';
 import { pruneLinks, repointSid, setActiveSession } from '../link-store';
 import type {
@@ -526,6 +530,12 @@ export function createTerminalController(props: TerminalPaneProps) {
     visibilityChain = visibilityChain.then(() => syncVisibility()).catch(() => undefined);
   };
 
+  /** The user is back in the terminal, which takes the focus from whatever has it. */
+  const giveFocusToTerminal = (): void => {
+    leaveFocusToTerminal();
+    focusActive();
+  };
+
   const search = createSearchController({
     getActiveSearch: () => {
       const id = activeIdIn(activeColumn());
@@ -749,6 +759,8 @@ export function createTerminalController(props: TerminalPaneProps) {
       // auto-closed its tab — hydrated garbled until the user hit Refresh.
       setActiveIds((prev) => activeIdsAfterDrop(prev, remaining, dropped));
       leaveEmptyColumn();
+      // A program that ends at once can close its tab before its terminal is ready.
+      if (!activeIdIn(activeColumn())) stopWaitingForTerminal();
       queueMicrotask(focusActive);
     }
     // Every relation of a sid that left the roster dies with it — a closed
@@ -817,7 +829,10 @@ export function createTerminalController(props: TerminalPaneProps) {
     label: string,
     opts?: SpawnOptions,
   ): Promise<string> => {
-    const { id } = await window.condash.termSpawn(request);
+    const { id } = await window.condash.termSpawn(request).catch((error) => {
+      stopWaitingForTerminal();
+      throw error;
+    });
     const pinned = opts?.pinned;
     // Record intent first — reconcile reads it before falling back to meta
     // or default labels. Setting intent before setMeta keeps the two reads
@@ -1075,10 +1090,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     moveMount: movemount,
     setActiveIn,
     setActiveColumn,
-    focusActive: () => {
-      leaveFocusToTerminal();
-      focusActive();
-    },
+    focusActive: giveFocusToTerminal,
   });
 
   // ---- save buffer ("export run output") ----
@@ -1457,6 +1469,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     activeColumn,
     renamingId,
     focusActive,
+    giveFocusToTerminal,
     setActiveColumn,
     setActiveIn,
     setRenamingId,

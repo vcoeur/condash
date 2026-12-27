@@ -6,6 +6,7 @@ import {
   For,
   Index,
   onCleanup,
+  onMount,
   Show,
 } from 'solid-js';
 import type { Deliverable, Project, Step } from '@shared/types';
@@ -21,6 +22,9 @@ import { ProjectSteps } from './project-preview-parts/steps';
 import type { StepEditing } from './project-preview-parts/step-editing';
 import { parseReadmeSections, ReadmeSections } from './project-preview-parts/readme';
 import { listedFiles, stepProgress } from './project-preview-parts/data';
+
+/** How far a page key goes: the browser keeps the same overlap in what it scrolls. */
+const PAGE_SHARE = 0.875;
 
 interface SectionLink {
   id: string;
@@ -185,6 +189,26 @@ export function ProjectPreview(props: ProjectPreviewProps) {
     setReadSection(id);
     content.scrollTo({ top, behavior: 'smooth' });
   };
+
+  // Its tab and its section links stay outside of what scrolls. Space presses them.
+  const scrollFromOutside = (event: KeyboardEvent): void => {
+    const target = event.target as Element;
+    if (!content || !onScreen() || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!target.closest('.project-tab.current, .project-sections')) return;
+    // A whole number of pixels, so that a page back undoes a page forward.
+    const page = Math.round(content.clientHeight * PAGE_SHARE);
+    const top = {
+      PageUp: content.scrollTop - page,
+      PageDown: content.scrollTop + page,
+      Home: 0,
+      End: content.scrollHeight,
+    }[event.key];
+    if (top === undefined) return;
+    event.preventDefault();
+    content.scrollTo({ top });
+  };
+  onMount(() => document.addEventListener('keydown', scrollFromOutside));
+  onCleanup(() => document.removeEventListener('keydown', scrollFromOutside));
 
   // Parent slug this item spins off from, and the resolved parent project (null
   // when unset or dangling). The banner still renders on a dangling reference,

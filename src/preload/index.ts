@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CondashApi, MenuCommand, WatcherStatusMessage } from '../shared/api';
+import type { CondashApi, MenuCommand, PageKey, WatcherStatusMessage } from '../shared/api';
 import { EVENT_CHANNELS, TERM_ACK_CHANNEL } from '../shared/ipc-channels';
 import type {
   AutoSyncStatus,
@@ -213,6 +213,11 @@ const api: CondashApi = {
     const handler = (_event: unknown, webContentsId: number): void => callback(webContentsId);
     ipcRenderer.on(EVENT_CHANNELS.previewStopped, handler);
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.previewStopped, handler);
+  },
+  onPageKey: (callback) => {
+    const handler = (_event: unknown, key: PageKey | null): void => callback(key);
+    ipcRenderer.on(EVENT_CHANNELS.pageKey, handler);
+    return () => ipcRenderer.removeListener(EVENT_CHANNELS.pageKey, handler);
   },
 };
 

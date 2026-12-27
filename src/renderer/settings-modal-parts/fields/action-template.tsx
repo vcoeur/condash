@@ -1,6 +1,8 @@
-import { For, Show } from 'solid-js';
+import { Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { ActionTemplate } from '@shared/types';
+import type { BindTextFn } from '../data';
+import { EditableRows } from '../editable-rows';
 import { Subgroup } from './primitives';
 
 export function ActionTemplateSection(props: {
@@ -17,15 +19,7 @@ export function ActionTemplateSection(props: {
    *  new-project action fires before any project exists, so there is nothing
    *  for its tab to link to. */
   showLink?: boolean;
-  bindText: (
-    id: string,
-    persisted: () => string | undefined,
-    save: (value: string) => Promise<void>,
-  ) => {
-    value: string;
-    onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-    onChange: (e: Event & { currentTarget: HTMLInputElement }) => void;
-  };
+  bindText: BindTextFn;
   items: () => ActionTemplate[];
   patch: (index: number, patch: Partial<ActionTemplate>) => Promise<void>;
   add: () => Promise<void>;
@@ -35,8 +29,8 @@ export function ActionTemplateSection(props: {
   const body = (): JSX.Element => (
     <>
       <p class="settings-field-hint">{props.hint}</p>
-      <For each={props.items()}>
-        {(action, idx) => (
+      <EditableRows each={props.items()}>
+        {(action, idx, key) => (
           <div class="settings-launcher-row">
             <label>
               <span>Label</span>
@@ -44,8 +38,8 @@ export function ActionTemplateSection(props: {
                 type="text"
                 placeholder="Claude review"
                 {...props.bindText(
-                  `${props.idPrefix}.${idx()}.label`,
-                  () => action.label || undefined,
+                  `${props.idPrefix}.${key}.label`,
+                  () => action().label || undefined,
                   (v) => props.patch(idx(), { label: v }),
                 )}
               />
@@ -56,8 +50,8 @@ export function ActionTemplateSection(props: {
                 type="text"
                 placeholder='claude "review project {shortSlug}"'
                 {...props.bindText(
-                  `${props.idPrefix}.${idx()}.template`,
-                  () => action.template || undefined,
+                  `${props.idPrefix}.${key}.template`,
+                  () => action().template || undefined,
                   (v) => props.patch(idx(), { template: v }),
                 )}
               />
@@ -68,8 +62,8 @@ export function ActionTemplateSection(props: {
                 type="text"
                 placeholder="claude-deepseek-v4-pro (blank = focused tab)"
                 {...props.bindText(
-                  `${props.idPrefix}.${idx()}.agent`,
-                  () => action.agent || undefined,
+                  `${props.idPrefix}.${key}.agent`,
+                  () => action().agent || undefined,
                   (v) => props.patch(idx(), { agent: v || undefined }),
                 )}
               />
@@ -77,7 +71,7 @@ export function ActionTemplateSection(props: {
             <label class="settings-checkbox">
               <input
                 type="checkbox"
-                checked={action.submit === true}
+                checked={action().submit === true}
                 onChange={(e) => void props.patch(idx(), { submit: e.currentTarget.checked })}
               />
               <span>Submit (press Enter after pasting)</span>
@@ -86,7 +80,7 @@ export function ActionTemplateSection(props: {
               <label class="settings-checkbox">
                 <input
                   type="checkbox"
-                  checked={action.link === true}
+                  checked={action().link === true}
                   onChange={(e) => void props.patch(idx(), { link: e.currentTarget.checked })}
                 />
                 <span>Link tab (link the target tab to the project)</span>
@@ -115,7 +109,7 @@ export function ActionTemplateSection(props: {
             </div>
           </div>
         )}
-      </For>
+      </EditableRows>
       <button type="button" class="settings-add-launcher" onClick={() => props.add()}>
         + Add action
       </button>

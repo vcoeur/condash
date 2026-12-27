@@ -171,6 +171,7 @@ function installGlobals(): void {
     createElement: () => fakeElement(),
     body: { hasAttribute: () => false },
     documentElement: { style: { setProperty() {} } },
+    querySelectorAll: () => [],
   };
   g.window = {
     addEventListener() {},

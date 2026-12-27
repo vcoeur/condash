@@ -909,6 +909,8 @@
   position: relative;
   background: var(--bg-elevated);
   min-height: 0;
+  /* It only holds the focus until its terminal takes it. */
+  outline: none;
 }
 
 .xterm-host {

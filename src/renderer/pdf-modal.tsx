@@ -1,6 +1,7 @@
 import { createResource, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
+import { GuestPage } from './guest-page';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './pdf-modal.css';
 
@@ -19,6 +20,7 @@ export function PdfModal(props: {
     () => props.path,
     (path) => window.condash.pdfToFileUrl(path),
   );
+  let page: HTMLElement | undefined;
   const preview = createStoppedPreview(() => resolved()?.url);
 
   return (
@@ -28,6 +30,8 @@ export function PdfModal(props: {
       title={resolved()?.filename ?? ''}
       path={props.path}
       onClose={props.onClose}
+      firstFocus={() => page}
+      shows={resolved()?.url}
       headExtra={
         <>
           <Button
@@ -55,13 +59,6 @@ export function PdfModal(props: {
         </Show>
         <Show keyed when={!preview.isStopped() && resolved()?.url}>
           {(url) => (
-            // Harden the embedded webview that renders the PDF:
-            //   - `webpreferences=...` keeps Node off, isolates the
-            //     context, and runs the renderer in the OS sandbox.
-            // A defence-in-depth `web-contents-created` handler in
-            // main/index.ts re-applies these settings if a future
-            // webview ships without the attribute.
-            //
             // Deliberately NO `partition`: Chromium's built-in PDF
             // viewer is a component extension registered only in the
             // default session, so a custom partition loads the viewer
@@ -69,11 +66,13 @@ export function PdfModal(props: {
             // PDF. The webview only ever loads a local, path-validated
             // `file://` PDF that sets no cookies or localStorage, so a
             // partition would isolate nothing while breaking rendering.
-            <webview
-              ref={preview.setWebview}
+            <GuestPage
+              ref={(element) => {
+                page = element;
+                preview.setWebview(element);
+              }}
               src={url}
               class="pdf-webview"
-              webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"
             />
           )}
         </Show>

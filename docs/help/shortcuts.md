@@ -27,7 +27,7 @@ The few you'll actually use.
 | `` Ctrl+` `` | Toggle the terminal pane |
 | `Ctrl+Shift+V` | Paste path of the most recent screenshot |
 | `Ctrl+Shift+Space` | Hold to dictate, release to insert (push-to-talk; needs Voice enabled) |
-| `Ctrl+Left` / `Ctrl+Right` | Show the previous / next terminal tab of the same column (outside a focused terminal) |
+| `Ctrl+Left` / `Ctrl+Right` | Show the previous / next terminal tab of the same column (outside a focused terminal, an HTML preview or a PDF) |
 | `Ctrl+F` (in xterm) | In-pane output search |
 | `Ctrl+Up` / `Ctrl+Down` | Jump between OSC 133 prompts (needs shell integration) |
 

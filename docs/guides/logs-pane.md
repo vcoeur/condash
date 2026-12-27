@@ -47,7 +47,7 @@ Beside each card sits a **⤷ reveal** button that opens the `.txt` in your OS f
 
 ## The session viewer
 
-Clicking a card opens a viewer over the window. Its header shows `<day> <time> · <repo> · <cmd> · exit <N>`, the file's path, and a **⌫** button that deletes this session (with a confirmation naming the day, time, and command — the delete cannot be undone). `Esc` closes the viewer.
+Clicking a card opens a viewer over the window. Its header shows `<day> <time> · <repo> · <cmd> · exit <N>`, the file's path, and a **⌫** button that deletes this session (with a confirmation naming the day, time, and command — the delete cannot be undone). The text has the focus, so `Page Down` scrolls it at once. `Esc` closes the viewer.
 
 The transcript is **virtualised**: only the visible window of lines is mounted, so a multi-megabyte log scrolls as smoothly as a short one. Long lines scroll horizontally rather than wrapping — every row has to stay exactly one line tall for the virtualiser to work.
 

@@ -61,6 +61,7 @@ export async function mountForSession(
   ctx.pendingMounts.add(id);
   const element = document.createElement('div');
   element.className = 'xterm-host';
+  element.id = `terminal-${id}`;
   element.style.display = 'none';
   const host = ctx.hostFor(column);
   if (host) host.appendChild(element);

@@ -11,8 +11,8 @@ description: Every keyboard shortcut the dashboard and embedded terminal recogni
 
 | Area | Bindings | Configurable? |
 |---|---|---|
-| Application menu (File / View) | 8 set by condash, plus 11 OS defaults | no |
-| Dashboard global | 3 | no |
+| Application menu (File / View) | 7 set by condash, plus 11 OS defaults | no |
+| Dashboard global | 5 | no |
 | Menus | 4 | no |
 | Project cards | 6 | no |
 | Note modal | 5 | no |
@@ -36,7 +36,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | File | Quit | (no accelerator) | Trigger the quit-confirm flow. |
 | View ▸ Working pane | Show Code | `Ctrl+Shift+C` / `Cmd+Shift+C` | Show/select Code; selecting it again leaves it visible, unlike a click on its active right-bar button. |
 | View ▸ Working pane | Show Knowledge / Resources / Skills | — | Show/select that working pane without changing Projects visibility. At most one is checked; none is checked when the working pane is hidden. The choice is persisted. |
-| View | Show Terminal | `` Ctrl+` `` / `` Cmd+` `` | Toggle the Terminal pane at the bottom. |
+| View | Show Terminal | (no accelerator) | Toggle the Terminal pane at the bottom. `` Ctrl+` `` does the same, as a [shortcut of the terminal pane](#embedded-terminal-pane-level). |
 | View | Refresh | `F5` | Drop the git-status TTL cache and re-read every list. |
 | View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
@@ -63,10 +63,19 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | Shortcut | Action | Configurable |
 |---|---|---|
 | `Ctrl+K` / `Cmd+K` | Open the global search modal (same effect as `Ctrl+Shift+F`). | no |
-| `Escape` | Close the topmost modal | no |
-| `?` | Toggle the keyboard-shortcut cheat-sheet overlay | no |
+| `Escape` | Close the open menu, else the topmost modal, one layer per press. Typed in the terminal beside a modal, it goes to the shell | no |
+| `Tab` / `Shift+Tab` | In a window: go round its controls, without leaving it | no |
+| `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus. In a PDF, only after a click in its pages, or once `Tab` has gone through the toolbar to them | no |
+| `?` | Toggle the keyboard-shortcut cheat-sheet overlay. Not from inside an HTML preview or a PDF | no |
 
-Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. The search modal takes over the keyboard once it opens.
+Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window.
+
+From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` work too, and the page hears them as well:
+
+- The keys that move the caret or edit text stay in the page, even with a modifier: the arrows, `Home`, `End`, `Page Up`, `Page Down`, `Backspace`, `Delete`, `Enter` and `Tab`. condash cannot know whether a text field of the page has the focus. So `Ctrl+Left` and `Ctrl+Right` do not change the terminal tab from there, nor does any shortcut that you set to one of these keys.
+- A key without a modifier, such as `?`, stays in the page too, since it may be text.
+- `Ctrl+Shift+V` pastes in the page and, when the terminal is shown, also pastes the path of the newest screenshot in the terminal.
+- A shortcut that you set to a combination of the application menu, for example `Ctrl+N`, does both actions.
 
 ## Menus
 
@@ -117,14 +126,14 @@ The window that says [who or what moves an item next](../guides/projects-pane.md
 
 ## Note modal
 
-Active whenever a note preview (`.note-modal.open`) is on screen. Handled at capture phase so xterm / CodeMirror can't swallow them.
+Active while the note is the window on top and the focus is not in the terminal beside it, nor in a field of its strip. Handled at capture phase so CodeMirror can't swallow them. A note marked **read-only** ignores `Ctrl+E` and `Ctrl+S`.
 
 | Shortcut | Action |
 |---|---|
 | `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (view mode only — edit mode falls through to the browser's native find) |
-| `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode |
-| `Escape` | Close the Find bar if open, else close the modal |
-| `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (when the Find bar is focused) |
+| `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode. The editor takes the focus, and the text takes it back |
+| `Escape` | Close the Find bar if open, else close the modal. `Ctrl+E` closes the Find bar too |
+| `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (while the Find bar is open). On a focused button or link, `Enter` presses it |
 
 Inside the CodeMirror edit pane:
 
@@ -190,7 +199,7 @@ Copy writes the system clipboard through the browser's native [`navigator.clipbo
 
 **There is no `Ctrl+Shift+C` "always copy".** The xterm handler requires `!shiftKey`, and the accelerator belongs to **View → Working pane → Show Code**, which wins globally. Use `Ctrl+C` with a selection — it copies and clears the selection, and only falls through to `SIGINT` when nothing is selected.
 
-**`Ctrl+Left` / `Ctrl+Right` are not intercepted here either.** These previous / next tab shortcuts live in the pane-level (global) handler above, which yields to anything inside `.xterm-host` — so while a terminal tab has focus they fall through to the shell, where word-wise cursor motion keeps working, and they switch tabs only when focus is elsewhere in the app. See [Input focus rules](#input-focus-rules) below and [using the embedded terminal](../guides/terminal.md#power-user-shortcuts).
+**`Ctrl+Left` / `Ctrl+Right` are not intercepted here either.** These previous / next tab shortcuts live in the pane-level (global) handler above, which yields to anything inside `.xterm-host` — so while a terminal tab has focus they fall through to the shell, where word-wise cursor motion keeps working, and they switch tabs only when focus is elsewhere in the app, and not in the page of an HTML preview or a PDF, which keeps them too. See [Input focus rules](#input-focus-rules) below and [using the embedded terminal](../guides/terminal.md#power-user-shortcuts).
 
 ## Input focus rules
 
@@ -202,7 +211,7 @@ Copy writes the system clipboard through the browser's native [`navigator.clipbo
 | Screenshot-paste (`Ctrl+Shift+V`) | **Fires anyway** when the terminal pane is open, and suppresses xterm's own paste. |
 | `?` overlay, `Ctrl+K` search, move-tab | Yields. |
 | Project-card digits (`Ctrl+1..5`) | Yields when the target is an `<input>` / `<textarea>` / `<select>` / contenteditable, and it additionally ignores any keypress carrying `Alt` or `Shift`. |
-| Note-modal shortcuts | Handled at capture phase inside the modal, so xterm / CodeMirror cannot swallow them. |
+| Shortcuts of a window (note, Search, log viewer, …) and `Escape` | Work in its own fields, and yield to the terminal beside it and to the fields of its pane, not to the buttons of its strip. |
 
 The application-menu accelerators are owned by the OS menu bar and are unaffected by renderer focus entirely.
 

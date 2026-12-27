@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEffect, createRoot } from 'solid-js';
-import { createDropdownMenu, type CreateDropdownMenuOptions } from './dropdown-menu';
+import {
+  createDropdownMenu,
+  isKeyOfOpenMenu,
+  type CreateDropdownMenuOptions,
+} from './dropdown-menu';
 
 /**
  * What is hard to time in the running app. The rest runs for real in
@@ -150,6 +154,23 @@ describe('createDropdownMenu', () => {
     press('Escape');
     expect(fakeDocument.activeElement).toBe(after);
     dispose();
+  });
+
+  it('takes Escape before any window, and its other keys unless a window opened over it', () => {
+    const takes = (key: string, ctrlKey = false): boolean =>
+      isKeyOfOpenMenu({ key, ctrlKey } as KeyboardEvent);
+    const { menu, dispose } = mount([fakeElement()]);
+    expect(takes('Escape')).toBe(false);
+    menu.openAt(10, 10);
+    expect(takes('Escape')).toBe(true);
+    expect(takes('ArrowDown')).toBe(true);
+    expect(takes('s', true)).toBe(false);
+    const dialog = { contains: () => false };
+    fakeDocument.activeElement = { closest: () => dialog };
+    expect(takes('ArrowDown')).toBe(false);
+    expect(takes('Escape')).toBe(true);
+    dispose();
+    expect(takes('Escape')).toBe(false);
   });
 
   it('does not emit an unchanged position', () => {

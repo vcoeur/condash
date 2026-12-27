@@ -660,6 +660,7 @@ export interface DndHandlers {
   isDropTarget: (index: number) => boolean;
 }
 
+/** Binds a text field of Settings. In a list, `id` is made of the key of the row. */
 export type BindTextFn = (
   id: string,
   persisted: () => string | undefined,
@@ -667,7 +668,8 @@ export type BindTextFn = (
 ) => {
   value: string;
   onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-  onChange: (e: Event & { currentTarget: HTMLInputElement }) => void;
+  onChange: () => void;
+  onBlur: () => void;
 };
 
 export function moveItem<T>(arr: T[], index: number, delta: -1 | 1): T[] {
@@ -698,12 +700,10 @@ export function patchActionTemplate(
   } else {
     existing[index] = { ...existing[index], ...patch };
   }
-  // Drop the row only when both label and template are blank — keep partially
-  // typed rows so the user can fill the second field after the first. The
-  // project-card dropdown ignores rows where either field is empty, so a
-  // half-filled row is harmless at runtime.
-  const kept = existing.filter((a) => a.label.trim().length > 0 || a.template.trim().length > 0);
-  return kept.length > 0 ? kept : undefined;
+  // Only a patch that clears both fields drops its row. An edit of one field keeps every
+  // row, blank ones included: the user is still filling them, and the menus skip them.
+  const isCleared = patch.label?.trim() === '' && patch.template?.trim() === '';
+  return isCleared ? removeActionTemplate(existing, index) : existing;
 }
 
 export function addActionTemplate(prev: ActionTemplate[] | undefined): ActionTemplate[] {

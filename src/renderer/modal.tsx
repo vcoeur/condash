@@ -1,5 +1,10 @@
 import { type JSX, Show } from 'solid-js';
-import { createBackdropClose, useDialogFocus, useModalEscHandler } from './modal-helpers';
+import {
+  createBackdropClose,
+  type DialogFocusOptions,
+  useDialogFocus,
+  useModalEscHandler,
+} from './modal-helpers';
 import { Button } from './actions';
 import { IconClose } from './icons';
 
@@ -35,38 +40,104 @@ export interface ModalProps {
   closeTitle?: string;
   /** aria-label on the close button. Defaults to "Close". */
   closeLabel?: string;
-  /** Set by confirmations and dialogs opened from a pane: take focus, keep Tab inside,
-   *  give focus back, and answer Escape only while on top. */
-  managesFocus?: boolean;
-  /** With `managesFocus`, what takes the focus on open. Defaults to Close, which
-   *  loses nothing when Enter presses it. */
+  /** What takes the focus on open: the part that scrolls in a window that is read,
+   *  the first field of a form. Defaults to Close, which loses nothing when Enter
+   *  presses it. */
   firstFocus?: () => HTMLElement | undefined;
+  /** What the window shows, when `path` does not tell; see `DialogFocusOptions`. */
+  shows?: string;
   /** Modal body. */
   children: JSX.Element;
 }
 
 /**
+ * The element of every window, and of every question asked inside one: it owns the
+ * keyboard as `useDialogFocus` describes.
+ */
+export function DialogPanel(
+  props: DialogFocusOptions & {
+    class: string;
+    role?: 'dialog' | 'alertdialog';
+    ariaLabel?: string;
+    /** False for a question asked inside a window, which stays usable. */
+    isWindow?: boolean;
+    ref?: (panel: HTMLDivElement) => void;
+    children: JSX.Element;
+  },
+): JSX.Element {
+  let panel!: HTMLDivElement;
+  const goRound = useDialogFocus(() => panel, props);
+  return (
+    <div
+      ref={(element) => {
+        panel = element;
+        props.ref?.(element);
+      }}
+      class={props.class}
+      role={props.role ?? 'dialog'}
+      aria-modal={props.isWindow === false ? undefined : 'true'}
+      aria-label={props.ariaLabel}
+      tabindex={-1}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {props.children}
+      <span class="dialog-end" tabindex={0} aria-hidden="true" onFocus={goRound} />
+    </div>
+  );
+}
+
+/** Asks inside a window about what would be lost. Cancel takes the focus. */
+export function UnsavedQuestion(props: {
+  ariaLabel: string;
+  message: string;
+  onCancel: () => void;
+  cancelTitle?: string;
+  /** The other answers, before Cancel. */
+  children: JSX.Element;
+}): JSX.Element {
+  let cancelButton!: HTMLButtonElement;
+  return (
+    <DialogPanel
+      class="modal-confirm"
+      role="alertdialog"
+      ariaLabel={props.ariaLabel}
+      isWindow={false}
+      firstFocus={() => cancelButton}
+    >
+      <span class="modal-confirm-message">{props.message}</span>
+      {props.children}
+      <Button
+        ref={cancelButton}
+        variant="default"
+        onClick={() => props.onCancel()}
+        title={props.cancelTitle}
+      >
+        Cancel
+      </Button>
+    </DialogPanel>
+  );
+}
+
+/**
  * Shared centered-modal shell. Owns the backdrop, the centered panel, the
  * `.modal-head` bar (title / path / extra actions / close button) and the
- * dialog ARIA wiring, and internally installs the two modal behaviours that
- * were previously opt-in per file: `useModalEscHandler` (Esc → close) and
+ * dialog ARIA wiring, and internally installs the behaviours of a window: the
+ * focus (`DialogPanel`), `useModalEscHandler` (Esc → close) and
  * `createBackdropClose` (close on backdrop click, ignoring drag-out clicks).
  *
  * Every simple centered modal renders through this so the backdrop/header/
  * close scaffold exists in exactly one place and the two modal bug classes
  * (stray-Esc, drag-out dismiss) can't regress per-modal. Bespoke surfaces
- * with a richer head or Esc contract (note, settings) keep their own layout.
+ * with a richer head or Esc contract (note, settings) keep their own layout
+ * around the same `DialogPanel`.
  */
 export function Modal(props: ModalProps): JSX.Element {
   let panel!: HTMLDivElement;
   let closeButton!: HTMLButtonElement;
-  const ownsEscape = props.managesFocus
-    ? useDialogFocus(
-        () => panel,
-        () => props.firstFocus?.() ?? closeButton,
-      )
-    : undefined;
-  useModalEscHandler(() => props.onClose(), ownsEscape);
+  useModalEscHandler(
+    () => props.onClose(),
+    () => panel,
+  );
   const backdrop = createBackdropClose(() => props.onClose());
 
   return (
@@ -76,13 +147,13 @@ export function Modal(props: ModalProps): JSX.Element {
       onMouseDown={backdrop.onMouseDown}
       onClick={backdrop.onClick}
     >
-      <div
-        ref={panel}
+      <DialogPanel
+        ref={(element) => (panel = element)}
         class={`modal ${props.class}`}
-        role={props.role ?? 'dialog'}
-        aria-modal="true"
-        aria-label={props.ariaLabel}
-        tabindex={props.managesFocus ? -1 : undefined}
+        role={props.role}
+        ariaLabel={props.ariaLabel ?? props.title}
+        firstFocus={() => props.firstFocus?.() ?? closeButton}
+        shows={() => props.shows ?? props.path}
       >
         <header class="modal-head" classList={props.headClass ? { [props.headClass]: true } : {}}>
           <Show
@@ -105,7 +176,7 @@ export function Modal(props: ModalProps): JSX.Element {
           </Button>
         </header>
         {props.children}
-      </div>
+      </DialogPanel>
     </div>
   );
 }

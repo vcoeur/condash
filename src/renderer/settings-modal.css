@@ -381,6 +381,12 @@
   border-color: var(--accent);
 }
 
+/* A box has no border to colour. */
+.settings-modal input:is([type='checkbox'], [type='radio']):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .settings-checkbox {
   flex-direction: row !important;
   align-items: center;
@@ -1259,11 +1265,6 @@
   color: var(--text-muted);
 }
 
-/* Validation message spans the full grid width rather than sitting in a column. */
-.settings-agent-card-fields .settings-repo-name-error {
-  grid-column: 1 / -1;
-}
-
 .settings-agent-card-flags {
   display: flex;
   flex-direction: column;
@@ -1289,10 +1290,9 @@
   margin-top: 2px;
 }
 
-.settings-repo-name-error {
+.settings-label-error,
+.settings-repo-summary.settings-label-error {
   color: var(--danger);
-  font-size: var(--text-2xs);
-  margin: 4px 0 0;
 }
 
 .settings-repo-row[data-invalid='true'] {

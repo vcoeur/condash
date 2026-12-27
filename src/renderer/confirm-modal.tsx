@@ -16,7 +16,7 @@ export interface ConfirmModalProps {
   /** Style the confirm button as a destructive action (red accent). */
   destructive?: boolean;
   /** The button focused on open, and so the one Enter presses. Defaults to
-   *  `close`; `confirm` lets a held Enter go straight through the prompt. */
+   *  `close`; with `confirm`, an Enter pressed without reading goes through. */
   firstFocus?: 'close' | 'confirm';
   onCancel: () => void;
   onConfirm: () => void;
@@ -40,7 +40,6 @@ export function ConfirmModal(props: ConfirmModalProps) {
       role="alertdialog"
       ariaLabel={props.title}
       title={props.title}
-      managesFocus
       firstFocus={() => (props.firstFocus === 'confirm' ? confirmButton : undefined)}
       onClose={props.onCancel}
     >

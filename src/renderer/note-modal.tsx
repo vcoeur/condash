@@ -15,7 +15,8 @@ import type { Deliverable, TreeEvent } from '@shared/types';
 import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { ConfirmModal } from './confirm-modal';
-import { isInTopmostDialog } from './modal-helpers';
+import { DialogPanel, UnsavedQuestion } from './modal';
+import { isEnterOnControl, ownsKey, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose, IconExternal } from './icons';
 import { IconEdit, IconPdf, IconSave, IconView } from './note-modal-parts/icons';
@@ -344,6 +345,9 @@ export function NoteModal(props: {
           setDraft(initial);
           setDirty(false);
           setMounting(false);
+          // The text gives way to the editor; a button keeps the focus, since a
+          // held Enter would type in the note.
+          if (document.activeElement === bodyRef) editor.view.focus();
         })
         .catch((err) => {
           if (!disposed && owner === mountOwner) {
@@ -467,6 +471,7 @@ export function NoteModal(props: {
   const save = async (): Promise<boolean> => {
     if (
       !props.state ||
+      props.state.readOnly ||
       disposed ||
       reloading() ||
       saving() ||
@@ -546,9 +551,10 @@ export function NoteModal(props: {
   // user resolves the Save / Discard / Cancel dialog so edits aren't silently
   // lost when CodeMirror unmounts.
   const requestViewMode = () => {
-    if (saving() || reloading()) return;
+    if (props.state?.readOnly || saving() || reloading()) return;
     if (mode() !== 'edit') {
       setMode('edit');
+      setFindOpen(false);
       return;
     }
     if (dirty()) {
@@ -647,40 +653,33 @@ export function NoteModal(props: {
     });
   };
 
+  /** The focus goes back to the text that was searched. */
+  const closeFind = (): void => {
+    setFindOpen(false);
+    setFindQuery('');
+    bodyRef?.focus();
+  };
+
+  useModalEscHandler(
+    () => {
+      if (pendingViewSwitch()) cancelViewSwitch();
+      else if (findOpen()) closeFind();
+      else guardDirty('close', () => props.onClose());
+    },
+    () => bodyRef,
+  );
+
   const handleKeydown = (e: KeyboardEvent) => {
     if (!props.state) return;
     if (pendingDirtyAction()) return;
-
-    if (e.key === 'Escape') {
-      if (pendingViewSwitch()) {
-        e.preventDefault();
-        e.stopPropagation();
-        cancelViewSwitch();
-        return;
-      }
-      if (findOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        setFindOpen(false);
-        setFindQuery('');
-        // Restore focus to the note body so the user lands back where
-        // they were searching, not stranded on the now-hidden find input.
-        queueMicrotask(() => bodyRef?.focus());
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      guardDirty('close', () => props.onClose());
-      return;
-    }
-
-    // The other keys belong to the dialog on top.
-    if (!isInTopmostDialog(bodyRef)) return;
+    if (!ownsKey(e, bodyRef)) return;
 
     const mod = e.ctrlKey || e.metaKey;
 
     if (mod && e.key.toLowerCase() === 'e') {
       e.preventDefault();
+      // The editor takes the focus over from the text once it is there.
+      if (mode() === 'view') bodyRef?.focus();
       requestViewMode();
       return;
     }
@@ -698,18 +697,14 @@ export function NoteModal(props: {
       return;
     }
 
-    if (findOpen() && (e.key === 'Enter' || e.key === 'F3')) {
+    const isEnter = e.key === 'Enter' && !isEnterOnControl(e);
+    if (findOpen() && (isEnter || e.key === 'F3')) {
       e.preventDefault();
       stepFind(e.shiftKey ? -1 : 1);
     }
   };
 
-  onMount(() => {
-    document.addEventListener('keydown', handleKeydown, true);
-    // Focus the body on open so Tab order starts inside the modal — without
-    // this Tab walks back into whatever button triggered the modal.
-    queueMicrotask(() => bodyRef?.focus());
-  });
+  onMount(() => document.addEventListener('keydown', handleKeydown, true));
 
   onCleanup(() => {
     disposed = true;
@@ -737,11 +732,11 @@ export function NoteModal(props: {
         if (event.target === event.currentTarget) handleBackdropClose();
       }}
     >
-      <div
+      <DialogPanel
         class="modal note-modal"
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
+        ariaLabel={props.state?.title ?? props.state?.path}
+        firstFocus={() => editor?.view.contentDOM ?? bodyRef}
+        shows={() => props.state?.path}
       >
         <header class="modal-head">
           <Show when={props.state?.backLabel}>
@@ -887,10 +882,7 @@ export function NoteModal(props: {
             <Button
               variant="default"
               class="btn--modal-head"
-              onClick={() => {
-                setFindOpen(false);
-                setFindQuery('');
-              }}
+              onClick={closeFind}
               title="Close (Esc)"
             >
               ×
@@ -916,8 +908,12 @@ export function NoteModal(props: {
         </Show>
 
         <Show when={pendingViewSwitch()}>
-          <div class="modal-confirm" role="alertdialog" aria-label="Unsaved changes">
-            <span class="modal-confirm-message">Unsaved changes — switch to view mode?</span>
+          <UnsavedQuestion
+            ariaLabel="Unsaved changes"
+            message="Unsaved changes — switch to view mode?"
+            onCancel={cancelViewSwitch}
+            cancelTitle="Stay in edit mode"
+          >
             <Button
               variant="default"
               onClick={() => void confirmSaveAndSwitch()}
@@ -933,16 +929,13 @@ export function NoteModal(props: {
             >
               Discard
             </Button>
-            <Button variant="default" onClick={cancelViewSwitch} title="Stay in edit mode">
-              Cancel
-            </Button>
-          </div>
+          </UnsavedQuestion>
         </Show>
 
         <div
           class="modal-body"
           ref={(el) => (bodyRef = el)}
-          tabIndex={-1}
+          tabIndex={mode() === 'view' ? 0 : -1}
           onClick={handleBodyClick}
           onScroll={(event) => {
             if (restorePreview) restorePreview.scroll = event.currentTarget.scrollTop;
@@ -1011,7 +1004,7 @@ export function NoteModal(props: {
             <div class="cm-host" ref={(el) => (editorParent = el)} />
           </Show>
         </div>
-      </div>
+      </DialogPanel>
       <Show when={pendingDirtyAction()}>
         {(action) => (
           <ConfirmModal

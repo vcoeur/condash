@@ -10,6 +10,7 @@ import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { setWatchedConception } from './watcher';
+import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
 import {
   countWebviewCall,
   limitFileRequest,
@@ -481,20 +482,6 @@ function hardenWebviewPreferences(
 }
 
 /**
- * Take Escape before the page, which may block keys or hang, and press it in the
- * app, which closes its top dialog. This covers the PDF viewer too.
- */
-function takeEscapeFromWebview(webview: Electron.WebContents): void {
-  webview.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
-    event.preventDefault();
-    const host = webview.hostWebContents;
-    host?.focus();
-    host?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
-  });
-}
-
-/**
  * Keep a webview on its document and off the network.
  *
  * A web address is never opened without asking: a script can change the page
@@ -517,8 +504,10 @@ function guardWebview(webview: Electron.WebContents): void {
     return { action: 'deny' };
   });
   limitWebviewLoad(webview);
-  takeEscapeFromWebview(webview);
+  shareKeysOfWebview(webview);
 }
+
+reportLostKeyboard();
 
 // At module top-level, so it is wired before any window or webview is created.
 app.on('web-contents-created', (_event, contents) => {

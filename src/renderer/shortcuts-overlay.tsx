@@ -1,5 +1,6 @@
 import { For, onCleanup, onMount } from 'solid-js';
 import { Modal } from './modal';
+import { ownsKey } from './modal-helpers';
 import './shortcuts-overlay.css';
 
 interface ShortcutEntry {
@@ -75,11 +76,13 @@ const GROUPS: ShortcutGroup[] = [
  * shortcuts.
  */
 export function ShortcutsOverlay(props: { onClose: () => void }) {
+  let grid: HTMLDivElement | undefined;
   // Esc → close and backdrop dismissal are owned by the shared <Modal>
   // shell. The overlay additionally closes on `?` and, being the topmost
   // surface, swallows every other shortcut so Ctrl+K / Ctrl+` etc. don't
   // fire underneath it.
   const handleKey = (e: KeyboardEvent): void => {
+    if (!ownsKey(e, grid)) return;
     if (e.key === '?') {
       e.preventDefault();
       e.stopPropagation();
@@ -99,8 +102,9 @@ export function ShortcutsOverlay(props: { onClose: () => void }) {
       title="Keyboard shortcuts"
       onClose={props.onClose}
       closeTitle="Close (Esc / ?)"
+      firstFocus={() => grid}
     >
-      <div class="shortcuts-grid">
+      <div class="shortcuts-grid" ref={grid} tabindex={0}>
         <For each={GROUPS}>
           {(group) => (
             <section class="shortcuts-group">

@@ -8,8 +8,8 @@ import {
   onMount,
   Show,
 } from 'solid-js';
-import { Modal } from './modal';
-import { isInTopmostDialog } from './modal-helpers';
+import { Modal, UnsavedQuestion } from './modal';
+import { ownsKey } from './modal-helpers';
 import { Button } from './actions';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { highlightCode } from './markdown';
@@ -232,24 +232,23 @@ export function MdxModal(props: {
   };
 
   const handleKeydown = (event: KeyboardEvent): void => {
+    if (!ownsKey(event, bodyRef)) return;
     if (pendingClose() && event.key === 'Escape') {
       event.preventDefault();
-      // stopImmediatePropagation, not stopPropagation: the shared Modal shell
-      // listens for Esc on this same document node, so only the immediate form
-      // keeps its handler from re-raising the gate we are dismissing here.
+      // The Modal shell hears Escape on `window` too, and would ask again.
       event.stopImmediatePropagation();
       setPendingClose(false);
       return;
     }
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
     if (event.shiftKey || event.altKey) return;
-    if (!dirty() || saving() || !isInTopmostDialog(bodyRef)) return;
+    if (!dirty() || saving()) return;
     event.preventDefault();
     event.stopPropagation();
     void saveAll();
   };
-  onMount(() => document.addEventListener('keydown', handleKeydown, true));
-  onCleanup(() => document.removeEventListener('keydown', handleKeydown, true));
+  onMount(() => window.addEventListener('keydown', handleKeydown, true));
+  onCleanup(() => window.removeEventListener('keydown', handleKeydown, true));
 
   const title = (): string => {
     const fromDoc = doc()?.frontmatter.title;
@@ -301,6 +300,7 @@ export function MdxModal(props: {
       title={title()}
       path={props.path}
       onClose={requestClose}
+      firstFocus={() => bodyRef}
       headExtra={
         <>
           <span class="plan-kind-pill" data-kind={kind()}>
@@ -391,26 +391,23 @@ export function MdxModal(props: {
       }
     >
       <Show when={pendingClose()}>
-        <div class="modal-confirm" role="alertdialog" aria-label="Unsaved answers">
-          <span class="modal-confirm-message">
-            {pendingSaves().length === 1
+        <UnsavedQuestion
+          ariaLabel="Unsaved answers"
+          message={
+            pendingSaves().length === 1
               ? '1 form has answers you have not saved to the note.'
-              : `${pendingSaves().length} forms have answers you have not saved to the note.`}
-          </span>
+              : `${pendingSaves().length} forms have answers you have not saved to the note.`
+          }
+          onCancel={() => setPendingClose(false)}
+          cancelTitle="Stay in the document"
+        >
           <Button variant="default" onClick={() => void saveAndClose()} title="Save and close">
             Save
           </Button>
           <Button variant="default" onClick={discardAndClose} title="Discard the answers and close">
             Discard
           </Button>
-          <Button
-            variant="default"
-            onClick={() => setPendingClose(false)}
-            title="Stay in the document"
-          >
-            Cancel
-          </Button>
-        </div>
+        </UnsavedQuestion>
       </Show>
       <Show when={saveError()}>
         <div class="modal-error" role="alert">
@@ -422,7 +419,7 @@ export function MdxModal(props: {
           Could not export the PDF — {exportError()}
         </div>
       </Show>
-      <div class="mdx-body" ref={bodyRef} onClick={handleBodyClick}>
+      <div class="mdx-body" ref={bodyRef} tabindex={0} onClick={handleBodyClick}>
         <Show when={doc()?.issues.length}>
           <div class="plan-issues" data-severity={errors().length > 0 ? 'error' : 'warning'}>
             <button

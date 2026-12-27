@@ -76,7 +76,6 @@ export function AnswersPasteDialog(props: {
         ariaLabel="Paste answers"
         title="Paste answers"
         onClose={close}
-        managesFocus
         firstFocus={() => textarea}
       >
         <div class="html-note-paste-body">

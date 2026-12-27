@@ -1,13 +1,19 @@
 /** Each key that is down, and the element that had the focus when it was pressed. */
 const pressedOn = new Map<string, EventTarget | null>();
 
-/** Follow the keys of the whole window. Called at the start of the app: a key can be
- *  held before the first terminal exists. */
+/** Follow the keys of the whole window, and stop an Enter or a Space whose focus moved
+ *  while it was held. Called at the start of the app, to hear each key first. */
 export function trackHeldKeys(): void {
   window.addEventListener(
     'keydown',
     (event) => {
       if (!event.repeat || !pressedOn.has(event.code)) pressedOn.set(event.code, event.target);
+      // The Enter that closed a window would press what gets the focus back. Tab and
+      // the arrows go on: they are held to move the focus.
+      if ((event.key === 'Enter' || event.key === ' ') && isHeldFromElsewhere(event)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     },
     true,
   );

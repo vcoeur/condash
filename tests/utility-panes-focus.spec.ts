@@ -130,7 +130,7 @@ test('the log viewer opens with the focus and gets it back when Settings closes 
     await railButton(window, 'Logs').click();
     await window.locator('.logs-session-card').first().click();
     await expect(viewer.locator('.logs-line').first()).toBeVisible();
-    await expect(viewer.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+    await expect(viewer.locator('.logs-transcript')).toBeFocused();
 
     const search = viewer.locator('.logs-search');
     await search.focus();
@@ -176,6 +176,7 @@ test('Settings opened from the menu gives the focus back to the terminal, or to 
     await window.locator('.empty-cta').click();
     await expectFocusInside(settings);
     await sendMenu(app, 'show-knowledge');
+    await expect(window.locator('.knowledge-card').first()).toBeVisible();
     await window.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     await window.waitForTimeout(TERMINAL_SETTLE_MS);

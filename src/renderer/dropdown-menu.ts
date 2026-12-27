@@ -55,6 +55,19 @@ export interface CreateDropdownMenuOptions {
   arrowKeys?: boolean;
 }
 
+/** Every menu on the page, by the test of the keys it takes. */
+const menus = new Set<(event: KeyboardEvent) => boolean>();
+
+/** Whether an open menu takes this key, before the window it is drawn over. */
+export function isKeyOfOpenMenu(event: KeyboardEvent): boolean {
+  return [...menus].some((takesKey) => takesKey(event));
+}
+
+const [openMenuCount, setOpenMenuCount] = createSignal(0);
+
+/** Whether a menu is open anywhere. Reactive. */
+export const isAnyMenuOpen = (): boolean => openMenuCount() > 0;
+
 /** What the arrows stop on. A checkbox is the entry of a multiple choice. */
 const ENTRY_SELECTOR = 'button:enabled, input[type="checkbox"]:enabled';
 
@@ -102,6 +115,11 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   };
   createEffect(() => {
     if (options.onScreen?.() === false) setOpen(false);
+  });
+  createEffect(() => {
+    if (!openSig()) return;
+    setOpenMenuCount((count) => count + 1);
+    onCleanup(() => setOpenMenuCount((count) => count - 1));
   });
 
   const positionMenu = (): void => {
@@ -177,6 +195,15 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     if (focusFirstEntry) moveFocus('Home');
   };
 
+  const takesKey = (e: KeyboardEvent): boolean => {
+    if (!openSig()) return false;
+    if (e.key === 'Escape') return true;
+    if (e.ctrlKey || e.altKey || e.metaKey) return false;
+    // A window opened over the menu owns its other keys.
+    const dialog = document.activeElement?.closest('[aria-modal="true"]');
+    return !dialog || dialog.contains(focusOnClose() ?? null);
+  };
+
   // Capture phase + stopPropagation, so that neither a modal under the menu nor
   // a terminal that still has the focus gets the key too.
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -189,17 +216,13 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       if (e.key === 'Enter' && e.repeat && focusOnClose()?.contains(e.target as Node)) consume();
       return;
     }
+    if (!takesKey(e)) return;
     // Without it, keyboard-only users could not cancel the menu.
     if (e.key === 'Escape') {
       consume();
       closeMenu();
       return;
     }
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const focused = document.activeElement;
-    // A window opened over the menu owns its keys.
-    const dialog = focused?.closest('[aria-modal="true"]');
-    if (dialog && !dialog.contains(focusOnClose() ?? null)) return;
     if (e.key === 'Tab') {
       consume();
       closeMenu();
@@ -218,6 +241,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   };
 
   onMount(() => {
+    menus.add(takesKey);
     document.addEventListener('click', onDocClick, true);
     // A right-click that opens another menu closes this one: only one gets the arrows.
     document.addEventListener('contextmenu', onDocClick, true);
@@ -226,6 +250,7 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
     window.addEventListener('scroll', onScrollOrResize, true);
   });
   onCleanup(() => {
+    menus.delete(takesKey);
     document.removeEventListener('click', onDocClick, true);
     document.removeEventListener('contextmenu', onDocClick, true);
     document.removeEventListener('keydown', onKeyDown, true);

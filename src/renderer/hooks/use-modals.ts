@@ -3,6 +3,7 @@ import type { RepoEntry, LogsOpenRequest } from '@shared/types';
 import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
 import type { Section } from '../settings-modal-parts/data';
+import { delayFocusRestores } from '../modal-helpers';
 
 /**
  * Single "which singleton overlay is open" model. The menu- / keyboard-opened
@@ -55,11 +56,6 @@ export interface UseModals {
   /** The single active-overlay signal backing the boolean accessors below. */
   activeModal: () => ActiveModal;
   setActiveModal: (next: ActiveModal) => void;
-  focusReturnTarget: () => HTMLElement | null;
-  /** Settings just closed and still owes its focus return. */
-  focusReturnPending: () => boolean;
-  requestFocusReturn: () => void;
-  clearFocusReturn: () => void;
   /** Show another pane or project; ignored while the conception changes. */
   changeRightSide: (change: () => void) => void;
   /** Own departure, main IPC and renderer commit as one conception transition. */
@@ -137,30 +133,27 @@ export function useModals(): UseModals {
     else change();
   };
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
-  const [focusReturnTarget, setFocusReturnTarget] = createSignal<HTMLElement | null>(null);
-  const [focusReturnPending, setFocusReturnPending] = createSignal(false);
   const [paneDialogOpen, setPaneDialogOpen] = createSignal(false);
   const [conceptionChanging, setConceptionChanging] = createSignal(false);
   const withConceptionChange = async (change: () => Promise<void>): Promise<boolean> => {
     if (conceptionChanging()) return false;
     setConceptionChanging(true);
+    let settle!: () => void;
+    delayFocusRestores(new Promise((resolve) => (settle = resolve)));
     try {
       applyActiveModal(null);
       await change();
       return true;
     } finally {
       setConceptionChanging(false);
+      settle();
     }
   };
   const changeRightSide = (change: () => void): void => {
     if (!conceptionChanging()) change();
   };
   const setActiveModal = (next: ActiveModal): void => {
-    if (conceptionChanging()) return;
-    const opener =
-      typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);
-    if (next && !activeModal()) setFocusReturnTarget(opener);
-    applyActiveModal(next);
+    if (!conceptionChanging()) applyActiveModal(next);
   };
   const [noteDirty, setNoteDirty] = createSignal(false);
   const [initConfirmState, setInitConfirmState] = createSignal<{
@@ -232,10 +225,6 @@ export function useModals(): UseModals {
     hasUnsavedAnswers: () => htmlNoteGuard()?.hasUnsavedAnswers() ?? false,
     activeModal,
     setActiveModal,
-    focusReturnTarget,
-    focusReturnPending,
-    requestFocusReturn: () => setFocusReturnPending(true),
-    clearFocusReturn: () => setFocusReturnPending(false),
     changeRightSide,
     withConceptionChange,
     conceptionChanging,
