@@ -342,7 +342,7 @@ Embedded-terminal preferences. All keys are optional; an empty string means "fal
 | `screenshot_dir`            | _(none)_                                                | Directory scanned for "most recent screenshot" by the paste shortcut. There is **no** default — until you set this, the shortcut toasts "No screenshot directory set". The Settings field shows `~/Pictures/Screenshots` as placeholder text, not as a value. |
 | `screenshot_paste_shortcut` | `Ctrl+Shift+V`                                          | Inserts the absolute path of the newest image in `screenshot_dir` into the active terminal. No `Enter` — you confirm.                                                                |
 | _(agents)_                  | —                                                       | The tab-strip spawn dropdown lists **agents** from the top-level `agents` list — not a `terminal.*` key. See [Agents](#agents) below.                                                |
-| `projectActions[]`          | `[]`                                                    | Configurable per-project actions — see [`terminal.projectActions`](#terminalprojectactions) below. Each entry adds an option to the dropdown next to a project's **Work on** button, and can link the tab it fires in to the project. |
+| `projectActions[]`          | `[]`                                                    | Configurable per-project actions — see [`terminal.projectActions`](#terminalprojectactions) below. Each entry adds an option to the right-click menu of a project card and to the menu beside the **Terminal** button of an open project, and can link the tab it fires in to the project. |
 | `newProjectActions[]`       | `[]`                                                    | Configurable starter prompts — see [`terminal.newProjectActions`](#terminalnewprojectactions) below. Each entry adds an option to the Projects pane's **+ New** dropdown. |
 | `move_tab_left_shortcut`    | `Ctrl+Left`                                             | Show the previous tab of the column.                                                                                                                                                 |
 | `move_tab_right_shortcut`   | `Ctrl+Right`                                            | Show the next tab of the column.                                                                                                                                                     |
@@ -448,9 +448,9 @@ condash builds **no** provider environment and stores **no** secrets — model/p
 
 ### `terminal.projectActions` { #terminalprojectactions }
 
-Per-entry actions rendered in the per-card **Work on** dropdown on the Projects pane. The control is a single dropdown button: clicking it opens a menu whose first row is the built-in **Work on <slug>** action and whose remaining rows are the entries below. When `projectActions` is empty or missing, the menu still opens but contains only the default row.
+Actions on a project, listed after the built-in **Work on** in two places: the [right-click menu of its card](../guides/projects-pane.md#card-menu), and the menu beside the **Terminal** button of the open project. When `projectActions` is empty or missing, only the built-in one is there.
 
-The built-in **Work on <slug>** row is not configurable and **always links** the tab it types into to the project — the relation the card's **Link** button writes ([Linking a card to terminal tabs](../guides/projects-pane.md#card-tab-links)). There is no key to turn that off; unlink from the card's Linked-tabs row. Configured entries link only when they set `link: true`.
+The built-in **Work on** is not configurable and **always links** the tab it types into to the project — the relation the card's **Link** button writes ([Linking a card to terminal tabs](../guides/projects-pane.md#card-tab-links)). There is no key to turn that off; unlink from the menu of the card. Configured entries link only when they set `link: true`.
 
 ```json
 {

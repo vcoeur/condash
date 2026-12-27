@@ -1,5 +1,7 @@
 import type { Project } from '@shared/types';
-import { type Group, PROJECT_SECTION_ORDER, sectionOf, UNKNOWN } from './data';
+import { PROJECT_SECTION_ORDER, sectionOf, UNKNOWN, waitsForUser } from './data';
+
+const SECTIONS: readonly string[] = [...PROJECT_SECTION_ORDER, UNKNOWN];
 
 /** Every project's place in its family, whatever its section or the filter. */
 export interface FamilyIndex {
@@ -9,16 +11,29 @@ export interface FamilyIndex {
   childrenOf: ReadonlyMap<string, readonly Project[]>;
 }
 
+/** The key of a group that names no section. */
+export const HIDDEN_BY_FILTER = 'hidden';
+
+/** Direct children of one parent that open and close together. Exactly one of the
+ *  two lists is filled. */
+export interface ChildGroup {
+  /** The section of its projects, or `HIDDEN_BY_FILTER` for those of the parent's
+   *  own section that the filter hides. */
+  key: string;
+  /** Keys of the entries drawn as cards, in display order. */
+  cardKeys: readonly string[];
+  /** Projects drawn as short lines, newest first. */
+  lines: readonly Project[];
+}
+
 /** One entry of a section's tree: a project, or the absent parent of some. */
 export interface TreeNode {
   /** Set when the entry is a card. */
   project?: Project;
   /** Set when the entry only names a parent that is absent from the section. */
   absentParent?: { slug: string; project?: Project };
-  /** Keys of the entries under this one, in display order. */
-  childKeys: readonly string[];
-  /** Direct children that are absent from the section. */
-  otherChildren: readonly Project[];
+  /** Its direct children, in section order. */
+  groups: readonly ChildGroup[];
 }
 
 /** A section as a tree. Keys are strings, so a keyed `<For>` keeps an entry
@@ -28,12 +43,12 @@ export interface SectionTree {
   nodes: ReadonlyMap<string, TreeNode>;
 }
 
-const NO_PROJECTS: readonly Project[] = [];
+const NO_GROUPS: readonly ChildGroup[] = [];
 
 export function buildFamilyIndex(buckets: ReadonlyMap<string, readonly Project[]>): FamilyIndex {
   const bySlug = new Map<string, Project>();
   const childrenOf = new Map<string, Project[]>();
-  for (const section of [...PROJECT_SECTION_ORDER, UNKNOWN]) {
+  for (const section of SECTIONS) {
     const newestFirst = [...(buckets.get(section) ?? [])].sort((a, b) =>
       a.slug < b.slug ? 1 : a.slug > b.slug ? -1 : 0,
     );
@@ -57,9 +72,42 @@ function sameNode(a: TreeNode, b: TreeNode): boolean {
     a.project === b.project &&
     a.absentParent?.slug === b.absentParent?.slug &&
     a.absentParent?.project === b.absentParent?.project &&
-    sameList(a.childKeys, b.childKeys) &&
-    sameList(a.otherChildren, b.otherChildren)
+    a.groups.length === b.groups.length &&
+    a.groups.every((group, index) => sameGroup(group, b.groups[index]))
   );
+}
+
+function sameGroup(a: ChildGroup, b: ChildGroup): boolean {
+  return a.key === b.key && sameList(a.cardKeys, b.cardKeys) && sameList(a.lines, b.lines);
+}
+
+/**
+ * The direct children of one parent, grouped.
+ *
+ * @param section the section of the tree
+ * @param cardKeys the children that are cards of that section
+ * @param others the children that are not shown there
+ */
+function groupChildren(
+  section: string,
+  cardKeys: readonly string[],
+  others: readonly Project[],
+): readonly ChildGroup[] {
+  if (cardKeys.length === 0 && others.length === 0) return NO_GROUPS;
+  const bySection = new Map<string, Project[]>();
+  for (const child of others) {
+    const childSection = sectionOf(child.status);
+    const members = bySection.get(childSection);
+    if (members) members.push(child);
+    else bySection.set(childSection, [child]);
+  }
+  const groups: ChildGroup[] = [];
+  for (const key of SECTIONS) {
+    if (key === section && cardKeys.length > 0) groups.push({ key, cardKeys, lines: [] });
+    const lines = bySection.get(key);
+    if (lines) groups.push({ key: key === section ? HIDDEN_BY_FILTER : key, cardKeys: [], lines });
+  }
+  return groups;
 }
 
 /**
@@ -121,13 +169,15 @@ export function buildSectionTree(
     for (const member of ancestry) place(member, member === loopStart);
   }
 
+  const section = shown.length > 0 ? sectionOf(shown[0].status) : UNKNOWN;
   const nodes = new Map<string, TreeNode>();
   const addNode = (key: string, slug: string, content: Partial<TreeNode>): void => {
     const node: TreeNode = {
       ...content,
-      childKeys: childKeys.get(key) ?? [],
-      otherChildren: (family.childrenOf.get(slug) ?? NO_PROJECTS).filter(
-        (child) => !shownBySlug.has(child.slug),
+      groups: groupChildren(
+        section,
+        childKeys.get(key) ?? [],
+        (family.childrenOf.get(slug) ?? []).filter((child) => !shownBySlug.has(child.slug)),
       ),
     };
     const before = previous?.nodes.get(key);
@@ -140,16 +190,25 @@ export function buildSectionTree(
   return { rootKeys, nodes };
 }
 
-/** What the fold of absent children says, such as "and 2 in review, 1 in done". A
- *  child of the section's own status can only be missing because of the filter. */
-export function otherChildrenLabel(section: Group['status'], others: readonly Project[]): string {
-  const counts = new Map<string, number>();
-  for (const child of others) {
-    const childSection = sectionOf(child.status);
-    counts.set(childSection, (counts.get(childSection) ?? 0) + 1);
-  }
-  const parts = Array.from(counts, ([childSection, count]) =>
-    childSection === section ? `${count} hidden by the filter` : `${count} in ${childSection}`,
+/** What the button of a group says, such as "2 in review". */
+export function groupLabel(group: ChildGroup): string {
+  const count = group.cardKeys.length + group.lines.length;
+  return group.key === HIDDEN_BY_FILTER
+    ? `${count} hidden by the filter`
+    : `${count} in ${group.key}`;
+}
+
+/** Whether a project that this group shows once open, at any depth, waits for the user. */
+export function groupWaitsForUser(group: ChildGroup, nodes: SectionTree['nodes']): boolean {
+  return (
+    group.lines.some(waitsForUser) ||
+    group.cardKeys.some((key) => {
+      const node = nodes.get(key);
+      if (!node) return false;
+      return (
+        (node.project !== undefined && waitsForUser(node.project)) ||
+        node.groups.some((inner) => groupWaitsForUser(inner, nodes))
+      );
+    })
   );
-  return `and ${parts.join(', ')}`;
 }

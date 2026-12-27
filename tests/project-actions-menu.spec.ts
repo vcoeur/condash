@@ -24,19 +24,14 @@ test('project action menu opens and shows configured items', async () => {
   try {
     const card = booted.window.locator('.row', { hasText: 'Sample project' }).first();
     await card.waitFor({ state: 'visible' });
-    const trigger = card.locator('.action-dropdown-button');
-    await expect(trigger).toBeVisible();
-    await trigger.click();
+    await card.click({ button: 'right' });
 
-    const menu = booted.window.locator('.action-dropdown-menu');
+    const menu = booted.window.locator('.card-menu');
     await menu.waitFor({ state: 'visible' });
     const items = menu.locator('.action-dropdown-menu-item');
-    await expect(items).toHaveCount(2);
-
-    // Verify the custom entry label is present.
-    await expect(items.filter({ hasText: 'Claude review' })).toBeVisible();
-    // Verify the default row is present.
-    await expect(items.filter({ hasText: 'Work on' })).toBeVisible();
+    // `Work on` first, then the configured ones, with the sign of an entry that submits.
+    await expect(items.nth(0)).toHaveText('Work on');
+    await expect(items.nth(1)).toHaveText('Claude review⏎');
 
     // Close menu by pressing Escape.
     await booted.window.keyboard.press('Escape');

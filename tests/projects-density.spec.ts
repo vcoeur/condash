@@ -1,29 +1,25 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { APP_COLOR_SLOT_COUNT, appColorSlot } from '../src/shared/app-color';
 import { bootApp } from './fixtures/electron-app';
 
 /**
  * The Projects pane's spacing contract, as rendered.
  *
  * This exists because the pane's spacing is reasoned about in prose. The rules
- * carry long comments asserting geometry ("a single dim line", "the row floors
- * at 20px on the star's box"), and those numbers are load-bearing —
+ * carry comments asserting geometry ("a single dim line"), and those numbers are load-bearing —
  * they are the argument for why each value is what it is. Prose cannot be
  * wrong loudly: two review rounds found comments that had drifted from the CSS
  * they sat above, including one that stated an asymmetry backwards and one that
  * attributed a height to a border the rule had removed.
  *
- * Three things here are invisible to a reader of the CSS alone, and are what
+ * Two things here are invisible to a reader of the CSS alone, and are what
  * this spec is really guarding:
  *
  *   - `.projects-stack` has no flex gap, so a section's margin is the whole
  *     distance to the one above it. A gap added back would silently inflate
  *     every margin in the stack.
- *   - The work-on control does not take the 26px box `.row .row-action`
- *     declares — `.action-dropdown-button.row-action.work-on` resets it to
- *     `width/height: auto` at higher specificity — so its height comes from its
- *     own padding, and the title line's real floor is the star's 20px box.
  *   - The cards are one column at any width, and no stored setting changes that.
  *
  * **Assert rendered distances, never declarations**, so every distance below is
@@ -50,10 +46,7 @@ const seed = async (conceptionDir: string): Promise<void> => {
   for (const [month, slug, status, title] of items) {
     const dir = join(conceptionDir, 'projects', month, slug);
     await mkdir(dir, { recursive: true });
-    // The `Closed.` timeline entry is what stamps a done item's close date —
-    // the source of the card's right-aligned month label (`closedAt` →
-    // `doneMonth`) — so it belongs only on the done items — on a live one it
-    // is incoherent.
+    // Only on a done item: on a live one it is incoherent.
     const timeline = status === 'done' ? `\n## Timeline\n\n- ${slug.slice(0, 10)} — Closed.\n` : '';
     await writeFile(
       join(dir, 'README.md'),
@@ -79,6 +72,28 @@ const seedWithDoneParent = async (conceptionDir: string): Promise<void> => {
     `---\ndate: 2026-08-27\nkind: project\nstatus: now\nparent: 2026-07-10-delta\n---\n\n# Zeta in now\n`,
     'utf8',
   );
+};
+
+/** One card per app colour, over every kind and every state. */
+const seedColours = async (conceptionDir: string): Promise<void> => {
+  // One name for each of the twenty colours.
+  const apps = new Map<number, string>();
+  for (let index = 0; apps.size < APP_COLOR_SLOT_COUNT; index++) {
+    const slot = appColorSlot(`app-${index}`);
+    if (!apps.has(slot)) apps.set(slot, `app-${index}`);
+  }
+  const kinds = ['project', 'incident', 'document'];
+  const states = ['user', 'agent', 'working', 'blocked', 'nobody'];
+  for (const [slot, app] of apps) {
+    const slug = `2026-08-01-colour-${slot}`;
+    const dir = join(conceptionDir, 'projects', '2026-08', slug);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'README.md'),
+      `---\ndate: 2026-08-01\nkind: ${kinds[slot % 3]}\nstatus: now\nnext: ${states[slot % 5]}\napps:\n  - ${app}\n---\n\n# Colour ${slot}\n`,
+      'utf8',
+    );
+  }
 };
 
 /** Rendered column count of the NOW section's cards. */
@@ -164,12 +179,6 @@ test.describe('Projects pane spacing', () => {
           titleLineHeight: card ? round(rect(card.querySelector('.title-line')!).height) : null,
           titleTextHeight: card ? round(rect(card.querySelector('.title')!).height) : null,
           starBox: card ? round(rect(card.querySelector('.star-toggle')!).height) : null,
-          workOnHeight: card
-            ? round(
-                rect(card.querySelector('.title-actions .action-dropdown-button.row-action')!)
-                  .height,
-              )
-            : null,
         };
       });
 
@@ -179,9 +188,9 @@ test.describe('Projects pane spacing', () => {
       expect(geometry.cardCount).toBe(3);
       expect(geometry.cardsShareAColumn).toBe(true);
 
-      // Cards are separate boxes 10px apart; two sections that both show cards
+      // Cards are separate boxes 7px apart; two sections that both show cards
       // sit further from each other.
-      expect(geometry.cardGap).toBe(10);
+      expect(geometry.cardGap).toBe(7);
       expect(geometry.sectionGap).toBe(16);
       expect(geometry.listInset).toBe(12);
 
@@ -205,13 +214,11 @@ test.describe('Projects pane spacing', () => {
       // The sticky header's hairline, the one drawn edge a section owns.
       expect(geometry.headerRule).toBe('1px');
 
-      // The title line floors on the title's line box — the star's 20px
-      // box and the work-on control are both at or under it, so trimming
-      // either control further would only cost hit area, not height.
-      expect(geometry.titleLineHeight).toBe(geometry.titleTextHeight);
+      // The title line has a height of its own, which the star and Link fit in:
+      // they come and go without moving anything.
+      expect(geometry.titleLineHeight).toBe(21);
+      expect(geometry.titleTextHeight).toBeLessThanOrEqual(21);
       expect(geometry.starBox).toBe(20);
-      expect(geometry.starBox).toBeLessThanOrEqual(geometry.titleLineHeight);
-      expect(geometry.workOnHeight).toBeLessThan(geometry.titleLineHeight);
     } finally {
       await booted.cleanup();
     }
@@ -241,6 +248,49 @@ test.describe('Projects pane spacing', () => {
         await page.setViewportSize({ width, height: 900 });
         expect(await nowColumns(page)).toBe(1);
       }
+    } finally {
+      await booted.cleanup();
+    }
+  });
+
+  test('a card is 51px high, and 76px with its linked tabs', async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({
+      globalConfig: {
+        layout: { projects: true, working: 'code', terminal: true, projectsSplit: 0.3 },
+      },
+      prepare: seed,
+    });
+    const page = booted.window;
+    try {
+      await page.setViewportSize({ width: 1500, height: 900 });
+      await page.addStyleTag({
+        content: '.top-band { grid-template-columns: 430px 0 minmax(0, 1fr) !important; }',
+      });
+      const pane = page.locator('.projects-pane');
+      await expect.poll(async () => (await pane.boundingBox())!.width).toBe(430);
+      const card = page.locator('.row', { hasText: 'Alpha in now' });
+      const height = async () => (await card.boundingBox())!.height;
+      // 2px for the font of another machine.
+      expect(Math.abs((await height()) - 51)).toBeLessThanOrEqual(2);
+      const tile = async () => {
+        const [outer, glyph] = [
+          (await card.boundingBox())!,
+          (await card.locator('.kind-glyph').boundingBox())!,
+        ];
+        return { width: glyph.width, height: glyph.height, top: glyph.y - outer.y };
+      };
+      expect(await tile()).toMatchObject({ width: 32, height: 32 });
+
+      const { id } = await page.evaluate(() =>
+        window.condash.termSpawn({ side: 'my', command: 'sleep 60' }),
+      );
+      await page.locator(`[data-sid="${id}"]`).waitFor({ state: 'attached' });
+      await card.locator('.link-button').click();
+      await expect(card.locator('.card-tab')).toHaveCount(1);
+      expect(Math.abs((await height()) - 76)).toBeLessThanOrEqual(2);
+      // Beside the two lines above, not in the middle of three.
+      expect((await tile()).top).toBeCloseTo(9, 0);
     } finally {
       await booted.cleanup();
     }
@@ -319,6 +369,55 @@ test.describe('Projects pane spacing', () => {
     });
   }
 
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the kind, the state and the apps of a card are readable, ${theme}`, async () => {
+      test.setTimeout(90_000);
+      const booted = await boot(theme, seedColours);
+      const page = booted.window;
+      try {
+        await expect(page.locator('.card-app')).toHaveCount(APP_COLOR_SLOT_COUNT);
+        await page.mouse.move(0, 0);
+        const measured = await page.evaluate(() => {
+          const context = new OffscreenCanvas(1, 1).getContext('2d', {
+            willReadFrequently: true,
+          })!;
+          // Painted one over the other, since a tile is translucent.
+          const luminance = (...layers: string[]): number => {
+            for (const layer of layers) {
+              context.fillStyle = layer;
+              context.fillRect(0, 0, 1, 1);
+            }
+            const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => {
+              const c = value / 255;
+              return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const lowest = new Map<string, number>();
+          for (const card of document.querySelectorAll('.row')) {
+            for (const selector of ['.kind-glyph', '.next-icon', '.card-app']) {
+              const element = card.querySelector(selector);
+              if (!element) continue;
+              const { color, backgroundColor } = getComputedStyle(element);
+              const surface = [getComputedStyle(card).backgroundColor, backgroundColor];
+              const [low, high] = [luminance(...surface), luminance(...surface, color)].sort(
+                (a, b) => a - b,
+              );
+              const ratio = (high + 0.05) / (low + 0.05);
+              lowest.set(selector, Math.min(ratio, lowest.get(selector) ?? ratio));
+            }
+          }
+          return Object.fromEntries(lowest);
+        });
+        expect(measured['.kind-glyph']).toBeGreaterThanOrEqual(3);
+        expect(measured['.next-icon']).toBeGreaterThanOrEqual(3);
+        expect(measured['.card-app']).toBeGreaterThanOrEqual(4.5);
+      } finally {
+        await booted.cleanup();
+      }
+    });
+  }
+
   test('the meta line stays inside a deeply nested card at the minimum pane width', async () => {
     test.setTimeout(90_000);
     const slugs = Array.from({ length: 7 }, (_, index) => `2026-09-0${index + 1}-level`);
@@ -352,9 +451,9 @@ test.describe('Projects pane spacing', () => {
       const overflowing = await page.evaluate(
         () =>
           Array.from(document.querySelectorAll('.row')).filter((card) => {
-            const date = card.querySelector('.meta .date')!.getBoundingClientRect();
+            const count = card.querySelector('.progress-text')!.getBoundingClientRect();
             const track = card.querySelector('.progress-track')!.getBoundingClientRect();
-            return date.right > card.getBoundingClientRect().right || track.width < 28;
+            return count.right > card.getBoundingClientRect().right || track.width < 28;
           }).length,
       );
       expect(overflowing).toBe(0);
@@ -412,121 +511,17 @@ test.describe('Projects pane spacing', () => {
     }
   });
 
-  test('a branch or app list too long for the meta line ends in an ellipsis', async () => {
-    test.setTimeout(90_000);
-    const booted = await bootApp({
-      globalConfig: { layout: { projects: true, working: 'none', terminal: false } },
-      prepare: async (conceptionDir) => {
-        const dir = join(conceptionDir, 'projects', '2026-08', '2026-08-26-long-branch');
-        await mkdir(dir, { recursive: true });
-        await writeFile(
-          join(dir, 'README.md'),
-          `---\ndate: 2026-08-26\nkind: project\nstatus: now\nbranch: consolidate-the-divergent-settings-loaders-again\napps:\n  - condash\n  - conception\n  - agentsconf\n---\n\n# Long branch\n`,
-          'utf8',
-        );
-      },
-    });
-    const page = booted.window;
-    try {
-      await page.setViewportSize({ width: 556, height: 900 });
-      const card = page.locator('.row', { hasText: 'Long branch' });
-      for (const part of ['.meta-icon.branch', '.meta-apps']) {
-        // `text-overflow` draws nothing in a flex container, whatever it declares.
-        const cut = await card.locator(part).evaluate((el) => ({
-          truncated: el.scrollWidth > el.clientWidth,
-          display: getComputedStyle(el).display,
-          textOverflow: getComputedStyle(el).textOverflow,
-        }));
-        expect(cut).toEqual({ truncated: true, display: 'block', textOverflow: 'ellipsis' });
-      }
-    } finally {
-      await booted.cleanup();
-    }
-  });
-
-  test('Done rows carry their close month as a right-aligned label', async () => {
+  test('a done card is as high as the others, without a star', async () => {
     test.setTimeout(90_000);
     const booted = await boot('dark');
     const page = booted.window;
     try {
-      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      // `done` is collapsed by default today; toggle only if it actually is, so
-      // a change to that default cannot turn this into a collapse.
-      const done = page.locator('.projects-stack > .group-block[data-status="done"]');
-      if (await done.evaluate((el) => el.classList.contains('collapsed'))) {
-        await done.locator('> .group-header').click();
-      }
-      await page.waitForSelector('.group-block[data-status="done"] .row', { timeout: 10_000 });
-
-      const months = await page.evaluate(() => {
-        const rect = (el: Element): DOMRect => el.getBoundingClientRect();
-        const section = document.querySelector(
-          '.projects-stack > .group-block[data-status="done"]',
-        )!;
-        const rows = Array.from(section.querySelectorAll('.row'));
-        return rows.map((row) => {
-          const label = row.querySelector<HTMLElement>('.meta .month')!;
-          // The month label is a right-aligned tail of the meta line: it must
-          // sit at the row's right edge, after every other meta item.
-          const rowBox = rect(row);
-          const labelBox = rect(label);
-          return {
-            text: label.textContent ?? '',
-            // Within the card's own right padding and border.
-            atRightEdge: Math.abs(labelBox.right - rowBox.right) < 8,
-            afterDate: labelBox.left > rect(row.querySelector('.meta .date')!).right,
-          };
-        });
-      });
-
-      // Newest close first (slug-descending order), each labelled with its own
-      // close month — the subgroup chrome demoted to the one row that knows it.
-      expect(months.map((m) => m.text)).toEqual(['2026-07', '2026-06']);
-      for (const m of months) {
-        expect(m.atRightEdge).toBe(true);
-        expect(m.afterDate).toBe(true);
-      }
-    } finally {
-      await booted.cleanup();
-    }
-  });
-
-  test('a done card floors its title line on the Link button instead of the star', async () => {
-    test.setTimeout(90_000);
-    const booted = await boot('dark');
-    const page = booted.window;
-    try {
-      await page.waitForSelector('.projects-stack .row', { timeout: 30_000 });
-      const done = page.locator('.projects-stack > .group-block[data-status="done"]');
-      if (await done.evaluate((el) => el.classList.contains('collapsed'))) {
-        await done.locator('> .group-header').click();
-      }
-      await page.waitForSelector('.group-block[data-status="done"] .row', { timeout: 10_000 });
-
-      const doneCard = await page.evaluate(() => {
-        const round = (n: number): number => Math.round(n);
-        const rect = (el: Element): DOMRect => el.getBoundingClientRect();
-        const card = document.querySelector('.group-block[data-status="done"] .row')!;
-        return {
-          hasStar: card.querySelector('.star-toggle') !== null,
-          titleLine: round(rect(card.querySelector('.title-line')!).height),
-          titleText: round(rect(card.querySelector('.title')!).height),
-          link: round(rect(card.querySelector('.link-button')!).height),
-          workOn: round(
-            rect(card.querySelector('.title-actions .action-dropdown-button.row-action')!).height,
-          ),
-        };
-      });
-
-      // The CSS justifies the work-on control's padding partly by "a done card
-      // renders no star, so there the floor is the 19px Link button and this
-      // control matches it exactly". That is a relationship, so assert the
-      // relationship — a change to the Link button's padding or font would
-      // otherwise leave that sentence quietly false. The title line itself
-      // floors on the title's line box now, not on either control.
-      expect(doneCard.hasStar).toBe(false);
-      expect(doneCard.workOn).toBe(doneCard.link);
-      expect(doneCard.titleLine).toBe(doneCard.titleText);
+      await page.locator('.group-block[data-status="done"] > .group-header').click();
+      const done = page.locator('.group-block[data-status="done"] .row').first();
+      await expect(done).toBeVisible();
+      await expect(done.locator('.star-toggle')).toHaveCount(0);
+      const height = async (card: typeof done) => (await card.boundingBox())!.height;
+      expect(await height(done)).toBe(await height(page.locator('.row').first()));
     } finally {
       await booted.cleanup();
     }

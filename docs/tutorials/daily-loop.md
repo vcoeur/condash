@@ -35,7 +35,7 @@ The incident is in the **NOW** section of the Projects pane — click its card a
 ![The search modal open over the dashboard: the query "fuzzy" matched across projects and knowledge, with per-source filter pills counting the hits and a snippet under each result](../assets/screenshots/item-fuzzy-search-light.png#only-light)
 ![The search modal open over the dashboard: the query "fuzzy" matched across projects and knowledge, with per-source filter pills counting the hits and a snippet under each result](../assets/screenshots/item-fuzzy-search-dark.png#only-dark)
 
-An incident card looks like a project card. What marks it as one is the **kind glyph** at the head of the title — every card whose kind parsed carries one, a small monochrome outline (a triangle for an incident, a diamond for a project, a page for a document; hover it for the word). `Environment` and `Severity` are frontmatter fields you set when creating the item; they live in the README, not on the card.
+An incident card looks like a project card. What marks it as one is the **coloured tile** at its left: a triangle for an incident, a diamond for a project, a page for a document; hover it for the word. `Environment` and `Severity` are frontmatter fields you set when creating the item; they live in the README, not on the card.
 
 Read the README. The Description points at a specific test corpus, and `notes/stack-trace.md` has the traceback from the reporter.
 
@@ -105,7 +105,7 @@ Then declare it: add a Markdown link under the README's `## Deliverables` headin
 ![The open item: title and status in the header, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-light.png#only-light)
 ![The open item: title and status in the header, then Goal, the Steps list with its marker buttons, the item's file tree showing deliverables/plugin-api-proposal.pdf, the Activity timeline, and a Deliverables section listing the PDF with its full path](../assets/screenshots/item-document-with-pdf-dark.png#only-dark)
 
-Clicking the entry opens the PDF in an in-app modal hosting a Chromium `<webview>` — no OS handler involved. The **Files** panel next to Steps is a live tree of the item's own directory, with `+ Add note` / `+ New file` / `+ New folder` to grow it without leaving the app. There is no deliverable badge on the card itself; the card carries the kind glyph and title on its first row, and a meta row with app pills, the dated slug, branch, open-PR badges, a warn glyph for a non-canonical status, the step progress, and the last-activity date. See [Deliverables and PDFs](../guides/deliverables.md).
+Clicking the entry opens the PDF in an in-app modal hosting a Chromium `<webview>` — no OS handler involved. The **Files** panel next to Steps is a live tree of the item's own directory, with `+ Add note` / `+ New file` / `+ New folder` to grow it without leaving the app. There is no deliverable badge on the card itself; the card carries the tile of its kind, its title, its apps, its open-PR badges and its step progress; the slug, the branch and the last-activity date are in its tooltip. See [Deliverables and PDFs](../guides/deliverables.md).
 
 ## 6. Push a PR
 
@@ -122,7 +122,7 @@ gh pr create --fill
 
 Once the PR is open and `gh` can see it, an **Open PR #N** badge appears on the item's card and in the repo row's **Open with…** menu.
 
-The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the open item's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
+The incident is now **waiting on an external signal** — the merge. Change its status from `now` to `review`: click the **status pill** in the open item's header and pick `review` from the list. (On the card in the list, the same change is a **drag** to another section, a choice in its **right-click menu**, or `Ctrl`/`Cmd`+`1`…`5` with the card focused.) condash rewrites the README's status line — `status:` for YAML frontmatter, `**Status**:` for the legacy bold-prose form.
 
 The item moves from the `NOW` section to `REVIEW`. The Projects pane is one scrolling stack of sections in the fixed order `now`, `review`, `later`, `backlog`, `done`, plus a trailing `?` for any item whose status isn't one of those five. The `?` section only appears once some item carries an unrecognised status. The demo tree in the screenshot below has one such item; see [Status values](../reference/readme-format.md#status).
 
@@ -143,10 +143,10 @@ Both need a harness with the skills installed: the five skills ship inside conda
 
 The PR lands the next day. Open the item, finish the last step, change status from `review` to `done`.
 
-`DONE` is collapsed by default — expand it and the item is there. Cards run newest first by the date in their directory name, and each carries its close month as a small label at the right end.
+`DONE` is collapsed by default — expand it and the item is there. Cards run newest first by the date in their directory name, and the tooltip of each gives the month it was closed.
 
-![The DONE section expanded, showing two closed items, each labelled with its close month, 2026-03](../assets/screenshots/projects-done-light.png#only-light)
-![The DONE section expanded, showing two closed items, each labelled with its close month, 2026-03](../assets/screenshots/projects-done-dark.png#only-dark)
+![The DONE section expanded, showing two closed items](../assets/screenshots/projects-done-light.png#only-light)
+![The DONE section expanded, showing two closed items](../assets/screenshots/projects-done-dark.png#only-dark)
 
 ## 8. Find it again later
 

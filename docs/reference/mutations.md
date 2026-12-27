@@ -60,9 +60,9 @@ All paths live under an item's directory (`projects/YYYY-MM/YYYY-MM-DD-slug/...`
 
 | Action | IPC verb | Trigger | Effect |
 |---|---|---|---|
-| Read a note | `readNote` | Click a file in the card | Returns plain bytes — no write |
+| Read a note | `readNote` | Click a file in the open project | Returns plain bytes — no write |
 | Overwrite a note | `writeNote` | Save in the note editor | Atomic rewrite via `.tmp` + rename. Full-content drift check refuses stale overwrites. For `.condash/settings.json` (or the legacy `condash.json`), the bytes written may differ from the input (Zod canonicalisation reorders keys). |
-| Create a note | `createProjectNote` | Click "+ Note" in the card | Creates `<projectPath>/notes/NN-<slug>.md` with the next zero-padded counter; returns the new path. |
+| Create a note | `createProjectNote` | Click "+ Add note" in the open project | Creates `<projectPath>/notes/NN-<slug>.md` with the next zero-padded counter; returns the new path. |
 | Create a file | `createProjectFile` | "New file" in the open project's file tree (root buttons or a dir's hover "+") | Creates an empty file with the given name inside the chosen project subdirectory. Refuses existing targets, names with path separators / leading or trailing dots, and Windows reserved device names; the target is realpath-bounded to a real item directory (`projects/<month>/<dated-slug>/`). |
 | Create a folder | `createProjectDir` | "New folder" in the open project's file tree | Same bounding and name rules as `createProjectFile`; non-recursive `mkdir`, so an existing entry (symlinks included) is refused. |
 | List item files | `listProjectFiles` | Open the item | Lists the item directory's files **and** directories recursively (`kind` distinguishes them) — no write. Feeds its collapsible file tree. |
