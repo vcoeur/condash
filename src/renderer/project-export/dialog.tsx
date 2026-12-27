@@ -64,7 +64,6 @@ export function ProjectExportDialog(props: {
         ariaLabel="Export as HTML"
         title="Export as HTML"
         onClose={close}
-        managesFocus
       >
         <div class="project-export-body">
           <Show when={problem()}>

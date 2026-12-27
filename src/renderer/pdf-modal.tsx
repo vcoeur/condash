@@ -19,6 +19,7 @@ export function PdfModal(props: {
     () => props.path,
     (path) => window.condash.pdfToFileUrl(path),
   );
+  let page: HTMLElement | undefined;
   const preview = createStoppedPreview(() => resolved()?.url);
 
   return (
@@ -28,6 +29,8 @@ export function PdfModal(props: {
       title={resolved()?.filename ?? ''}
       path={props.path}
       onClose={props.onClose}
+      firstFocus={() => page}
+      shows={resolved()?.url}
       headExtra={
         <>
           <Button
@@ -70,7 +73,10 @@ export function PdfModal(props: {
             // `file://` PDF that sets no cookies or localStorage, so a
             // partition would isolate nothing while breaking rendering.
             <webview
-              ref={preview.setWebview}
+              ref={(element) => {
+                page = element;
+                preview.setWebview(element);
+              }}
               src={url}
               class="pdf-webview"
               webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"

@@ -40,7 +40,6 @@ export function ConfirmModal(props: ConfirmModalProps) {
       role="alertdialog"
       ariaLabel={props.title}
       title={props.title}
-      managesFocus
       firstFocus={() => (props.firstFocus === 'confirm' ? confirmButton : undefined)}
       onClose={props.onCancel}
     >

@@ -15,6 +15,7 @@ import type { Deliverable, TreeEvent } from '@shared/types';
 import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { ConfirmModal } from './confirm-modal';
+import { DialogPanel, UnsavedQuestion } from './modal';
 import { isInTopmostDialog } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose, IconExternal } from './icons';
@@ -344,6 +345,9 @@ export function NoteModal(props: {
           setDraft(initial);
           setDirty(false);
           setMounting(false);
+          // The text gives way to the editor; a button keeps the focus, since a
+          // held Enter would type in the note.
+          if (document.activeElement === bodyRef) editor.view.focus();
         })
         .catch((err) => {
           if (!disposed && owner === mountOwner) {
@@ -355,6 +359,7 @@ export function NoteModal(props: {
     if (m !== 'edit' && editor) {
       editor.destroy();
       editor = null;
+      if (document.activeElement === document.body) bodyRef?.focus();
     }
   });
 
@@ -647,6 +652,13 @@ export function NoteModal(props: {
     });
   };
 
+  /** The focus goes back to the text that was searched. */
+  const closeFind = (): void => {
+    setFindOpen(false);
+    setFindQuery('');
+    bodyRef?.focus();
+  };
+
   const handleKeydown = (e: KeyboardEvent) => {
     if (!props.state) return;
     if (pendingDirtyAction()) return;
@@ -661,11 +673,7 @@ export function NoteModal(props: {
       if (findOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        setFindOpen(false);
-        setFindQuery('');
-        // Restore focus to the note body so the user lands back where
-        // they were searching, not stranded on the now-hidden find input.
-        queueMicrotask(() => bodyRef?.focus());
+        closeFind();
         return;
       }
       e.preventDefault();
@@ -681,6 +689,8 @@ export function NoteModal(props: {
 
     if (mod && e.key.toLowerCase() === 'e') {
       e.preventDefault();
+      // The editor takes the focus over from the text once it is there.
+      if (mode() === 'view') bodyRef?.focus();
       requestViewMode();
       return;
     }
@@ -704,12 +714,7 @@ export function NoteModal(props: {
     }
   };
 
-  onMount(() => {
-    document.addEventListener('keydown', handleKeydown, true);
-    // Focus the body on open so Tab order starts inside the modal — without
-    // this Tab walks back into whatever button triggered the modal.
-    queueMicrotask(() => bodyRef?.focus());
-  });
+  onMount(() => document.addEventListener('keydown', handleKeydown, true));
 
   onCleanup(() => {
     disposed = true;
@@ -737,11 +742,11 @@ export function NoteModal(props: {
         if (event.target === event.currentTarget) handleBackdropClose();
       }}
     >
-      <div
+      <DialogPanel
         class="modal note-modal"
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
+        ariaLabel={props.state?.title ?? props.state?.path}
+        firstFocus={() => bodyRef}
+        shows={() => props.state?.path}
       >
         <header class="modal-head">
           <Show when={props.state?.backLabel}>
@@ -887,10 +892,7 @@ export function NoteModal(props: {
             <Button
               variant="default"
               class="btn--modal-head"
-              onClick={() => {
-                setFindOpen(false);
-                setFindQuery('');
-              }}
+              onClick={closeFind}
               title="Close (Esc)"
             >
               ×
@@ -916,8 +918,12 @@ export function NoteModal(props: {
         </Show>
 
         <Show when={pendingViewSwitch()}>
-          <div class="modal-confirm" role="alertdialog" aria-label="Unsaved changes">
-            <span class="modal-confirm-message">Unsaved changes — switch to view mode?</span>
+          <UnsavedQuestion
+            ariaLabel="Unsaved changes"
+            message="Unsaved changes — switch to view mode?"
+            onCancel={cancelViewSwitch}
+            cancelTitle="Stay in edit mode"
+          >
             <Button
               variant="default"
               onClick={() => void confirmSaveAndSwitch()}
@@ -933,16 +939,13 @@ export function NoteModal(props: {
             >
               Discard
             </Button>
-            <Button variant="default" onClick={cancelViewSwitch} title="Stay in edit mode">
-              Cancel
-            </Button>
-          </div>
+          </UnsavedQuestion>
         </Show>
 
         <div
           class="modal-body"
           ref={(el) => (bodyRef = el)}
-          tabIndex={-1}
+          tabIndex={mode() === 'view' ? 0 : -1}
           onClick={handleBodyClick}
           onScroll={(event) => {
             if (restorePreview) restorePreview.scroll = event.currentTarget.scrollTop;
@@ -1011,7 +1014,7 @@ export function NoteModal(props: {
             <div class="cm-host" ref={(el) => (editorParent = el)} />
           </Show>
         </div>
-      </div>
+      </DialogPanel>
       <Show when={pendingDirtyAction()}>
         {(action) => (
           <ConfirmModal

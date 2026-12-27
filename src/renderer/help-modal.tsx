@@ -1,4 +1,4 @@
-import { createEffect, createResource, Show } from 'solid-js';
+import { createEffect, createResource } from 'solid-js';
 import type { HelpDocName as HelpDoc } from '@shared/types';
 import { renderMarkdown, runMermaidIn } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
@@ -67,15 +67,21 @@ export function HelpModal(props: { doc: HelpDoc; onClose: () => void }) {
   };
 
   return (
-    <Modal class="help-modal" title={TITLE[props.doc]} path="condash docs/" onClose={props.onClose}>
-      <Show when={content()} fallback={<div class="modal-body modal-empty">Loading…</div>}>
-        <div
-          class="modal-body md-rendered"
-          ref={(el) => (bodyRef = el)}
-          innerHTML={html() ?? ''}
-          onClick={handleBodyClick}
-        />
-      </Show>
+    <Modal
+      class="help-modal"
+      title={TITLE[props.doc]}
+      path="condash docs/"
+      onClose={props.onClose}
+      firstFocus={() => bodyRef}
+      shows={props.doc}
+    >
+      <div
+        class="modal-body md-rendered"
+        ref={(el) => (bodyRef = el)}
+        tabindex={0}
+        innerHTML={html() ?? 'Loading…'}
+        onClick={handleBodyClick}
+      />
     </Modal>
   );
 }

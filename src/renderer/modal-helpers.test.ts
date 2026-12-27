@@ -16,10 +16,7 @@ const fakeDocument = {
 function openDialog(): () => void {
   return createRoot((dispose) => {
     const element = {} as HTMLElement;
-    useDialogFocus(
-      () => element,
-      () => element,
-    );
+    useDialogFocus(() => element, { firstFocus: () => element });
     return dispose;
   });
 }

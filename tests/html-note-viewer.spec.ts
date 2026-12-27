@@ -409,7 +409,12 @@ test('a Run link opens its interactive part over the note, and closing returns t
       )
       .toBe('70');
     await window.screenshot({ path: join(SHOTS, 'run-open-light.png') });
-    await window.keyboard.press('Escape');
+    // The part has the focus, so the key goes to it first.
+    await expect(preview.locator('.html-webview')).toBeFocused();
+    await app.evaluate(({ webContents }) => {
+      const part = webContents.getAllWebContents().find((c) => c.getType() === 'webview');
+      part?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    });
     await expect(preview).toHaveCount(0);
     await expect(modal.locator('.modal-confirm')).toHaveCount(0);
     await expect(modal.locator('textarea')).toHaveValue('typed');
@@ -480,7 +485,7 @@ test('keys stay out of the note under a preview, and Escape in a part closes onl
       await answer.focus();
       await modal.getByRole('link', { name }).click();
       await expect(preview.locator('.html-webview')).toBeVisible();
-      await expect(preview.getByRole('button', { name: 'Close' })).toBeFocused();
+      await expect(preview.locator('.html-webview')).toBeFocused();
       await window.keyboard.type('stray');
       await expect(answer).toHaveValue('typed');
 

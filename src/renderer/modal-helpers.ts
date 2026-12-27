@@ -1,33 +1,20 @@
-import { onCleanup, onMount } from 'solid-js';
+import { createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
 
 /**
- * Wire a capture-phase document `keydown` listener that calls `onClose`
- * on Esc, with `preventDefault` + `stopPropagation` so the same key
- * doesn't fire on a modal stacked beneath.
- *
- * Pass-6 added the stopPropagation in nine modals as a tactical patch;
- * pass-7 extracts the resulting boilerplate so each modal that wants
- * the standard "Esc closes me" shape can call this hook in one line.
- *
- * The note-modal and settings-modal need a richer Esc shape (note's
- * Esc cycles through pending-view-switch / find-bar / dirty / close;
- * settings gates Esc on the unsaved-edits confirm) — those keep their
- * inline handlers. Modals with the simple "Esc → close" contract use
- * this hook.
+ * Close a window on Escape while it is on top. It hears the key before every
+ * `document` listener, so the windows under it never see what it consumed.
+ * The Markdown note and Settings answer Escape themselves: they have more to
+ * close than the window.
  */
-export function useModalEscHandler(onClose: () => void, ownsEscape?: () => boolean): void {
-  // A dialog that knows it is on top hears Escape before every `document`
-  // listener, so the windows under it never see the key it consumed.
-  const target = ownsEscape ? window : document;
+export function useModalEscHandler(onClose: () => void, panel: () => HTMLElement): void {
   const handleKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && (!ownsEscape || ownsEscape())) {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    }
+    if (e.key !== 'Escape' || !isInTopmostDialog(panel())) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onClose();
   };
-  onMount(() => target.addEventListener('keydown', handleKey as EventListener, true));
-  onCleanup(() => target.removeEventListener('keydown', handleKey as EventListener, true));
+  onMount(() => window.addEventListener('keydown', handleKey, true));
+  onCleanup(() => window.removeEventListener('keydown', handleKey, true));
 }
 
 /** The dialog drawn on top: every dialog shares one z-index, so the last visible
@@ -49,53 +36,42 @@ export function isInTopmostDialog(element: HTMLElement | undefined): boolean {
   return !!dialog && dialog === topmostDialog();
 }
 
-/** A positive `tabIndex` comes first; the rest follows in document order. */
-function tabRank(element: HTMLElement): number {
-  return element.tabIndex > 0 ? element.tabIndex : Number.MAX_SAFE_INTEGER;
-}
+/** What takes the focus first in each open window or question. */
+const firstFocusOf = new WeakMap<Element, () => HTMLElement | undefined>();
 
-/** Whether Tab stops on `element`. A webview does not say so in its `tabIndex`:
- *  the stop is the frame it holds. */
-function isTabStop(element: HTMLElement): boolean {
-  return element.tabIndex >= 0 || element.localName === 'webview';
-}
-
-/** What Tab can reach inside `container`, in browser order. Natively focusable
- *  elements such as `<summary>` count; those of a nested dialog do not. */
-function tabbableIn(container: HTMLElement): HTMLElement[] {
-  const owner = container.closest('[aria-modal="true"]');
-  return [...container.querySelectorAll<HTMLElement>('*')]
-    .filter(
-      (element) =>
-        isTabStop(element) &&
-        !element.matches(':disabled') &&
-        !element.closest('[inert]') &&
-        element.getClientRects().length > 0 &&
-        getComputedStyle(element).visibility === 'visible' &&
-        element.closest('[aria-modal="true"]') === owner,
-    )
-    .sort((left, right) => tabRank(left) - tabRank(right));
-}
-
-/**
- * Give focus back once a window has closed: to its opener, unless a dialog is
- * still open over it or it can no longer take focus.
- *
- * @param opener What had focus when the window opened.
- * @param fallback Takes focus when the opener cannot and no dialog is open.
- */
-export function returnFocus(opener: HTMLElement | null, fallback: HTMLElement | undefined): void {
+/** The part that owns the keyboard: the window on top, or the question it asks. */
+function activeWindow(): HTMLElement | null {
   const dialog = topmostDialog();
-  // Both are focusable only while they hold the focus.
-  if (!dialog && opener?.matches('.pane-working, .workspace')) {
-    focusRightSide();
-    return;
-  }
-  if (opener && opener !== document.body && (!dialog || dialog.contains(opener))) {
-    opener.focus({ preventScroll: true });
-    if (document.activeElement === opener) return;
-  }
-  (dialog ? tabbableIn(dialog)[0] : fallback)?.focus();
+  return dialog?.querySelector<HTMLElement>('[role="alertdialog"]') ?? dialog ?? null;
+}
+
+/** The window or question around an element, which may be inside a shadow root. */
+function windowOf(element: Element): Element | null {
+  const found = element.closest('[aria-modal="true"], [role="alertdialog"]');
+  const root = element.getRootNode();
+  return found ?? (root instanceof ShadowRoot ? windowOf(root.host) : null);
+}
+
+function focusWindow(panel: HTMLElement): void {
+  firstFocusOf.get(panel)?.()?.focus({ preventScroll: true });
+  if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+}
+
+/** Give the focus to the window on top when a window under it still has it. */
+export function focusTopWindow(): void {
+  const panel = activeWindow();
+  const focused = focusedElement();
+  const isUnder = focused === document.body || (focused && windowOf(focused));
+  if (panel && isUnder && !panel.contains(document.activeElement)) focusWindow(panel);
+}
+
+function firstTabStop(panel: HTMLElement): HTMLElement | undefined {
+  return [...panel.querySelectorAll<HTMLElement>('*')].find(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled') &&
+      element.checkVisibility({ visibilityProperty: true }),
+  );
 }
 
 /** Focus a container rather than a control in it, which a key still held down would
@@ -121,24 +97,29 @@ export function focusRightSide(): void {
   else if (container) focusContainer(container);
 }
 
-/**
- * Place the focus that a closed document or a project leaving the screen held.
- * A focus that is still on something visible stays there.
- *
- * @param opener Takes it when it can; else the dialog still open, else the right side.
- */
-export function placeLostFocus(opener: HTMLElement | null): void {
+/** Place the focus of a control that is gone or hidden: in the window on top, else
+ *  in the right side. A focus that is still on something visible stays there. */
+export function placeLostFocus(): void {
   // A control hidden along with its view keeps the focus until the next frame.
   const isLost = (): boolean =>
     document.activeElement === document.body || !document.activeElement?.getClientRects().length;
   if (!isLost()) return;
-  returnFocus(opener, undefined);
-  if (isLost()) focusRightSide();
+  const panel = activeWindow();
+  if (panel) focusWindow(panel);
+  else focusRightSide();
 }
 
 /** How many closing dialogs still have to give the focus back: several can close
  *  in one update. */
 let pendingFocusRestores = 0;
+
+let restoresMayStart: Promise<void> = Promise.resolve();
+
+/** Closing windows give the focus back once `settled` resolves: until then what
+ *  opened them may still be replaced. */
+export function delayFocusRestores(settled: Promise<void>): void {
+  restoresMayStart = settled;
+}
 
 /** Whether focus on `body` is about to be moved by a dialog that just closed. */
 export function isFocusRestorePending(): boolean {
@@ -177,66 +158,104 @@ export function leaveFocusToTerminal(): void {
   if (!terminalMayTakeFocus()) focusedElement()?.blur();
 }
 
-/** Hand the focus back to a closed dialog's opener, or else to the right side. */
-async function restoreFocus(opener: HTMLElement | null): Promise<void> {
+/** Focus what opened a window, unless another window now covers it. A terminal
+ *  shown beside the windows is never covered. */
+function focusOpener(opener: HTMLElement): void {
+  const panel = activeWindow();
+  if (windowOf(opener) !== panel && !opener.closest('.terminal-pane')) return;
+  // Both are focusable only while they hold the focus.
+  if (opener.matches('.pane-working, .workspace')) focusRightSide();
+  else opener.focus({ preventScroll: true });
+}
+
+/** Hand the focus of a closed window back to its opener, else to the window under
+ *  it, else to `fallback` or the right side. */
+async function restoreFocus(
+  opener: HTMLElement | null,
+  fallback?: () => HTMLElement | undefined,
+): Promise<void> {
   const focusIsLost = (): boolean => document.activeElement === document.body;
   pendingFocusRestores += 1;
   try {
     // After this update: the panel is gone and its opener enabled again.
+    await restoresMayStart;
+    if (!focusIsLost()) return;
+    if (opener?.isConnected) focusOpener(opener);
+    // A window closing in the same update may still have a better opener.
     await Promise.resolve();
     if (!focusIsLost()) return;
-    if (opener?.isConnected) opener.focus();
-    // A dialog closing in the same update may still have a better opener.
-    await Promise.resolve();
-    if (!focusIsLost()) return;
-    const dialog = topmostDialog();
-    if (dialog) tabbableIn(dialog)[0]?.focus();
-    else focusRightSide();
+    if (!topmostDialog()) fallback?.()?.focus();
+    if (focusIsLost()) placeLostFocus();
   } finally {
     pendingFocusRestores -= 1;
   }
 }
 
+export interface DialogFocusOptions {
+  /** Takes the focus on open and must be enabled by then. Without one, the panel
+   *  itself does. */
+  firstFocus: () => HTMLElement | undefined;
+  /** What the window shows. Another value brings the focus back to `firstFocus`. */
+  shows?: () => unknown;
+  /** Takes the focus on close when the opener cannot. Defaults to the right side. */
+  fallback?: () => HTMLElement | undefined;
+}
+
 /**
- * Keyboard ownership for a confirmation or a pane's dialog: it takes focus on
- * mount unless another dialog covers it, keeps Tab inside, and hands focus back
- * when it closes. Focus the user moved elsewhere, such as into the terminal, is
- * left where it is.
+ * Keyboard ownership for a window, or for a question asked inside one: it takes the
+ * focus on mount unless another window covers it, keeps Tab inside, and hands the
+ * focus back when it closes. Focus the user moved elsewhere, such as into the
+ * terminal, is left where it is.
  *
- * @param panel The dialog element, read once mounted.
- * @param firstFocus What takes focus on mount; it must be enabled by then.
- * @returns Whether this dialog is on top and so owns Escape.
+ * The browser itself moves the focus, through shadow roots, radio groups and
+ * webviews alike. Only going round is ours: the panel must end with an element that
+ * takes the focus and calls the returned handler. `inert` cannot replace it, since
+ * the terminal stays usable beside a window.
+ *
+ * @param panel The element of the window, read once mounted.
+ * @returns The focus handler of the last element of the panel.
  */
-export function useDialogFocus(
-  panel: () => HTMLElement,
-  firstFocus: () => HTMLElement,
-): () => boolean {
+export function useDialogFocus(panel: () => HTMLElement, options: DialogFocusOptions): () => void {
   const opener = focusedElement();
+  let isGoingBack = false;
   const handleTab = (event: KeyboardEvent): void => {
-    const focused = document.activeElement as HTMLElement;
-    if (event.key !== 'Tab' || topmostDialog() !== panel()) return;
-    if (focused !== document.body && !panel().contains(focused)) return;
-    const controls = tabbableIn(panel());
-    const index = controls.indexOf(focused);
-    if (index === -1 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+    if (event.key !== 'Tab' || !isInTopmostDialog(panel())) return;
+    const focused = document.activeElement;
+    const first = firstTabStop(panel());
+    if (focused === document.body && activeWindow() === panel()) {
       event.preventDefault();
-      (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+      first?.focus();
+    } else if (event.shiftKey && (focused === first || focused === panel())) {
+      // From the end, the browser goes on to the last stop of the panel.
+      isGoingBack = true;
+      (panel().lastElementChild as HTMLElement).focus({ preventScroll: true });
+      isGoingBack = false;
     }
   };
   onMount(() => {
+    firstFocusOf.set(panel(), options.firstFocus);
     document.addEventListener('keydown', handleTab, true);
-    if (topmostDialog() === panel() && !panel().contains(document.activeElement)) {
-      firstFocus().focus();
+    if (activeWindow() === panel() && !panel().contains(document.activeElement)) {
+      focusWindow(panel());
     }
   });
+  createEffect(
+    on(
+      createMemo(() => options.shows?.()),
+      () => activeWindow() === panel() && focusWindow(panel()),
+      { defer: true },
+    ),
+  );
   onCleanup(() => {
     document.removeEventListener('keydown', handleTab, true);
     const focused = document.activeElement;
     // In another dialog counts too: the discard prompt closes along with its editor.
     if (focused !== document.body && !focused?.closest('[aria-modal="true"]')) return;
-    void restoreFocus(opener);
+    void restoreFocus(opener, options.fallback);
   });
-  return () => topmostDialog() === panel();
+  return () => {
+    if (!isGoingBack) firstTabStop(panel())?.focus();
+  };
 }
 
 /**

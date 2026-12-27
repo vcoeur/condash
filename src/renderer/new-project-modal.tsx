@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { ProjectCreateInput, ProjectCreateResult } from '@shared/types';
 import { slugify, isValidSlugTail } from '@shared/slug';
 import { Modal } from './modal';
@@ -47,10 +47,6 @@ export function NewProjectModal(props: {
     if (busy()) return;
     props.onClose();
   };
-
-  onMount(() => {
-    queueMicrotask(() => titleRef?.focus());
-  });
 
   const derivedSlug = createMemo(() => slugify(title()));
   const effectiveSlug = (): string => slugOverride() ?? derivedSlug();
@@ -114,6 +110,7 @@ export function NewProjectModal(props: {
       onClose={requestClose}
       closeTitle="Cancel (Esc)"
       closeLabel="Cancel"
+      firstFocus={() => titleRef}
     >
       <div class="new-project-body">
         <label class="new-project-field">

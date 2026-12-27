@@ -226,7 +226,6 @@ export function LogsViewerModal(props: {
       class="logs-modal"
       ariaLabel="Session log"
       headClass="logs-modal-head"
-      managesFocus
       onClose={props.onClose}
       headLeading={
         <>

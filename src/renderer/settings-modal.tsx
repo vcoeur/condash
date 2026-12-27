@@ -53,6 +53,7 @@ import { VoiceSection } from './settings-modal-parts/sections-voice';
 import { SyncSection } from './settings-modal-parts/sections-sync';
 import { ActionBar, Button } from './actions';
 import { IconClose } from './icons';
+import { DialogPanel } from './modal';
 import './settings-modal.css';
 
 /**
@@ -106,8 +107,8 @@ export function SettingsModal(props: {
    *  push-to-talk chord follows the setting without a reload. Verbatim:
    *  undefined → default chord, '' → disabled. */
   onChangeVoicePptShortcut?: (next: string | undefined) => void;
-  /** Fired once the modal is gone, so focus can go back to its opener. */
-  onFocusReturn: () => void;
+  /** The button that opens Settings: takes the focus on close when the opener cannot. */
+  settingsButton: () => HTMLElement | undefined;
   onClose: () => void;
 }) {
   // Conception read path: `.condash/settings.json` (canonical) or a legacy
@@ -238,18 +239,12 @@ export function SettingsModal(props: {
     }
   };
 
-  let backButtonRef: HTMLButtonElement | undefined;
+  let searchInput: HTMLInputElement | undefined;
+  let keepEditingButton: HTMLButtonElement | undefined;
   // rAF guard for the scroller's onScroll → SECTIONS layout-read loop.
   let rafScheduled = false;
-  onMount(() => {
-    document.addEventListener('keydown', handleKeydown, true);
-    // Focus the Back button on open so Tab order starts inside the modal.
-    queueMicrotask(() => backButtonRef?.focus());
-  });
-  onCleanup(() => {
-    document.removeEventListener('keydown', handleKeydown, true);
-    props.onFocusReturn();
-  });
+  onMount(() => document.addEventListener('keydown', handleKeydown, true));
+  onCleanup(() => document.removeEventListener('keydown', handleKeydown, true));
 
   // Saved-at indicator timer — shared by both writers so we only ever have one
   // pending clear in-flight, and closing the modal mid-grace doesn't fire
@@ -743,21 +738,14 @@ export function SettingsModal(props: {
 
   return (
     <div class="modal-backdrop settings-modal-backdrop" onClick={attemptClose}>
-      <div
+      <DialogPanel
         class="modal settings-modal settings-modal--full"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Settings"
-        onClick={(e) => e.stopPropagation()}
+        ariaLabel="Settings"
+        firstFocus={() => searchInput}
+        fallback={props.settingsButton}
       >
         <header class="modal-head settings-head">
-          <button
-            ref={(el) => (backButtonRef = el)}
-            class="settings-back"
-            onClick={attemptClose}
-            title="Back (Esc)"
-            aria-label="Back"
-          >
+          <button class="settings-back" onClick={attemptClose} title="Back (Esc)" aria-label="Back">
             <span class="settings-back-arrow" aria-hidden="true">
               ←
             </span>
@@ -810,6 +798,7 @@ export function SettingsModal(props: {
 
         <div class="settings-search-bar">
           <input
+            ref={searchInput}
             type="search"
             class="settings-search"
             placeholder="Search settings…"
@@ -982,17 +971,19 @@ export function SettingsModal(props: {
 
         <Show when={closeConfirm()}>
           <div class="settings-confirm-backdrop" onClick={() => setCloseConfirm(false)}>
-            <div
+            <DialogPanel
               class="settings-confirm"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Unsaved edits"
-              onClick={(e) => e.stopPropagation()}
+              ariaLabel="Unsaved edits"
+              firstFocus={() => keepEditingButton}
             >
               <h3>Save before closing?</h3>
               <p>You have staged changes that haven't been written to disk yet.</p>
               <ActionBar>
-                <Button variant="default" onClick={() => setCloseConfirm(false)}>
+                <Button
+                  ref={keepEditingButton}
+                  variant="default"
+                  onClick={() => setCloseConfirm(false)}
+                >
                   Keep editing
                 </Button>
                 <Button variant="danger" onClick={handleDiscardAndClose}>
@@ -1002,10 +993,10 @@ export function SettingsModal(props: {
                   Save and close
                 </Button>
               </ActionBar>
-            </div>
+            </DialogPanel>
           </div>
         </Show>
-      </div>
+      </DialogPanel>
     </div>
   );
 }

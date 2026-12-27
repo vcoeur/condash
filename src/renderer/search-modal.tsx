@@ -285,10 +285,7 @@ export function SearchModal(props: {
     }
   };
 
-  onMount(() => {
-    document.addEventListener('keydown', handleKeydown, true);
-    queueMicrotask(() => inputEl?.focus());
-  });
+  onMount(() => document.addEventListener('keydown', handleKeydown, true));
   onCleanup(() => {
     disposed = true;
     owner++;
@@ -364,6 +361,7 @@ export function SearchModal(props: {
       backdropClass="search-modal-backdrop"
       headClass="search-modal-head"
       onClose={props.onClose}
+      firstFocus={() => inputEl}
       headLeading={
         <input
           ref={(el) => (inputEl = el)}

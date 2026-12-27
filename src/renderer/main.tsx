@@ -23,7 +23,7 @@ import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
-import { focusRightSide, placeLostFocus, returnFocus } from './modal-helpers';
+import { focusRightSide, placeLostFocus } from './modal-helpers';
 import { ProjectsView } from './panes/projects';
 import { KnowledgeView } from './panes/knowledge';
 import { CodeView } from './panes/code';
@@ -111,10 +111,6 @@ function App() {
   const {
     activeModal,
     setActiveModal,
-    focusReturnTarget,
-    focusReturnPending,
-    requestFocusReturn,
-    clearFocusReturn,
     changeRightSide,
     withConceptionChange,
     conceptionChanging,
@@ -175,35 +171,6 @@ function App() {
   );
 
   let settingsButton: HTMLButtonElement | undefined;
-  createEffect(() => {
-    if (!focusReturnPending()) return;
-    if (activeModal() !== null) {
-      clearFocusReturn();
-      return;
-    }
-    if (conceptionChanging()) return;
-    // After this update: only then is a terminal that Settings hid focusable again.
-    queueMicrotask(() => returnFocus(focusReturnTarget(), settingsButton));
-    clearFocusReturn();
-  });
-
-  // A document gives the focus back to what opened it, unless it is elsewhere by
-  // now. This runs before the terminal it hid returns, which would take it.
-  // Each kind keeps its own opener, since one document can open another over it.
-  for (const path of [modal, pdfPath, htmlPath, imagePath, mdxPath, htmlNotePath]) {
-    const isOpen = createMemo(() => path() !== null);
-    let opener: HTMLElement | null = null;
-    createEffect(
-      on(
-        isOpen,
-        (open) => {
-          if (open) opener = document.activeElement as HTMLElement | null;
-          else queueMicrotask(() => placeLostFocus(opener));
-        },
-        { defer: true },
-      ),
-    );
-  }
 
   // --- Layout (toggle helpers + splitter drag) --------------------------
   const {
@@ -308,7 +275,7 @@ function App() {
       rightSideContent,
       () => {
         // Once its menus, drawn outside it, have closed too.
-        if (focusBeforeSwitch !== document.body) queueMicrotask(() => placeLostFocus(null));
+        if (focusBeforeSwitch !== document.body) queueMicrotask(placeLostFocus);
       },
       { defer: true },
     ),
@@ -1176,7 +1143,7 @@ function App() {
 
       <ModalHost
         liveViewEvents={liveViewEvents}
-        requestFocusReturn={requestFocusReturn}
+        settingsButton={() => settingsButton}
         onChangeVoiceEnabled={handleVoiceEnabledChange}
         onChangeVoicePptShortcut={setVoicePptShortcut}
         openProject={openProjectFromWindow}

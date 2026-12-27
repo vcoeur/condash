@@ -75,6 +75,7 @@ const GROUPS: ShortcutGroup[] = [
  * shortcuts.
  */
 export function ShortcutsOverlay(props: { onClose: () => void }) {
+  let grid: HTMLDivElement | undefined;
   // Esc → close and backdrop dismissal are owned by the shared <Modal>
   // shell. The overlay additionally closes on `?` and, being the topmost
   // surface, swallows every other shortcut so Ctrl+K / Ctrl+` etc. don't
@@ -99,8 +100,9 @@ export function ShortcutsOverlay(props: { onClose: () => void }) {
       title="Keyboard shortcuts"
       onClose={props.onClose}
       closeTitle="Close (Esc / ?)"
+      firstFocus={() => grid}
     >
-      <div class="shortcuts-grid">
+      <div class="shortcuts-grid" ref={grid} tabindex={0}>
         <For each={GROUPS}>
           {(group) => (
             <section class="shortcuts-group">

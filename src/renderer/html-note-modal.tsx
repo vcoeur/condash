@@ -38,8 +38,8 @@ import type { OpenedNote, SavedAnswers } from './html-note-modal-parts/open-note
 import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-parts/questions';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
-import { Modal } from './modal';
-import { isInTopmostDialog } from './modal-helpers';
+import { Modal, UnsavedQuestion } from './modal';
+import { isInTopmostDialog, placeLostFocus } from './modal-helpers';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
@@ -82,6 +82,7 @@ export function HtmlNoteModal(props: {
 }) {
   let body: HTMLDivElement | undefined;
   let frame!: HTMLDivElement;
+  let sourceView: HTMLDivElement | undefined;
 
   const [mode, setMode] = createSignal<'rendered' | 'source'>('rendered');
   const [answers, setAnswers] = createSignal<AnswerState>(noAnswers);
@@ -215,6 +216,7 @@ export function HtmlNoteModal(props: {
         setOutdated(false);
         setError(null);
       });
+      placeLostFocus();
     } catch (cause) {
       setError(`Could not reload the note: ${messageOf(cause)}`);
     } finally {
@@ -346,6 +348,7 @@ export function HtmlNoteModal(props: {
   const dismissLost = (): void => {
     setAnswers(dismissLostAnswers(answers()));
     closeMootQuestion();
+    placeLostFocus();
   };
   const discardAndLeave = (): void => {
     const request = pendingLeave();
@@ -443,15 +446,13 @@ export function HtmlNoteModal(props: {
     openedDiagram?.focus({ preventScroll: true });
   };
 
-  // On `window`, to run before the handlers that every dialog, even one under
-  // this one, puts on `document`.
+  // On `window` and before the Modal shell, which would ask about the answers again.
   const handleKeydown = (event: KeyboardEvent): void => {
     if (!isInTopmostDialog(body)) return;
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && pendingLeave()) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (pendingLeave()) setPendingLeave(null);
-      else leaveThen(props.onClose);
+      setPendingLeave(null);
       return;
     }
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
@@ -489,10 +490,8 @@ export function HtmlNoteModal(props: {
       ariaLabel={`${kind()}: ${title()}`}
       title={title()}
       path={props.path}
-      onClose={() => {
-        // The shell also calls this for an Escape meant for a dialog above.
-        if (isInTopmostDialog(body)) leaveThen(props.onClose);
-      }}
+      onClose={() => leaveThen(props.onClose)}
+      firstFocus={() => (mode() === 'source' ? sourceView : frame)}
       headExtra={
         <>
           <span class="html-note-kind" data-kind={kind()}>
@@ -596,8 +595,11 @@ export function HtmlNoteModal(props: {
       }
     >
       <Show when={pendingLeave()}>
-        <div class="modal-confirm" role="alertdialog" aria-label="Unsaved answers">
-          <span class="modal-confirm-message">{leaveQuestion()}</span>
+        <UnsavedQuestion
+          ariaLabel="Unsaved answers"
+          message={leaveQuestion()}
+          onCancel={() => setPendingLeave(null)}
+        >
           <Show when={unsavedCount() > 0}>
             <Button variant="default" onClick={() => void saveFor(pendingLeave())}>
               Save
@@ -606,10 +608,7 @@ export function HtmlNoteModal(props: {
           <Button variant="default" onClick={discardAndLeave}>
             Discard
           </Button>
-          <Button variant="default" onClick={() => setPendingLeave(null)}>
-            Cancel
-          </Button>
-        </div>
+        </UnsavedQuestion>
       </Show>
       <Show when={error()}>
         <div class="modal-error" role="alert">
@@ -663,9 +662,19 @@ export function HtmlNoteModal(props: {
           </details>
         </Show>
         {/* Hidden rather than removed: the page holds what the reader filled in. */}
-        <div ref={frame} class="html-note-tokens html-note-frame" hidden={mode() === 'source'} />
+        <div
+          ref={frame}
+          class="html-note-tokens html-note-frame"
+          tabindex={0}
+          hidden={mode() === 'source'}
+        />
         <Show when={mode() === 'source'}>
-          <div class="html-note-source md-rendered raw-code" innerHTML={sourceHtml() ?? ''} />
+          <div
+            ref={sourceView}
+            class="html-note-source md-rendered raw-code"
+            tabindex={0}
+            innerHTML={sourceHtml() ?? ''}
+          />
         </Show>
       </div>
       <Show when={lightbox()}>

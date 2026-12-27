@@ -392,7 +392,7 @@ for (const { name, command, dialog, opener } of [
   },
   { name: 'About', command: 'about', dialog: '.about-modal', opener: '.terminal-pane .xterm' },
 ] as const) {
-  test(`the terminal takes the focus after ${name} closes, and again from its tab`, async () => {
+  test(`${name} gives the focus back to its opener beside a terminal, which takes it from its tab`, async () => {
     const booted = await bootApp({ globalConfig: { layout: { terminal: true } } });
     const { app, window } = booted;
     try {
@@ -434,7 +434,7 @@ for (const { name, command, dialog, opener } of [
       await expect(window.locator(dialog)).toHaveCount(0);
       await settleRepaints(started);
       // Soft: the tab click below is a separate promise, checked either way.
-      expect.soft(await focusIsInside(terminal), 'after the close').toBe(true);
+      expect.soft(await focusIsInside(openedFrom), 'after the close').toBe(true);
 
       const card = window.locator('article.row').first();
       await card.focus();

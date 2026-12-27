@@ -12,7 +12,7 @@ description: Every keyboard shortcut the dashboard and embedded terminal recogni
 | Area | Bindings | Configurable? |
 |---|---|---|
 | Application menu (File / View) | 8 set by condash, plus 11 OS defaults | no |
-| Dashboard global | 3 | no |
+| Dashboard global | 5 | no |
 | Menus | 4 | no |
 | Project cards | 6 | no |
 | Note modal | 5 | no |
@@ -64,9 +64,11 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 |---|---|---|
 | `Ctrl+K` / `Cmd+K` | Open the global search modal (same effect as `Ctrl+Shift+F`). | no |
 | `Escape` | Close the topmost modal | no |
+| `Tab` / `Shift+Tab` | In a window: go round its controls, without leaving it | no |
+| `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay | no |
 
-Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. The search modal takes over the keyboard once it opens.
+Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes.
 
 ## Menus
 
@@ -112,7 +114,7 @@ Active whenever a note preview (`.note-modal.open`) is on screen. Handled at cap
 | Shortcut | Action |
 |---|---|
 | `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (view mode only — edit mode falls through to the browser's native find) |
-| `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode |
+| `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode. The editor takes the focus, and the text takes it back |
 | `Escape` | Close the Find bar if open, else close the modal |
 | `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (when the Find bar is focused) |
 

@@ -20,6 +20,7 @@ export function ImageModal(props: {
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
+  let body: HTMLDivElement | undefined;
   const filename = (): string => props.path.split('/').pop() ?? props.path;
   const url = (): string => pathToCondashFileUrl(props.path);
   const [errored, setErrored] = createSignal(false);
@@ -31,6 +32,7 @@ export function ImageModal(props: {
       title={filename()}
       path={props.path}
       onClose={props.onClose}
+      firstFocus={() => body}
       headExtra={
         <>
           <Button
@@ -52,7 +54,7 @@ export function ImageModal(props: {
         </>
       }
     >
-      <div class="image-body">
+      <div class="image-body" ref={body} tabindex={0}>
         <Show
           when={!errored()}
           fallback={

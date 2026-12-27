@@ -29,6 +29,7 @@ export function HtmlModal(props: {
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
+  let page: HTMLElement | undefined;
   const [mode, setMode] = createSignal<HtmlMode>('rendered');
   const preview = createStoppedPreview(() => props.path);
   const showRendered = (): void => {
@@ -56,7 +57,7 @@ export function HtmlModal(props: {
       title={filename()}
       path={props.path}
       onClose={props.onClose}
-      managesFocus
+      firstFocus={() => page}
       headExtra={
         <>
           <div class="modal-seg" role="tablist" aria-label="HTML view mode">
@@ -127,7 +128,10 @@ export function HtmlModal(props: {
               // isolated by the content policy of the protocol answer instead,
               // and main asks before a link leaves for the system browser.
               <webview
-                ref={preview.setWebview}
+                ref={(element) => {
+                  page = element;
+                  preview.setWebview(element);
+                }}
                 src={src}
                 class="html-webview"
                 webpreferences="contextIsolation=true,nodeIntegration=false,sandbox=true"

@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, Show } from 'solid-js';
+import { createSignal, onCleanup, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { Modal } from '../modal';
 import { Button } from '../actions';
@@ -22,31 +22,15 @@ export interface SvgLightboxPayload {
  * Full-size view of one svg block, with Download .svg and Copy SVG. Rendered
  * through a Portal on `document.body` so the modal's own `transform`
  * animation never captures the fixed backdrop, and it paints above every
- * overlay inside `#root`. Esc handling is explained on `onKey`.
+ * overlay inside `#root`.
  */
 export function SvgLightbox(props: { payload: SvgLightboxPayload; onClose: () => void }) {
+  let body: HTMLDivElement | undefined;
   const [fit, setFit] = createSignal(true);
   const [savedAt, setSavedAt] = createSignal<number | null>(null);
   const [copiedAt, setCopiedAt] = createSignal<number | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const scopeId = 'svg-lightbox-scope';
-
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape') return;
-    // While mounted, the lightbox is what the reader sees on top: it is
-    // portalled to `document.body` after `#root`, where every other overlay
-    // renders, and all backdrops share one z-index — so a search or shortcuts
-    // overlay opened meanwhile paints *under* it. Esc therefore belongs to the
-    // lightbox for as long as it exists; the next Esc reaches whatever is
-    // left. Intercepted on `window` capture and stopped here because the
-    // shared `Modal` shell registers its Esc-to-close on `document` and two
-    // shells are mounted — without this, one Esc would close the note too.
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    props.onClose();
-  };
-  onMount(() => window.addEventListener('keydown', onKey, true));
-  onCleanup(() => window.removeEventListener('keydown', onKey, true));
 
   let pillTimer: ReturnType<typeof setTimeout> | null = null;
   const flash = (set: (value: number | null) => void): void => {
@@ -91,6 +75,7 @@ export function SvgLightbox(props: { payload: SvgLightboxPayload; onClose: () =>
         ariaLabel={`Diagram: ${props.payload.title}`}
         title={props.payload.title}
         onClose={props.onClose}
+        firstFocus={() => body}
         headExtra={
           <>
             <div class="modal-seg" role="tablist" aria-label="Diagram zoom">
@@ -152,7 +137,12 @@ export function SvgLightbox(props: { payload: SvgLightboxPayload; onClose: () =>
             {error()}
           </div>
         </Show>
-        <div class="image-body svg-lightbox-body" classList={{ 'svg-lightbox-natural': !fit() }}>
+        <div
+          class="image-body svg-lightbox-body"
+          classList={{ 'svg-lightbox-natural': !fit() }}
+          ref={body}
+          tabindex={0}
+        >
           <Show when={props.payload.css}>
             <style>{scopeCss(props.payload.css!, `#${scopeId}`)}</style>
           </Show>

@@ -25,12 +25,11 @@ export function PromptModal(props: { state: PromptModalState | null; onClose: ()
   const [value, setValue] = createSignal('');
   let inputRef: HTMLInputElement | undefined;
 
-  // Reset value + focus the input each time a new prompt opens.
+  // Reset the value each time a new prompt opens.
   createEffect(() => {
     const s = props.state;
     if (!s) return;
     setValue(s.initialValue ?? '');
-    queueMicrotask(() => inputRef?.focus());
   });
 
   const confirm = (): void => {
@@ -58,7 +57,12 @@ export function PromptModal(props: { state: PromptModalState | null; onClose: ()
   return (
     <Show when={props.state}>
       {(state) => (
-        <Modal class="prompt-modal" title={state().title} onClose={cancel}>
+        <Modal
+          class="prompt-modal"
+          title={state().title}
+          onClose={cancel}
+          firstFocus={() => inputRef}
+        >
           <div class="prompt-body">
             <Show when={state().message}>
               <p class="prompt-message">{state().message}</p>
