@@ -115,8 +115,9 @@ When changing the dev port, update **every** file:
 | `make test-headless` | alias of `make test` (headless; errors if `xvfb-run` absent) |
 | `make test-visible` | build, then Playwright with the window visible (`CONDASH_TEST_HEADED=1`) |
 | `make test-unit` / `npm run test:unit` | vitest unit suite — **both halves** (see below) |
-| `make gate` | the pre-push gate — format-check, typecheck, build, unit suite, knip under `umask 022`, mirroring `.github/workflows/_fast.yml` |
-| `make hooks` | one-time wiring: `git config core.hooksPath .githooks`, so the pre-push gate runs on a push to `main` or of a tag (see docs/guides/dev-launch.md § Pre-push gate) |
+| `make test-changed` | the Playwright spec files changed since `origin/main`, uncommitted edits to tracked files included — no build step (run `make gate` or `make build` first) |
+| `make gate` | the fast half of the pre-push gate — format-check, typecheck, build, unit suite, knip under `umask 022`, mirroring `.github/workflows/_fast.yml` |
+| `make hooks` | one-time wiring: `git config core.hooksPath .githooks`, so the pre-push gate runs before every push (see docs/guides/dev-launch.md § Pre-push gate) |
 | `make deadcode` / `npm run deadcode` | knip — dead files / deps / duplicate exports |
 | `make typecheck` | tsc on both projects, no emit |
 | `make format` | prettier on `src/`, `tests/`, and the root `*.config.ts` |
@@ -126,8 +127,8 @@ When changing the dev port, update **every** file:
 ### Where the tests run
 
 - **While working**: only the related spec files, locally (`npm run test -- <spec>`), plus the related unit tests.
+- **Before a push**: the pre-push hook runs `make gate`, then, for any branch other than `main`, `make test-changed`. A failure stops the push, and there are no retries. A push to `main` or of a tag runs `make gate` only.
 - **On the pull request**: every one, docs included, runs the fast lane and the full Playwright suite on GitHub, split over four machines (`_playwright.yml`). A test that passed only on retry is named in the run's annotations.
-- **Before a push to `main` or of a tag**: the pre-push hook runs `make gate`. Pushing any other branch runs nothing locally.
 
 ### Tests are headless by default — never open windows on the dev's screen
 

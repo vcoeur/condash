@@ -1,10 +1,11 @@
 #!/bin/sh
-# Pre-push fast gate: runs `make gate` (the local mirror of the CI _fast.yml
-# lane, under CI's umask 022) before a push to main or of a tag. Other branches
-# are checked on GitHub, by their pull request. See
-# docs/guides/dev-launch.md#pre-push-gate for the full semantics.
+# Pre-push gate: runs `make gate` (the local mirror of the CI _fast.yml lane,
+# under CI's umask 022) before every push that sends commits, then `make
+# test-changed` (the Playwright spec files the branch changes) for a branch other
+# than main. Commits sent to main or as a tag passed the full suite on their pull
+# request. See docs/guides/dev-launch.md#pre-push-gate for the full semantics.
 
-# Explicit opt-out for the rare gated push that must not pay the minutes (e.g.
+# Explicit opt-out for the rare push that must not pay the minutes (e.g.
 # the failure is known and unrelated). `--no-verify`
 # exists too but skips every hook, not just this gate.
 if [ "${CONDASH_SKIP_GATE:-}" = "1" ]; then
@@ -13,11 +14,9 @@ fi
 
 # Git writes one line per pushed ref to stdin. A deletion carries an all-zero
 # local sha (40-zero SHA-1 / 64-zero SHA-256) and a no-op a local sha equal to
-# the remote one: neither sends anything. The gate runs as soon as one line
-# sends commits to main or a tag, so a mixed push (`git push origin main
-# my-branch`) is gated.
-needs_gate=0
-sends_branch=0
+# the remote one: neither sends anything. One line that sends another branch
+# than main is enough to add its spec files to a mixed push.
+targets=
 # `read` fails on a last line without a newline, yet fills the variables.
 while read -r _local_ref local_oid remote_ref remote_oid || [ -n "$_local_ref" ]; do
   case $local_oid in
@@ -28,14 +27,11 @@ while read -r _local_ref local_oid remote_ref remote_oid || [ -n "$_local_ref" ]
       ;;
   esac
   case $remote_ref in
-    refs/heads/main | refs/tags/*) needs_gate=1 ;;
-    *) sends_branch=1 ;;
+    refs/heads/main | refs/tags/*) targets=${targets:-gate} ;;
+    *) targets="gate test-changed" ;;
   esac
 done
-if [ "$needs_gate" -eq 0 ]; then
-  if [ "$sends_branch" -eq 1 ]; then
-    echo "pre-push: no local gate for a branch — its pull request runs the checks on GitHub." >&2
-  fi
+if [ -z "$targets" ]; then
   exit 0
 fi
 
@@ -66,10 +62,13 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
   GIT_GRAFT_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT \
   GIT_PREFIX
 
-if ! (cd "$repo_root" && make gate); then
-  echo "pre-push: gate failed — fix the failing step above (format-check, typecheck, build, test-unit or deadcode), then push again." >&2
-  echo "pre-push: a genuinely unrelated push can skip this once with CONDASH_SKIP_GATE=1." >&2
-  exit 1
-fi
+# test-changed launches the build that gate makes, so the order matters.
+for target in $targets; do
+  if ! (cd "$repo_root" && make "$target"); then
+    echo "pre-push: make $target failed — fix the failing step above (format-check, typecheck, build, test-unit, deadcode or test-changed), then push again." >&2
+    echo "pre-push: a genuinely unrelated push can skip this once with CONDASH_SKIP_GATE=1." >&2
+    exit 1
+  fi
+done
 
 exit 0

@@ -88,15 +88,16 @@ make typecheck     # tsc --noEmit on both projects
 make test          # build, then the Playwright E2E suite
 make test-unit     # vitest unit tests
 make deadcode      # knip — dead files / deps / duplicate exports
-make gate          # the pre-push gate: the full fast lane under CI's umask 022
+make gate          # the full fast lane under CI's umask 022
+make test-changed  # the Playwright spec files changed since origin/main (after a build)
 ```
 
-- **Pre-push gate** (`make gate`, wired by `make hooks`) — the same five steps the CI fast lane runs, locally, before a push to `main` or of a tag; other branches are checked by their pull request. Runs under `umask 022` for CI parity: a gate under the dev host's ambient umask re-creates the masking it exists to catch. `CONDASH_SKIP_GATE=1` skips it once; the hook itself exits 0 for pushes that send no new commits. Full semantics: [Dev launch — Pre-push gate](../guides/dev-launch.md#pre-push-gate).
+- **Pre-push gate** (wired by `make hooks`) — before every push, `make gate` runs the same five steps as the CI fast lane, locally; for a branch other than `main`, `make test-changed` then runs the Playwright spec files the branch changes. Both run under `umask 022` for CI parity: a gate under the dev host's ambient umask re-creates the masking it exists to catch. `CONDASH_SKIP_GATE=1` skips it once; the hook itself exits 0 for pushes that send no new commits. Full semantics: [Dev launch — Pre-push gate](../guides/dev-launch.md#pre-push-gate).
 - **Vitest** (`make test-unit`) — `src/**/*.test.ts`. Fast. Pure-function tests (parsers, path helpers, regexes). `environment: 'node'`.
 
   Spawn-deadline heartbeat fixtures publish complete timestamps by synchronous same-directory staging and rename. Their forced-interleaving test checks the published value during truncation and partial staging writes without weakening the deadline liveness assertions.
 - **knip** (`make deadcode`) — the dead-code / over-export guard, configured in `knip.json`. It fails the build on dead source files, dead / unlisted / unresolved dependencies, and duplicate exports (the grade that keeps re-added back-compat aliases and orphaned modules out). The pre-existing unused-export / unused-type backlog is graded `warn`: reported for a future sweep, but non-failing. The intentionally-tracked-but-unimported `electron-updater` dependency is allowlisted in `knip.json`. This check is part of the CI fast lane, so it runs on every PR.
-- **Playwright** (`make test`) — `tests/*.spec.ts`. Drives the real Electron app. Slower, more authoritative. While working, run only the related files (`npm run test -- <spec>`, after a build); the full suite runs on the pull request. The Playwright fixture launches Electron with `CONDASH_FORCE_PROD=1` so the renderer loads the real `dist/` build, not the Vite dev server.
+- **Playwright** (`make test`) — `tests/*.spec.ts`. Drives the real Electron app. Slower, more authoritative. While working, run only the related files (`npm run test -- <spec>`, after a build); the pre-push gate runs the ones the branch changes, and the full suite runs on the pull request. The Playwright fixture launches Electron with `CONDASH_FORCE_PROD=1` so the renderer loads the real `dist/` build, not the Vite dev server.
 
   Media flags belong in `bootApp({ electronArgs: [...] })` at process launch, including restarts; `beforeFirstWindow` gates app readiness, not Chromium startup. Voice tests certify labelled fake audio inputs before capture and disable native audio-server access in the child environment. Navigation tests with deliberately historic logs use test-owned global `terminal.logging.retentionDays: 0`; they do not change the production janitor or its default retention.
 
