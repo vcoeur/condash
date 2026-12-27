@@ -92,6 +92,46 @@ test('Enter opens the project and the focus stays on its card', async () => {
   }
 });
 
+test('a status key that takes the card out of sight leaves the focus in its list', async () => {
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    // `done` is closed: the previous card when there is no next one, then the header.
+    await cardOf(page, 'Item 1').focus();
+    await page.keyboard.press('Control+5');
+    await expect(cardOf(page, 'Item 1')).toHaveCount(0);
+    expect(await focusedTitle(page)).toBe('Item 0');
+    await page.keyboard.press('Control+5');
+    await expect(cardOf(page, 'Item 0')).toHaveCount(0);
+    const header = page.locator('.group-block[data-status="review"] .group-header');
+    await expect(header).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a child that goes to the closed group of its parent leaves the focus in its list', async () => {
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    const child = cardOf(page, 'Child');
+    await page.locator('.child-count', { hasText: '1 in now' }).click();
+    await expect(child).toHaveCount(0);
+    await writeFile(
+      join(booted.conceptionDir, 'projects', '2026-05', '2026-05-30-child', 'README.md'),
+      `---\ndate: 2026-05-30\nkind: project\nstatus: review\nparent: 2026-05-31-parent\n---\n\n# Child\n`,
+      'utf8',
+    );
+    await expect(child).toHaveCount(1, { timeout: 10_000 });
+    await child.focus();
+    await page.keyboard.press('Control+1');
+    await expect(child).toHaveCount(0);
+    expect(await focusedTitle(page)).toBe('Item 0');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a button inside a card keeps its own keys', async () => {
   const booted = await boot();
   try {
@@ -108,6 +148,53 @@ test('a button inside a card keeps its own keys', async () => {
   }
 });
 
+/** How far the element that has the focus is below the header of its section. */
+const clearOfHeader = (page: Page) =>
+  page.evaluate(() => {
+    const focused = document.activeElement!;
+    const header = focused.closest('.group-block')!.querySelector('.group-header')!;
+    return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+  });
+
+test('a status key brings the card into view in its new section', async () => {
+  const booted = await boot(25);
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await expect(cardOf(page, 'Item 24')).toBeAttached();
+    await cardOf(page, 'Sample project').focus();
+    await page.keyboard.press('Control+3');
+    const later = page.locator('.group-block[data-status="later"] article.row');
+    await expect(later).toBeFocused();
+    await expect(later).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Control+1');
+    await expect(cardOf(page, 'Sample project')).toBeFocused();
+    await expect(cardOf(page, 'Sample project')).toBeInViewport({ ratio: 1 });
+    expect(await clearOfHeader(page)).toBeGreaterThanOrEqual(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Shift+Tab never stops on something under the header of its section', async () => {
+  const booted = await boot(25);
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await expect(cardOf(page, 'Item 24')).toBeAttached();
+    await cardOf(page, 'Item 24').focus();
+    const first = cardOf(page, 'Parent');
+    for (let presses = 0; presses < 100; presses++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await clearOfHeader(page), `press ${presses}`).toBeGreaterThanOrEqual(0);
+      if (await first.evaluate((card) => card === document.activeElement)) return;
+    }
+    throw new Error('Shift+Tab never reached the first card');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a card reached with an arrow is never under the header of its section', async () => {
   const booted = await boot(25);
   try {
@@ -117,12 +204,7 @@ test('a card reached with an arrow is never under the header of its section', as
     await cardOf(page, 'Item 24').focus();
     for (let presses = 0; presses < 24; presses++) {
       await page.keyboard.press('ArrowUp');
-      const free = await page.evaluate(() => {
-        const card = document.activeElement!;
-        const header = card.closest('.group-block')!.querySelector('.group-header')!;
-        return card.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
-      });
-      expect(free, `press ${presses}`).toBeGreaterThanOrEqual(0);
+      expect(await clearOfHeader(page), `press ${presses}`).toBeGreaterThanOrEqual(0);
     }
     expect(await focusedTitle(page)).toBe('Item 0');
   } finally {

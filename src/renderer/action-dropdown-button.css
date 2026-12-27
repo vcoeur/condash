@@ -1,6 +1,6 @@
-/* Single-button dropdown trigger. Used on the project header and the Projects toolbar's "+ New". The whole button opens
- * the menu — there is no separate primary-click hit zone. Row 1 of the menu
- * is the built-in default action. */
+/* Single-button dropdown trigger. Used on the project header and the Projects
+ * toolbar's "+ New". The whole button opens the menu — there is no separate
+ * primary-click hit zone. Row 1 of the menu is the built-in default action. */
 
 .action-dropdown-button {
   display: inline-flex;
@@ -56,8 +56,11 @@
 
 /* Menu portal'd below the trigger. width: max-content + min/max so the
  * menu grows to fit the widest row instead of letting the label/badge
- * ellipsis kick in at 260 px. */
+ * ellipsis kick in at 260 px. Taller than the window, less the 8px margins of
+ * createDropdownMenu, it scrolls: put no submenu in it, it would be clipped. */
 .action-dropdown-menu {
+  max-height: calc(100vh - 16px);
+  overflow: hidden auto;
   width: max-content;
   min-width: 260px;
   max-width: 520px;
@@ -96,6 +99,7 @@
 }
 
 .action-dropdown-menu-divider {
+  flex-shrink: 0;
   height: 1px;
   margin: 2px 6px;
   background: var(--border);

@@ -73,6 +73,13 @@ describe('cardTooltip', () => {
     );
   });
 
+  it('names every app, whose labels can be cut on the card', () => {
+    const apps = ['#Condash', '/home/me/agedum'];
+    expect(cardTooltip({ ...projectAt('2026-05-28-x', 'now'), apps })).toContain(
+      '\nApps: condash, agedum',
+    );
+  });
+
   it('gives the closing month of a done project', () => {
     const done = { ...projectAt('2026-05-28-x', 'done'), closedAt: '2026-07-03' };
     expect(cardTooltip(done)).toContain('\nClosed: 2026-07');
@@ -229,7 +236,7 @@ describe('star flag ordering', () => {
   });
 });
 
-describe("doneMonth — the Done row's right-aligned close-month label", () => {
+describe('doneMonth — the closing month in the tooltip of a done card', () => {
   it('prefers the recorded close date', () => {
     const closed: Project = {
       ...projectAt('2026-05-01-a', 'done'),

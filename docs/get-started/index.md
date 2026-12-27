@@ -271,9 +271,9 @@ Every write condash is capable of is enumerated in **[Mutation model](../referen
 
 ### The three surfaces you'll use on day one
 
-**Projects** (left) renders your items as one scrolling stack of status sections, in the order `now`, `review`, `later`, `backlog`, `done` — plus a trailing `?` section for any item whose `status:` isn't one of those five. `backlog` and `done` start collapsed; each `done` card carries its close month as a small label at the right end.
+**Projects** (left) renders your items as one scrolling stack of status sections, in the order `now`, `review`, `later`, `backlog`, `done` — plus a trailing `?` section for any item whose `status:` isn't one of those five. `backlog` and `done` start collapsed; the tooltip of a `done` card gives the month it was closed.
 
-Three ways to change an item's status: **drag its card** to another section, press **`Ctrl`/`Cmd`+`1`…`5`** with the card focused, or click the status pill in the open item's header. All three rewrite the README's `status:` line.
+Four ways to change an item's status: **drag its card** to another section, press **`Ctrl`/`Cmd`+`1`…`5`** with the card focused, right-click the card and pick one, or click the status pill in the open item's header. All four rewrite the README's `status:` line.
 
 **Code** (right) lists the git repos this tree cares about, each with its branches, a `N dirty` pill you can click for the file list, and per-branch **Run** / **open a shell here** / **Open with…** actions. It is empty until you set `workspace_path` and `repositories` — Settings → **Workspace & paths** + **Repositories**, or `.condash/settings.json` directly. See **[The Code pane](../guides/code-pane.md)**.
 

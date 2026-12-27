@@ -155,6 +155,7 @@ export function lastDate(p: Project): string {
 /** What a card says only under the pointer. */
 export function cardTooltip(project: Project): string {
   const lines = [`Slug: ${project.slug}`, `Last activity: ${lastDate(project)}`];
+  if (project.apps.length > 0) lines.push(`Apps: ${project.apps.map(appHandle).join(', ')}`);
   if (project.branch) lines.push(`Branch: ${project.branch}`);
   if (project.status === 'done') lines.push(`Closed: ${doneMonth(project)}`);
   return lines.join('\n');

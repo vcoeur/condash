@@ -73,7 +73,6 @@ export function Card(props: {
     const { left, top } = cardEl.getBoundingClientRect();
     props.onMenu({
       path: props.item.path,
-      card: cardEl,
       x: left + 20,
       y: top + 30,
       fromKeyboard: true,
@@ -88,7 +87,7 @@ export function Card(props: {
       return;
     }
     const { clientX: x, clientY: y } = event;
-    props.onMenu({ path: props.item.path, card: cardEl, x, y, fromKeyboard: false });
+    props.onMenu({ path: props.item.path, x, y, fromKeyboard: false });
   };
 
   /** Cmd/Ctrl+1..N gives the card the status of that rank. */

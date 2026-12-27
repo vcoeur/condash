@@ -63,11 +63,11 @@ describe('createDropdownMenu', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('gives the focus of a cursor menu back to the element passed to openAt', () => {
+  it('gives the focus of a cursor menu back to the element named by openAt', () => {
     const entry = fakeElement();
     const card = fakeElement();
     const { menu, element, dispose } = mount([entry]);
-    menu.openAt(10, 10, card as unknown as HTMLElement);
+    menu.openAt(10, 10, () => card as unknown as HTMLElement);
     menu.setMenu(element);
     frames.forEach((run) => run());
     expect(fakeDocument.activeElement).toBe(fakeDocument.body);
@@ -94,11 +94,11 @@ describe('createDropdownMenu', () => {
     const entry = fakeElement();
     const card = fakeElement();
     const { menu, element, dispose } = mount([entry]);
-    menu.openAt(10, 10, card as unknown as HTMLElement);
+    menu.openAt(10, 10, () => card as unknown as HTMLElement);
     menu.setMenu(element);
     frames.splice(0).forEach((run) => run());
     expect(fakeDocument.activeElement).toBe(fakeDocument.body);
-    menu.openAt(30, 30, card as unknown as HTMLElement, true);
+    menu.openAt(30, 30, () => card as unknown as HTMLElement, true);
     frames.splice(0).forEach((run) => run());
     expect(fakeDocument.activeElement).toBe(entry);
     dispose();
@@ -107,7 +107,7 @@ describe('createDropdownMenu', () => {
   it('keeps an Enter still held down from what gets the focus back', () => {
     const card = fakeElement();
     const { menu, element, dispose } = mount([fakeElement()]);
-    menu.openAt(10, 10, card as unknown as HTMLElement, true);
+    menu.openAt(10, 10, () => card as unknown as HTMLElement, true);
     menu.setMenu(element);
     menu.close();
     expect(press('Enter', { repeat: true, target: card })).toBe(true);
@@ -131,12 +131,24 @@ describe('createDropdownMenu', () => {
     const card = fakeElement();
     const { menu, element, dispose } = mount([entry]);
     menu.setTrigger(card as unknown as HTMLElement);
-    menu.openAt(10, 10, card as unknown as HTMLElement);
+    menu.openAt(10, 10, () => card as unknown as HTMLElement);
     menu.setMenu(element);
     listeners.click({ target: entry });
     expect(menu.isOpen()).toBe(true);
     listeners.click({ target: card });
     expect(menu.isOpen()).toBe(false);
+    dispose();
+  });
+
+  it('asks what gets the focus back when it closes, not when it opens', () => {
+    const [before, after] = [fakeElement(), fakeElement()];
+    let card = before;
+    const { menu, element, dispose } = mount([fakeElement()]);
+    menu.openAt(10, 10, () => card as unknown as HTMLElement);
+    menu.setMenu(element);
+    card = after;
+    press('Escape');
+    expect(fakeDocument.activeElement).toBe(after);
     dispose();
   });
 

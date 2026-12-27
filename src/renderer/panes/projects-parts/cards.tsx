@@ -79,6 +79,8 @@ export function GroupBlock(
       <header
         class="group-header"
         classList={{ 'held-open': !!props.forceOpen && !isEmpty() }}
+        // Takes the focus of the last card that leaves the section.
+        tabIndex={-1}
         onClick={toggle}
         title={headerHint()}
       >

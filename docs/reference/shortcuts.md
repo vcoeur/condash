@@ -89,7 +89,7 @@ Each project card in the Projects pane is keyboard-focusable. Tab into a card (o
 |---|---|
 | `Up` / `Down` | Move to the previous / next card, across parents and sections. |
 | `Enter` | Open the item. The focus stays on the card. |
-| `Shift+F10` / menu key | Open the [menu of the card](../guides/projects-pane.md#card-menu). |
+| `Shift+F10` / menu key | Open the [menu of the card](../guides/projects-pane.md#card-menu). In its status row, `Left` / `Right` also move from one status to the next. |
 | `Tab` / `Shift+Tab` | Move focus between cards and everything else that takes it, the buttons inside a card included. |
 | `Ctrl+1` / `Cmd+1` | Set the focused card's status to `now`. |
 | `Ctrl+2` / `Cmd+2` | Set the focused card's status to `review`. |
@@ -97,7 +97,7 @@ Each project card in the Projects pane is keyboard-focusable. Tab into a card (o
 | `Ctrl+4` / `Cmd+4` | Set the focused card's status to `backlog`. |
 | `Ctrl+5` / `Cmd+5` | Set the focused card's status to `done`. |
 
-The arrows and `Enter` need the focus on the card itself: a button inside it keeps its own. After a status change, the focus follows the card to its new section.
+The arrows and `Enter` need the focus on the card itself: a button inside it keeps its own. After a status change, the focus follows the card to its new section, and the list scrolls to show it. When the card is not drawn there, because the section or its parent's group of children is closed, the focus stays in the section it left: on the next card, else the previous one, else the header of the section.
 
 The digit-to-status mapping follows `KNOWN_STATUSES` in `src/shared/types/project.ts` — `1..N` maps to position `0..N-1`. Pressing a digit equal to the card's current status is a no-op.
 

@@ -12,16 +12,19 @@ const ALPHA = '2026-04-20-alpha';
 const readmeOf = (root: string, slug: string): string =>
   join(root, 'projects', '2026-04', slug, 'README.md');
 
-async function seedAlpha(root: string): Promise<void> {
-  await mkdir(join(root, 'projects', '2026-04', ALPHA), { recursive: true });
-  await writeFile(
+const writeAlpha = (root: string, status: string): Promise<void> =>
+  writeFile(
     readmeOf(root, ALPHA),
-    `---\ndate: 2026-04-20\nkind: project\nstatus: now\n---\n\n# Alpha project\n`,
+    `---\ndate: 2026-04-20\nkind: project\nstatus: ${status}\n---\n\n# Alpha project\n`,
     'utf8',
   );
+
+async function seedAlpha(root: string): Promise<void> {
+  await mkdir(join(root, 'projects', '2026-04', ALPHA), { recursive: true });
+  await writeAlpha(root, 'now');
 }
 
-const boot = () =>
+const boot = (moreActions: { label: string; template: string }[] = []) =>
   bootApp({
     prepare: seedAlpha,
     globalConfig: { layout: { projects: true, working: 'code', terminal: true } },
@@ -30,6 +33,7 @@ const boot = () =>
         projectActions: [
           { label: 'Review', template: 'echo review {shortSlug}', submit: true },
           { label: 'Plan', template: 'echo plan {shortSlug}' },
+          ...moreActions,
         ],
       },
     },
@@ -38,6 +42,8 @@ const boot = () =>
 const cardOf = (page: Page, title: string): Locator =>
   page.locator('article.row', { hasText: title });
 const menuOf = (page: Page): Locator => page.locator('.card-menu');
+const headerOf = (page: Page, status: string): Locator =>
+  page.locator(`.group-block[data-status="${status}"] .group-header`);
 
 async function openTab(page: Page, command = 'cat'): Promise<string> {
   const { id } = await page.evaluate(
@@ -194,6 +200,145 @@ test('the menu changes the status, and the focus follows the card', async () => 
   }
 });
 
+test('a card that goes to a closed section leaves the focus in the list it left', async () => {
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    const closeFromMenu = async (title: string): Promise<void> => {
+      await cardOf(page, title).focus();
+      await page.keyboard.press('Shift+F10');
+      await menuOf(page).getByRole('menuitemradio', { name: 'done' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(cardOf(page, title)).toHaveCount(0);
+    };
+    await closeFromMenu('Sample project');
+    await expect(cardOf(page, 'Alpha project')).toBeFocused();
+    await closeFromMenu('Alpha project');
+    await expect(headerOf(page, 'now')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Escape finds the card again when its project changed section under the menu', async () => {
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    const alpha = cardOf(page, 'Alpha project');
+    const inReview = page.locator('.group-block[data-status="review"] article.row');
+    await alpha.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(menuOf(page).getByRole('menuitem').first()).toBeFocused();
+    await writeAlpha(booted.conceptionDir, 'review');
+    await expect(inReview).toHaveText(/Alpha project/, { timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(menuOf(page)).toHaveCount(0);
+    await expect(inReview).toBeFocused();
+
+    // To a closed section, with a menu opened with the mouse.
+    await alpha.click({ button: 'right' });
+    await expect(menuOf(page)).toBeVisible();
+    await writeAlpha(booted.conceptionDir, 'done');
+    await expect(alpha).toHaveCount(0, { timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(menuOf(page)).toHaveCount(0);
+    await expect(headerOf(page, 'review')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a menu taller than the window scrolls, and the arrows bring each entry into view', async () => {
+  const actions = Array.from({ length: 30 }, (_, index) => ({
+    label: `Action ${index}`,
+    template: 'x',
+  }));
+  const booted = await boot(actions);
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1200, height: 600 });
+    await cardOf(page, 'Alpha project').focus();
+    await page.keyboard.press('Shift+F10');
+    const first = menuOf(page).getByRole('menuitem', { name: 'Work on' });
+    const last = menuOf(page).getByRole('menuitem', { name: 'Copy path' });
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+    const box = (await menuOf(page).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(600);
+    // Squeezed by the height, a divider would vanish.
+    for (const divider of await menuOf(page).getByRole('separator').all()) {
+      expect(await divider.evaluate((element) => element.clientHeight)).toBe(1);
+    }
+
+    await page.keyboard.press('ArrowUp');
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('ArrowDown');
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the menu closes when the list scrolls under it, and only then', async () => {
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    const list = page.locator('.projects-stack');
+    const alpha = cardOf(page, 'Alpha project');
+    const scrolled = () => list.evaluate((element) => element.scrollTop);
+    await page.addStyleTag({
+      content: '.projects-stack::after { content: ""; flex: 0 0 2000px; }',
+    });
+    await alpha.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(menuOf(page).getByRole('menuitem').first()).toBeFocused();
+    // The app can scroll the list and leave its cards where they are.
+    await list.evaluate((element) => element.dispatchEvent(new Event('scroll')));
+    await settleFocus(page);
+    await expect(menuOf(page)).toBeVisible();
+
+    const { x, y } = (await list.boundingBox())!;
+    await page.mouse.move(x + 5, y + 5);
+    await page.mouse.wheel(0, 300);
+    await expect(menuOf(page)).toHaveCount(0);
+    await expect.poll(scrolled).toBe(300);
+    await expect(alpha).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Left and Right move inside the status row', async () => {
+  const booted = await boot();
+  try {
+    const page = booted.window;
+    const status = (name: string) => menuOf(page).getByRole('menuitemradio', { name });
+    await cardOf(page, 'Alpha project').focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(menuOf(page).getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(menuOf(page).getByRole('menuitem').first()).toBeFocused();
+    await status('now').focus();
+    for (const [key, name] of [
+      ['ArrowLeft', 'now'],
+      ['ArrowRight', 'review'],
+      ['ArrowRight', 'later'],
+      ['ArrowLeft', 'review'],
+    ]) {
+      await page.keyboard.press(key);
+      await expect(status(name)).toBeFocused();
+    }
+    await status('done').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(status('done')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('the menu copies the slug and the path', async () => {
   const booted = await boot();
   try {
@@ -292,6 +437,18 @@ test('the menu closes when its project disappears', async () => {
     await expect(cardOf(page, 'Alpha project')).toHaveCount(0, { timeout: 10_000 });
     await expect(menuOf(page)).toHaveCount(0);
     await expect(cardOf(page, 'Sample project')).toHaveAttribute('data-path', new RegExp(SAMPLE));
+
+    // A menu that only looks closed would keep the arrows for itself.
+    const reached = page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          document.body.addEventListener('keydown', (event) => resolve(event.key), { once: true });
+          setTimeout(() => resolve('nothing'), 3000);
+        }),
+    );
+    await page.keyboard.press('ArrowDown');
+    expect(await reached).toBe('ArrowDown');
+    await expect(cardOf(page, 'Sample project')).toBeFocused();
   } finally {
     await booted.cleanup();
   }

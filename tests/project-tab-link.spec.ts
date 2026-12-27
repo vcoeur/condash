@@ -114,6 +114,7 @@ test('a card shows three linked tabs, then the others behind a count', async () 
     }
     await expect(tabsOf(win)).toHaveCount(3);
     await expect(more).toHaveText('+2');
+    await expect(more).toHaveAccessibleName('Show 2 more linked tabs, the focused one among them');
     // The focused tab is behind it, and the focus went there.
     await expect(more).toHaveClass(/focused/);
     await expect(more).toBeFocused();

@@ -143,10 +143,10 @@ Both need a harness with the skills installed: the five skills ship inside conda
 
 The PR lands the next day. Open the item, finish the last step, change status from `review` to `done`.
 
-`DONE` is collapsed by default — expand it and the item is there. Cards run newest first by the date in their directory name, and each carries its close month as a small label at the right end.
+`DONE` is collapsed by default — expand it and the item is there. Cards run newest first by the date in their directory name, and the tooltip of each gives the month it was closed.
 
-![The DONE section expanded, showing two closed items, each labelled with its close month, 2026-03](../assets/screenshots/projects-done-light.png#only-light)
-![The DONE section expanded, showing two closed items, each labelled with its close month, 2026-03](../assets/screenshots/projects-done-dark.png#only-dark)
+![The DONE section expanded, showing two closed items](../assets/screenshots/projects-done-light.png#only-light)
+![The DONE section expanded, showing two closed items](../assets/screenshots/projects-done-dark.png#only-dark)
 
 ## 8. Find it again later
 

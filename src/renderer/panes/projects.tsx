@@ -215,17 +215,34 @@ export function ProjectsView(props: {
   };
 
   let stack: HTMLElement | undefined;
+  const cardsIn = (container: HTMLElement | undefined): HTMLElement[] => [
+    ...(container?.querySelectorAll<HTMLElement>('.row') ?? []),
+  ];
   const cardOf = (path: string): HTMLElement | undefined =>
-    [...(stack?.querySelectorAll<HTMLElement>('.row') ?? [])].find(
-      (card) => card.dataset.path === path,
-    );
-  // The card is mounted again in its new section, so it takes back the focus it had.
+    cardsIn(stack).find((card) => card.dataset.path === path);
+  /** Remembers where a card is. Asked later, gives that card, wherever it is drawn,
+   *  else what took its place: the next card, the previous one, or the header. */
+  const placeOf = (path: string): (() => HTMLElement | undefined) => {
+    const section = cardOf(path)?.closest<HTMLElement>('.group-block');
+    const paths = cardsIn(section ?? undefined).map((card) => card.dataset.path);
+    const index = paths.indexOf(path);
+    const nearest = [...paths.slice(index + 1), ...paths.slice(0, index).reverse()];
+    return () => {
+      const card = cardOf(path);
+      if (card) return card;
+      // The section of unknown statuses goes away with its last card.
+      const left = section?.isConnected ? section : stack;
+      const drawn = new Map(cardsIn(left).map((other) => [other.dataset.path, other]));
+      const neighbour = nearest.find((other) => drawn.has(other));
+      return drawn.get(neighbour) ?? left?.querySelector<HTMLElement>('.group-header') ?? undefined;
+    };
+  };
+  // The card is mounted again in its new section, or not drawn there.
   const changeStatus = (path: string, status: string): void => {
     const hadFocus = cardOf(path)?.contains(document.activeElement);
+    const place = placeOf(path);
     props.onChangeStatus(path, status);
-    if (hadFocus && document.activeElement === document.body) {
-      cardOf(path)?.focus({ preventScroll: true });
-    }
+    if (hadFocus && document.activeElement === document.body) place()?.focus();
   };
   return (
     <div class="projects-pane" role="region" aria-label="Projects">
@@ -320,6 +337,7 @@ export function ProjectsView(props: {
       <CardMenu
         request={menuRequest()}
         projectAt={projectAt}
+        placeOf={placeOf}
         onScreen={props.onScreen}
         projectActions={props.projectActions}
         onWorkOn={props.onWorkOn}

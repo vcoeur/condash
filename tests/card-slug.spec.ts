@@ -14,12 +14,18 @@ async function seedItem(root: string, slug: string, header: string, title: strin
 }
 
 /** The slug, the dates and the branch of a project are in one tooltip, not on its card. */
-test('the tooltip of a card gives its slug, last activity, branch and closing month', async () => {
+test('the tooltip of a card gives its slug, last activity, apps, branch and closing month', async () => {
   const branch = 'work/on-something';
   const booted = await bootApp({
     prepare: async (root) => {
       const timeline = '\n## Timeline\n\n- 2026-06-02 — Moved on.\n';
-      await seedItem(root, '2026-05-27-busy', `status: now\nbranch: ${branch}`, 'Busy', timeline);
+      await seedItem(
+        root,
+        '2026-05-27-busy',
+        `status: now\nbranch: ${branch}\napps:\n  - alpha\n  - bravo`,
+        'Busy',
+        timeline,
+      );
       const closed = '\n## Timeline\n\n- 2026-07-10 — Closed.\n';
       await seedItem(root, '2026-05-28-over', 'status: done', 'Over', closed);
     },
@@ -33,7 +39,7 @@ test('the tooltip of a card gives its slug, last activity, branch and closing mo
     );
     await expect(card('Busy')).toHaveAttribute(
       'title',
-      `Slug: 2026-05-27-busy\nLast activity: 2026-06-02\nBranch: ${branch}`,
+      `Slug: 2026-05-27-busy\nLast activity: 2026-06-02\nApps: alpha, bravo\nBranch: ${branch}`,
     );
     await expect(card('Busy')).not.toContainText(/2026|work/);
     await win.locator('.group-block[data-status="done"] .group-header').click();

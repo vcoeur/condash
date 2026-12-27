@@ -18,6 +18,10 @@ export function CardTabs(props: {
   const labelOf = (sid: string): string => props.tabs.find((tab) => tab.sid === sid)?.label ?? '';
   const rest = () => props.tabs.slice(TABS_ON_ONE_LINE);
   const hidesFocused = (): boolean => !allShown() && rest().some((tab) => isFocused(tab.sid));
+  const moreLabel = (): string =>
+    allShown()
+      ? 'Show fewer linked tabs'
+      : `Show ${rest().length} more linked tab${rest().length === 1 ? '' : 's'}${hidesFocused() ? ', the focused one among them' : ''}`;
   return (
     <div class="card-tabs" classList={{ open: allShown() }}>
       <For each={shownSids()}>
@@ -41,11 +45,8 @@ export function CardTabs(props: {
           class="card-tab card-tabs-more"
           classList={{ focused: hidesFocused() }}
           aria-expanded={allShown()}
-          title={
-            allShown()
-              ? 'Show fewer linked tabs'
-              : `Show ${rest().length} more linked tab${rest().length === 1 ? '' : 's'}${hidesFocused() ? ', the focused one among them' : ''}`
-          }
+          title={moreLabel()}
+          aria-label={moreLabel()}
           onClick={() => setAllShown(!allShown())}
         >
           {allShown() ? 'less' : `+${rest().length}`}

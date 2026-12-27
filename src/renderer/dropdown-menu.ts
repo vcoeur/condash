@@ -24,12 +24,19 @@ interface DropdownMenu {
   /** Open the menu anchored at a viewport coordinate (a right-click cursor
    *  point) instead of a trigger element. Reuses the same viewport-flip and
    *  outside-click / Escape dismissal as the trigger-anchored path.
-   *  `focusOnClose` gets the focus back when the menu closes; it is not a
-   *  trigger, so a click on it still closes the menu. `fromKeyboard` puts the
-   *  focus on the first entry, and needs a `focusOnClose` to return to. */
-  openAt: (x: number, y: number, focusOnClose?: HTMLElement, fromKeyboard?: boolean) => void;
-  /** Close programmatically (e.g. after picking a menu item). */
-  close: () => void;
+   *  `focusOnClose` names what gets the focus back when the menu closes, and is
+   *  asked only then; it is not a trigger, so a click on it still closes the menu.
+   *  `fromKeyboard` puts the focus on the first entry, and needs a `focusOnClose`
+   *  to return to. */
+  openAt: (
+    x: number,
+    y: number,
+    focusOnClose?: () => HTMLElement | undefined,
+    fromKeyboard?: boolean,
+  ) => void;
+  /** Close programmatically (e.g. after picking a menu item). The options are those
+   *  of the focus given back. */
+  close: (options?: FocusOptions) => void;
 }
 
 export interface CreateDropdownMenuOptions {
@@ -80,17 +87,17 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   // Set by openAt() for cursor-anchored (right-click) menus; cleared by the
   // trigger-anchored open paths so the two modes can't bleed into each other.
   let cursorPoint: { x: number; y: number } | null = null;
-  let cursorFocusOnClose: HTMLElement | undefined;
+  let cursorFocusOnClose: (() => HTMLElement | undefined) | undefined;
   let focusFirstEntry = false;
 
   const focusOnClose = (): HTMLElement | undefined =>
-    cursorPoint ? cursorFocusOnClose : triggerEl;
+    cursorPoint ? cursorFocusOnClose?.() : triggerEl;
 
   /** Closing removes the menu: a focus inside it, or lost with one of its
    *  entries, goes back to where the menu was opened from. */
-  const closeMenu = (): void => {
+  const closeMenu = (options?: FocusOptions): void => {
     const focused = document.activeElement;
-    if (focused === document.body || menuEl?.contains(focused)) focusOnClose()?.focus();
+    if (focused === document.body || menuEl?.contains(focused)) focusOnClose()?.focus(options);
     setOpen(false);
   };
   createEffect(() => {
@@ -259,10 +266,10 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
       positionMenu();
       setOpen(true);
     },
-    openAt: (x, y, focusOnCloseElement, fromKeyboard = false): void => {
+    openAt: (x, y, focusOnCloseOfCursor, fromKeyboard = false): void => {
       const wasOpen = openSig();
       cursorPoint = { x, y };
-      cursorFocusOnClose = focusOnCloseElement;
+      cursorFocusOnClose = focusOnCloseOfCursor;
       focusFirstEntry = fromKeyboard;
       positionMenu();
       setOpen(true);

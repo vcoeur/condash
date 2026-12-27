@@ -38,7 +38,7 @@ Each card is its own box, on a surface set apart from the pane behind it; it cha
 Three things show only when you ask for them:
 
 - **Under the pointer, or with the focus in the card**: the **Link** button and the **star**. A starred card always shows its star, and a **Link (suggested)** button is always there. A `done` card has no star.
-- **In the tooltip of the card**: its slug, the date of its last activity, its branch, and the month it was closed. Commands take the slug without its date (`condash projects <verb> <slug>`), as does the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions).
+- **In the tooltip of the card**: its slug, the date of its last activity, all its apps, its branch, and the month it was closed. Commands take the slug without its date (`condash projects <verb> <slug>`), as does the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions).
 - **In the right-click menu**: every action, see [The menu of a card](#card-menu).
 
 The cards sit in **one column**, whatever the width of the pane, which is never narrower than 400px: when the window cannot hold that beside a right side of 200px, the pane gives way. The status is shown by the section header (dot and label), not on the card.
@@ -62,6 +62,8 @@ Right-click a card, or press `Shift+F10` or the menu key when the focus is in it
 - **Status**: the five values, the current one marked.
 - **Link to the focused tab**, and one **Unlink** entry per linked tab.
 - **Copy slug** and **Copy path**, the path being that of the README.
+
+The menu closes when the list scrolls under it.
 
 ### With the keyboard { #card-keyboard }
 
