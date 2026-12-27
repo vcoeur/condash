@@ -163,6 +163,20 @@ export function focusedField(): HTMLElement | null {
   return isField ? focused : null;
 }
 
+/** Whether the terminal may take the focus by itself: from nothing, unless a closing
+ *  dialog is about to place it, or from its own pane, but never from a field. */
+export function terminalMayTakeFocus(): boolean {
+  const focused = focusedElement();
+  if (!focused || focused === document.body) return !isFocusRestorePending();
+  return !!focused.closest('.terminal-pane') && !focusedField();
+}
+
+/** The user asks for the terminal, which may only be ready later: what has the
+ *  focus gives it up now, and the terminal takes it from nothing. */
+export function leaveFocusToTerminal(): void {
+  if (!terminalMayTakeFocus()) focusedElement()?.blur();
+}
+
 /** Hand the focus back to a closed dialog's opener, or else to the right side. */
 async function restoreFocus(opener: HTMLElement | null): Promise<void> {
   const focusIsLost = (): boolean => document.activeElement === document.body;

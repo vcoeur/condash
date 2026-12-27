@@ -263,7 +263,7 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
       },
       onToggle: () => {},
       toggleDisabled: false,
-      onEnsureOpen: () => {},
+      onShow: () => {},
       registerHandle: () => {},
       agents: [],
       autoRefreshOnTabSwitch: opts.autoRefreshOnTabSwitch,

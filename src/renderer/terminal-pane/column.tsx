@@ -104,8 +104,8 @@ export interface TerminalColumnProps {
   onRequestRename: (id: string) => void;
   onCommitRename: (id: string, value: string) => void;
   onCancelRename: () => void;
-  /** Enter or Escape closed the name field, which leaves the focus on nothing. */
-  onRenameKeyed: () => void;
+  /** The name field closed and left the focus on nothing. */
+  onRenameEnd: () => void;
   onCloseTab: (id: string) => void;
   onSpawnShell: (col: Column, agentId: string | null) => void;
   onSaveBuffer: (col: Column) => void;
@@ -255,19 +255,24 @@ export function TerminalColumn(props: TerminalColumnProps) {
                     ref={(el) => queueMicrotask(() => el && (el.focus(), el.select()))}
                     onClick={(e) => e.stopPropagation()}
                     onBlur={(e) => {
-                      // Enter and Escape remove the field, which blurs it too.
+                      // Escape removes the field, which blurs it too.
                       if (tab.id !== props.renamingId) return;
                       props.onCommitRename(tab.id, e.currentTarget.value);
+                      if (!e.relatedTarget) props.onRenameEnd();
                     }}
                     onKeyDown={(e) => {
+                      // Enter and Escape answer the input method while it composes.
+                      if (e.isComposing) {
+                        e.stopPropagation();
+                        return;
+                      }
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        props.onCommitRename(tab.id, e.currentTarget.value);
-                        props.onRenameKeyed();
+                        e.currentTarget.blur();
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
                         props.onCancelRename();
-                        props.onRenameKeyed();
+                        props.onRenameEnd();
                       }
                       e.stopPropagation();
                     }}

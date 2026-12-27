@@ -26,6 +26,7 @@ import { TerminalColumn } from './terminal-pane/column';
 import { DRAG_MIME } from './terminal-pane/drag-drop';
 import { type Column } from './terminal-pane/types';
 import { createTerminalController } from './terminal-pane/controller';
+import { leaveFocusToTerminal } from './modal-helpers';
 import './panes/app-pill.css';
 import './terminal-pane.css';
 
@@ -77,14 +78,12 @@ export interface LinkedProject {
 
 export interface TerminalPaneProps {
   open: boolean;
-  /** Closed only while a dialog covers the window; it opens again with it. */
-  masked: boolean;
   /** The strip's Terminal button: shows or hides the pane. */
   onToggle: () => void;
   toggleDisabled: boolean;
-  /** Opens the pane if it is closed, never closes it — fired when a tab is
+  /** Opens the pane if it is closed and gives it the focus — fired when a tab is
    *  activated, so picking a tab always lands on its terminal. */
-  onEnsureOpen: () => void;
+  onShow: () => void;
   /** The project the active tab was linked to last. */
   linkedProject: LinkedProject | null;
   onOpenLinkedProject: () => void;
@@ -156,16 +155,17 @@ export function TerminalPane(props: TerminalPaneProps) {
       onActivateTab={(c, id) => {
         setActiveIn(c, id);
         setActiveColumn(c);
-        props.onEnsureOpen();
+        props.onShow();
       }}
       onRequestRename={setRenamingId}
       onCommitRename={commitRename}
       onCancelRename={() => setRenamingId(null)}
-      onRenameKeyed={focusActive}
+      onRenameEnd={focusActive}
       onCloseTab={closeTab}
       onSpawnShell={(c, agentId) => {
         setNextSpawnColumn(c);
         setActiveColumn(c);
+        leaveFocusToTerminal();
         void spawnUserShell(resolveAgent(agentId), 'my');
       }}
       onSaveBuffer={(c) => {
