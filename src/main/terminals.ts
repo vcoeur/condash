@@ -541,7 +541,7 @@ export function tabRecentText(sid: string, maxChars: number): string {
 export function attachTerminal(
   id: string,
   sender: WebContents,
-): { output: string; exited?: number } | null {
+): { output: string; exited?: number; epoch: number } | null {
   const s = sessions.get(id);
   if (!s) return null;
   // Reset flow control on EVERY re-attach: the previous page's JS context — and
@@ -552,7 +552,7 @@ export function attachTerminal(
   // same-WebContents path too: a plain renderer reload reuses the same
   // WebContents (stable `id`, no `'destroyed'` event), so the early return below
   // is the *common* re-attach, not a rare one.
-  s.flow.reset();
+  const epoch = s.flow.reset();
   // The renderer that requested the attach may have been destroyed before the
   // IPC handler ran (fast window close / reload race). Do not reassign the
   // session's webContents or register a listener on a dead frame — return null
@@ -566,7 +566,7 @@ export function attachTerminal(
   // but no live output arrives — `webContents.send` keeps targeting the
   // destroyed original WebContents and silently bails.
   if (!s.webContents.isDestroyed() && s.webContents.id === sender.id) {
-    return { output: recentTail(s.buffer), exited: s.exited };
+    return { output: recentTail(s.buffer), exited: s.exited, epoch };
   }
   if (s.onWebContentsDestroyed) {
     try {
@@ -581,7 +581,7 @@ export function attachTerminal(
   };
   s.onWebContentsDestroyed = onDestroyed;
   sender.once('destroyed', onDestroyed);
-  return { output: recentTail(s.buffer), exited: s.exited };
+  return { output: recentTail(s.buffer), exited: s.exited, epoch };
 }
 
 /** Reset flow control for EVERY session bound to `wc`. Wired to the window's

@@ -32,8 +32,9 @@ const MAX_BUFFERED_CHARS = 256 * 1024;
 /** Holding buffers for sessions with no live destination, keyed by session id. */
 export interface TransitionBuffers {
   /** Park a chunk for `id`, in arrival order, evicting the oldest chunks when
-   *  the session is over {@link MAX_BUFFERED_CHARS}. */
-  buffer(id: string, chunk: string): void;
+   *  the session is over {@link MAX_BUFFERED_CHARS}. `epoch` is the one its
+   *  `termData` carried. */
+  buffer(id: string, chunk: string, epoch: number): void;
   /** Whether `id` has parked bytes waiting — the caller must not write past
    *  them, or the newer chunk lands ahead of the older ones. */
   pending(id: string): boolean;
@@ -51,9 +52,11 @@ export interface TransitionBuffers {
   /** Take `id`'s parked bytes and clear them — the replay path, where the caller
    *  owns the bytes from here on (they are written into a fresh Terminal). */
   take(id: string): string;
-  /** Discard `id`'s parked bytes (the session is gone, or they are already part
-   *  of a replay the caller has in hand). */
+  /** Discard `id`'s parked bytes (the session is gone). */
   drop(id: string): void;
+  /** Discard only what was sent before `epoch`: an attach replay already holds
+   *  it, but not the output sent since. */
+  dropBefore(id: string, epoch: number): void;
   /** Discard every buffer (controller teardown). */
   clear(): void;
 }
@@ -61,7 +64,7 @@ export interface TransitionBuffers {
 /** One session's parked output plus its running length, so a push is O(1) rather
  *  than re-measuring the whole buffer. */
 interface Parked {
-  chunks: string[];
+  chunks: { data: string; epoch: number }[];
   length: number;
 }
 
@@ -82,13 +85,14 @@ export function createTransitionBuffers(onDepth?: (chars: number) => void): Tran
    *  worse than briefly exceeding the cap. */
   const evict = (parked: Parked): void => {
     while (parked.length > MAX_BUFFERED_CHARS && parked.chunks.length > 1) {
-      parked.length -= parked.chunks.shift()!.length;
+      parked.length -= parked.chunks.shift()!.data.length;
     }
   };
+  const joined = (parked: Parked): string => parked.chunks.map((chunk) => chunk.data).join('');
   return {
-    buffer: (id, chunk) => {
+    buffer: (id, chunk, epoch) => {
       const parked = buffers.get(id) ?? { chunks: [], length: 0 };
-      parked.chunks.push(chunk);
+      parked.chunks.push({ data: chunk, epoch });
       parked.length += chunk.length;
       evict(parked);
       buffers.set(id, parked);
@@ -98,7 +102,8 @@ export function createTransitionBuffers(onDepth?: (chars: number) => void): Tran
     restore: (id, data) => {
       if (data === '') return;
       const parked = buffers.get(id) ?? { chunks: [], length: 0 };
-      parked.chunks.unshift(data);
+      // Older than any attach still to come, whose replay will hold it.
+      parked.chunks.unshift({ data, epoch: 0 });
       parked.length += data.length;
       evict(parked);
       buffers.set(id, parked);
@@ -109,16 +114,22 @@ export function createTransitionBuffers(onDepth?: (chars: number) => void): Tran
       if (!parked || parked.chunks.length === 0) return;
       // Keep the chunks parked unless the sink took them: a flush with no
       // destination must leave the bytes recoverable by the next flush.
-      if (!write(parked.chunks.join(''))) return;
+      if (!write(joined(parked))) return;
       buffers.delete(id);
     },
     take: (id) => {
       const parked = buffers.get(id);
       buffers.delete(id);
-      return parked?.chunks.join('') ?? '';
+      return parked ? joined(parked) : '';
     },
     drop: (id) => {
       buffers.delete(id);
+    },
+    dropBefore: (id, epoch) => {
+      const parked = buffers.get(id);
+      if (!parked) return;
+      parked.chunks = parked.chunks.filter((chunk) => chunk.epoch >= epoch);
+      parked.length = joined(parked).length;
     },
     clear: () => buffers.clear(),
   };
