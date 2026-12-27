@@ -67,6 +67,13 @@ const settleFocus = (page: Page): Promise<void> =>
       ),
   );
 
+/** Opens the menu of the card that has the focus. The first entry takes the focus a
+ *  frame later: a test that moves the focus before that loses it. */
+const openWithKeyboard = async (page: Page): Promise<void> => {
+  await page.keyboard.press('Shift+F10');
+  await expect(menuOf(page).getByRole('menuitem').first()).toBeFocused();
+};
+
 test('a right-click opens the menu of the card under the pointer, and nothing else', async () => {
   const booted = await boot();
   try {
@@ -154,15 +161,14 @@ test('the menu links and unlinks the focused tab', async () => {
     await openTab(page);
     const alpha = cardOf(page, 'Alpha project');
     await alpha.focus();
-    await page.keyboard.press('Shift+F10');
+    await openWithKeyboard(page);
     const link = menuOf(page).getByRole('menuitem', { name: 'Link to the focused tab' });
     await link.focus();
     await page.keyboard.press('Enter');
     await expect(alpha.locator('.card-tab.focused')).toHaveText('shell');
     await expect(alpha).toBeFocused();
 
-    await page.keyboard.press('Shift+F10');
-    await expect(menuOf(page)).toBeVisible();
+    await openWithKeyboard(page);
     await expect(link).toHaveCount(0);
     await menuOf(page).getByRole('menuitem', { name: 'Unlink “shell”' }).focus();
     await page.keyboard.press('Enter');
@@ -206,7 +212,7 @@ test('a card that goes to a closed section leaves the focus in the list it left'
     const page = booted.window;
     const closeFromMenu = async (title: string): Promise<void> => {
       await cardOf(page, title).focus();
-      await page.keyboard.press('Shift+F10');
+      await openWithKeyboard(page);
       await menuOf(page).getByRole('menuitemradio', { name: 'done' }).focus();
       await page.keyboard.press('Enter');
       await expect(cardOf(page, title)).toHaveCount(0);
@@ -350,7 +356,7 @@ test('the menu copies the slug and the path', async () => {
       ['Copy path', readmeOf(booted.conceptionDir, ALPHA), 'Path copied'],
     ]) {
       await alpha.focus();
-      await page.keyboard.press('Shift+F10');
+      await openWithKeyboard(page);
       await menuOf(page).getByRole('menuitem', { name: entry }).focus();
       await page.keyboard.press('Enter');
       await expect.poll(clipboard).toBe(text);
@@ -411,7 +417,7 @@ test('an Enter held down on an entry does not open the card', async () => {
     const page = booted.window;
     const alpha = cardOf(page, 'Alpha project');
     await alpha.focus();
-    await page.keyboard.press('Shift+F10');
+    await openWithKeyboard(page);
     await menuOf(page).getByRole('menuitem', { name: 'Copy slug' }).focus();
     await page.keyboard.down('Enter');
     await expect(alpha).toBeFocused();

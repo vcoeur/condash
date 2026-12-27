@@ -99,7 +99,7 @@ Each project card in the Projects pane is keyboard-focusable. Tab into a card (o
 
 The arrows and `Enter` need the focus on the card itself: a button inside it keeps its own. After a status change, the focus follows the card to its new section, and the list scrolls to show it. When the card is not drawn there, because the section or its parent's group of children is closed, the focus stays in the section it left: on the next card, else the previous one, else the header of the section.
 
-The digit-to-status mapping follows `KNOWN_STATUSES` in `src/shared/types/project.ts` — `1..N` maps to position `0..N-1`. Pressing a digit equal to the card's current status is a no-op.
+The digit-to-status mapping follows `KNOWN_STATUSES` in `src/shared/types/project.ts` — `1..N` maps to position `0..N-1`. Pressing a digit equal to the card's current status is a no-op, and a digit held down changes one card only.
 
 The shortcut yields to text inputs, textareas, contenteditable surfaces, the embedded xterm, and the CodeMirror editor — typing `Ctrl+1` in the search modal or in a note's edit pane never steals it from the focused element.
 

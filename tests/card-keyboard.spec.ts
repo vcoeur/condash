@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
 
@@ -105,6 +105,40 @@ test('a status key that takes the card out of sight leaves the focus in its list
     await expect(cardOf(page, 'Item 0')).toHaveCount(0);
     const header = page.locator('.group-block[data-status="review"] .group-header');
     await expect(header).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a status key held down changes one project', async () => {
+  const booted = await boot(4);
+  try {
+    const page = booted.window;
+    const statusOnDisk = async (day: number) => {
+      const slug = `2026-05-${day}-item`;
+      const readme = join(booted.conceptionDir, 'projects', '2026-05', slug, 'README.md');
+      return /^status: (.*)$/m.exec(await readFile(readme, 'utf8'))?.[1];
+    };
+    await cardOf(page, 'Item 0').focus();
+    await page.keyboard.down('Control');
+    await page.keyboard.down('5');
+    await expect(cardOf(page, 'Item 0')).toHaveCount(0);
+    expect(await focusedTitle(page)).toBe('Item 1');
+    for (let repeats = 0; repeats < 5; repeats++) await page.keyboard.down('5');
+    await page.keyboard.up('5');
+    await page.keyboard.up('Control');
+    expect(await focusedTitle(page)).toBe('Item 1');
+    await expect.poll(() => statusOnDisk(28)).toBe('done');
+    for (const day of [27, 26, 25]) expect(await statusOnDisk(day)).toBe('review');
+
+    // The key goes no further, also for the status the card already has.
+    await page.evaluate(() => {
+      window.addEventListener('keydown', (event) => {
+        if (event.key === '2') document.body.dataset.heard = 'yes';
+      });
+    });
+    await page.keyboard.press('Control+2');
+    await expect(page.locator('body')).not.toHaveAttribute('data-heard');
   } finally {
     await booted.cleanup();
   }

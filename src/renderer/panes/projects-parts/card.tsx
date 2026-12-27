@@ -98,9 +98,11 @@ export function Card(props: {
   /** Cmd/Ctrl+1..N gives the card the status of that rank. */
   const changeStatusByDigit = (event: KeyboardEvent): void => {
     const status = KNOWN_STATUSES[Number(event.key) - 1];
-    if (!status || status === props.item.status) return;
+    if (!status) return;
     event.preventDefault();
     event.stopPropagation();
+    // Held down, the key would go on with the card that took the focus.
+    if (event.repeat || status === props.item.status) return;
     props.onChangeStatus(props.item.path, status, { reveal: true });
   };
 
