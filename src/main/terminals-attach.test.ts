@@ -199,7 +199,7 @@ describe('terminals attach ↔ flow seam (M8a)', () => {
     const { id, pty } = await spawnSession(wc1);
     pty.onDataCb!(CHUNK); // one payload on epoch 0 (below the watermark)
     const staleEpoch = termDataPayloads(wc1)[0].epoch;
-    attachTerminal(id, wc2 as unknown as WebContents); // reset → epoch 1
+    const attach = attachTerminal(id, wc2 as unknown as WebContents); // reset → epoch 1
     for (let i = 0; i < CHUNKS_TO_PAUSE; i++) pty.onDataCb!(CHUNK);
     expect(pty.pause).toHaveBeenCalledTimes(1);
     // The old renderer's ack (still in the IPC queue at reset time) arrives
@@ -208,6 +208,9 @@ describe('terminals attach ↔ flow seam (M8a)', () => {
     expect(pty.resume).not.toHaveBeenCalled();
     // Acks echoing the current epoch drain the backlog and resume as usual.
     const currentEpoch = termDataPayloads(wc2)[0].epoch;
+    // The pane skips older data by this number, so both must agree.
+    expect(attach!.epoch).toBe(currentEpoch);
+    expect(attach!.epoch).toBeGreaterThan(staleEpoch);
     ackTerminal(id, HIGH_WATERMARK_BYTES, currentEpoch);
     expect(pty.resume).toHaveBeenCalledTimes(1);
   });

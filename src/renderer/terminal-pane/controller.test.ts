@@ -157,7 +157,10 @@ function fakeElement(): HTMLDivElement {
 }
 
 type SessionListener = (snap: { id: string; side: 'my'; exited?: number }[]) => void;
-type DataListener = (event: { id: string; data: string }) => void;
+type DataListener = (event: { id: string; data: string; epoch: number }) => void;
+
+/** Epoch main answers `termAttach` with; output sent before it carries less. */
+const ATTACH_EPOCH = 1;
 
 let sessionListener: SessionListener | null = null;
 let dataListener: DataListener | null = null;
@@ -183,7 +186,8 @@ function installGlobals(): void {
       },
       onTermExit: () => () => undefined,
       termList: () => Promise.resolve([]),
-      termAttach: (id: string) => Promise.resolve({ output: `<attach ${id}>` }),
+      termAttach: (id: string) =>
+        Promise.resolve({ output: `<attach ${id}>`, epoch: ATTACH_EPOCH }),
       termGeometry: () => Promise.resolve(ptyGeometry),
       termResize: (id: string, cols: number, rows: number) => {
         ptyResizes.push([id, cols, rows]);
@@ -220,7 +224,8 @@ interface Harness {
   /** Push a snapshot of live `my`-side sessions — plain ids, or objects
    *  carrying `exited` for the dead-row / restart path. */
   sessions(ids: (string | { id: string; exited?: number })[]): void;
-  data(id: string, chunk: string): void;
+  /** Deliver live output, by default sent after the attach. */
+  data(id: string, chunk: string, epoch?: number): void;
   term(id: string): FakeTerm | undefined;
   activeIdWrites: { left: string | null; right: string | null }[];
   controller: {
@@ -292,7 +297,7 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
                 },
           ),
         ),
-      data: (id, chunk) => dataListener?.({ id, data: chunk }),
+      data: (id, chunk, epoch = ATTACH_EPOCH) => dataListener?.({ id, data: chunk, epoch }),
       term: (id) => mountedTerms.filter((m) => m.id === id).at(-1)?.term,
       activeIdWrites,
       controller,
@@ -412,6 +417,32 @@ describe('controller: closing the active tab (O3a — atomic active-id write)', 
     // The neighbour is mounted and was nudged: a one-row dip, then a restore.
     const resizes = promoted()!.resizes.slice(before);
     expect(resizes.some(([, rows]) => rows === geometry.propose!.rows - 1)).toBe(true);
+  });
+});
+
+describe('controller: first output around the attach reply', () => {
+  it('writes output once when its event arrives after the reply that replays it', async () => {
+    const harness = await createHarness();
+    harness.sessions(['a']);
+    await settle();
+    harness.data('a', '<attach a>', ATTACH_EPOCH - 1);
+    harness.data('a', 'LIVE');
+    await settle();
+    expect(harness.term('a')!.writes.join('')).toBe('<attach a>LIVE');
+  });
+
+  it('keeps output sent between the attach reply and the geometry reply', async () => {
+    let replyGeometry!: () => void;
+    window.condash.termGeometry = () =>
+      new Promise((resolve) => (replyGeometry = () => resolve(null)));
+    const harness = await createHarness();
+    harness.sessions(['a']);
+    harness.data('a', '<attach a>', ATTACH_EPOCH - 1);
+    await settle();
+    harness.data('a', 'BETWEEN');
+    replyGeometry();
+    await settle();
+    expect(harness.term('a')!.writes.join('')).toBe('<attach a>BETWEEN');
   });
 });
 

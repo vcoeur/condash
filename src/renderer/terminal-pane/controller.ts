@@ -123,6 +123,9 @@ export function createTerminalController(props: TerminalPaneProps) {
   const transitionBuffers = createTransitionBuffers((chars) =>
     rendererPerf.observeMax('transitionBufferChars', chars),
   );
+  // Epoch each tab's replay was taken at. Main does not order `termData` against
+  // the `termAttach` reply, so output the replay holds can still arrive after it.
+  const attachedEpochs = new Map<string, number>();
   // Per-column count of in-flight visibility transitions. The #397 focus-churn
   // guard (`promote`) gates on the tab's OWN column via this — not the global
   // `transitioning` set — so a stuck transition (e.g. a lost worker RPC before
@@ -659,13 +662,13 @@ export function createTerminalController(props: TerminalPaneProps) {
       };
       setTabs((prev) => [...prev, tab]);
       setMeta(s.id, { label, customName: meta?.customName, column, colorSlot, pinned });
-      // Any termData that arrived before this mount was buffered by the
-      // onTermData fallback, but it is already part of `attach.output` (the pty
-      // buffer tail). Drop that buffer so it is not replayed a second time when
-      // this tab is first demoted to the worker. Chunks that land during the
-      // async mount below are re-buffered and flushed once the DOM Terminal
-      // exists.
-      transitionBuffers.drop(s.id);
+      // Output of an older epoch is already part of `attach.output`: drop what
+      // is parked, and let `onTermData` skip what is still to arrive. Newer
+      // chunks stay parked and are flushed once the DOM Terminal exists.
+      if (attach) {
+        attachedEpochs.set(s.id, attach.epoch);
+        transitionBuffers.dropBefore(s.id, attach.epoch);
+      }
       await mountForSession(mountCtx, s.id, column, attach?.output, geometry ?? undefined);
       flushTransitionBuffer(s.id, 'dom');
       // A restore hydrates the raw pty tail into a grid built at the pty's own
@@ -758,6 +761,7 @@ export function createTerminalController(props: TerminalPaneProps) {
         void worker.dispose(id).catch(() => undefined);
       }
       transitionBuffers.drop(id);
+      attachedEpochs.delete(id);
       workerGeometry.delete(id);
       exactHydrates.delete(id);
       // The tab is gone from the snapshot — its close has landed, so the
@@ -882,7 +886,8 @@ export function createTerminalController(props: TerminalPaneProps) {
   };
 
   // ---- live data + exit notification ----
-  const offTermData = window.condash.onTermData(({ id, data }) => {
+  const offTermData = window.condash.onTermData(({ id, data, epoch }) => {
+    if (epoch < (attachedEpochs.get(id) ?? 0)) return;
     // Anything already parked for this session must go first, or this chunk
     // jumps the queue and the terminal shows output out of order. Parked bytes
     // outlive their transition now (a flush with no destination keeps them), so
@@ -890,7 +895,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     // it is empty.
     const parked = transitionBuffers.pending(id);
     if (transitioning.has(id)) {
-      transitionBuffers.buffer(id, data);
+      transitionBuffers.buffer(id, data, epoch);
     } else if (xterms.has(id)) {
       // The visible tab's ANSI parse — the renderer's counterpart of main's
       // `logParseMs`, and the largest named cost in the renderer CDP trace.
@@ -900,19 +905,19 @@ export function createTerminalController(props: TerminalPaneProps) {
       // that path's write is timed inside `flushTransitionBuffer`.
       if (!parked) rendererPerf.timeWrite(xterms.get(id)!.term, data, 'termWrite');
       else {
-        transitionBuffers.buffer(id, data);
+        transitionBuffers.buffer(id, data, epoch);
         flushTransitionBuffer(id, 'dom');
       }
     } else if (workerSessions.has(id)) {
       if (!parked) worker.write(id, data);
       else {
-        transitionBuffers.buffer(id, data);
+        transitionBuffers.buffer(id, data, epoch);
         flushTransitionBuffer(id, 'worker');
       }
     } else {
       // Tab exists in the snapshot but has not been mounted or seeded yet
       // (race between termData and reconcile). Buffer for the first show.
-      transitionBuffers.buffer(id, data);
+      transitionBuffers.buffer(id, data, epoch);
     }
   });
   const offTermExit = window.condash.onTermExit(({ id, code, death, abnormal }) => {

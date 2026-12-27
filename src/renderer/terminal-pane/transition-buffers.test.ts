@@ -18,8 +18,8 @@ describe('createTransitionBuffers', () => {
   it('flushes parked chunks to the sink in arrival order, once', () => {
     const buffers = createTransitionBuffers();
     const dom = sink(true);
-    buffers.buffer('a', 'one');
-    buffers.buffer('a', 'two');
+    buffers.buffer('a', 'one', 0);
+    buffers.buffer('a', 'two', 0);
     buffers.flush('a', dom.write);
     expect(dom.written).toEqual(['onetwo']);
     // The bytes are gone from the buffer: a second flush must not duplicate them.
@@ -34,7 +34,7 @@ describe('createTransitionBuffers', () => {
     // 64 KB tail, so nothing — not even Refresh — can recover those bytes.
     const buffers = createTransitionBuffers();
     const missing = sink(false);
-    buffers.buffer('a', 'precious');
+    buffers.buffer('a', 'precious', 0);
     buffers.flush('a', missing.write);
     expect(missing.written).toEqual([]);
 
@@ -46,9 +46,9 @@ describe('createTransitionBuffers', () => {
 
   it('a failed flush keeps ordering for chunks that land after it', () => {
     const buffers = createTransitionBuffers();
-    buffers.buffer('a', 'first');
+    buffers.buffer('a', 'first', 0);
     buffers.flush('a', sink(false).write);
-    buffers.buffer('a', 'second');
+    buffers.buffer('a', 'second', 0);
     const dom = sink(true);
     buffers.flush('a', dom.write);
     expect(dom.written).toEqual(['firstsecond']);
@@ -63,22 +63,35 @@ describe('createTransitionBuffers', () => {
 
   it('take consumes the buffer (the replay path owns the bytes from there)', () => {
     const buffers = createTransitionBuffers();
-    buffers.buffer('a', 'tail');
+    buffers.buffer('a', 'tail', 0);
     expect(buffers.take('a')).toBe('tail');
     expect(buffers.take('a')).toBe('');
   });
 
   it('drop and clear discard without a sink', () => {
     const buffers = createTransitionBuffers();
-    buffers.buffer('a', 'x');
-    buffers.buffer('b', 'y');
+    buffers.buffer('a', 'x', 0);
+    buffers.buffer('b', 'y', 0);
     buffers.drop('a');
     expect(buffers.take('a')).toBe('');
     expect(buffers.take('b')).toBe('y');
 
-    buffers.buffer('c', 'z');
+    buffers.buffer('c', 'z', 0);
     buffers.clear();
     expect(buffers.take('c')).toBe('');
+  });
+
+  it('dropBefore discards only what an attach replay holds', () => {
+    const buffers = createTransitionBuffers();
+    buffers.buffer('a', 'new', 2);
+    buffers.buffer('a', 'old', 1);
+    buffers.restore('a', 'snapshot');
+    buffers.dropBefore('a', 2);
+    expect(buffers.take('a')).toBe('new');
+
+    buffers.buffer('a', 'old', 1);
+    buffers.dropBefore('a', 2);
+    expect(buffers.pending('a')).toBe(false);
   });
 
   it('caps a session that never regains a destination, evicting oldest-first', () => {
@@ -87,7 +100,7 @@ describe('createTransitionBuffers', () => {
     // scheduled to flush it again, and a chatty pty would grow it forever.
     const buffers = createTransitionBuffers();
     const chunk = 'x'.repeat(64 * 1024);
-    for (let i = 0; i < 8; i++) buffers.buffer('a', `${i}${chunk}`);
+    for (let i = 0; i < 8; i++) buffers.buffer('a', `${i}${chunk}`, 0);
     const kept = buffers.take('a');
     expect(kept.length).toBeLessThanOrEqual(256 * 1024 + chunk.length + 1);
     // The newest output survives — that is what a terminal shows.
@@ -98,7 +111,7 @@ describe('createTransitionBuffers', () => {
   it('never evicts a lone oversized chunk (one write is better than none)', () => {
     const buffers = createTransitionBuffers();
     const huge = 'y'.repeat(512 * 1024);
-    buffers.buffer('a', huge);
+    buffers.buffer('a', huge, 0);
     expect(buffers.take('a')).toBe(huge);
   });
 
@@ -107,7 +120,7 @@ describe('createTransitionBuffers', () => {
     // Terminal comes out of that mount, the bytes must go back — ahead of any
     // chunk that landed while it was in flight, since they predate it.
     const buffers = createTransitionBuffers();
-    buffers.buffer('a', 'LIVE');
+    buffers.buffer('a', 'LIVE', 0);
     buffers.restore('a', 'SNAPSHOT');
     expect(buffers.take('a')).toBe('SNAPSHOTLIVE');
   });
@@ -121,7 +134,7 @@ describe('createTransitionBuffers', () => {
   it('pending reports whether bytes are waiting', () => {
     const buffers = createTransitionBuffers();
     expect(buffers.pending('a')).toBe(false);
-    buffers.buffer('a', 'x');
+    buffers.buffer('a', 'x', 0);
     expect(buffers.pending('a')).toBe(true);
     buffers.flush('a', () => true);
     expect(buffers.pending('a')).toBe(false);
@@ -129,8 +142,8 @@ describe('createTransitionBuffers', () => {
 
   it('keeps sessions independent', () => {
     const buffers = createTransitionBuffers();
-    buffers.buffer('a', 'A');
-    buffers.buffer('b', 'B');
+    buffers.buffer('a', 'A', 0);
+    buffers.buffer('b', 'B', 0);
     const dom = sink(true);
     buffers.flush('a', dom.write);
     expect(dom.written).toEqual(['A']);
@@ -143,8 +156,8 @@ describe('createTransitionBuffers', () => {
     // Injected rather than imported so the module stays perf/DOM-free.
     const depths: number[] = [];
     const buffers = createTransitionBuffers((chars) => depths.push(chars));
-    buffers.buffer('a', 'one'); // 3
-    buffers.buffer('a', 'two'); // 6
+    buffers.buffer('a', 'one', 0); // 3
+    buffers.buffer('a', 'two', 0); // 6
     buffers.restore('a', 'X'); // 7
     // A flush/take/drop shrinks to zero and does not report — a peak observer
     // only cares about growth.
@@ -154,7 +167,7 @@ describe('createTransitionBuffers', () => {
 
   it('works without an observer (the default)', () => {
     const buffers = createTransitionBuffers();
-    buffers.buffer('a', 'x');
+    buffers.buffer('a', 'x', 0);
     expect(buffers.take('a')).toBe('x');
   });
 });

@@ -171,8 +171,9 @@ export class TerminalFlow {
    *  renderer replays the buffer tail (which already contains any pending bytes)
    *  and will never ack what the destroyed renderer was sent, so re-sending would
    *  double-write and the stale in-flight count would pin the pty paused. The
-   *  epoch bump makes any still-queued ack for the pre-reset bytes a no-op (L4). */
-  reset(): void {
+   *  epoch bump makes any still-queued ack for the pre-reset bytes a no-op (L4).
+   *  Returns the new epoch: every byte sent under an older one is in that tail. */
+  reset(): number {
     this.epoch++;
     if (this.timer !== null) {
       clearTimeout(this.timer);
@@ -183,6 +184,7 @@ export class TerminalFlow {
     this.inFlight = 0;
     if (this.paused) this.resumePty();
     else this.clearWatchdog();
+    return this.epoch;
   }
 
   /** Resume the pty and drop the pause backstop. Idempotent w.r.t. the timer. */
