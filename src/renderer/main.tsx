@@ -51,6 +51,7 @@ import { reconcileStarred, reloadStarred, starredSlugs } from './star-store';
 import { activeSession, latestLinkedProject } from './link-store';
 import { createTreeStore } from './tree-store';
 import { createGlobalKeyboard } from './global-keyboard';
+import { trackHeldKeys } from './held-keys';
 import { createMenuRouter } from './menu-commands';
 import { useToast } from './hooks/use-toast';
 import { usePromptModal } from './hooks/use-prompt-modal';
@@ -1214,6 +1215,7 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root not found');
+trackHeldKeys();
 render(() => <App />, root);
 
 // Follow main's performance-recording state. Inert unless recording is on, and

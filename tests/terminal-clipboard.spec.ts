@@ -18,7 +18,7 @@ while IFS= read -r -d $'\\a' input; do
 done
 `;
 
-const base64 = (text: string): string => Buffer.from(text).toString('base64');
+const base64 = (text: string | number[]): string => Buffer.from(text as string).toString('base64');
 const osc52 = (selection: string, data: string): string => `\\033]52;${selection};${data}\\007`;
 
 async function boot(): Promise<BootedApp> {
@@ -45,12 +45,14 @@ function instrumentPage(): void {
   const write = navigator.clipboard.writeText.bind(navigator.clipboard);
   navigator.clipboard.writeText = (text) => {
     page.__writes.push(text);
-    const result = write(text);
-    result.then(
-      () => page.__outcomes.push('written'),
-      (error) => page.__outcomes.push(error.name),
+    // The caller gets the rejection, which only it can handle.
+    return write(text).then(
+      () => void page.__outcomes.push('written'),
+      (error) => {
+        page.__outcomes.push(error.name);
+        throw error;
+      },
     );
-    return result;
   };
 }
 
@@ -129,6 +131,7 @@ for (const surface of ['tab', 'run'] as const) {
         ['s', base64('refused')],
         ['x', base64('refused')],
         ['c', '*invalid*'],
+        ['c', base64([0x61, 0xff, 0x62])],
         ['c', `${base64('refused')};more`],
         ['c', ''],
       ]) {
@@ -243,6 +246,21 @@ test('a write while the window does not have the focus gives no page error', asy
     await expect.poll(() => errors.at(-1)).toBe('LAST');
     expect(errors).toEqual(['LAST']);
     expect(await clipboardText(booted)).toBe('KEPT');
+    await sendAndShow(window, id, 'STILL PRINTS');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a write without any clipboard leaves the terminal working', async () => {
+  const booted = await boot();
+  const { window } = booted;
+  try {
+    const id = await start(booted, 'tab');
+    await window.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }),
+    );
+    await send(window, id, osc52('c', base64('lost')));
     await sendAndShow(window, id, 'STILL PRINTS');
   } finally {
     await booted.cleanup();
