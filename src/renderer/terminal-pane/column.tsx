@@ -104,6 +104,8 @@ export interface TerminalColumnProps {
   onRequestRename: (id: string) => void;
   onCommitRename: (id: string, value: string) => void;
   onCancelRename: () => void;
+  /** Enter or Escape closed the name field, which leaves the focus on nothing. */
+  onRenameKeyed: () => void;
   onCloseTab: (id: string) => void;
   onSpawnShell: (col: Column, agentId: string | null) => void;
   onSaveBuffer: (col: Column) => void;
@@ -252,14 +254,20 @@ export function TerminalColumn(props: TerminalColumnProps) {
                     value={displayName(tab)}
                     ref={(el) => queueMicrotask(() => el && (el.focus(), el.select()))}
                     onClick={(e) => e.stopPropagation()}
-                    onBlur={(e) => props.onCommitRename(tab.id, e.currentTarget.value)}
+                    onBlur={(e) => {
+                      // Enter and Escape remove the field, which blurs it too.
+                      if (tab.id !== props.renamingId) return;
+                      props.onCommitRename(tab.id, e.currentTarget.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         props.onCommitRename(tab.id, e.currentTarget.value);
+                        props.onRenameKeyed();
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
                         props.onCancelRename();
+                        props.onRenameKeyed();
                       }
                       e.stopPropagation();
                     }}

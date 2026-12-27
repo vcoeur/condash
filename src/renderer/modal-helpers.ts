@@ -153,6 +153,16 @@ function focusedElement(): HTMLElement | null {
   return focused as HTMLElement | null;
 }
 
+/** The field in which the user types, if one has the focus. A terminal is none:
+ *  its hidden textarea only relays the keys. */
+export function focusedField(): HTMLElement | null {
+  const focused = focusedElement();
+  const isField = focused?.matches(
+    'input, textarea:not(.xterm-helper-textarea), [contenteditable="true"]',
+  );
+  return isField ? focused : null;
+}
+
 /** Hand the focus back to a closed dialog's opener, or else to the right side. */
 async function restoreFocus(opener: HTMLElement | null): Promise<void> {
   const focusIsLost = (): boolean => document.activeElement === document.body;

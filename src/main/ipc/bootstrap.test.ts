@@ -185,6 +185,33 @@ describe('bootstrap IPC', () => {
       expect(first).toBe('waiting');
     });
 
+    it('starts from a layout whose check is still loading', async () => {
+      await writeSettings(older);
+      let load!: () => void;
+      const loading = new Promise<void>((resolve) => (load = resolve));
+      vi.doMock('../config-schema', async (importOriginal) => {
+        await loading;
+        return importOriginal();
+      });
+      try {
+        const written = handlers.setLayout(trustedEvent, {
+          ...richSettings.layout,
+          working: 'logs',
+        });
+        const boot = handlers.bootstrap(trustedEvent);
+        const first = await Promise.race([
+          boot.then(() => 'started'),
+          new Promise((resolve) => setTimeout(() => resolve('waiting'), 50)),
+        ]);
+        load();
+        await written;
+        expect(layoutOf(await boot)).toBe('logs');
+        expect(first).toBe('waiting');
+      } finally {
+        vi.doUnmock('../config-schema');
+      }
+    });
+
     it('starts from the file when the write fails', async () => {
       await writeSettings(older);
       const { updateSettings } = await import('../settings');

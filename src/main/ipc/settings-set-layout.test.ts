@@ -78,6 +78,17 @@ describe('setLayout (lazily-imported config-schema seam)', () => {
     ).rejects.toThrow(/setLayout/);
   });
 
+  it('leaves the file as it was, and the queue usable, after a refusal', async () => {
+    await handlers.setLayout(trustedEvent, validLayout);
+    const before = await fs.readFile(settingsPathValue, 'utf8');
+    await expect(
+      handlers.setLayout(trustedEvent, { ...validLayout, working: 'nope' }),
+    ).rejects.toThrow(/^setLayout: expected a LayoutState \(working — /);
+    expect(await fs.readFile(settingsPathValue, 'utf8')).toBe(before);
+    await handlers.setLayout(trustedEvent, { ...validLayout, working: 'logs' });
+    expect(await handlers.getLayout(trustedEvent)).toMatchObject({ working: 'logs' });
+  });
+
   it('accepts EVERY WorkingSurface the type allows', async () => {
     // Same regression guard, transposed onto the working union: the schema's
     // `working` validator must cover every value the TS type allows, because

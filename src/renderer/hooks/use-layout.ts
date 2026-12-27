@@ -2,6 +2,7 @@ import { createMemo, createSignal } from 'solid-js';
 import type { LayoutState, WorkingSurface } from '@shared/types';
 import { DEFAULT_PROJECTS_SPLIT, MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
+import { focusedField } from '../modal-helpers';
 
 /** Renderer-side default; mirrors the main-process `DEFAULT_LAYOUT`. Used as
  *  the pre-load signal value and to back-fill fields a persisted layout
@@ -142,7 +143,13 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     });
   };
 
-  const toggleTerminal = (): void => updateLayout({ terminal: !layout().terminal });
+  const toggleTerminal = (): void => {
+    const show = !layout().terminal;
+    // The terminal takes the focus later, and never from a field: the user, who
+    // asks for it now, leaves the field now.
+    if (show) focusedField()?.blur();
+    updateLayout({ terminal: show });
+  };
   const selectWorking = (next: WorkingSurface): void => updateLayout({ working: next });
   const toggleWorking = (next: WorkingSurface): void =>
     updateLayout({ working: layout().working === next ? 'none' : next });

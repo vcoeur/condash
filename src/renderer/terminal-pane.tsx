@@ -121,6 +121,7 @@ export function TerminalPane(props: TerminalPaneProps) {
     setActiveIn,
     setRenamingId,
     commitRename,
+    focusActive,
     closeTab,
     spawnUserShell,
     resolveAgent,
@@ -160,6 +161,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       onRequestRename={setRenamingId}
       onCommitRename={commitRename}
       onCancelRename={() => setRenamingId(null)}
+      onRenameKeyed={focusActive}
       onCloseTab={closeTab}
       onSpawnShell={(c, agentId) => {
         setNextSpawnColumn(c);
