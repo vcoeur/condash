@@ -9,6 +9,7 @@ import type {
 import { globalContext, projectContext, substitute } from '@shared/action-template';
 import { quoteForShell, shellFamily, type ShellFamily } from '@shared/shell-quote';
 import { linkProject } from './link-store';
+import { focusedField } from './modal-helpers';
 import type { TerminalPaneHandle } from './terminal-pane';
 
 export interface TerminalBridgeDeps {
@@ -17,6 +18,9 @@ export interface TerminalBridgeDeps {
   /** Open the terminal pane if it isn't already (visual-only; the pane stays
    *  mounted whenever a session exists). */
   ensureTerminalOpen: () => void;
+  /** Open it and give it the focus. Only at the moment the user asks: later, the
+   *  user may have started to type elsewhere. */
+  showTerminal: () => void;
   /** Read terminal preferences (for the screenshot directory). */
   terminalPrefs: () => TerminalPrefs | undefined;
   /** Read the configured agents (the `agents` settings list), for action
@@ -278,13 +282,9 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
    *  open two tabs. Pre-existing, and named here so the absence reads as known
    *  rather than as covered. */
   const ensureTermAndShell = async (): Promise<ActionTarget | null> => {
-    if (!deps.terminalHandle()) {
-      deps.ensureTerminalOpen();
-      await waitForTerminalHandle(deps);
-    }
-    const handle = deps.terminalHandle();
+    deps.showTerminal();
+    const handle = deps.terminalHandle() ?? (await waitForTerminalHandle(deps));
     if (!handle) return null;
-    deps.ensureTerminalOpen();
     const live = handle.activeLiveSessionId();
     if (live) return { handle, sid: live };
     try {
@@ -324,13 +324,9 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
      *  caller a null it would read as "the action did not happen". */
     deliversText = true,
   ): Promise<ActionTarget | null> => {
-    if (!deps.terminalHandle()) {
-      deps.ensureTerminalOpen();
-      await waitForTerminalHandle(deps);
-    }
-    const handle = deps.terminalHandle();
+    deps.showTerminal();
+    const handle = deps.terminalHandle() ?? (await waitForTerminalHandle(deps));
     if (!handle) return null;
-    deps.ensureTerminalOpen();
     let sid: string;
     try {
       sid = await handle.spawnUserShell(agent, 'my');
@@ -462,17 +458,13 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     const handle = deps.terminalHandle();
     if (!handle) return;
     handle.switchTo('my', sid);
-    deps.ensureTerminalOpen();
+    deps.showTerminal();
   };
 
   const handleOpenInTerm = async (repo: RepoEntry, worktree: Worktree): Promise<void> => {
-    if (!deps.terminalHandle()) {
-      deps.ensureTerminalOpen();
-      await waitForTerminalHandle(deps);
-    }
-    const handle = deps.terminalHandle();
+    deps.showTerminal();
+    const handle = deps.terminalHandle() ?? (await waitForTerminalHandle(deps));
     if (!handle) return;
-    deps.ensureTerminalOpen();
     const branchSuffix = worktree.branch ? `· ${worktree.branch}` : '';
     const label = `${repo.name}${branchSuffix ? ` ${branchSuffix}` : ''}`;
     try {
@@ -534,15 +526,14 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
       deps.flashToast('The active terminal tab is not live — nothing was pasted.', 'error');
       return;
     }
+    // The shortcut also works from a field, which the user has not left.
+    if (!focusedField()) deps.showTerminal();
     await sendToTarget({ handle, sid }, latest, false);
   };
 
   const handlePasteToTerm = async (text: string): Promise<void> => {
-    if (!deps.terminalHandle()) {
-      deps.ensureTerminalOpen();
-      await waitForTerminalHandle(deps);
-    }
-    if (!deps.terminalHandle()) {
+    deps.showTerminal();
+    if (!(deps.terminalHandle() ?? (await waitForTerminalHandle(deps)))) {
       deps.flashToast('Terminal pane not available.', 'error');
       return;
     }
@@ -561,16 +552,12 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
   };
 
   const runShellCommand = async (command: string, title?: string): Promise<boolean> => {
-    if (!deps.terminalHandle()) {
-      deps.ensureTerminalOpen();
-      await waitForTerminalHandle(deps);
-    }
-    const handle = deps.terminalHandle();
+    deps.showTerminal();
+    const handle = deps.terminalHandle() ?? (await waitForTerminalHandle(deps));
     if (!handle) {
       deps.flashToast('Terminal pane not available.', 'error');
       return false;
     }
-    deps.ensureTerminalOpen();
     let sid: string;
     try {
       // Always a fresh plain-shell tab — never reuse the focused tab (which

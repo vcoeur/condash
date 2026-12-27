@@ -4,6 +4,9 @@ import { linkedTabsOf, unlinkAllForTab } from './link-store';
 import type { TerminalPaneHandle } from './terminal-pane';
 import type { Agent, ActionTemplate, Project, TerminalPrefs } from '@shared/types';
 
+// No field has the focus: the node test environment has no document.
+vi.mock('./modal-helpers', () => ({ focusedField: () => null }));
+
 type FakeHandle = {
   spawn: ReturnType<typeof vi.fn>;
   switchTo: ReturnType<typeof vi.fn>;
@@ -115,6 +118,7 @@ function makeDeps(handle: FakeHandle | null = null, agents: Agent[] = []) {
   return {
     terminalHandle: () => handle as unknown as TerminalPaneHandle | null,
     ensureTerminalOpen: vi.fn(),
+    showTerminal: vi.fn(),
     terminalPrefs: (): TerminalPrefs => ({}),
     agents: () => agents,
     flashToast: vi.fn(),
@@ -397,14 +401,14 @@ describe('handleFocusLinkedTab', () => {
     const bridge = createTerminalBridge(deps);
     await bridge.handleFocusLinkedTab('t-1');
     expect(handle.switchTo).toHaveBeenCalledWith('my', 't-1');
-    expect(deps.ensureTerminalOpen).toHaveBeenCalled();
+    expect(deps.showTerminal).toHaveBeenCalled();
   });
 
   it('is a no-op when the terminal handle is missing', async () => {
     const deps = makeDeps(null);
     const bridge = createTerminalBridge(deps);
     await bridge.handleFocusLinkedTab('t-1');
-    expect(deps.ensureTerminalOpen).not.toHaveBeenCalled();
+    expect(deps.showTerminal).not.toHaveBeenCalled();
   });
 
   it('never spawns a shell — the tab to focus exists by construction', async () => {

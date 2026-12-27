@@ -40,7 +40,7 @@ import {
 } from './visibility-plan';
 import { mountForSession, type XtermHandle } from './mount-session';
 import { TerminalWorkerManager } from '../terminal-worker-manager';
-import { isFocusRestorePending } from '../modal-helpers';
+import { leaveFocusToTerminal, terminalMayTakeFocus } from '../modal-helpers';
 import { rendererPerf } from '../perf-renderer';
 import { pruneLinks, repointSid, setActiveSession } from '../link-store';
 import type {
@@ -94,6 +94,13 @@ export function createTerminalController(props: TerminalPaneProps) {
 
   const setActiveIn = (col: Column, id: string | null) =>
     setActiveIds((prev) => ({ ...prev, [col]: id }));
+
+  /** Select the other column when the selected one has no tab: the keys would
+   *  reach no terminal. */
+  const leaveEmptyColumn = (): void => {
+    const other: Column = activeColumn() === 'left' ? 'right' : 'left';
+    if (!activeIdIn(activeColumn()) && activeIdIn(other)) setActiveColumn(other);
+  };
 
   // The right column appears only when at least one tab lives in it.
   const isSplit = createMemo<boolean>(() => tabsIn('right').length > 0);
@@ -291,65 +298,22 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
   };
 
-  /** What a dialog that hid the band gave the focus back to as it closed. The
-   *  band's return refocuses and repaints the terminal over several frames:
-   *  none of that may take the focus from there. */
-  let returnedFocus: Element | null = null;
-  /** A dialog that hid the band just closed: its cleanup may be handing the focus
-   *  back on its own microtasks, while this side's automatic focus calls (the
-   *  visibility chain's `focusActiveDom`, a repaint nudge's delayed
-   *  `focusTerm`) run on independent async paths that may land before,
-   *  between or after that restore. Until the restore has demonstrably landed,
-   *  none of them may take the focus back: if focus sits somewhere outside the
-   *  terminal that the dialog did not own, adopt it as `returnedFocus` instead
-   *  of stealing it. The window ends the moment the restore lands — captured
-   *  by the band microtask or adopted by the deferral branch below — or once
-   *  focus is on `body` with no restore pending, since not every dialog gives
-   *  the focus back. After a restore it can end because
-   *  from then on the `returnedFocus` guard alone keeps the automatic calls
-   *  off the restored element, and later explicit re-assertions (a tab
-   *  switch) must focus the terminal again. */
-  let dialogReturnedFocus = false;
-  const focusTerm = (term: XtermHandle['term']): void => {
-    const active = document.activeElement;
-    if (returnedFocus && active === returnedFocus) return;
-    if (dialogReturnedFocus && !active?.closest('.terminal-pane, [aria-modal="true"]')) {
-      // Off `body`, this is the element the dialog gave the focus back to.
-      // Record it so later automatic calls keep skipping. Adopting is also
-      // the proof the restore landed, so the deferral window ends with it:
-      // the `returnedFocus` guard takes over, and the next explicit
-      // re-assertion (a tab switch) focuses the terminal again.
-      if (active !== document.body) {
-        returnedFocus = active;
-        dialogReturnedFocus = false;
-        return;
-      }
-      if (isFocusRestorePending()) return;
-      // This dialog gives nothing back: waiting would leave the focus on `body`.
-      dialogReturnedFocus = false;
-    }
-    returnedFocus = null;
-    term.focus();
-  };
-
-  /** Focus a terminal after a wait. The focus selects its tab, so it must not go
-   *  to a tab or a column that the user has left meanwhile. */
-  const focusIfStillChosen = (id: string, term: XtermHandle['term']): void => {
-    if (activeIdIn(activeColumn()) === id) focusTerm(term);
+  /** Focus the terminal of the selected tab. The focus selects its tab, so it must
+   *  go to no other one: the user may have changed tab since the caller started. */
+  const focusSelected = (): void => {
+    const id = activeIdIn(activeColumn());
+    const handle = id ? xterms.get(id) : undefined;
+    if (handle && terminalMayTakeFocus()) handle.term.focus();
   };
 
   /** Focus + fit the active DOM Terminal, if one exists. */
   const focusActiveDom = (): void => {
     const id = activeIdIn(activeColumn());
-    if (!id) return;
-    const handle = xterms.get(id);
-    if (handle) {
-      // fitWhenReady skips a nudging session (its pty is held one row short) and
-      // retries until the host is laid out, so a tab shown before its flex box
-      // settles still fills the host rather than stranding at 80×24.
-      fitWhenReady(id);
-      focusTerm(handle.term);
-    }
+    // fitWhenReady skips a nudging session (its pty is held one row short) and
+    // retries until the host is laid out, so a tab shown before its flex box
+    // settles still fills the host rather than stranding at 80×24.
+    if (id) fitWhenReady(id);
+    focusSelected();
   };
 
   // Keep the visible terminal fitted to its host at all times. The explicit fits
@@ -785,6 +749,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       // neighbour after a user close, or after an agent's clean exit
       // auto-closed its tab — hydrated garbled until the user hit Refresh.
       setActiveIds((prev) => activeIdsAfterDrop(prev, remaining, dropped));
+      leaveEmptyColumn();
       queueMicrotask(focusActive);
     }
     // Every relation of a sid that left the roster dies with it — a closed
@@ -965,6 +930,8 @@ export function createTerminalController(props: TerminalPaneProps) {
   };
 
   const commitRename = (id: string, value: string) => {
+    // First: the write below draws the tab again, without its field.
+    setRenamingId(null);
     const trimmed = value.trim();
     setTabs((prev) =>
       prev.map((t) => (t.id === id ? { ...t, customName: trimmed || undefined } : t)),
@@ -979,7 +946,6 @@ export function createTerminalController(props: TerminalPaneProps) {
         pinned: tab.pinned,
       });
     }
-    setRenamingId(null);
   };
 
   // ---- column / pane resize ----
@@ -1027,11 +993,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     void activeIds();
     void activeColumn();
     void isSplit();
-    returnedFocus = null;
     queueMicrotask(focusActive);
-  });
-  createEffect(() => {
-    if (props.open) queueMicrotask(focusActive);
   });
 
   // ---- auto-refresh on tab switch ----
@@ -1078,7 +1040,6 @@ export function createTerminalController(props: TerminalPaneProps) {
   // unmounted, so terminals survive). xterm must refit to the restored
   // dimensions, otherwise the grid is sized for the hidden (0×0) host.
   let bandWasVisible = false;
-  let bandWasMasked = false;
   createEffect(() => {
     const visible = props.open;
     // The repaint below is gated on an actual hidden→visible transition, not on
@@ -1087,28 +1048,9 @@ export function createTerminalController(props: TerminalPaneProps) {
     // every layout change would re-run this effect and focus the terminal.
     const cameIntoView = visible && !bandWasVisible;
     bandWasVisible = visible;
-    const dialogClosed = cameIntoView && bandWasMasked;
-    bandWasMasked = props.masked;
-    dialogReturnedFocus = dialogClosed;
-    if (!visible) {
-      returnedFocus = null;
-      return;
-    }
+    if (!visible) return;
     queueMicrotask(() => {
-      const focused = document.activeElement;
-      // Focus inside a dialog means none closed: the user asked for the terminal over it.
-      if (
-        dialogClosed &&
-        focused !== document.body &&
-        !focused?.closest('.terminal-pane, [aria-modal="true"]')
-      ) {
-        returnedFocus = focused;
-        // The restore demonstrably landed, so the deferral window ends here:
-        // the `returnedFocus` guard keeps the later automatic calls off the
-        // restored element, while a later explicit re-assertion (a tab
-        // switch, which clears `returnedFocus`) must still focus it.
-        dialogReturnedFocus = false;
-      }
+      if (cameIntoView) leaveEmptyColumn();
       // The hosts were CSS-hidden while the pane was closed, so the
       // just-restored host may still read 0×0 this microtask — fitWhenReady
       // retries until it is laid out rather than one-shot no-opping on it. This
@@ -1121,7 +1063,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       // that come back into view are exactly as likely to need a repaint as one
       // switched to. Ask for them explicitly: BOTH columns, since a split shows
       // two. The reads happen here, inside the microtask, so this effect keeps
-      // tracking only `open` and `masked`.
+      // tracking only `open`.
       for (const col of ['left', 'right'] as Column[]) {
         repaintSession(activeIdIn(col), autoRefreshOpts());
       }
@@ -1135,7 +1077,10 @@ export function createTerminalController(props: TerminalPaneProps) {
     moveMount: movemount,
     setActiveIn,
     setActiveColumn,
-    focusActive,
+    focusActive: () => {
+      leaveFocusToTerminal();
+      focusActive();
+    },
   });
 
   // ---- save buffer ("export run output") ----
@@ -1262,8 +1207,6 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (!id) return;
     const tab = tabs().find((t) => t.id === id);
     if (!tab || activeIdIn(tab.column) !== id) return;
-    // The column that had the focus may have lost its last tab.
-    if (!activeIdIn(activeColumn())) setActiveColumn(tab.column);
     countRepaint('started');
     /** Record this repaint as finished, once. Every exit path below calls it —
      *  including the nudge's timers and the chain's error tail — so a test
@@ -1311,7 +1254,7 @@ export function createTerminalController(props: TerminalPaneProps) {
             handle && exact && handle.term.cols === exact.cols && handle.term.rows === exact.rows,
           ),
           // Only an automatic repaint may stand down on an exact frame — see the
-          // `auto` note on `refreshSession`. Deriving it from the same flag is
+          // `auto` note on `repaintSession`. Deriving it from the same flag is
           // what keeps the two automatic callers this branch adds (the
           // end-of-restore repaint and the pane reopening) from shearing a frame that
           // is already the pty's screen.
@@ -1329,7 +1272,7 @@ export function createTerminalController(props: TerminalPaneProps) {
           // `tooShort`: a ≤1-row terminal can't lose a row.
           // `frameExact`: the grid already IS the pty's screen; nudging it would
           // only shear its bottom row (automatic repaints only).
-          focusIfStillChosen(id, live.term);
+          focusSelected();
           markSettled();
           return;
         }
@@ -1399,22 +1342,7 @@ export function createTerminalController(props: TerminalPaneProps) {
             // will move this grid on its account.
             markSettled();
           }, 150);
-          // The user may have moved on during the hold: a control outside the
-          // pane keeps the focus it was given. Adopting it ends an open deferral
-          // window, as `focusTerm` would, so a session opened later gets the focus.
-          const focused = document.activeElement;
-          if (focused && focused !== document.body && !focused.closest('.terminal-pane')) {
-            if (dialogReturnedFocus) {
-              returnedFocus = focused;
-              dialogReturnedFocus = false;
-            }
-            return;
-          }
-          try {
-            focusIfStillChosen(id, live.term);
-          } catch {
-            /* term disposed */
-          }
+          focusSelected();
         }, REPAINT_NUDGE_MS);
       })
       .catch(() => {
@@ -1431,6 +1359,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (!tab) return;
     if (activeIdIn(tab.column) !== id) setActiveIn(tab.column, id);
     if (activeColumn() !== tab.column) setActiveColumn(tab.column);
+    leaveFocusToTerminal();
     repaintSession(id);
   };
 
@@ -1453,6 +1382,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       if (idx === -1) return;
       const nextIdx = (idx + direction + ids.length) % ids.length;
       setActiveIn(col, ids[nextIdx]);
+      leaveFocusToTerminal();
       queueMicrotask(focusActive);
     },
     typeInto: (sid, text) => {
@@ -1471,9 +1401,8 @@ export function createTerminalController(props: TerminalPaneProps) {
       // and main drops anything written to it, silently. Both are "the tab you
       // named is not there any more".
       //
-      // Focus is driven into the xterm only when this *is* the active tab, so
-      // the next keystroke lands in the shell rather than on the button that
-      // was clicked; meaningless for a tab the user is not looking at.
+      // The active tab also takes the focus the user left when asking for this;
+      // a field the user went to meanwhile keeps it.
       const tab = tabs().find((t) => t.id === sid);
       if (!tab || tab.exited !== undefined) return false;
       void window.condash.termWrite(sid, text);
@@ -1529,6 +1458,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     activeIdIn,
     activeColumn,
     renamingId,
+    focusActive,
     setActiveColumn,
     setActiveIn,
     setRenamingId,

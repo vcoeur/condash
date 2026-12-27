@@ -321,16 +321,18 @@ export function registerSettingsIpc(opts: { onLayoutChange: (layout: LayoutState
     // `config-schema` (≈45 ms of zod construction) is dynamic-imported here so
     // this write-path handler is the only thing that pulls it — the pre-window
     // boot graph stays zod-free (mirrors the CLI's config read/write split).
-    const { layoutSchema } = await import('../config-schema');
-    const result = layoutSchema.safeParse(raw);
-    if (!result.success) {
-      const issue = result.error.issues[0];
-      const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-      throw new Error(`setLayout: expected a LayoutState (${where} — ${issue.message})`);
-    }
-    const layout = result.data as LayoutState;
-    await updateSettings((cur) => ({ ...cur, layout }));
-    opts.onLayoutChange(layout);
+    // Inside the queued work: `bootstrap` waits only for what is already queued.
+    const saved = await updateSettings(async (cur) => {
+      const { layoutSchema } = await import('../config-schema');
+      const result = layoutSchema.safeParse(raw);
+      if (!result.success) {
+        const issue = result.error.issues[0];
+        const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
+        throw new Error(`setLayout: expected a LayoutState (${where} — ${issue.message})`);
+      }
+      return { ...cur, layout: result.data as LayoutState };
+    });
+    opts.onLayoutChange(resolveLayout(saved));
   });
 
   ipcMain.handle('getWelcomeDismissed', async (event) => {

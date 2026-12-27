@@ -213,8 +213,8 @@ function App() {
     selectWorking,
     toggleWorking,
     ensureTerminalOpen,
+    showTerminal,
     setTerminalAutoCollapsed,
-    terminalAutoCollapsed,
     topBandStyle,
     startSplitterDrag,
   } = useLayout({ flashToast });
@@ -482,6 +482,7 @@ function App() {
   const bridge = createTerminalBridge({
     terminalHandle: () => terminalHandle,
     ensureTerminalOpen,
+    showTerminal,
     terminalPrefs,
     agents,
     flashToast,
@@ -1147,10 +1148,9 @@ function App() {
           only its strip remains, so the strip's Terminal button stays reachable. */}
       <TerminalPane
         open={terminalOpen()}
-        masked={terminalAutoCollapsed()}
         onToggle={toggleTerminal}
         toggleDisabled={!handlesEnabled()}
-        onEnsureOpen={ensureTerminalOpen}
+        onShow={showTerminal}
         agents={agents()}
         cwd={conceptionPath()}
         xtermPrefs={terminalPrefs()?.xterm}

@@ -1,4 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 // A repaint gives the focus to its terminal after a wait, and a terminal that
@@ -20,8 +23,17 @@ async function repaintsSettled(page: Page): Promise<void> {
 }
 
 /** Boot with `count` terminals that echo what is typed; the last one is active. */
-async function bootTerminals(count: number): Promise<{ booted: BootedApp; ids: string[] }> {
-  const booted = await bootApp({ globalConfig: { layout: { projects: true, terminal: true } } });
+async function bootTerminals(
+  count: number,
+  terminal: Record<string, unknown> = {},
+): Promise<{ booted: BootedApp; ids: string[] }> {
+  const booted = await bootApp({
+    globalConfig: {
+      layout: { projects: true, terminal: true },
+      // A new memory figure redraws the tab, which closes its name field.
+      terminal: { memory: { enabled: false }, ...terminal },
+    },
+  });
   const { window: page } = booted;
   await page.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
   const ids: string[] = [];
@@ -32,7 +44,7 @@ async function bootTerminals(count: number): Promise<{ booted: BootedApp; ids: s
     ids.push(id);
     await expect(tab(page, id)).toHaveClass(/active/);
   }
-  await repaintsSettled(page);
+  if (count > 0) await repaintsSettled(page);
   return { booted, ids };
 }
 
@@ -163,6 +175,475 @@ test('two tab clicks with nothing between them end on the second tab', async () 
       [first, second],
     );
     await expectTypingReaches(page, second, ids);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** A tab on the left, and one alone on the right with the focus. */
+async function bootSplit(): Promise<{ booted: BootedApp; left: string; right: string }> {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  const [left, right] = ids;
+  await moveToRightColumn(page, right);
+  await tab(page, left).click();
+  await repaintsSettled(page);
+  await tab(page, right).click();
+  await repaintsSettled(page);
+  return { booted, left, right };
+}
+
+const closeTerminal = (page: Page, id: string) =>
+  page.evaluate((sid) => window.condash.termClose(sid), id);
+
+const projectsFilter = (page: Page) => page.locator('.pane-projects input[type="text"]').first();
+const railButton = (page: Page) => page.locator('.rail button').first();
+
+test('closing the last tab of a column gives the keys to the other column', async () => {
+  const { booted, left, right } = await bootSplit();
+  const { window: page } = booted;
+  try {
+    await closeTerminal(page, right);
+    await expect(page.locator('.terminal-column')).toHaveCount(1);
+    await expectTypingReaches(page, left, [left]);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const [name, elsewhere] of [
+  ['a field', projectsFilter],
+  ['a button', railButton],
+] as const) {
+  test(`a tab that closes leaves the focus on ${name} outside the pane`, async () => {
+    const { booted, left, right } = await bootSplit();
+    const { window: page } = booted;
+    try {
+      await elsewhere(page).focus();
+      await closeTerminal(page, right);
+      await expect(page.locator('.terminal-column')).toHaveCount(1);
+      await page.waitForTimeout(500);
+      await expect(elsewhere(page)).toBeFocused();
+      await tab(page, left).click();
+      await expectTypingReaches(page, left, [left]);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('the Find field opened while a tab repaints keeps the focus', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await holdFrames(page);
+    await tab(page, ids[0]).click();
+    await repaintHeld(page, ids[0]);
+    await page.locator('[data-label="find"]').first().click();
+    const field = page.locator('.terminal-search-input');
+    await expect(field).toBeFocused();
+    await releaseFrames(page);
+    await repaintsSettled(page);
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expectTypingReaches(page, ids[0], ids);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a double-click on a hidden tab opens its name for editing until Enter', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await holdFrames(page);
+    await tab(page, ids[0]).locator('.terminal-tab-label').dblclick();
+    await expect
+      .poll(() => page.evaluate((sid) => window.__condashXterms?.has(sid), ids[0]))
+      .toBe(true);
+    await releaseFrames(page);
+    await repaintsSettled(page);
+    await expect(page.locator('.terminal-tab-rename')).toBeFocused();
+    await page.keyboard.type('renamed');
+    await page.keyboard.press('Enter');
+    await expect(tab(page, ids[0]).locator('.terminal-tab-label')).toHaveText('renamed');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the terminal shown by its shortcut takes the focus from a field', async () => {
+  const { booted, ids } = await bootTerminals(1);
+  const { window: page } = booted;
+  try {
+    const host = page.locator('.terminal-host').first();
+    await page.keyboard.press('Control+`');
+    await expect(host).toBeHidden();
+    await projectsFilter(page).focus();
+    await page.keyboard.press('Control+`');
+    await expect(host).toBeVisible();
+    await expectTypingReaches(page, ids[0], ids);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+const renameField = (page: Page) => page.locator('.terminal-tab-rename');
+
+/** Open the name of a tab for editing, once its terminal is on screen, and type. */
+async function typeName(page: Page, id: string): Promise<void> {
+  await tab(page, id).locator('.terminal-tab-label').dblclick();
+  await expect.poll(() => page.evaluate((sid) => window.__condashXterms?.has(sid), id)).toBe(true);
+  await repaintsSettled(page);
+  await expect(renameField(page)).toBeFocused();
+  await page.keyboard.type('renamed');
+}
+
+/** The name kept for the next start, or null when the tab was never renamed. */
+const savedName = (page: Page, id: string) =>
+  page.evaluate((sid) => {
+    const saved = JSON.parse(localStorage.getItem('condash:term:meta:v1') ?? '{}');
+    return (saved[sid]?.customName as string | undefined) ?? null;
+  }, id);
+
+for (const key of ['Enter', 'Escape']) {
+  for (const [name, index] of [
+    ['the active tab', 1],
+    ['a hidden tab', 0],
+  ] as const) {
+    const outcome = key === 'Enter' ? 'saves it' : 'keeps the old one';
+    test(`${key} in the name of ${name} ${outcome} and gives the keys to its terminal`, async () => {
+      const { booted, ids } = await bootTerminals(2);
+      const { window: page } = booted;
+      try {
+        const label = tab(page, ids[index]).locator('.terminal-tab-label');
+        const oldName = await label.innerText();
+        await typeName(page, ids[index]);
+        await page.keyboard.press(key);
+        await expect(label).toHaveText(key === 'Enter' ? 'renamed' : oldName);
+        await expectTypingReaches(page, ids[index], ids);
+        await page.waitForTimeout(500);
+        expect(await savedName(page, ids[index])).toBe(key === 'Enter' ? 'renamed' : null);
+      } finally {
+        await booted.cleanup();
+      }
+    });
+  }
+}
+
+test('Enter saves the name of a tab once', async () => {
+  const { booted, ids } = await bootTerminals(1);
+  const { window: page } = booted;
+  try {
+    await typeName(page, ids[0]);
+    // Close writes are grouped into one, but each save first reads what is stored.
+    const saves = await renameField(page).evaluate((field) => {
+      let reads = 0;
+      const getItem = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        if (key === 'condash:term:meta:v1') reads++;
+        return getItem.call(this, key);
+      };
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      Storage.prototype.getItem = getItem;
+      return reads;
+    });
+    await expect(tab(page, ids[0]).locator('.terminal-tab-label')).toHaveText('renamed');
+    expect(saves).toBe(1);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a click outside while a tab is renamed keeps the focus where it was clicked', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await typeName(page, ids[0]);
+    await projectsFilter(page).click();
+    await expect(tab(page, ids[0]).locator('.terminal-tab-label')).toHaveText('renamed');
+    await page.waitForTimeout(500);
+    await expect(projectsFilter(page)).toBeFocused();
+    expect(await savedName(page, ids[0])).toBe('renamed');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** The only tab is on the right, and the user clicks the empty strip on the left. */
+async function bootEmptyLeft(): Promise<{ booted: BootedApp; right: string }> {
+  const { booted, left, right } = await bootSplit();
+  const { window: page } = booted;
+  await closeTerminal(page, left);
+  await expect(tab(page, left)).toHaveCount(0);
+  await page
+    .locator('.terminal-tabs')
+    .first()
+    .evaluate((strip: HTMLElement) => strip.click());
+  await expect(page.locator('.terminal-column').first()).toHaveClass(/active/);
+  return { booted, right };
+}
+
+test('the pane comes back on the column that has a tab', async () => {
+  const { booted, right } = await bootEmptyLeft();
+  const { window: page, app } = booted;
+  try {
+    const host = page.locator('.terminal-host').first();
+    await sendMenu(app, 'toggle-terminal');
+    await expect(host).toBeHidden();
+    await sendMenu(app, 'toggle-terminal');
+    await expect(host).toBeVisible();
+    await expectTypingReaches(page, right, [right]);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a new shell opens in the empty column it was asked in', async () => {
+  const { booted, right } = await bootEmptyLeft();
+  const { window: page } = booted;
+  try {
+    const leftColumn = page.locator('.terminal-column').first();
+    await leftColumn.getByRole('button', { name: 'Spawn new terminal' }).click();
+    await page.locator('.terminal-tab-dropdown-menu li', { hasText: 'New shell' }).first().click();
+    const opened = leftColumn.locator('.terminal-tab');
+    await expect(opened).toHaveClass(/active/);
+    const id = (await opened.getAttribute('data-sid'))!;
+    await expectTypingReaches(page, id, [id, right]);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a screenshot pasted from a field reaches the terminal and leaves the focus', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'condash-screenshots-'));
+  await writeFile(join(directory, 'shot.png'), '');
+  const { booted, ids } = await bootTerminals(1, { screenshot_dir: directory });
+  const { window: page } = booted;
+  try {
+    await projectsFilter(page).focus();
+    await page.keyboard.press('Control+Shift+V');
+    await expect
+      .poll(() =>
+        page.evaluate(async (sid) => (await window.condash.termAttach(sid))?.output, ids[0]),
+      )
+      .toContain('shot.png');
+    await page.waitForTimeout(500);
+    await expect(projectsFilter(page)).toBeFocused();
+    await expect(projectsFilter(page)).toHaveValue('');
+  } finally {
+    await booted.cleanup();
+    await rm(directory, { recursive: true });
+  }
+});
+
+const projectCard = (page: Page) => page.locator('article.row').first();
+
+/** Open the right-click menu of the card, and give its "Work on" entry. The click gives
+ *  the focus to the card, whatever had it before. */
+async function openWorkOnEntry(page: Page): Promise<Locator> {
+  await projectCard(page).click({ button: 'right' });
+  await expect(projectCard(page)).toBeFocused();
+  return page.locator('.card-menu').getByRole('menuitem', { name: 'Work on' });
+}
+
+const workOn = async (page: Page): Promise<void> => (await openWorkOnEntry(page)).click();
+
+const pickNewShell = async (page: Page): Promise<void> => {
+  await page
+    .getByRole('button', { name: 'Spawn new terminal' })
+    .evaluate((button: HTMLElement) => button.click());
+  await page
+    .locator('.terminal-tab-dropdown-menu li', { hasText: 'New shell' })
+    .first()
+    .evaluate((entry: HTMLElement) => entry.click());
+};
+
+for (const clickedBetween of [false, true]) {
+  const between = clickedBetween ? ', after a click in the terminal' : '';
+  test(`"Work on" takes the focus from the card that kept it when a tab closed${between}`, async () => {
+    const { booted, ids } = await bootTerminals(2);
+    const { window: page } = booted;
+    try {
+      await projectCard(page).focus();
+      await closeTerminal(page, ids[1]);
+      await expect(tab(page, ids[1])).toHaveCount(0);
+      await repaintsSettled(page);
+      await expect(projectCard(page)).toBeFocused();
+      if (clickedBetween) {
+        await page.locator('.xterm-screen').first().click();
+        await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+      }
+      await workOn(page);
+      await expectTypingReaches(page, ids[0], [ids[0]]);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+for (const origin of ['the terminal', 'Find'] as const) {
+  test(`"Work on" takes the focus after Settings gave it back to ${origin}`, async () => {
+    const { booted, ids } = await bootTerminals(1);
+    const { window: page, app } = booted;
+    try {
+      const find = page.locator('.terminal-search-input');
+      if (origin === 'Find') await page.locator('[data-label="find"]').first().click();
+      else await page.locator('.xterm-screen').first().click();
+      const holder = origin === 'Find' ? find : page.locator('.xterm-helper-textarea');
+      await expect(holder).toBeFocused();
+      const settings = page.locator('.settings-modal');
+      await sendMenu(app, 'open-settings');
+      await expect(settings.locator(':focus')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(settings).toHaveCount(0);
+      await page.waitForTimeout(500);
+      await expect(holder).toBeFocused();
+      await workOn(page);
+      await expectTypingReaches(page, ids[0], ids);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('a click on the edge of a tab being renamed gives the keys to its terminal', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await typeName(page, ids[1]);
+    const box = (await tab(page, ids[1]).boundingBox())!;
+    await page.mouse.click(box.x + 3, box.y + box.height / 2);
+    await expect(tab(page, ids[1]).locator('.terminal-tab-label')).toHaveText('renamed');
+    await expectTypingReaches(page, ids[1], ids);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('Enter that ends a composition does not save the name of a tab', async () => {
+  const { booted, ids } = await bootTerminals(1);
+  const { window: page } = booted;
+  try {
+    await typeName(page, ids[0]);
+    await renameField(page).evaluate((field) =>
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }),
+      ),
+    );
+    await expect(renameField(page)).toBeFocused();
+    expect(await savedName(page, ids[0])).toBeNull();
+    await page.keyboard.press('Enter');
+    await expect(tab(page, ids[0]).locator('.terminal-tab-label')).toHaveText('renamed');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Ways to ask for a terminal, from script so that the field keeps the focus until
+ *  then; each answers with the one that must get the keys. */
+const REQUESTS: Record<string, (page: Page, ids: string[]) => Promise<string>> = {
+  'a click on a tab': async (page, [first]) => {
+    await tab(page, first).evaluate((element: HTMLElement) => element.click());
+    return first;
+  },
+  'Refresh of a tab': async (page, [, second]) => {
+    await tab(page, second)
+      .locator('.terminal-tab-refresh')
+      .evaluate((button: HTMLElement) => button.click());
+    return second;
+  },
+  'a new shell': async (page, ids) => {
+    await pickNewShell(page);
+    await expect(page.locator('.terminal-tab')).toHaveCount(ids.length + 1);
+    return (await page.locator('.terminal-tab').last().getAttribute('data-sid'))!;
+  },
+  'a linked tab': async (page, [first]) => {
+    await projectCard(page)
+      .locator('.card-tab')
+      .evaluate((button: HTMLElement) => button.click());
+    return first;
+  },
+  'a tab moved to the right': async (page, [, second]) => {
+    await moveToRightColumn(page, second);
+    return second;
+  },
+};
+
+for (const [name, request] of Object.entries(REQUESTS)) {
+  test(`${name} takes the focus from a field`, async () => {
+    const { booted, ids } = await bootTerminals(2);
+    const { window: page } = booted;
+    try {
+      if (name === 'a linked tab') {
+        await tab(page, ids[0]).click();
+        await projectCard(page).locator('.link-button').click();
+        await tab(page, ids[1]).click();
+        await repaintsSettled(page);
+      }
+      await projectsFilter(page).focus();
+      await expect(projectsFilter(page)).toBeFocused();
+      const chosen = await request(page, ids);
+      await expectTypingReaches(page, chosen, [...new Set([...ids, chosen])]);
+      await expect(projectsFilter(page)).toHaveValue('');
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('an action of the "+ New" menu, opened from a field, takes the focus from its button', async () => {
+  const { booted, ids } = await bootTerminals(2, {
+    newProjectActions: [{ label: 'Starter', template: 'start' }],
+  });
+  const { window: page } = booted;
+  try {
+    const newButton = page.locator('.new-project-button');
+    await projectsFilter(page).click();
+    await expect(projectsFilter(page)).toBeFocused();
+    await newButton.click();
+    await expect(newButton).toBeFocused();
+    await page.locator('.action-dropdown-menu-item', { hasText: 'Starter' }).click();
+    await expectTypingReaches(page, ids[1], ids);
+    await expect(projectsFilter(page)).toHaveValue('');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the shortcut that changes tab takes the focus from a button', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    await railButton(page).focus();
+    await expect(railButton(page)).toBeFocused();
+    await page.keyboard.press('Control+ArrowLeft');
+    await expect(tab(page, ids[0])).toHaveClass(/active/);
+    await expectTypingReaches(page, ids[0], ids);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a field entered while "Work on" opens its shell keeps the keys', async () => {
+  const { booted } = await bootTerminals(0);
+  const { window: page } = booted;
+  try {
+    const workOnEntry = await openWorkOnEntry(page);
+    const field = (await projectsFilter(page).elementHandle())!;
+    // In one go: between two clicks of the test, the shell may have opened already.
+    await workOnEntry.evaluate((entry: HTMLElement, entered) => {
+      entry.click();
+      (entered as HTMLElement).focus();
+    }, field);
+    await expect(projectsFilter(page)).toBeFocused();
+    await expect(page.locator('.terminal-tab')).toHaveCount(1);
+    const id = (await page.locator('.terminal-tab').getAttribute('data-sid'))!;
+    await expect
+      .poll(() => page.evaluate(async (sid) => (await window.condash.termAttach(sid))?.output, id))
+      .toContain('work on');
+    await page.waitForTimeout(500);
+    await expect(projectsFilter(page)).toBeFocused();
   } finally {
     await booted.cleanup();
   }

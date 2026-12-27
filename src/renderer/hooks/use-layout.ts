@@ -2,6 +2,7 @@ import { createMemo, createSignal } from 'solid-js';
 import type { LayoutState, WorkingSurface } from '@shared/types';
 import { DEFAULT_PROJECTS_SPLIT, MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
+import { leaveFocusToTerminal } from '../modal-helpers';
 
 /** Renderer-side default; mirrors the main-process `DEFAULT_LAYOUT`. Used as
  *  the pre-load signal value and to back-fill fields a persisted layout
@@ -84,14 +85,15 @@ export interface UseLayout {
   /** Programmatic/menu selection shows the surface without toggling it. */
   selectWorking: (next: WorkingSurface) => void;
   toggleWorking: (next: WorkingSurface) => void;
+  /** Open the pane, and leave the focus alone. */
   ensureTerminalOpen: () => void;
+  /** The user asks for the terminal: open the pane and give it the focus. */
+  showTerminal: () => void;
   /** Set the ephemeral modal auto-collapse mask: `true` hides the terminal for
    *  display only (the persisted preference is untouched), `false` reveals it.
    *  Cleared by any user terminal toggle. Driven by the height-modal effect in
    *  App so a doc/overlay reclaims the terminal's band while it is open. */
   setTerminalAutoCollapsed: (collapsed: boolean) => void;
-  /** Whether that mask is on. */
-  terminalAutoCollapsed: () => boolean;
   /** Grid columns inside the top band. Three states:
    *   - both Projects and working visible: split with the user-resizable
    *     Projects width on the left.
@@ -142,12 +144,19 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     });
   };
 
-  const toggleTerminal = (): void => updateLayout({ terminal: !layout().terminal });
+  const toggleTerminal = (): void => {
+    if (layout().terminal) updateLayout({ terminal: false });
+    else showTerminal();
+  };
   const selectWorking = (next: WorkingSurface): void => updateLayout({ working: next });
   const toggleWorking = (next: WorkingSurface): void =>
     updateLayout({ working: layout().working === next ? 'none' : next });
   const ensureTerminalOpen = (): void => {
     if (!layout().terminal) updateLayout({ terminal: true });
+  };
+  const showTerminal = (): void => {
+    leaveFocusToTerminal();
+    ensureTerminalOpen();
   };
   const setTerminalAutoCollapsed = (collapsed: boolean): void => {
     setAutoCollapsed(collapsed);
@@ -228,8 +237,8 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     selectWorking,
     toggleWorking,
     ensureTerminalOpen,
+    showTerminal,
     setTerminalAutoCollapsed,
-    terminalAutoCollapsed: autoCollapsed,
     topBandStyle,
     startSplitterDrag,
   };

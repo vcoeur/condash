@@ -119,7 +119,7 @@ export type RefreshAction =
 
 /**
  * Decide what a scheduled refresh should do, given the hydrated terminal's
- * state. Mirrors the `refreshSession` gate: no handle → skip; the alt-buffer
+ * state. Mirrors the `repaintSession` gate: no handle → skip; the alt-buffer
  * opt-out excludes a normal-buffer tab; an already-exact frame needs no repaint
  * (automatic refresh only); a ≤1-row terminal can't lose a row; all else nudges.
  * Checked *post-hydrate* so `bufferType` reflects the snapshot just replayed.

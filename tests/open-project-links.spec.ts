@@ -88,7 +88,8 @@ async function spawnTab(page: Page): Promise<string> {
     window.condash.termSpawn({ side: 'my', command: 'sleep 120' }),
   );
   await expect(page.locator(`.terminal-tabs [data-sid="${id}"]`)).toBeVisible();
-  await expect(page.locator('.terminal-pane .xterm-helper-textarea:focus')).toHaveCount(1);
+  // Not its focus: opened from script, it leaves that on the control that has it.
+  await expect(page.locator(`.terminal-tabs [data-sid="${id}"]`)).toHaveClass(/active/);
   return id;
 }
 
