@@ -76,7 +76,7 @@ These two combos are intercepted by the xterm custom-key hook **before the bytes
 
 `Ctrl+C` / `Ctrl+V` are also handled specially — see [Screenshot-paste](#screenshot-paste) below and the copy/SIGINT note in [Troubleshooting](troubleshooting.md#ctrlc-copies-instead-of-sending-sigint-or-vice-versa).
 
-**The previous / next tab shortcuts are different.** `Ctrl+Left` / `Ctrl+Right` (see [Switching tabs from the keyboard](#switching-tabs-from-the-keyboard)) live in the *global* keyboard handler, which deliberately bails out for anything inside the terminal host. So while a terminal has focus those keys fall through to the shell — word-wise cursor motion keeps working — and they switch tabs only when focus is elsewhere in the app. The two exceptions that always win, even inside a focused terminal, are the pane-toggle shortcut and the screenshot-paste shortcut.
+**The previous / next tab shortcuts are different.** `Ctrl+Left` / `Ctrl+Right` (see [Switching tabs from the keyboard](#switching-tabs-from-the-keyboard)) live in the *global* keyboard handler, which deliberately bails out for anything inside the terminal host. So while a terminal has focus those keys fall through to the shell — word-wise cursor motion keeps working — and they switch tabs only when focus is elsewhere in the app, and not in the page of an HTML preview or a PDF, which keeps them too. The two exceptions that always win, even inside a focused terminal, are the pane-toggle shortcut and the screenshot-paste shortcut.
 
 URLs in the buffer are clickable thanks to the web-links addon — clicking opens through the safe `openExternal` IPC verb (allowlists `http:`, `https:` and `mailto:`).
 

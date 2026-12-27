@@ -54,6 +54,8 @@ async function seed(root: string): Promise<void> {
     'notes/form.mdx':
       '---\ntitle: Form\n---\n\n<QuestionForm id="form" questions={[{ id: "q", title: "Say", mode: "freeform" }]} />\n',
     'notes/page.html': `<!doctype html><meta charset="utf-8"><title>Page</title><button>First</button>${HTML_PARAGRAPHS}<button>Last</button>`,
+    'notes/field.html':
+      '<!doctype html><meta charset="utf-8"><title>Field</title><input value="two words" autofocus>',
     'notes/picture.svg': DRAWING,
   };
   for (const [name, text] of Object.entries(files)) await writeFile(join(project, name), text);
@@ -76,11 +78,21 @@ async function seed(root: string): Promise<void> {
 }
 
 /** Its shell is a `cat`, which shows each key it receives: `^E`, `^[`. */
-async function boot(layout = { terminal: false }): Promise<BootedApp> {
+async function boot(layout = { terminal: false }, withVoice = false): Promise<BootedApp> {
   const booted = await bootApp({
     prepare: seed,
+    // A false microphone, and no key to send what it records.
+    ...(withVoice && {
+      env: {
+        CONDASH_AGENTS_ENV: '/nonexistent/keys.env',
+        PULSE_SERVER: 'unix:/nonexistent/pulse',
+        PIPEWIRE_REMOTE: 'nonexistent-pipewire',
+      },
+      electronArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    }),
     globalConfig: {
       layout,
+      voice: { enabled: withVoice },
       terminal: { shell: '/bin/cat', memory: { enabled: false }, logging: { retentionDays: 0 } },
     },
   });
@@ -303,24 +315,32 @@ for (const [title, { dialog, name, first, scrolls, open }] of Object.entries(WIN
   });
 }
 
-/** A key that main sees first when a page hears it, as it does a real one. */
-async function pressThroughMain(
-  { app, window }: BootedApp,
-  keyCode: string,
-  modifiers: 'control'[] = [],
-): Promise<void> {
+type KeyEvent = Pick<Electron.KeyboardInputEvent, 'type' | 'keyCode' | 'modifiers'>;
+
+/** Keys that main sees first when a page hears them, as it does real ones. */
+async function sendThroughMain({ app, window }: BootedApp, ...keys: KeyEvent[]): Promise<void> {
   const isInPage = await window.evaluate(() => document.activeElement?.localName === 'webview');
   await app.evaluate(
-    ({ BrowserWindow, webContents }, { isInPage, ...key }) => {
+    ({ BrowserWindow, webContents }, { isInPage, keys }) => {
       const page = webContents.getAllWebContents().find((one) => one.getType() === 'webview');
       const target =
         isInPage && page?.focusedFrame ? page : BrowserWindow.getAllWindows()[0].webContents;
-      target.sendInputEvent({ type: 'keyDown', ...key });
-      target.sendInputEvent({ type: 'keyUp', ...key });
+      for (const key of keys) target.sendInputEvent(key);
     },
-    { isInPage, keyCode, modifiers },
+    { isInPage, keys },
   );
 }
+
+const pressThroughMain = (
+  booted: BootedApp,
+  keyCode: string,
+  modifiers: 'control'[] = [],
+): Promise<void> =>
+  sendThroughMain(
+    booted,
+    { type: 'keyDown', keyCode, modifiers },
+    { type: 'keyUp', keyCode, modifiers },
+  );
 
 /** A key that goes where a real one would, into a webview only if its page can hear it.
  *  Those of the driver do, but skip the step in main that takes Escape from a page. */
@@ -338,6 +358,36 @@ const inPage = <Result>({ app }: BootedApp, script: string): Promise<Result> =>
         .mainFrame.executeJavaScript(script),
     script,
   );
+
+/** Wait until the open page has come and can hear the keys. */
+async function pageHearsKeys({ app, window }: BootedApp): Promise<void> {
+  await expect(window.locator('webview')).toBeFocused();
+  await expect
+    .poll(() =>
+      app.evaluate(({ webContents }) => {
+        const page = webContents.getAllWebContents().find((one) => one.getType() === 'webview');
+        return !!page?.focusedFrame && !!page.getURL() && !page.isLoading();
+      }),
+    )
+    .toBe(true);
+}
+
+async function openPage(booted: BootedApp, name: string): Promise<void> {
+  await fromFile(name)(booted);
+  await pageHearsKeys(booted);
+}
+
+/** Until its repaint is over, a terminal just shown takes the focus from nothing. The
+ *  body needs `data-test-xterm-registry`. */
+const terminalIsDrawn = (page: Page): Promise<void> =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const repaints = window.__condashRepaints;
+        return !!repaints && repaints.started === repaints.settled;
+      }),
+    )
+    .toBe(true);
 
 /** Open the HTML page, check that it hears the keys, then close it. */
 async function readPage(booted: BootedApp, reload = false): Promise<void> {
@@ -454,19 +504,9 @@ for (const [file, webview] of [
   test(`${file}: the shortcuts of the app work from the page`, async () => {
     test.setTimeout(60_000);
     const booted = await boot();
-    const { app, window } = booted;
+    const { window } = booted;
     try {
-      await fromFile(file)(booted);
-      await expect(window.locator(webview)).toBeFocused();
-      await expect
-        .poll(() =>
-          app.evaluate(
-            ({ webContents }) =>
-              !!webContents.getAllWebContents().find((one) => one.getType() === 'webview')
-                ?.focusedFrame,
-          ),
-        )
-        .toBe(true);
+      await openPage(booted, file);
       const terminal = window.locator('.terminal-pane:not(.closed)');
       const search = window.locator('.search-modal');
 
@@ -497,6 +537,66 @@ for (const [file, webview] of [
     }
   });
 }
+
+test('page.html: push-to-talk stops when Space is released after Ctrl and Shift', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot({ terminal: true }, true);
+  const { window } = booted;
+  try {
+    await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+    const dictate = window.locator('[data-label="dictate"]');
+    await expect(dictate).toBeVisible();
+    await openPage(booted, 'page.html');
+    await sendThroughMain(booted, {
+      type: 'keyDown',
+      keyCode: 'Space',
+      modifiers: ['control', 'shift'],
+    });
+    await expect(dictate).toHaveClass(/recording/);
+    await sendThroughMain(
+      booted,
+      { type: 'keyUp', keyCode: 'Control', modifiers: ['shift'] },
+      { type: 'keyDown', keyCode: 'Space', modifiers: ['shift', 'isautorepeat'] },
+      { type: 'keyUp', keyCode: 'Shift' },
+      { type: 'keyDown', keyCode: 'Space', modifiers: ['isautorepeat'] },
+      { type: 'keyUp', keyCode: 'Space' },
+    );
+    await expect(dictate).not.toHaveClass(/recording/);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('field.html: Ctrl+Left moves in the field only, not to another terminal tab', async () => {
+  test.setTimeout(60_000);
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+    const tabs = window.locator('.terminal-tab');
+    for (const count of [1, 2]) {
+      await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+      await expect(tabs).toHaveCount(count);
+      await expect(tabs.nth(count - 1)).toHaveClass(/active/);
+    }
+    await openPage(booted, 'field.html');
+    // The page hides the terminal as it opens.
+    await pressThroughMain(booted, '`', ['control']);
+    await expect.poll(() => isShellFocused(window)).toBe(true);
+    await terminalIsDrawn(window);
+    // `focus()` of the driver blurs the terminal first, which then takes the focus back.
+    await window.locator('.html-webview').evaluate((page: HTMLElement) => page.focus());
+    await pageHearsKeys(booted);
+    await inPage(booted, 'document.querySelector("input").setSelectionRange(9, 9)');
+    await pressThroughMain(booted, 'Left', ['control']);
+    await window.waitForTimeout(300);
+    await expect(tabs.nth(1)).toHaveClass(/active/);
+    expect(await inPage(booted, 'document.querySelector("input").selectionStart')).toBe(4);
+    await expect(window.locator('.html-webview')).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
 
 test('paper.pdf: Page Down scrolls once Tab has reached the pages', async () => {
   test.setTimeout(60_000);
@@ -1357,15 +1457,7 @@ for (const terminal of ['collapsed', 'shown']) {
     try {
       await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
       await showBeside(booted, BESIDE_THE_TERMINAL.Search);
-      // Until its repaint is over, a terminal just shown takes the focus from nothing.
-      await expect
-        .poll(() =>
-          window.evaluate(() => {
-            const repaints = window.__condashRepaints;
-            return !!repaints && repaints.started === repaints.settled;
-          }),
-        )
-        .toBe(true);
+      await terminalIsDrawn(window);
       const field = window.locator('.search-modal-input');
       if (terminal === 'collapsed') {
         await window.keyboard.press('Control+`');
