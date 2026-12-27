@@ -1480,6 +1480,39 @@ for (const terminal of ['collapsed', 'shown']) {
   });
 }
 
+test('the menu of a tab, closed before the end of its press is handled, gives the focus to the window', async () => {
+  const booted = await boot({ terminal: true });
+  const { window } = booted;
+  try {
+    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+    await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+    await terminalIsDrawn(window);
+    // The browser may run a timer without a delay after the next key: here it always does.
+    await window.evaluate(() => {
+      const setTimer = window.setTimeout;
+      const held: (() => void)[] = [];
+      window.setTimeout = ((run: () => void, delay?: number) =>
+        delay === undefined ? held.push(run) : setTimer(run, delay)) as typeof setTimeout;
+      (window as any).__runHeldTimers = () => {
+        window.setTimeout = setTimer;
+        for (const run of held) run();
+        return held.length;
+      };
+    });
+    await window.locator('.terminal-tab').click({ button: 'right' });
+    const menu = window.locator('.terminal-tab-context-menu');
+    await expect(menu).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    const field = window.locator('.search-modal-input');
+    await expect(field).toBeFocused();
+    expect(await window.evaluate(() => (window as any).__runHeldTimers())).toBeGreaterThan(0);
+    await expect(field).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 for (const { terminal, key } of ['collapsed', 'shown'].flatMap((state) =>
   ['Escape', 'Enter'].map((key) => ({ terminal: state, key })),
 )) {
