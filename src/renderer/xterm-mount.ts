@@ -7,7 +7,7 @@ import { Terminal, type FontWeight, type IDecoration } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { ClipboardAddon } from '@xterm/addon-clipboard';
+import { ClipboardAddon, type IClipboardProvider } from '@xterm/addon-clipboard';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SerializeAddon } from '@xterm/addon-serialize';
@@ -134,6 +134,20 @@ function buildTheme(
   };
 }
 
+/** OSC 52 for programs: they may write the clipboard, never read it, since a
+ * file shown with `cat` or a remote host can send the request. */
+const writeOnlyClipboard: IClipboardProvider = {
+  // An empty answer, so that a program that asks does not wait.
+  readText: () => '',
+  writeText(selection, text) {
+    // The addon passes '' for invalid base64: it must not empty the clipboard.
+    if (!text) return;
+    // `selection` can name several targets; none means the default one.
+    if (selection !== '' && !/[cp]/.test(selection)) return;
+    return navigator.clipboard.writeText(text);
+  },
+};
+
 /** Build an xterm bound to a session id, attach it to the given host element,
  * wire write/resize/data handlers + Ctrl+C-copy / Ctrl+V-paste, and replay
  * any buffered tail. The caller still owns visibility (display: none/flex)
@@ -209,8 +223,7 @@ export function mountXterm(
   // and xterm drops intersecting lower-priority provider links.
   term.registerLinkProvider(documentLinks.pathProvider);
 
-  // OSC 52 host-clipboard writes from inside the terminal.
-  term.loadAddon(new ClipboardAddon());
+  term.loadAddon(new ClipboardAddon(undefined, writeOnlyClipboard));
 
   // Unicode 11 width tables.
   const unicode11 = new Unicode11Addon();
@@ -247,8 +260,8 @@ export function mountXterm(
     // has that mode on (opencode's TUI relies on it to treat a multi-line
     // paste as one block). We can't lean on xterm.js's native paste here —
     // the Electron menu's paste role does not reliably deliver a paste event
-    // to the hidden textarea, and navigator.clipboard.readText() is
-    // permission-gated in the renderer. See the clipboardReadText IPC.
+    // to the hidden textarea. Reading in main (the clipboardReadText IPC) also
+    // keeps paste independent of the page's own clipboard-read permission.
     if (ctrl && !ev.shiftKey && !ev.altKey && (ev.key === 'v' || ev.key === 'V')) {
       ev.preventDefault();
       void window.condash

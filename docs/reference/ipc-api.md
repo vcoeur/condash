@@ -106,7 +106,7 @@ The terminal pane spawns and drives node-pty sessions. Lifecycle: `termSpawn` �
 | `termSpawn(request)` | Allocate a pty (setsid → own process group), return session id and resolved cwd. A `side: 'code'` spawn carrying a `repo` first stops every existing code-side session for that repo, so a repo never has two dev servers racing on one port. |
 | `termRestart(id)` | Relaunch an **exited** session with its original command, cwd, and side, retiring the dead row. Returns the new `{ id, cwd }`. Rejects for an unknown id or a session that is still running. Backs the **Restart** action on an abnormally-exited tab. |
 | `termWrite(id, data)` | Forward stdin bytes. |
-| `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler — the renderer's `navigator.clipboard.readText()` is permission-gated and unreliable. |
+| `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler, so that paste does not depend on the page's own clipboard permission. |
 | `termResize(id, cols, rows)` | `TIOCSWINSZ` on the pty. |
 | `termGeometry(id)` | The pty's current winsize, or `null` for an unknown session. Main owns the pty, so this is the only authoritative geometry — the renderer writes size but is never told it. Read when hydrating a hidden tab so the snapshot is replayed at the size its frame was drawn for. |
 | `termClose(id)` | Run the kill pipeline: `SIGTERM` → optional `force_stop` → 500ms wait → `SIGKILL` on the process group. |
@@ -268,7 +268,7 @@ Every entry maps one-to-one to a menu item. The four `show-*` working-pane comma
 
 ## What is intentionally **not** here
 
-- **No HTTP fallback.** No clipboard endpoint, no asset routes, no embedded server. Copy writes the clipboard through the browser's native [`navigator.clipboard`](https://developer.mozilla.org/docs/Web/API/Clipboard_API) API; paste reads it through the `clipboardReadText` IPC (main-process Electron `clipboard`), since `navigator.clipboard.readText()` is permission-gated in the renderer.
+- **No HTTP fallback.** No clipboard endpoint, no asset routes, no embedded server. Copy writes the clipboard through the browser's native [`navigator.clipboard`](https://developer.mozilla.org/docs/Web/API/Clipboard_API) API; paste reads it through the `clipboardReadText` IPC (main-process Electron `clipboard`).
 - **No vendored CDN bundles.** Electron ships Chromium directly; assets are bundled into the asar at package time.
 - **No auth layer.** condash is local-only, with no accounts or identity — collaboration goes through git.
 - **No `step set`-style verbs.** Step markers cycle only through `toggleStep`; there is no "set marker to X" verb. Use the cycle.
