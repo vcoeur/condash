@@ -29,11 +29,12 @@ Electron build of condash. As of 2026-04-27 this **is** the canonical condash �
 
 #### `@xterm/*` beta pinning
 
-The xterm v6 line only ships as `beta.NNN` prereleases on npm — there is no stable v6 yet. Every `@xterm/*` package therefore carries an **exact** pin (no caret), and all packages in the family must stay on the **same** `beta.NNN` minor so their internal peer ranges resolve. When bumping xterm:
+condash follows the `6.1.0-beta.NNN` prereleases of xterm; the last stable release is `6.0.0`. Every `@xterm/*` beta therefore carries an **exact** pin (no caret), and all of them must come from the **same upstream commit**. When bumping xterm:
 
-- Pick the latest `beta.NNN` of `@xterm/xterm` and align every other `@xterm/*` package to the same `beta.NNN` in one commit.
-- One known exception: `@xterm/addon-webgl@0.20.0-beta.NNN` declares a peer of `@xterm/xterm@^6.1.0-beta.(NNN+1)`, so the addon ends up one tag *behind* the rest of the family. This is upstream metadata, not a bug — accept the off-by-one until upstream tags catch up.
-- `@xterm/addon-fit` and `@xterm/headless` still publish stable releases (`^0.11.0`, `^6.0.0`) and are excluded from the beta-pin sweep.
+- Pick the latest `beta.NNN` of `@xterm/xterm`, then the beta of each addon built from the same commit: `npm view @xterm/<package>@<version> gitHead` must print the same hash for all of them. Each package counts its own betas, so the numbers differ (xterm `beta.340` goes with webgl `beta.333`).
+- Do not go below `6.1.0-beta.321`: older versions parse output again when the terminal is resized while output waits, so lines show twice. Covered by "a terminal resized while output waits" in `tests/terminal-live-output.spec.ts`.
+- `@xterm/addon-fit` and `@xterm/headless` stay on their stable releases (`^0.11.0`, `^6.0.0`) and are excluded from the beta-pin sweep. The fault above does not reach headless: `6.0.0` never flushes its queue on a resize, and condash never resizes a headless terminal.
+- `@xterm/addon-ligatures` bundles an `lru-cache` that imports `node:diagnostics_channel`, which breaks the page build. `vite.config.ts` points that import at `src/renderer/diagnostics-channel-stub.ts`. Drop both once the published `lib/addon-ligatures.mjs` no longer names the module.
 
 ## Locked decisions
 
