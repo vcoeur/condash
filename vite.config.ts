@@ -40,6 +40,7 @@ export default defineConfig({
         __dirname,
         'node_modules/@xterm/headless/lib-headless/xterm-headless.mjs',
       ),
+      'node:diagnostics_channel': resolve(__dirname, 'src/renderer/diagnostics-channel-stub.ts'),
     },
   },
 });

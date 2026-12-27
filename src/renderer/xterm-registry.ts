@@ -1,6 +1,6 @@
 // Leaf registry of live xterms — deliberately free of any `@xterm/*` import so
 // the app shell (use-theme → refreshAllXtermThemes) can repaint terminals on a
-// light/dark flip WITHOUT pulling xterm + its 9 addons into the boot chunk.
+// light/dark flip WITHOUT pulling xterm + its 8 addons into the boot chunk.
 // The heavy `mountXterm` (xterm-mount.ts) is dynamic-imported on first terminal
 // open and registers each mounted term here; this module stays tiny and eager.
 

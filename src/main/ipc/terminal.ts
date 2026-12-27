@@ -85,10 +85,9 @@ export function registerTerminalIpc(): void {
     writeTerminal(requireNonEmptyString('termWrite', id), data);
   });
 
-  // Read the system clipboard from the main process. The renderer's
-  // navigator.clipboard.readText() is permission-gated (no clipboard-read
-  // permission handler is wired) and unreliable in Electron, so terminal
-  // paste reads through here instead. See xterm-mount.ts's Ctrl+V handler.
+  // Terminal paste (xterm-mount.ts's Ctrl+V handler) reads the clipboard here,
+  // so it does not depend on the page's clipboard-read permission, which the
+  // handlers in main/index.ts currently grant.
   ipcMain.handle('clipboardReadText', (event) => {
     requireMainWindowSender(event);
     return clipboard.readText();

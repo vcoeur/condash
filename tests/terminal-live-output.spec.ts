@@ -99,6 +99,64 @@ test('previews opened while a terminal prints lose none of its lines', async () 
   }
 });
 
+/** Resize the terminal `times` times, each time between two passes of xterm over
+ *  its write queue: one chunk parsed, others still waiting. */
+async function resizeWhileOutputWaits(window: Page, sid: string, times: number): Promise<void> {
+  await window.evaluate(
+    ({ id, times }) => {
+      const term = window.__condashXterms!.get(id)!;
+      // xterm stops a pass once its time is up: make every pass stop after one chunk.
+      const now = performance.now.bind(performance);
+      let skipped = 0;
+      performance.now = () => now() + (skipped += 20);
+
+      const waiting = new Set<object>();
+      const write = term.write.bind(term);
+      term.write = (data, done) => {
+        const chunk = {};
+        waiting.add(chunk);
+        write(data, () => {
+          waiting.delete(chunk);
+          done?.();
+        });
+      };
+
+      const { rows } = term;
+      let resized = 0;
+      const parsed = term.onWriteParsed(() => {
+        if (resized === times) {
+          parsed.dispose();
+          performance.now = now;
+          document.body.setAttribute('data-test-resized', '');
+          return;
+        }
+        if (waiting.size > 0) {
+          term.resize(term.cols, rows - (++resized % 2));
+          return;
+        }
+        // Hold the page, so that the next chunks come in together.
+        const end = now() + 60;
+        while (now() < end);
+      });
+    },
+    { id: sid, times },
+  );
+  await expect(window.locator('body[data-test-resized]')).toHaveCount(1);
+}
+
+test('a terminal resized while output waits shows each line once, in order', async () => {
+  const booted = await bootProducer();
+  try {
+    const id = await startProducer(booted);
+    await resizeWhileOutputWaits(booted.window, id, 20);
+    const numbers = await stopProducer(booted, id);
+    expect(numbers).toEqual(range(0, numbers.at(-1)!));
+    await booted.window.evaluate((sid) => window.condash.termClose(sid), id);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('attaching again a terminal on screen loses none of its lines', async () => {
   const booted = await bootProducer();
   try {
