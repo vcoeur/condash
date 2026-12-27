@@ -36,9 +36,8 @@ export function compareByStatusThenSlug(
 
 /**
  * The slug without its `YYYY-MM-DD-` prefix — the short form the CLI accepts
- * (`condash projects read <short>`), the `{shortSlug}` action-template
- * variable, and the identifier line on a project card. A slug carrying no
- * date prefix comes back unchanged.
+ * (`condash projects read <short>`) and the `{shortSlug}` action-template
+ * variable. A slug carrying no date prefix comes back unchanged.
  *
  * @param slug full item slug (the dated directory name)
  */

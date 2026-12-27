@@ -16,6 +16,15 @@ const goalScreenshotDir = resolve(__dirname, 'screenshots-out', 'project-goal');
 test('every known kind shows its glyph', async () => {
   const booted = await bootApp({
     prepare: async (conceptionDir) => {
+      for (const kind of ['document', 'mystery']) {
+        const dir = join(conceptionDir, 'projects', '2026-04', `2026-04-22-${kind}`);
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, 'README.md'),
+          `---\ndate: 2026-04-22\nkind: ${kind}\nstatus: now\n---\n\n# Some ${kind}\n`,
+          'utf8',
+        );
+      }
       const incidentDir = join(conceptionDir, 'projects', '2026-04', '2026-04-21-pager-fired');
       await mkdir(incidentDir, { recursive: true });
       await writeFile(
@@ -31,9 +40,11 @@ test('every known kind shows its glyph', async () => {
     // aria-label is `<title>, <status>` and never names the kind, so this glyph
     // is all that tells a screen-reader user an incident from a project, and its
     // aria-label only counts because of the role.
+    const grounds = new Set<string>();
     for (const [title, kind, label] of [
       ['Sample project', 'project', 'Project'],
       ['Pager fired', 'incident', 'Incident'],
+      ['Some document', 'document', 'Document'],
     ] as const) {
       const card = win.locator('article.row').filter({ hasText: title });
       const glyph = card.getByRole('img', { name: label });
@@ -41,7 +52,18 @@ test('every known kind shows its glyph', async () => {
       await expect(glyph).toHaveClass(/kind-glyph/);
       await expect(glyph).toHaveAttribute('title', label);
       await expect(glyph).toHaveAttribute('data-kind', kind);
+      grounds.add(await glyph.evaluate((element) => getComputedStyle(element).backgroundColor));
     }
+    expect(grounds.size).toBe(3);
+
+    // A kind nobody knows leaves the place of its tile empty.
+    const unknown = win.locator('article.row').filter({ hasText: 'Some mystery' });
+    await expect(unknown.locator('.kind-glyph')).toHaveCount(0);
+    const titleLeft = async (card: typeof unknown) =>
+      (await card.locator('.title').boundingBox())!.x;
+    expect(await titleLeft(unknown)).toBe(
+      await titleLeft(win.locator('article.row').filter({ hasText: 'Pager fired' })),
+    );
   } finally {
     await booted.cleanup();
   }
@@ -53,10 +75,8 @@ test('clicking the card body (not the title) opens that project preview', async 
     const win = booted.window;
     await win.waitForSelector('article.row', { state: 'visible', timeout: 5000 });
 
-    // The date span sits at the end of the meta row: not the title, not in
-    // the click exclusion set (.row-action, .pr-badge, .title-actions) — a plain body click that must bubble up to the
-    // whole-card open.
-    await win.click('article.row .date');
+    // The step count ends the meta line: a plain body click.
+    await win.click('article.row .progress-text');
 
     await win.waitForSelector('.project-preview', { state: 'visible' });
     await expect(win.locator('.project-preview:visible .project-title')).toHaveText(

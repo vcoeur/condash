@@ -879,7 +879,9 @@ function App() {
                       }
                       onOpen={(p) => openProject(p.path)}
                       onToggleStep={handleToggleStep}
-                      onDropProject={handleDropOnColumn}
+                      onChangeStatus={(path, status) => void handleDropOnColumn(path, status)}
+                      onScreen={layout().projects}
+                      flashToast={flashToast}
                       onWorkOn={(p) => void bridge.handleWorkOn(p)}
                       onToggleStar={(p) => void handleToggleStar(p)}
                       onFocusTab={(sid) => void bridge.handleFocusLinkedTab(sid)}

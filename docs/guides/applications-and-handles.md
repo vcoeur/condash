@@ -13,7 +13,7 @@ description: How condash identifies each app by one canonical #handle, where the
 
 Every app condash knows about has exactly one canonical **`#handle`** — a short, lowercase token (`#condash`, `#kasten`, `#painting-manager`). The handle is the single identity used in:
 
-- the coloured pill on Code-pane and project cards (always rendered as `#handle`, coloured by a stable hash of the handle),
+- the coloured label on Code-pane cards (`#handle`) and on project cards (without the `#`), coloured by a stable hash of the handle,
 - a project README's `apps:` list,
 - the generated Apps table in `AGENTS.md`,
 - cross-tree search.

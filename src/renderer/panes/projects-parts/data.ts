@@ -111,6 +111,11 @@ export function nextIndicator(
   return { state, label, tooltip: lines.join('\n') };
 }
 
+/** Whether the project's card shows that it waits for the user. */
+export function waitsForUser(project: Project): boolean {
+  return project.next === 'user' && project.status !== 'done';
+}
+
 /** First 10 chars of a project slug = its creation date in ISO. The CLI's
  * regex (`^\d{4}-\d{2}-\d{2}-…`) makes this slice safe for every persisted
  * project, so callers never need to validate. */
@@ -118,29 +123,16 @@ function slugDate(slug: string): string {
   return slug.slice(0, 10);
 }
 
-/** Date the card surfaces for `p` — the same stamp the meta line shows.
- * Prefers `closedAt` for done items (the "when did this finish" question
- * matters more than "when was it created" once a project is shipped), falls
- * back to slug date for both non-done items and the long tail of done items
- * closed before the `## Timeline` convention took hold. */
+/** The project's own date: when it closed once done, else when it was created.
+ * Also the latter for a done item closed before the `## Timeline` convention. */
 function cardDate(p: Project): string {
   if (p.status === 'done' && p.closedAt) return p.closedAt;
   return slugDate(p.slug);
 }
 
-/** Close month a Done row carries as its right-aligned label — the ISO
- * `YYYY-MM` of the date the card shows (`cardDate`), so a project closed
- * before the Timeline convention took hold still labels itself with its
- * slug's month instead of lying about a close date it never recorded. */
+/** Close month of a done project, as an ISO `YYYY-MM`. */
 export function doneMonth(p: Project): string {
   return cardDate(p).slice(0, 7);
-}
-
-/** First date for the card / popup timeline header. Always the slug's
- * creation date — the project's start is canonical and not subject to
- * timeline edits. */
-export function firstDate(p: Project): string {
-  return slugDate(p.slug);
 }
 
 /** Last date for the card / popup timeline header. Prefers the precomputed
@@ -158,6 +150,15 @@ export function lastDate(p: Project): string {
     return max;
   }
   return slugDate(p.slug);
+}
+
+/** What a card says only under the pointer. */
+export function cardTooltip(project: Project): string {
+  const lines = [`Slug: ${project.slug}`, `Last activity: ${lastDate(project)}`];
+  if (project.apps.length > 0) lines.push(`Apps: ${project.apps.map(appHandle).join(', ')}`);
+  if (project.branch) lines.push(`Branch: ${project.branch}`);
+  if (project.status === 'done') lines.push(`Closed: ${doneMonth(project)}`);
+  return lines.join('\n');
 }
 
 export type Group = { status: string; items: Project[] };

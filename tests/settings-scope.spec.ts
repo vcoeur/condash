@@ -257,7 +257,7 @@ test('card titles default to the sans face, and only a picked serif gets the str
       weight: '700',
       stroke: '0.45px',
     });
-    expect((await styleOf('.row .title .kind-glyph')).stroke).toBe('0px');
+    expect((await styleOf('.row .kind-glyph')).stroke).toBe('0px');
 
     // An explicit weight replaces the serif's own, stroke included.
     await modal.locator('[aria-label="Card & list titles weight"]').selectOption('regular');

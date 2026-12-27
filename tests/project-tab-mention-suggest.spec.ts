@@ -66,13 +66,13 @@ test('a tab that names a project turns that card’s Link button into a suggesti
     // The suggestion shows without hovering the card; the plain actions do not.
     await window.mouse.move(0, 0);
     await expect(linkButton(window)).toHaveCSS('opacity', '1');
-    await expect(window.locator('article.row .work-on').first()).toHaveCSS('opacity', '0');
+    const star = sampleCard(window).locator('.star-toggle');
+    await expect(star).toHaveCSS('opacity', '0');
     // Nor does it move when the pointer comes and the star appears after it.
-    const workOn = window.locator('article.row .work-on').first();
-    const places = async () => [await workOn.boundingBox(), await linkButton(window).boundingBox()];
+    const places = async () => [await star.boundingBox(), await linkButton(window).boundingBox()];
     const atRest = await places();
     await sampleCard(window).hover();
-    await expect(workOn).toHaveCSS('opacity', '1');
+    await expect(star).toHaveCSS('opacity', '1');
     expect(await places()).toEqual(atRest);
     // Fully opaque — parse the components so no transparent or translucent
     // value (the old state's wash) can pass. `rgb(...)` has three components
@@ -129,7 +129,7 @@ test('accepting a suggestion writes an ordinary manual link', async () => {
 
     // Once linked, the card is decorated for the focused tab, and the Link
     // button is hidden outright — a second link of the same pair is a no-op
-    // the button has nothing to say about. Unlinking lives on the fold.
+    // the button has nothing to say about. Unlinking lives in the menu of the card.
     await expect(linkButton(window)).toHaveCount(0);
   } finally {
     await booted.cleanup();
