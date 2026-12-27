@@ -124,14 +124,9 @@
   --col-added: #237a3e;
   --col-removed: #c2473a;
 
-  /* Kind colours — completely outside the status palette so a kind
-   * glyph never reads as a status indicator. Warm ink-stamp tones:
-   * project = green (focused work, "go"), incident = orange (alert
-   * without going to status-warn red), document = yellow (paper,
-   * highlight, archival). */
+  /* Marks projects as a source in the search, and the conception scope in the
+   * settings. Outside the status palette, so it never reads as a status. */
   --kind-project: #3c7d5c;
-  --kind-incident: #b06a30;
-  --kind-document: #4a6fa5;
 
   /* Semantic aliases onto the palette above, so call-sites can name intent
    * ("danger", "dim") and still get the one real colour. settings-modal.css
@@ -323,8 +318,6 @@
   --dark-col-added: #7ecb8f;
   --dark-col-removed: #dd7f70;
   --dark-kind-project: #6faf84;
-  --dark-kind-incident: #d0885c;
-  --dark-kind-document: #86aedd;
 }
 
 /* Pre-hydration fallback ONLY. `use-theme.ts` resolves `system` to a concrete
@@ -373,8 +366,6 @@
     --col-added: var(--dark-col-added);
     --col-removed: var(--dark-col-removed);
     --kind-project: var(--dark-kind-project);
-    --kind-incident: var(--dark-kind-incident);
-    --kind-document: var(--dark-kind-document);
     color-scheme: dark;
   }
 }
@@ -417,8 +408,6 @@
   --col-added: var(--dark-col-added);
   --col-removed: var(--dark-col-removed);
   --kind-project: var(--dark-kind-project);
-  --kind-incident: var(--dark-kind-incident);
-  --kind-document: var(--dark-kind-document);
   color-scheme: dark;
 }
 
@@ -441,8 +430,7 @@
   color-scheme: light;
 }
 
-/* Kind glyph — outline SVG, in muted ink where it stands in a line of text. A
- * project card puts it on a coloured tile (projects-pane.css). */
+/* Kind glyph — outline SVG, in the muted ink of the line of text it stands in. */
 .kind-glyph {
   display: inline-flex;
   align-items: center;

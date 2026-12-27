@@ -115,16 +115,16 @@ test('clicking the star does not open the card preview', async () => {
   }
 });
 
-test('the star is on the title line, beside the tile and above the step count', async () => {
+test('the star is on the title line, above the kind and the step count', async () => {
   const booted = await bootApp({ prepare: prepareSibling });
   try {
     const card = booted.window.locator('article.row', { hasText: 'Alpha project' });
     const boxOf = async (selector: string) => (await card.locator(selector).boundingBox())!;
-    const [star, tile, title, count] = await Promise.all(
+    const [star, kind, title, count] = await Promise.all(
       ['.star-toggle', '.kind-glyph', '.title', '.progress-text'].map(boxOf),
     );
     const centreY = (box: { y: number; height: number }) => box.y + box.height / 2;
-    expect(title.x).toBeGreaterThan(tile.x + tile.width);
+    expect(centreY(kind)).toBeGreaterThan(title.y + title.height);
     expect(star.x).toBeGreaterThan(title.x + title.width - 1);
     expect(Math.abs(centreY(star) - centreY(title))).toBeLessThanOrEqual(2);
     expect(centreY(count)).toBeGreaterThan(star.y + star.height);

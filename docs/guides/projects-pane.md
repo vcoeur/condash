@@ -27,11 +27,11 @@ The status values and their meanings are defined in [Status model](../reference/
 
 ## What a card carries
 
-Each card is its own box, on a surface set apart from the pane behind it; it changes tint and its border strengthens under the pointer. From left to right:
+Each card is its own box, on a surface set apart from the pane behind it; it changes tint and its border strengthens under the pointer. It carries:
 
-- **The kind** — a coloured tile with a diamond for a project, a triangle for an incident, a page for a document. Hover it for the word. A README whose `kind:` was not understood has none, and its place stays empty.
 - **The title**, on one line, cut with an ellipsis when it is too long.
-- **The apps**, under the title: one coloured label per app, without the `#`. After them come a badge per open pull request on the item's branch, the red badge of an unknown status, and the count of steps done.
+- **The kind**, a small grey icon that starts the second line: a diamond for a project, a triangle for an incident, a page for a document. Hover it for the word. A README whose `kind:` was not understood has none.
+- **The apps**, after it: one coloured label per app, without the `#`. After them come a badge per open pull request on the item's branch, the red badge of an unknown status, and the count of steps done.
 - **What the item waits for**, at the right end: [one icon](#next), only when the README says so.
 - **The linked terminal tabs**, on a line of their own, only when there are some ([below](#card-tab-links)).
 

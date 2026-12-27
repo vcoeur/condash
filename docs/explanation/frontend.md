@@ -175,9 +175,10 @@ In the Projects pane, children stand under their parent, 20px to the right, with
 
 ## A project card shows what helps to choose
 
-The card answers three questions at a glance: what kind of item, for which app, and does it wait for something. So the kind is a coloured tile on two lines' height, the apps are labels, and the state icon has a fixed place at the right. What only identifies an item (slug, date, branch) is in the tooltip, and what acts on it is in the right-click menu, except **Link** and the star, which stay one click away. A card is 51px high, 76px with its tabs.
+The card answers three questions at a glance: what kind of item, for which app, and does it wait for something. So the kind is a small grey icon at the start of the second line, the apps are coloured labels, and the state icon has a fixed place at the right. What only identifies an item (slug, date, branch) is in the tooltip, and what acts on it is in the right-click menu, except **Link** and the star, which stay one click away. A card is 51px high, 76px with its tabs.
 
-- **One tooltip for the card** is the native `title`: it needs no code to place or close it. The parts with something of their own to say (tile, state icon, badges) have their own.
+- **The shape alone tells the kind.** It was first a coloured tile at the left of the card. The tile took 40px from every title, and its colours were easy to confuse with those of the apps, the state and the status.
+- **One tooltip for the card** is the native `title`: it needs no code to place or close it. The parts with something of their own to say (kind, state icon, badges) have their own.
 - **One menu for all cards.** `CardMenu` is mounted once by the pane, not in each card, and closes when its project goes away or when the list scrolls under it. It keeps the path of its card, not the element: a project that changes section gets a new one.
 - **`Enter` and the arrows work only when the card itself has the focus.** A key pressed on a button inside it bubbles up, and would open the project as well.
 

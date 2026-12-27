@@ -1,4 +1,4 @@
-.PHONY: help install dev build start package typecheck format format-check test test-headless test-visible test-unit deadcode gate hooks kill clean
+.PHONY: help install dev build start package typecheck format format-check test test-headless test-visible test-unit test-changed deadcode gate hooks kill clean
 
 DEV_PORT     ?= 5600
 PREVIEW_PORT ?= 5601
@@ -29,7 +29,8 @@ help:
 	@echo "  test-headless build then run the suite (headless; xvfb wrap as defence in depth)"
 	@echo "  test-visible  build then run the suite with the window visible (CONDASH_TEST_HEADED=1)"
 	@echo "  test-unit    run vitest unit suite"
-	@echo "  gate         run the full fast lane locally (mirrors _fast.yml, umask 022); pre-push runs it for main and tags"
+	@echo "  test-changed run the Playwright spec files changed since origin/main, on the existing build (run gate or build first)"
+	@echo "  gate         run the full fast lane locally (mirrors _fast.yml, umask 022); pre-push runs it before every push"
 	@echo "  hooks        point core.hooksPath at .githooks (one-time wiring for the pre-push gate)"
 	@echo "  deadcode     run knip — fail on dead files / deps / duplicate exports"
 	@echo "  kill         free dev port $(DEV_PORT)"
@@ -79,6 +80,20 @@ test-visible:
 test-unit:
 	npm run test:unit
 
+# The Playwright half of the pre-push hook, for a branch other than main: the
+# full suite is too slow to run locally, and a failing pull request run is nearly
+# always a spec file the branch itself changes. No build step, because `make gate`
+# has just made one. The diff is against the working tree, so uncommitted edits
+# to tracked spec files count too. A forgotten `test.only` would hide the other
+# files, so it fails here as it does on GitHub.
+test-changed:
+	@umask 022; \
+	base=$$(git merge-base origin/main HEAD) || { \
+	  echo "test-changed: no merge base with origin/main - run 'git fetch origin' first." >&2; exit 1; }; \
+	specs=$$(git diff --name-only --diff-filter=d "$$base" -- 'tests/*.spec.ts') || exit 1; \
+	if [ -z "$$specs" ]; then echo "test-changed: no Playwright spec file changed since origin/main."; exit 0; fi; \
+	npm run test -- --forbid-only $$specs
+
 # Dead-code / over-export guard. knip.json grades issue types: dead files,
 # dead/unlisted/unresolved deps, and duplicate exports are `error` (fail CI —
 # this is the gate that keeps re-added back-compat aliases and orphaned files
@@ -88,7 +103,7 @@ test-unit:
 deadcode:
 	npx knip
 
-# Local CI-parity fast gate, run by .githooks/pre-push for main and tags. The
+# Local CI-parity fast gate, run by .githooks/pre-push before every push. The
 # goal list delegates to the same five targets the _fast.yml steps call, so the
 # lane lives in exactly one place — this line. The umask is the point, not a
 # nicety: a local gate that runs the suites under the dev host's ambient
