@@ -3,17 +3,61 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { build } from 'esbuild';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   acquireRecoveryLease,
   acquireDeferredSyncLock,
   acquireSyncLock,
+  assertRecoveryTokenParent,
   inspectRecoveryEvidence,
   promoteSyncLock,
   readProcessIdentity,
+  type RecoveryLease,
 } from './lock';
+import * as privateGroup from './private-group';
 
 const LOCK = 'condash-sync.lock';
+
+describe('assertRecoveryTokenParent on a group-writable Git directory', () => {
+  const unreadable = 'the members could not be read';
+  let gitDir: string;
+  let lease: RecoveryLease;
+
+  beforeEach(async () => {
+    gitDir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'condash-token-parent-')));
+    await fs.chmod(gitDir, 0o775);
+    lease = { gitDir } as RecoveryLease;
+    vi.spyOn(privateGroup, 'groupWriteRefusal')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(unreadable);
+    vi.spyOn(privateGroup, 'accessListRefusal').mockResolvedValue(null);
+    await assertRecoveryTokenParent(lease);
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await fs.rm(gitDir, { recursive: true, force: true });
+  });
+
+  it('reuses the answer of the same run, even with new entries or an unreadable list', async () => {
+    await fs.mkdir(join(gitDir, 'evidence'));
+    await assertRecoveryTokenParent(lease);
+    vi.mocked(privateGroup.accessListRefusal).mockRejectedValue(new Error('timed out'));
+    await assertRecoveryTokenParent(lease);
+  });
+
+  it('refuses an access list added since', async () => {
+    vi.mocked(privateGroup.accessListRefusal).mockResolvedValue('it has an access control list');
+    await expect(assertRecoveryTokenParent(lease)).rejects.toThrow('an access control list');
+  });
+
+  it('looks the group up again when the mode changed, and in another run', async () => {
+    await expect(assertRecoveryTokenParent({ gitDir } as RecoveryLease)).rejects.toThrow(
+      unreadable,
+    );
+    await fs.chmod(gitDir, 0o770);
+    await expect(assertRecoveryTokenParent(lease)).rejects.toThrow(unreadable);
+  });
+});
 
 describe('acquireSyncLock', () => {
   let gitDir: string;

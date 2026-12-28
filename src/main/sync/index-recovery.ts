@@ -23,6 +23,7 @@ import {
   acquireDeferredSyncLock,
   acquireManualResolutionLock,
   acquireRecoveryLease,
+  assertRecoveryTokenParent,
   readProcessIdentity,
   inspectRecoveryEvidence,
   persistRecoverySyncLock,
@@ -182,7 +183,9 @@ function recoveryLines(bytes: Buffer): RawIndexLine[] {
     throw new Error('Unsupported recovery index encoding');
   const withoutCrLf = text.replace(/\r\n/g, '');
   if (withoutCrLf.includes('\r') || (text.includes('\r\n') && withoutCrLf.includes('\n')))
-    throw new Error('Unsupported mixed recovery index EOL');
+    throw new Error(
+      'Unsupported mixed recovery index EOL: a carriage return ends some lines but not all',
+    );
   const spans = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const bodies = spans.map((span) =>
     span.endsWith('\r\n') ? span.slice(0, -2) : span.endsWith('\n') ? span.slice(0, -1) : span,
@@ -780,7 +783,9 @@ async function directoryChain(
       (stat.uid !== BigInt(process.getuid!()) && stat.uid !== systemUid) ||
       (Number(stat.mode) & 0o002) !== 0
     )
-      throw new Error('Foreign or writable recovery ancestor');
+      throw new Error(
+        `Foreign or writable recovery ancestor: directory ${JSON.stringify(current)} belongs to user ${stat.uid} with mode ${octalMode(stat.mode)}; expected your own or the system's, without write access for others`,
+      );
     result.push({ path: current, identity: await checkedDirectory(current, false, false) });
   }
   return result;
@@ -848,6 +853,20 @@ async function boundedFile(
   }
 }
 
+/** Git records both as 100644; which one a file gets depends only on the umask. */
+const OUTPUT_MODES = [0o644, 0o664];
+
+function octalMode(mode: string | bigint | number): string {
+  return (Number(mode) & 0o7777).toString(8).padStart(4, '0');
+}
+
+/** Keep the mode of a replaced file; a new one gets what Git would give it. */
+function targetMode(before: RecoveryFileIdentity | null): number {
+  const mode = before ? Number(before.mode) & 0o7777 : null;
+  if (mode !== null && OUTPUT_MODES.includes(mode)) return mode;
+  return process.umask() & 0o020 ? 0o644 : 0o664;
+}
+
 /** Observe only a relevant contained path, never a dependency or ignored-payload snapshot. */
 export async function observeRecoveryFile(
   root: string,
@@ -877,11 +896,11 @@ export async function observeRecoveryFile(
     };
   }
   const file = await boundedFile(absolute, RECOVERY_LIMITS.indexBytes);
-  if (
-    (Number(file.identity.mode) & 0o400) === 0 ||
-    (output && (Number(file.identity.mode) & 0o7777) !== 0o644)
-  )
-    throw new Error('Unsupported recovery output/input mode');
+  const mode = Number(file.identity.mode) & 0o7777;
+  if ((mode & 0o400) === 0 || (output && !OUTPUT_MODES.includes(mode)))
+    throw new Error(
+      `Unsupported recovery ${output ? 'output' : 'input'} mode: file ${JSON.stringify(path)} has permissions ${octalMode(mode)}; expected ${output ? '0644 or 0664' : 'read access for its owner'}`,
+    );
   await assertDirectories(ancestors);
   return {
     observation: {
@@ -924,7 +943,11 @@ export async function validateRecoveryInput(
       actual.bytes &&
       (input.kind === 'output' || path.endsWith('/index.md') || path === 'index.md')
     )
-      recoveryLines(actual.bytes);
+      try {
+        recoveryLines(actual.bytes);
+      } catch (error) {
+        throw new Error(`${JSON.stringify(path)}: ${(error as Error).message}`);
+      }
   }
 }
 
@@ -2133,9 +2156,9 @@ export async function inspectManualRecovery(options: {
       const mode = actual.observation.identity
         ? Number(actual.observation.identity.mode) & 0o7777
         : null;
-      if (mode === null || mode === 0o644) throw error;
+      if (mode === null || OUTPUT_MODES.includes(mode)) throw error;
       report.blockers.push(
-        `${JSON.stringify(path)} has disk mode ${mode.toString(8)}; output closure requires 0644.`,
+        `${JSON.stringify(path)} has disk mode ${octalMode(mode)}; output closure requires 0644 or 0664.`,
       );
       if (canProposeRepairs)
         report.operations.push({
@@ -2350,7 +2373,7 @@ export async function inspectManualRecovery(options: {
       const temporaryMode = temporaryFile.observation.identity
         ? Number(temporaryFile.observation.identity.mode) & 0o7777
         : 0;
-      if (![0o600, 0o644].includes(temporaryMode))
+      if (![0o600, ...OUTPUT_MODES].includes(temporaryMode))
         throw new Error('Unsupported orphan temporary permissions');
       const destination = join(
         options.directory,
@@ -2479,8 +2502,11 @@ export interface RecoveryJournalOptions {
 export function assertRecoveryJournalPreconditions(
   options: Pick<RecoveryJournalOptions, 'root' | 'gitDir' | 'state' | 'lease' | 'lock'>,
 ): void {
-  if ((0o666 & ~process.umask()) !== 0o644)
-    throw new Error('Recovery requires a 0644 Git checkout umask');
+  const umask = process.umask();
+  if (!OUTPUT_MODES.includes(0o666 & ~umask))
+    throw new Error(
+      `Recovery of ${JSON.stringify(options.root)} found the process umask ${octalMode(umask)}; expected one that gives new files the permissions 0644 or 0664, such as 0022 or 0002`,
+    );
   if (
     process.platform !== 'linux' ||
     options.root !== options.state.root ||
@@ -2514,15 +2540,15 @@ async function verifyRecoveryGitState(
 }
 
 /**
- * The four throwing READ-ONLY create-time checks — `directoryChain` ×2,
- * `checkedDirectory` ×2, `checkGit` — in `create`'s original order. Each is
+ * The throwing READ-ONLY create-time checks — `directoryChain` ×2,
+ * `checkedDirectory` ×2, the token directory, `checkGit` — in `create`'s order. Each is
  * pure observation (lstat/realpath/read-only opens/git state reads; note 18).
  * The orchestrator calls this before `transferEvidence()` so no throwing
  * pre-evidence check can run after the ordinary lock's cleanup transferred;
  * `create` consumes the returned identities instead of observing twice.
  */
 export async function prepareRecoveryJournalBootstrap(
-  options: Pick<RecoveryJournalOptions, 'root' | 'gitDir' | 'state' | 'hooks'>,
+  options: Pick<RecoveryJournalOptions, 'root' | 'gitDir' | 'state' | 'lease' | 'hooks'>,
 ): Promise<RecoveryJournalBootstrap> {
   const anchors = [
     ...(await directoryChain(options.root)),
@@ -2530,6 +2556,7 @@ export async function prepareRecoveryJournalBootstrap(
   ];
   const rootIdentity = await checkedDirectory(options.root);
   const gitDirIdentity = await checkedDirectory(options.gitDir);
+  await assertRecoveryTokenParent(options.lease);
   await verifyRecoveryGitState(options.root, clone(options.state), options.hooks);
   return { anchors, rootIdentity, gitDirIdentity };
 }
@@ -3077,6 +3104,8 @@ export class RecoveryJournal {
         )
       )
         throw new Error('Deferred generation drift before token acquisition');
+      // A token created before this refusal would turn a resumable deferral into manual work.
+      await assertRecoveryTokenParent(arbitration.lease);
       lock = await acquireDeferredSyncLock(
         options.gitDir,
         arbitration.lease,
@@ -3732,7 +3761,7 @@ export class RecoveryJournal {
       const temporaryIdentity = await this.persistence.exclusiveFile(
         temporary,
         proposed,
-        0o644,
+        targetMode(before.identity),
         'target.temporary',
       );
       await this.checkGit();
