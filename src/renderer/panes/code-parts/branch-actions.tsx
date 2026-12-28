@@ -62,36 +62,34 @@ export function BranchActions(props: {
     window.condash.lookupPullRequest(src.path, src.branch),
   );
 
+  const runName = (): string => {
+    const branch = props.worktree.branch;
+    return branch ? `${props.repo.name} on ${branch}` : props.repo.name;
+  };
+  const runTitle = (): string => {
+    if (props.running) return `Stop the running session for ${props.repo.name}`;
+    if (props.worktree.primary) return 'Run configured run: command';
+    return `Run configured run: command in ${props.worktree.branch ?? '(no branch)'}`;
+  };
+
   return (
     <div class="branch-actions">
       <Show when={props.hasRun}>
-        <Show
-          when={props.running}
-          fallback={
-            <button
-              class="repo-action run"
-              onClick={() => props.onRun(props.repo, props.worktree)}
-              disabled={props.repo.missing}
-              title={
-                props.worktree.primary
-                  ? 'Run configured run: command'
-                  : `Run configured run: command in ${props.worktree.branch ?? '(no branch)'}`
-              }
-              aria-label="Run"
-            >
-              <RunIcon />
-            </button>
+        {/* One button for both, so that it keeps the focus as the run starts or stops. */}
+        <button
+          class="repo-action"
+          classList={{ run: !props.running, stop: props.running }}
+          onClick={() =>
+            props.running ? props.onStop(props.repo) : props.onRun(props.repo, props.worktree)
           }
+          disabled={!props.running && props.repo.missing}
+          title={runTitle()}
+          aria-label={`${props.running ? 'Stop' : 'Run'} ${runName()}`}
         >
-          <button
-            class="repo-action stop"
-            onClick={() => props.onStop(props.repo)}
-            title={`Stop the running session for ${props.repo.name}`}
-            aria-label={`Stop ${props.repo.name}`}
-          >
+          <Show when={props.running} fallback={<RunIcon />}>
             <StopIcon />
-          </button>
-        </Show>
+          </Show>
+        </button>
       </Show>
       <button
         class="repo-action icon"

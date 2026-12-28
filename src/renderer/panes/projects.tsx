@@ -230,7 +230,7 @@ export function ProjectsView(props: {
   const cardOf = (path: string): HTMLElement | undefined =>
     cardsIn(stack).find((card) => card.dataset.path === path);
   /** Remembers where a card is. Asked later, gives that card, wherever it is drawn,
-   *  else what took its place: the next card, the previous one, or the header. */
+   *  else what took its place: the next card, the previous one, or the section. */
   const placeOf = (path: string): (() => HTMLElement | undefined) => {
     const section = cardOf(path)?.closest<HTMLElement>('.group-block');
     const paths = cardsIn(section ?? undefined).map((card) => card.dataset.path);
@@ -243,7 +243,7 @@ export function ProjectsView(props: {
       const left = section?.isConnected ? section : stack;
       const drawn = new Map(cardsIn(left).map((other) => [other.dataset.path, other]));
       const neighbour = nearest.find((other) => drawn.has(other));
-      return drawn.get(neighbour) ?? left?.querySelector<HTMLElement>('.group-header') ?? undefined;
+      return drawn.get(neighbour) ?? left?.querySelector<HTMLElement>('.group-toggle') ?? undefined;
     };
   };
   // A card that changes place is moved or mounted again, and loses the focus. The

@@ -15,6 +15,7 @@ description: Every keyboard shortcut the dashboard and embedded terminal recogni
 | Dashboard global | 5 | no |
 | Menus | 4 | no |
 | Project cards | 6 | no |
+| Other controls of the panes | 1 | no |
 | Note modal | 5 | no |
 | Terminal — pane | 4 | yes (`terminal.*`) |
 | Terminal — xterm | 5 xterm-level (+ 1 pane-level re-listed for context) | no |
@@ -68,7 +69,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus. In a PDF, only after a click in its pages, or once `Tab` has gone through the toolbar to them | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay. Not from inside an HTML preview or a PDF | no |
 
-Item focus and pane switching are pointer-driven — there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window.
+`Tab` goes through the controls of the panes, and there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released, and a button held down with either acts once. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window.
 
 From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` work too, and the page hears them as well:
 
@@ -79,11 +80,11 @@ From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` 
 
 ## Menus
 
-Every dropdown menu, and the right-click menu of a terminal tab or of a project card, can be used without the mouse. The **Branches** filter of the Code pane does not follow these keys yet.
+Every dropdown menu, and the right-click menu of a terminal tab or of a project card, can be used without the mouse.
 
 | Shortcut | Action |
 |---|---|
-| `Enter` / `Space` | On a button that has a menu: open it, with the focus on its first entry. In the menu: choose the entry, or tick it in the **Apps** filter with `Space`. |
+| `Enter` / `Space` | On a button that has a menu: open it, with the focus on its first entry. In the menu: choose the entry, or tick it with `Space` in the **Apps** and **Branches** filters, which stay open. |
 | `Up` / `Down` | Move to the previous / next entry, going round at the ends and skipping disabled ones. In a menu opened with the mouse, the first arrow starts at the last / first entry. |
 | `Home` / `End` | Move to the first / last entry. |
 | `Escape` / `Tab` | Close the menu. If it has a button, the focus goes back to it, and the next `Tab` moves on from there. |
@@ -113,6 +114,20 @@ The digit-to-status mapping follows `KNOWN_STATUSES` in `src/shared/types/projec
 The shortcut yields to text inputs, textareas, contenteditable surfaces, the embedded xterm, and the CodeMirror editor — typing `Ctrl+1` in the search modal or in a note's edit pane never steals it from the focused element.
 
 Status changes via the keyboard go through the same `setStatus` mutation as the drag-drop path, so they fire the timeline `Closed.` / `Reopened.` entries on done-edges and surface the same out-of-tree branch warning when the project's worktree disagrees with the new status.
+
+## Other controls of the panes { #panes }
+
+`Tab` reaches each of these. A ring shows which one has the focus.
+
+| Control | `Enter` / `Space` | The focus afterwards |
+|---|---|---|
+| Header of a section of Projects | Fold or unfold the section. An empty section is skipped, and one held open by the filter does not fold. | Stays on the header |
+| Text of a step | Edit it. In the field, `Enter` saves and `Escape` cancels. | Back on the text |
+| Marker of a step | Set the next state of the step. | Stays on the marker |
+| Knowledge or Skills card | Open the document. | Back on the card once the document is closed |
+| Arrow of a folder | Open or close the folder. | Stays on the arrow |
+| **Run** / **Stop** on a branch | Start or stop the run. | Stays on the button, which becomes the other one |
+| **Stop** in **Active runs** | Stop the run and close its row. | On the header of the next run, else the previous one, else the **Active runs** tab |
 
 ## Waits for window
 

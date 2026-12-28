@@ -423,24 +423,20 @@ test('closing a document gives the focus back to what opened it', async () => {
   const booted = await bootWithTerminal();
   try {
     const page = booted.window;
-    const openAndClose = async (opener: Locator, focused = opener): Promise<void> => {
+    const openAndClose = async (opener: Locator): Promise<void> => {
       await opener.click();
       await expect(page.locator('.note-modal')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.locator('.note-modal')).toHaveCount(0);
       await page.waitForTimeout(TERMINAL_SETTLE_MS);
-      await expect(focused).toBeFocused();
+      await expect(opener).toBeFocused();
     };
     const note = page.locator('.project-preview button:visible', { hasText: '01-note.md' });
     await openProjects(page, 'Alpha');
     await openAndClose(note);
     await page.getByRole('button', { name: /^Back to/ }).click();
     await railButton(page, 'Knowledge').click();
-    // A knowledge card takes no focus: its pane does.
-    await openAndClose(
-      page.locator('.knowledge-card', { hasText: 'Knowledge probe' }),
-      page.locator('.pane-working:focus'),
-    );
+    await openAndClose(page.locator('.knowledge-card', { hasText: 'Knowledge probe' }));
 
     await sendMenu(booted.app, 'toggle-terminal');
     await expect(page.locator('.terminal-pane.closed')).toHaveCount(1);
@@ -482,7 +478,7 @@ test('the focus stays in the right side when its control goes away', async () =>
     await page.keyboard.press('Escape');
     await expect(addButton).toBeFocused();
 
-    // The marker of a step takes over from the field that edited it.
+    // The text of a step takes over from the field that edited it.
     const firstStep = page.locator('.step:visible').first();
     for (const [key, typed, text] of [
       ['Escape', 'Dropped', 'Charlie step 1'],
@@ -492,7 +488,7 @@ test('the focus stays in the right side when its control goes away', async () =>
       await firstStep.locator('input').fill(typed);
       await page.keyboard.press(key);
       await expect(firstStep.locator('.step-text')).toHaveText(text);
-      await expect(firstStep.locator('.step-toggle')).toBeFocused();
+      await expect(firstStep.locator('.step-text')).toBeFocused();
     }
     await expect(page.locator('.toast')).toHaveCount(0);
 
@@ -868,7 +864,7 @@ test('an open step field stays on its step when the README changes', async () =>
     expect(await stepsOnDisk(booted, 'Alpha')).toEqual(['New', 'Theirs', 'Same', 'Last']);
     await note.getByRole('button', { name: 'Replace with mine' }).click();
     await rows().toEqual(['New', 'Mine', 'Same', 'Last']);
-    await expect(page.locator('.step:visible').nth(1).locator('.step-toggle')).toBeFocused();
+    await expect(page.locator('.step:visible').nth(1).locator('.step-text')).toBeFocused();
     expect(await stepsOnDisk(booted, 'Alpha')).toEqual(['New', 'Mine', 'Same', 'Last']);
 
     // The last step removed, then another one on its line.

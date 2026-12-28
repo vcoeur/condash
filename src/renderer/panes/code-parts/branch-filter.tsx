@@ -1,5 +1,6 @@
 import { For, Show } from 'solid-js';
-import { createPositionedPopover } from '../../popover';
+import { Portal } from 'solid-js/web';
+import { createDropdownMenu } from '../../dropdown-menu';
 import { ChevronDownIcon } from '../../icons';
 
 /**
@@ -12,7 +13,7 @@ import { ChevronDownIcon } from '../../icons';
  *     "show everything, including future branches" mode in one click.
  *   - **None** — clear every check; only the main row stays visible.
  *
- * Tickling an individual branch flips the popover into the implicit
+ * Tickling an individual branch flips the menu into the implicit
  * Custom mode (the parent store drops `stickyAll` automatically).
  *
  * Trigger label reflects the active mode:
@@ -28,10 +29,7 @@ import { ChevronDownIcon } from '../../icons';
  * "what am I working on right now" choices stand out from ad-hoc local
  * branches.
  *
- * Uses `createPositionedPopover` (anchors at the trigger's *left* edge)
- * rather than `createDropdownMenu` (anchors at the *right*) — the bar
- * sits at the left of the pane, so a right-edge-aligned dropdown would
- * extend off-screen.
+ * A multiple choice: the menu stays open until it is dismissed.
  */
 export function BranchFilter(props: {
   available: readonly string[];
@@ -42,13 +40,9 @@ export function BranchFilter(props: {
   onSetAllSticky: () => void;
   onSetNone: () => void;
 }) {
-  let triggerEl: HTMLElement | undefined;
-  let popoverEl: HTMLElement | undefined;
-
-  const popover = createPositionedPopover({
-    popoverRef: () => popoverEl,
-    triggerRefs: () => [triggerEl],
-    onClose: () => popover.setOpen(false),
+  const menu = createDropdownMenu({
+    align: 'left',
+    onScreen: () => props.available.length > 0,
   });
 
   const triggerLabel = (): string => {
@@ -63,16 +57,6 @@ export function BranchFilter(props: {
       return 'Main row always visible · All-sticky: every branch shown, new branches auto-pinned';
     }
     return 'Main row always visible · empty selection shows only main';
-  };
-
-  const toggleOpen = (e: MouseEvent): void => {
-    e.stopPropagation();
-    if (popover.open()) {
-      popover.setOpen(false);
-      return;
-    }
-    popover.reposition();
-    popover.setOpen(true);
   };
 
   const isNoneMode = (): boolean => !props.stickyAll && props.selected.size === 0;
@@ -96,100 +80,94 @@ export function BranchFilter(props: {
     >
       <div class="branch-filter-bar">
         <button
-          ref={(el) => {
-            triggerEl = el;
-            popover.setActiveTrigger(el);
-          }}
+          ref={menu.setTrigger}
           type="button"
           class="branch-filter-trigger"
           classList={{ active: props.stickyAll || props.selected.size > 0 }}
-          aria-haspopup="menu"
-          aria-expanded={popover.open()}
-          aria-label="Pin branches visible on every app card"
+          aria-haspopup="true"
+          aria-expanded={menu.isOpen()}
           title="Pin branches visible on every app card"
-          onClick={toggleOpen}
+          onClick={menu.toggle}
         >
           <span class="branch-filter-trigger-label">{triggerLabel()}</span>
           <ChevronDownIcon />
         </button>
-        <Show when={popover.open() && popover.anchor()}>
-          <div
-            ref={(el) => {
-              popoverEl = el;
-              // Re-measure with the rendered height so the flip-above
-              // decision uses the real popover size, not zero.
-              if (el) requestAnimationFrame(() => popover.reposition());
-            }}
-            class="branch-filter-menu portal"
-            role="menu"
-            style={{
-              top: `${popover.anchor()!.top}px`,
-              left: `${popover.anchor()!.left}px`,
-            }}
-          >
-            <header class="branch-filter-menu-head">
-              <div class="branch-filter-menu-head-row">
-                <span>Pin branches</span>
-                <div class="branch-filter-menu-actions" role="group" aria-label="Quick actions">
-                  <button
-                    type="button"
-                    class="branch-filter-quick"
-                    classList={{ active: props.stickyAll }}
-                    aria-pressed={props.stickyAll}
-                    title="Show every branch · auto-pin new ones"
-                    onClick={() => props.onSetAllSticky()}
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    class="branch-filter-quick"
-                    classList={{ active: isNoneMode() }}
-                    aria-pressed={isNoneMode()}
-                    title="Only the main row"
-                    onClick={() => props.onSetNone()}
-                  >
-                    None
-                  </button>
+        <Show when={menu.isOpen() && menu.anchor()}>
+          <Portal>
+            <div
+              ref={menu.setMenu}
+              class="branch-filter-menu portal"
+              role="group"
+              aria-label="Pin branches"
+              style={{
+                top: `${menu.anchor()!.top}px`,
+                left: `${menu.anchor()!.left}px`,
+              }}
+            >
+              <header class="branch-filter-menu-head">
+                <div class="branch-filter-menu-head-row">
+                  <span>Pin branches</span>
+                  <div class="branch-filter-menu-actions" role="group" aria-label="Quick actions">
+                    <button
+                      type="button"
+                      class="branch-filter-quick"
+                      classList={{ active: props.stickyAll }}
+                      aria-pressed={props.stickyAll}
+                      title="Show every branch · auto-pin new ones"
+                      onClick={() => props.onSetAllSticky()}
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      class="branch-filter-quick"
+                      classList={{ active: isNoneMode() }}
+                      aria-pressed={isNoneMode()}
+                      title="Only the main row"
+                      onClick={() => props.onSetNone()}
+                    >
+                      None
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <span class="branch-filter-menu-hint">{hintText()}</span>
-            </header>
-            <ul class="branch-filter-list">
-              <For each={props.available}>
-                {(branch) => {
-                  const checked = (): boolean => props.stickyAll || props.selected.has(branch);
-                  const isActiveProject = (): boolean => props.activeProjectBranches.has(branch);
-                  return (
-                    <li>
-                      <label
-                        class="branch-filter-item"
-                        classList={{ 'active-project': isActiveProject() }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked()}
-                          onChange={() => props.onToggle(branch)}
-                          aria-label={`Pin branch ${branch}`}
-                        />
-                        <span class="branch-filter-item-name" title={branch}>
-                          {branch}
-                        </span>
-                        <Show when={isActiveProject()}>
-                          <span
-                            class="branch-filter-item-badge"
-                            title="An active conception project is on this branch"
-                          >
-                            project
+                <span class="branch-filter-menu-hint">{hintText()}</span>
+              </header>
+              <ul class="branch-filter-list">
+                <For each={props.available}>
+                  {(branch) => {
+                    const checked = (): boolean => props.stickyAll || props.selected.has(branch);
+                    const isActiveProject = (): boolean => props.activeProjectBranches.has(branch);
+                    return (
+                      <li>
+                        <label
+                          class="branch-filter-item"
+                          classList={{ 'active-project': isActiveProject() }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked()}
+                            onChange={() => props.onToggle(branch)}
+                            aria-label={`Pin branch ${branch}`}
+                          />
+                          <span class="branch-filter-item-name" title={branch}>
+                            {branch}
                           </span>
-                        </Show>
-                      </label>
-                    </li>
-                  );
-                }}
-              </For>
-            </ul>
-          </div>
+                          <Show when={isActiveProject()}>
+                            <span
+                              class="branch-filter-item-badge"
+                              title="An active conception project is on this branch"
+                            >
+                              project
+                            </span>
+                          </Show>
+                        </label>
+                      </li>
+                    );
+                  }}
+                </For>
+              </ul>
+            </div>
+          </Portal>
         </Show>
       </div>
     </Show>

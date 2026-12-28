@@ -45,7 +45,7 @@ const menuOf = (page: Page): Locator => page.locator('.card-menu');
 const statusesOf = (page: Page): Locator =>
   menuOf(page).getByRole('group', { name: 'Status' }).getByRole('menuitemradio');
 const headerOf = (page: Page, status: string): Locator =>
-  page.locator(`.group-block[data-status="${status}"] .group-header`);
+  page.locator(`.group-block[data-status="${status}"] .group-toggle`);
 
 async function openTab(page: Page, command = 'cat'): Promise<string> {
   const { id } = await page.evaluate(

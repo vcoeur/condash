@@ -70,11 +70,10 @@ export function ProjectSteps(props: {
     );
 
   /** After an action in the row of a step: to its field while it is there, else to
-   *  its marker, else to what adds a step. */
+   *  its text, else to what adds a step. */
   const focusRow = (row: HTMLElement) => {
     if (!row.isConnected) return focusAdd();
-    const field = row.querySelector<HTMLElement>('.step-edit-input');
-    takeLostFocus(field ?? row.querySelector<HTMLElement>('.step-toggle'));
+    takeLostFocus(row.querySelector<HTMLElement>('.step-edit-input, .step-text'));
   };
 
   const beginAdd = () => {
@@ -135,6 +134,7 @@ export function ProjectSteps(props: {
                         if (step) props.onToggleStep(props.project, step);
                       }}
                       title={MARKER_LABEL[marker()]}
+                      aria-label={`${row()?.text}: ${MARKER_LABEL[marker()]}`}
                     >
                       <StepIcon marker={marker()} />
                     </button>
@@ -142,10 +142,19 @@ export function ProjectSteps(props: {
                   <Show
                     when={editing.field(id)}
                     fallback={
+                      // Not a <button>: a drag selects no text from inside one.
                       <span
                         class="step-text step-text-editable"
+                        role="button"
+                        tabIndex={0}
                         title="Click to edit step text"
                         onClick={() => beginEdit(id, element)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            beginEdit(id, element);
+                          }
+                        }}
                       >
                         {row()?.text}
                       </span>
