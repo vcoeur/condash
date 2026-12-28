@@ -685,6 +685,12 @@ export interface BindTextFn {
 
 const SMALLEST_BARE_SIZE = 1024 ** 2;
 
+/** As systemd reads them: parts from the largest unit to the smallest (`4G 512M`), a
+ *  percentage, or no limit. */
+const MEMORY_SIZE = new RegExp(
+  `^(infinity|\\d+(\\.\\d+)?%|${[...'EPTGMK'].map((unit) => `(\\d+(\\.\\d+)?\\s*${unit}\\s*)?`).join('')})$`,
+);
+
 /** What is wrong with a memory limit, which systemd refuses with every new tab. A small
  *  number without a unit is a size whose unit is not typed yet: `8` is eight bytes. */
 export function memorySizeProblem(text: string): string | undefined {
@@ -692,9 +698,8 @@ export function memorySizeProblem(text: string): string | undefined {
   const isBare = /^\d+$/.test(size);
   const isSize = isBare
     ? Number(size) === 0 || Number(size) >= SMALLEST_BARE_SIZE
-    : /^(infinity|\d+(\.\d+)?(%|\s*[KMGTPE]))$/.test(size);
-  if (size === '' || isSize) return undefined;
-  return 'Type a size with its unit in capitals, such as 8G or 512M.';
+    : MEMORY_SIZE.test(size);
+  return isSize ? undefined : 'Type a size with its unit in capitals, such as 8G or 512M.';
 }
 
 export function moveItem<T>(arr: T[], index: number, delta: -1 | 1): T[] {

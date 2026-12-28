@@ -1,13 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import { conception, withFixture, type Fixture } from './fixtures/unsaved-windows';
 
 /** Settings: what is typed in a field and not left yet is unsaved text like any other, a
- *  text that is no valid value is never written, and a file that could not be read is never
- *  written from what was typed without it. */
+ *  text that is no valid value is never written, and a file is neither edited nor written
+ *  before it is read. */
 
 const settings = (page: Page): Locator => page.locator('.settings-modal');
 const question = (page: Page): Locator => page.getByRole('dialog', { name: 'Unsaved edits' });
@@ -226,31 +226,182 @@ for (const [name, { of, typed, problem, good }] of Object.entries(WRONG)) {
   );
 }
 
+const OLD_VALUES: Record<
+  string,
+  { of: string; old: string | number; keys: Record<string, unknown> }
+> = {
+  'a memory size': {
+    of: 'a memory size',
+    old: '8g',
+    keys: { terminal: { memory: { enabled: false, max: '8g' } } },
+  },
+  'a font size': {
+    of: 'a number',
+    old: 4,
+    keys: { terminal: { memory: { enabled: false }, xterm: { font_size: 4 } } },
+  },
+  'the width of a card': {
+    of: 'the width of a card',
+    old: 50,
+    keys: { cardMinWidth: { logs: 50 } },
+  },
+};
+
+for (const [name, { of, old, keys }] of Object.entries(OLD_VALUES)) {
+  test(
+    `${name} saved out of the limits can be typed over and put back`,
+    withFixture(async (fixture) => {
+      const { window: page } = fixture;
+      await addTo(globalPath(fixture), keys);
+      const field = await typeIn(fixture, FIELDS[of]);
+      const retype = async (text: string): Promise<void> => {
+        await field.click();
+        await page.keyboard.press('Control+A');
+        await page.keyboard.type(text);
+      };
+      await retype(String(old));
+      await expect(field).toHaveAttribute('aria-invalid', 'false');
+      await expect(saveButton(page)).toBeDisabled();
+
+      // Also once the other value was staged.
+      await retype(FIELDS[of].typed);
+      await page.locator('.settings-search').click();
+      await retype(String(old));
+      await expect(field).toHaveAttribute('aria-invalid', 'false');
+
+      await page.getByLabel(FIELDS['a number of Auto-commit'].label).fill('15');
+      await saveButton(page).click();
+      await expect(saveButton(page)).toBeDisabled();
+      await expect(errors(page)).toHaveCount(0);
+      const saved = JSON.parse(await readFile(globalPath(fixture), 'utf8'));
+      expect(FIELDS[of].read(saved)).toBe(old);
+      expect(saved.autoSync.intervalMinutes).toBe(15);
+    }),
+  );
+}
+
+test(
+  'the message of a Save that was held back goes when the text is put back',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    await typeIn(fixture, { ...FIELDS['a number'], typed: '1' });
+    await saveButton(page).click();
+    await expect(errors(page)).toContainText('Nothing saved yet. Font size (px)');
+    const field = page.getByLabel(FIELDS['a number'].label);
+    await field.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('Delete');
+    await expect(field).toHaveValue('');
+    await expect(errors(page)).toHaveCount(0);
+
+    // A wrong text typed later is not answered before the next Save.
+    await page.keyboard.type('1');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(errors(page)).toHaveCount(0);
+  }),
+);
+
+test(
+  'a wrong text in a group that the search hides is kept and holds back Save',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const field = await typeIn(fixture, { ...FIELDS['a number'], typed: '1' });
+    const before = await readFile(globalPath(fixture), 'utf8');
+    const search = page.locator('.settings-search');
+    await search.fill('zzz');
+    await expect(page.locator('.settings-subgroup:visible')).toHaveCount(0);
+    await expect(page.getByRole('spinbutton', { name: 'Font size' })).toHaveCount(0);
+    await saveButton(page).click();
+    await expect(errors(page)).toContainText('Font size (px): Type a number from 6 to 48.');
+    expect(await readFile(globalPath(fixture), 'utf8')).toBe(before);
+    await search.fill('');
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue('1');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+  }),
+);
+
 const REPOSITORIES = ['alpha', 'beta', 'gamma'];
 const AGENTS = ['one', 'two'].map((id) => ({ id, label: id, command: id }));
 const ACTIONS = [{ label: 'First', template: 'one' }];
 const OPEN_WITH = { main_ide: { label: 'Editor', command: 'editor' } };
 
-interface UnreadFile {
-  /** Make Settings unable to read the file, and able again. */
-  block: (fixture: Fixture) => Promise<() => Promise<void>>;
+interface ListFile {
   path: (fixture: Fixture) => string;
   lists: Record<string, unknown>;
+  /** The button that adds a row to one of the lists. */
+  addButton: string;
   /** Add a row to each list, and name it. */
   add: (page: Page) => Promise<void>;
   /** The lists once the new rows are saved. */
   added: Record<string, unknown>;
 }
 
+interface UnreadFile extends ListFile {
+  /** Make Settings unable to read the file, and able again. */
+  block: (fixture: Fixture) => Promise<() => Promise<void>>;
+}
+
+/** Click where the button is, as a user would, although it does not answer. */
+async function expectNoEdit(page: Page, { addButton }: ListFile): Promise<void> {
+  const button = page.locator('.settings-section button', { hasText: addButton });
+  await button.scrollIntoViewIfNeeded();
+  await button.click({ force: true });
+  // Long enough for a row to be added.
+  await page.waitForTimeout(300);
+  await expect(saveButton(page)).toBeDisabled();
+}
+
+async function expectSavedWithRows(page: Page, file: ListFile, path: string): Promise<void> {
+  await file.add(page);
+  await saveButton(page).click();
+  await expect(saveButton(page)).toBeDisabled();
+  await expect(errors(page)).toHaveCount(0);
+  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject(file.added);
+}
+
 async function addRepository(page: Page): Promise<void> {
   await page.getByRole('button', { name: '+ Add repo' }).click();
   await page.getByLabel('Repository name (required)').last().fill('delta');
 }
-const CONCEPTION_FILE = {
+const CONCEPTION_FILE: ListFile = {
   path: conceptionPath,
+  addButton: '+ Add repo',
   lists: { repositories: REPOSITORIES },
   add: addRepository,
   added: { repositories: [...REPOSITORIES, 'delta'] },
+};
+
+const GLOBAL_FILE: ListFile = {
+  path: globalPath,
+  addButton: '+ Add agent',
+  lists: {
+    agents: AGENTS,
+    open_with: OPEN_WITH,
+    terminal: { memory: { enabled: false }, projectActions: ACTIONS },
+  },
+  add: async (page) => {
+    await page.getByRole('button', { name: '+ Add agent' }).click();
+    const agent = page.locator('.settings-agent-card').last();
+    for (const [place, text] of ['three', 'three', 'three'].entries()) {
+      await agent.locator('input[type="text"]').nth(place).fill(text);
+    }
+    const actions = page.locator('[data-subgroup-id="global.terminal.project-actions"]');
+    if (!(await actions.evaluate((details: HTMLDetailsElement) => details.open)))
+      await actions.locator('summary').click();
+    await actions.getByRole('button', { name: /^\+ Add/ }).click();
+    const action = actions.locator('.settings-launcher-row').last();
+    await action.locator('input[type="text"]').nth(0).fill('Second');
+    await action.locator('input[type="text"]').nth(1).fill('two');
+  },
+  added: {
+    agents: [...AGENTS, { id: 'three', label: 'three', command: 'three' }],
+    open_with: OPEN_WITH,
+    terminal: {
+      memory: { enabled: false },
+      projectActions: [...ACTIONS, { label: 'Second', template: 'two' }],
+    },
+  },
 };
 
 const UNREAD: Record<string, UnreadFile> = {
@@ -270,12 +421,7 @@ const UNREAD: Record<string, UnreadFile> = {
     },
   },
   'the global file': {
-    path: globalPath,
-    lists: {
-      agents: AGENTS,
-      open_with: OPEN_WITH,
-      terminal: { memory: { enabled: false }, projectActions: ACTIONS },
-    },
+    ...GLOBAL_FILE,
     // The app itself needs this file: only Settings gets the refusal.
     block: async ({ app }) => {
       await app.evaluate(({ ipcMain }) => {
@@ -294,94 +440,112 @@ const UNREAD: Record<string, UnreadFile> = {
       return () =>
         app.evaluate(() => void ((globalThis as { isRefused?: boolean }).isRefused = false));
     },
-    add: async (page) => {
-      await page.getByRole('button', { name: '+ Add agent' }).click();
-      const agent = page.locator('.settings-agent-card').last();
-      for (const [place, text] of ['three', 'three', 'three'].entries()) {
-        await agent.locator('input[type="text"]').nth(place).fill(text);
-      }
-      const actions = page.locator('[data-subgroup-id="global.terminal.project-actions"]');
-      if (!(await actions.evaluate((details: HTMLDetailsElement) => details.open)))
-        await actions.locator('summary').click();
-      await actions.getByRole('button', { name: /^\+ Add/ }).click();
-      const action = actions.locator('.settings-launcher-row').last();
-      await action.locator('input[type="text"]').nth(0).fill('Second');
-      await action.locator('input[type="text"]').nth(1).fill('two');
-    },
-    added: {
-      agents: [...AGENTS, { id: 'three', label: 'three', command: 'three' }],
-      open_with: OPEN_WITH,
-      terminal: {
-        memory: { enabled: false },
-        projectActions: [...ACTIONS, { label: 'Second', template: 'two' }],
-      },
-    },
   },
 };
 
-for (const [name, { block, path, lists, add, added }] of Object.entries(UNREAD)) {
+for (const [name, file] of Object.entries(UNREAD)) {
   test(
-    `${name} read again while Settings is open keeps its lists`,
+    `${name} cannot be edited until it is read again, and keeps its lists`,
     withFixture(async (fixture) => {
       const { app, window: page } = fixture;
-      const original = await addTo(path(fixture), lists);
-      const unblock = await block(fixture);
+      const path = file.path(fixture);
+      const original = await addTo(path, file.lists);
+      const unblock = await file.block(fixture);
       try {
         await sendMenu(app, 'open-settings');
         await expect(errors(page)).toHaveCount(1);
-        await add(page);
+        await expectNoEdit(page, file);
       } finally {
         await unblock();
       }
-
-      await saveButton(page).click();
-      // Long enough for a file to be written.
-      await page.waitForTimeout(500);
-      expect(await readFile(path(fixture), 'utf8')).toBe(original);
-      await expect(errors(page).last()).toContainText('are not saved. Read again first.');
-      // Nothing typed is lost without a word: it is still staged, and the button says it goes.
-      await page.keyboard.press('Escape');
-      await answerWith(page, 'Keep editing');
-      await errors(page).getByRole('button', { name: 'Drop the changes and read again' }).click();
+      expect(await readFile(path, 'utf8')).toBe(original);
+      await errors(page).getByRole('button', { name: 'Read again', exact: true }).click();
       await expect(errors(page)).toHaveCount(0);
       await expect(saveButton(page)).toBeDisabled();
-      expect(await readFile(path(fixture), 'utf8')).toBe(original);
-
-      await add(page);
-      await saveButton(page).click();
-      await expect(saveButton(page)).toBeDisabled();
-      await expect(errors(page)).toHaveCount(0);
-      expect(JSON.parse(await readFile(path(fixture), 'utf8'))).toMatchObject(added);
+      // The button is gone, and the keyboard is still in the window.
+      await expect(settings(page).locator(':focus')).toHaveCount(1);
+      await expectSavedWithRows(page, file, path);
     }),
   );
 }
 
 test(
-  'reading again says when it fails, and does not drop a text typed meanwhile',
+  'reading again says when it fails, and a late answer does not replace an edit',
   withFixture(async (fixture) => {
     const { app, window: page } = fixture;
     const path = conceptionPath(fixture);
     await addTo(path, { repositories: REPOSITORIES });
+    const readAgain = errors(page).getByRole('button', { name: 'Read again', exact: true });
     await chmod(path, 0o000);
     try {
       await sendMenu(app, 'open-settings');
       await expect(errors(page)).toContainText('Cannot read');
-      await errors(page).getByRole('button', { name: 'Read again', exact: true }).click();
+      await readAgain.click();
       await expect(errors(page).last()).toContainText('Still cannot read');
     } finally {
       await chmod(path, 0o600);
     }
     const gate = await holdFirstCalls(app, 'readNote', 1);
-    await errors(page).getByRole('button', { name: 'Read again', exact: true }).click();
+    await readAgain.click();
     await expect.poll(gate.count).toBe(1);
+    await readAgain.click();
+    await expect(errors(page)).toHaveCount(0);
     const field = page.getByLabel('Workspace path');
     await field.fill('/tmp/typed');
     await gate.releaseWithOriginal(0);
     // Long enough for the answer to be applied.
     await page.waitForTimeout(300);
     await expect(field).toHaveValue('/tmp/typed');
-    await errors(page).getByRole('button', { name: 'Drop the changes and read again' }).click();
-    await expect(errors(page)).toHaveCount(0);
-    await expect(field).toHaveValue('');
+    await saveButton(page).click();
+    await expect(saveButton(page)).toBeDisabled();
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
+      workspace_path: '/tmp/typed',
+      repositories: REPOSITORIES,
+    });
   }),
 );
+
+interface SlowFile extends ListFile {
+  /** The first request that Settings makes for the file. */
+  channel: string;
+  /** Where the lists are read from, when it is not where they are saved. */
+  legacyPath?: (fixture: Fixture) => string;
+}
+
+const SLOW: Record<string, SlowFile> = {
+  'the global file': { ...GLOBAL_FILE, channel: 'getGlobalSettingsRaw' },
+  'the conception file': { ...CONCEPTION_FILE, channel: 'readNote' },
+  'a legacy conception file': {
+    ...CONCEPTION_FILE,
+    channel: 'getConceptionConfigPath',
+    legacyPath: ({ conceptionDir }) => join(conceptionDir, 'condash.json'),
+  },
+};
+
+for (const [name, file] of Object.entries(SLOW)) {
+  test(
+    `${name} cannot be edited nor saved while it is read, and keeps its lists`,
+    withFixture(async (fixture) => {
+      const { app, window: page } = fixture;
+      const path = file.path(fixture);
+      const legacyPath = file.legacyPath?.(fixture);
+      if (legacyPath) await copyFile(path, legacyPath);
+      await addTo(legacyPath ?? path, file.lists);
+      const original = await readFile(path, 'utf8');
+      const gate = await holdFirstCalls(app, file.channel, 1);
+      await sendMenu(app, 'open-settings');
+      await expect.poll(gate.count).toBe(1);
+      await expectNoEdit(page, file);
+      await expect(errors(page)).toHaveCount(0);
+
+      const railButton = page.getByRole('button', { name: 'Open .condash/settings.json' });
+      await railButton.focus();
+      if (legacyPath) await gate.releaseWithValue(0, legacyPath);
+      else await gate.releaseWithOriginal(0);
+      await expect(page.locator('.settings-section[inert]')).toHaveCount(0);
+      await expect(railButton).toBeFocused();
+      expect(await readFile(path, 'utf8')).toBe(original);
+      await expectSavedWithRows(page, file, path);
+    }),
+  );
+}

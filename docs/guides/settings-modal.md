@@ -59,9 +59,9 @@ A small **dirty pip** next to a section label means that section has unsaved edi
 
 Closing the modal with staged edits — `Esc`, the `×`, or a backdrop click — raises a **Save before closing?** confirmation offering *Keep editing*, *Discard and close*, and *Save and close*. Opening another window in its place (Search, New project, Help…), quitting with **File → Quit** and switching to another conception ask the same question. An edit made while a save is being written stays staged for the next one. Closing the app with the button of its window is the exception: it does not ask.
 
-A text counts as unsaved from the first key, before you leave its field. A number out of its limits, or a memory size without its unit (`8` for `8G`), is marked and never written: **Save** writes nothing until you correct it, and says which field is wrong. **Discard** gives the saved value back.
+A text counts as unsaved from the first key, before you leave its field. A number out of its limits, or a memory size without its unit (`8` for `8G`; `1.5G` and `4G 512M` are sizes too), is marked and never written: **Save** writes nothing until you correct it, and says which field is wrong. **Discard** gives the saved value back, and so does typing it again. A search that hides the field keeps its text.
 
-If one of the two files cannot be read, or is not valid JSON, Settings says so at the top and shows its settings as empty. Changes to them cannot be saved, even once the file is readable again, because they would replace its lists. Press **Read again** first; if you have changed something in that file's settings, the button says **Drop the changes and read again**. Changes to the other file are saved as usual.
+If one of the two files cannot be read, or is not valid JSON, Settings says so at the top and shows its settings as empty. They cannot be changed until the file is read, because a change would replace its lists. Repair the file, then press **Read again**. The settings of the other file work as usual.
 
 ## What it does *not* edit
 

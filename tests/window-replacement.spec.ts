@@ -687,7 +687,7 @@ for (const name of ['New project', 'Waits for', 'the question for a name', 'past
 
 for (const file of ['conception', 'global'] as const) {
   test(
-    `Settings that cannot read the ${file} file: they say so, close, and a switch asks`,
+    `Settings that cannot read the ${file} file: they say so, close, and save the other`,
     withFixture(async (fixture) => {
       const { app, window: page, conceptionDir, userDataDir, second, switchTo } = fixture;
       const isGlobal = file === 'global';
@@ -697,16 +697,17 @@ for (const file of ['conception', 'global'] as const) {
       const original = await readFile(path, 'utf8');
       const settings = page.locator('.settings-modal');
       const question = page.getByRole('dialog', { name: 'Unsaved edits' });
-      const field = isGlobal
-        ? page.getByPlaceholder('/bin/bash')
-        : page.getByLabel('Workspace path');
-      const typeText = async (): Promise<void> => {
+      const otherPath = isGlobal
+        ? join(conceptionDir, '.condash', 'settings.json')
+        : join(userDataDir, 'condash', 'settings.json');
+      const otherField = isGlobal
+        ? page.getByLabel('Workspace path')
+        : page.getByPlaceholder('/bin/bash');
+      const openSettings = async (): Promise<void> => {
         await sendMenu(app, 'open-settings');
         await expect(settings.locator('.modal-error')).toContainText(
           isGlobal ? 'Cannot read settings.json' : 'Cannot read .condash/settings.json',
         );
-        await field.fill('/bin/typed');
-        await field.blur();
       };
       if (isGlobal) {
         // The app itself could not switch without it: only Settings gets the refusal.
@@ -720,29 +721,17 @@ for (const file of ['conception', 'global'] as const) {
         await chmod(path, 0o000);
       }
       try {
-        await typeText();
+        await openSettings();
         await page.keyboard.press('Escape');
-        await question.getByRole('button', { name: 'Keep editing' }).click();
-        await expect(field).toHaveValue('/bin/typed');
-        await page.keyboard.press('Escape');
-        if (!isGlobal) {
-          // Refused, and said: the file is not written over.
-          await question.getByRole('button', { name: 'Save and close' }).click();
-          await expect(settings.locator('.modal-error').last()).toHaveText(
-            'Changes to .condash/settings.json are not saved. Read again first.',
-          );
-          await page.keyboard.press('Escape');
-        }
-        await question.getByRole('button', { name: 'Discard and close' }).click();
         await expect(settings).toHaveCount(0);
 
-        await typeText();
-        await settings.getByRole('button', { name: 'Discard', exact: true }).click();
-        await expect(field).toHaveValue('');
-        await settings.getByRole('button', { name: 'Back', exact: true }).click();
-        await expect(settings).toHaveCount(0);
+        await openSettings();
+        await otherField.fill('/bin/typed');
+        await settings.locator('.settings-save').click();
+        await expect(settings.locator('.settings-save')).toBeDisabled();
+        expect(await readFile(otherPath, 'utf8')).toContain('/bin/typed');
 
-        await typeText();
+        await otherField.fill('/bin/again');
         await switchTo(second);
         await question.getByRole('button', { name: 'Discard and close' }).click();
         await expect(conception(page)).toHaveText(second);

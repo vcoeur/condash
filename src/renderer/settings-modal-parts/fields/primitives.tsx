@@ -69,9 +69,9 @@ function writeSubgroupOpen(id: string, open: boolean): void {
 
 /** Collapsible subgroup with a `<h3>` heading. Participates in search:
  *  when the active query matches neither the title nor `keywords`, the
- *  subgroup hides entirely. When a query is active and the subgroup
- *  matches, it force-opens so the user can see what matched without an
- *  extra click. */
+ *  subgroup is hidden, and stays mounted: a text being typed in it is kept.
+ *  An active query force-opens the subgroups so the user can see what
+ *  matched without an extra click. */
 export function Subgroup(props: {
   id: string;
   title: string;
@@ -86,27 +86,26 @@ export function Subgroup(props: {
   const [userOpen, setUserOpen] = createSignal(
     readSubgroupOpen(props.id, props.defaultOpen ?? false),
   );
-  const open = createMemo(() => (search.query().trim().length > 0 ? matchesSearch() : userOpen()));
+  const open = createMemo(() => search.query().trim().length > 0 || userOpen());
   return (
-    <Show when={matchesSearch()}>
-      <details
-        class="settings-subgroup"
-        open={open()}
-        data-subgroup-id={props.id}
-        onToggle={(e) => {
-          if (search.query().trim().length > 0) return;
-          const isOpen = e.currentTarget.open;
-          setUserOpen(isOpen);
-          writeSubgroupOpen(props.id, isOpen);
-        }}
-      >
-        <summary class="settings-subgroup-summary">
-          <Caret expanded={open()} />
-          <h3>{props.title}</h3>
-        </summary>
-        <div class="settings-subgroup-body">{props.children}</div>
-      </details>
-    </Show>
+    <details
+      class="settings-subgroup"
+      hidden={!matchesSearch()}
+      open={open()}
+      data-subgroup-id={props.id}
+      onToggle={(e) => {
+        if (search.query().trim().length > 0) return;
+        const isOpen = e.currentTarget.open;
+        setUserOpen(isOpen);
+        writeSubgroupOpen(props.id, isOpen);
+      }}
+    >
+      <summary class="settings-subgroup-summary">
+        <Caret expanded={open()} />
+        <h3>{props.title}</h3>
+      </summary>
+      <div class="settings-subgroup-body">{props.children}</div>
+    </details>
   );
 }
 

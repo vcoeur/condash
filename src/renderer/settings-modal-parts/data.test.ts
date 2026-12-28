@@ -498,13 +498,24 @@ describe('buildSavePayload — voice', () => {
 
 describe('memorySizeProblem', () => {
   it('accepts what systemd does, and an empty field', () => {
-    for (const size of ['', '8G', ' 512M ', '1.5 G', '50%', 'infinity', '0', '8589934592']) {
+    const sizes = [
+      '',
+      '8G',
+      ' 512M ',
+      '1.5 G',
+      '4G 512M',
+      '4G512M',
+      '4 G 1.5 M',
+      '50%',
+      'infinity',
+    ];
+    for (const size of [...sizes, '0', '8589934592']) {
       expect(memorySizeProblem(size), size).toBeUndefined();
     }
   });
 
   it('refuses a size that is half typed or that systemd cannot read', () => {
-    for (const size of ['8', '8.', '512', '8g', '8GB', 'lots', '-1G']) {
+    for (const size of ['8', '8.', '512', '8g', '8GB', '512M 4G', '4G 4G', '50 %', 'lots', '-1G']) {
       expect(memorySizeProblem(size), size).toContain('unit');
     }
   });
