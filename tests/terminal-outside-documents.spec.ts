@@ -131,14 +131,16 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
     );
     const click: Fixture['click'] = async (name, beforePress) => {
       const text = join(outside, name);
-      // The terminal closes under a viewer and grows back after it: a resize moves the
-      // link and drops the hover, so wait until the link stays where it is.
+      // The terminal repaints itself after a viewer closes, which moves the link and drops
+      // the hover: wait until the link stays where it is and no repaint is running.
       let cell: Awaited<ReturnType<typeof cellOf>> = null;
       await expect(async () => {
         cell = await cellOf(window, id, text);
         expect(cell).not.toBeNull();
         await window.waitForTimeout(500);
         expect(await cellOf(window, id, text)).toEqual(cell);
+        const repaints = await window.evaluate(() => window.__condashRepaints);
+        expect(repaints?.settled).toBe(repaints?.started);
       }).toPass({ timeout: 20_000 });
       const { x, y } = cell!;
       await window.mouse.move(x, y);
