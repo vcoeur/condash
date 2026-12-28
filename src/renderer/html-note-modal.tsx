@@ -39,6 +39,7 @@ import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-p
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { Modal, UnsavedQuestion } from './modal';
+import { OutsideBanner } from './outside-banner';
 import { ownsKey } from './modal-helpers';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import './html-note-modal.css';
@@ -69,7 +70,9 @@ export function HtmlNoteModal(props: {
   dark: boolean;
   onClose: () => void;
   onOpenInEditor: (path: string) => void;
-  onReveal: (path: string) => void;
+  /** The text of a document outside the conception: it is shown read-only. */
+  outsideText?: string;
+  onReveal?: (path: string) => void;
   onOpenMarkdown: (path: string) => void;
   onOpenPdf: (path: string) => void;
   onOpenImage: (path: string) => void;
@@ -82,6 +85,7 @@ export function HtmlNoteModal(props: {
   let body: HTMLDivElement | undefined;
   let frame!: HTMLDivElement;
   let sourceView: HTMLDivElement | undefined;
+  const isOutside = (): boolean => props.outsideText !== undefined;
 
   const [mode, setMode] = createSignal<'rendered' | 'source'>('rendered');
   const [answers, setAnswers] = createSignal<AnswerState>(noAnswers);
@@ -95,9 +99,12 @@ export function HtmlNoteModal(props: {
   const [pendingLeave, setPendingLeave] = createSignal<LeaveRequest | null>(null);
 
   const load = async (path: string): Promise<LoadedNote> => {
-    const source = await window.condash.readNote(path);
+    const source = props.outsideText ?? (await window.condash.readNote(path));
     const { openNote, readAnswers } = await import('./html-note-modal-parts/open-note');
-    return { note: await openNote(path, source), saved: readAnswers(source) };
+    // First, since it refuses a note that would block the app.
+    const opened = await openNote(path, source, isOutside());
+    // A note outside the conception has no question to answer: its controls are locked.
+    return { note: opened, saved: isOutside() ? { source, questions: [] } : readAnswers(source) };
   };
   const [loaded, { mutate: setLoaded }] = createResource(
     () => props.path,
@@ -360,6 +367,8 @@ export function HtmlNoteModal(props: {
 
   /** Follow a link to a file, which anybody may have written: not out of the conception. */
   const openLinkedFile = async (path: string, open: (path: string) => void): Promise<void> => {
+    // `open` refuses every link of a note that is outside itself, wherever it leads.
+    if (isOutside()) return open(path);
     const notePath = props.path;
     const location = await window.condash.locateInConception(path);
     if (notePath !== props.path) return;
@@ -574,25 +583,33 @@ export function HtmlNoteModal(props: {
               <IconExportHtml />
             </Button>
           </Show>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onReveal(props.path)}
-            title="Reveal in file manager"
-          >
-            ⤷
-          </Button>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onOpenInEditor(props.path)}
-            title="Open in editor"
-          >
-            ↗
-          </Button>
+          <Show when={props.onReveal}>
+            <Button
+              variant="default"
+              class="btn--modal-head"
+              onClick={() => props.onReveal?.(props.path)}
+              title="Reveal in file manager"
+            >
+              ⤷
+            </Button>
+          </Show>
+          {/* Often a browser, which would run the scripts that are left out here. */}
+          <Show when={!isOutside()}>
+            <Button
+              variant="default"
+              class="btn--modal-head"
+              onClick={() => props.onOpenInEditor(props.path)}
+              title="Open in editor"
+            >
+              ↗
+            </Button>
+          </Show>
         </>
       }
     >
+      <Show when={isOutside()}>
+        <OutsideBanner />
+      </Show>
       <Show when={pendingLeave()}>
         <UnsavedQuestion
           ariaLabel="Unsaved answers"
@@ -677,7 +694,9 @@ export function HtmlNoteModal(props: {
         </Show>
       </div>
       <Show when={lightbox()}>
-        {(diagram) => <DiagramLightbox diagram={diagram()} onClose={closeLightbox} />}
+        {(diagram) => (
+          <DiagramLightbox diagram={diagram()} isOutside={isOutside()} onClose={closeLightbox} />
+        )}
       </Show>
       <Show when={isPasting()}>
         <AnswersPasteDialog

@@ -1,8 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const boundary = vi.hoisted(() => vi.fn(async (path: string, _root: string) => path));
-vi.mock('./path-bounds', () => ({ requirePathUnder: boundary }));
-vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isFile: () => true })) }));
+const locate = vi.hoisted(() => vi.fn(async (_path: string, _root: string) => 'inside'));
+vi.mock('./path-bounds', () => ({ requirePathUnder: boundary, locatePath: locate }));
+vi.mock('node:fs/promises', () => ({
+  stat: vi.fn(async () => ({ isFile: () => true })),
+  realpath: vi.fn(async (path: string) => path),
+  open: vi.fn(async () => ({
+    stat: async () => ({ isFile: () => true }),
+    createReadStream: () => [Buffer.from('# Outside')],
+    close: async () => {},
+  })),
+}));
 vi.mock('node:path', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:path')>();
   return { ...actual, resolve: actual.win32.resolve };
@@ -17,7 +26,7 @@ vi.mock('node:url', async (importOriginal) => {
 
 import { resolveTerminalDocument } from './terminal-document';
 
-beforeEach(() => boundary.mockClear());
+beforeEach(() => vi.clearAllMocks());
 
 describe('terminal document paths on Windows', () => {
   const root = 'C:\\conception';
@@ -31,7 +40,7 @@ describe('terminal document paths on Windows', () => {
     ],
     ['guide.md', 'C:\\conception\\resources\\guide.md'],
   ])('passes the native path to the unchanged realpath boundary for %s', async (uri, path) => {
-    await expect(resolveTerminalDocument(uri, cwd, root)).resolves.toBe(path);
+    await expect(resolveTerminalDocument(uri, cwd, root)).resolves.toEqual({ path });
     expect(boundary).toHaveBeenCalledTimes(1);
     expect(boundary).toHaveBeenCalledWith(path, root);
   });
@@ -46,14 +55,15 @@ describe('terminal document paths on Windows', () => {
   ])('rejects invalid file targets before filesystem access: %s', async (uri) => {
     await expect(resolveTerminalDocument(uri, cwd, root)).rejects.toThrow();
     expect(boundary).not.toHaveBeenCalled();
+    expect(locate).not.toHaveBeenCalled();
   });
 
-  it('retains the realpath boundary for an absolute file URL outside the conception', async () => {
-    boundary.mockRejectedValueOnce(new Error('path is outside the conception tree'));
-    await expect(resolveTerminalDocument('file:///C:/outside/guide.md', cwd, root)).rejects.toThrow(
-      'outside',
-    );
-    expect(boundary).toHaveBeenCalledTimes(1);
-    expect(boundary).toHaveBeenCalledWith('C:\\outside\\guide.md', root);
+  it('reads an absolute file URL outside the conception by its native path', async () => {
+    locate.mockResolvedValueOnce('outside');
+    await expect(
+      resolveTerminalDocument('file:///C:/outside/guide.md', cwd, root),
+    ).resolves.toEqual({ path: 'C:\\outside\\guide.md', outsideText: '# Outside' });
+    expect(locate).toHaveBeenCalledWith('C:\\outside\\guide.md', root);
+    expect(boundary).not.toHaveBeenCalled();
   });
 });

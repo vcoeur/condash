@@ -30,6 +30,7 @@ import {
   FIND_HIGHLIGHT_CLASS,
   FIND_CURRENT_CLASS,
 } from './note-modal-parts/find';
+import { OutsideBanner } from './outside-banner';
 import { ConfigSummaryPanel } from './note-modal-parts/config-summary';
 import { buildNotePdfHtml } from './note-modal-parts/export-pdf';
 import './note-modal.css';
@@ -243,7 +244,7 @@ export function NoteModal(props: {
     async ({ path, kind }) => {
       if (!path) return null;
       const readOwner = owner;
-      const text = await readContent(path, kind);
+      const text = props.state?.outsideText ?? (await readContent(path, kind));
       return !disposed && readOwner === owner ? text : null;
     },
   );
@@ -254,7 +255,8 @@ export function NoteModal(props: {
     if (text == null) return '';
     const path = props.state?.path ?? null;
     const baseDir = path ? path.replace(/\/[^/]*$/, '') : undefined;
-    return renderMarkdown(text, { baseDir });
+    const isOutside = props.state?.outsideText !== undefined;
+    return renderMarkdown(text, { baseDir, isOutside });
   });
 
   // Read view for a non-markdown file: syntax-highlight the source by extension.
@@ -530,7 +532,8 @@ export function NoteModal(props: {
     try {
       const baseDir = state.path.replace(/\/[^/]*$/, '');
       const title = state.title ?? state.path.split('/').pop() ?? 'note';
-      const doc = await buildNotePdfHtml(text, { baseDir, title });
+      const isOutside = state.outsideText !== undefined;
+      const doc = await buildNotePdfHtml(text, { baseDir, isOutside, title });
       const saved = await window.condash.exportNotePdf(state.path, doc);
       if (saved) {
         setExportedAt(Date.now());
@@ -763,16 +766,18 @@ export function NoteModal(props: {
               Changed on disk
             </span>
           </Show>
-          <Button
-            variant="default"
-            class="btn--modal-head btn--modal-head-text"
-            onClick={requestReload}
-            disabled={reloading() || saving() || content.loading}
-            aria-label="Reload"
-            title="Reload from disk"
-          >
-            {reloading() ? 'Reloading…' : 'Reload'}
-          </Button>
+          <Show when={props.state?.outsideText === undefined}>
+            <Button
+              variant="default"
+              class="btn--modal-head btn--modal-head-text"
+              onClick={requestReload}
+              disabled={reloading() || saving() || content.loading}
+              aria-label="Reload"
+              title="Reload from disk"
+            >
+              {reloading() ? 'Reloading…' : 'Reload'}
+            </Button>
+          </Show>
           <Show when={dirty()}>
             <span class="modal-dirty" title="Unsaved changes" aria-label="Unsaved changes">
               ●
@@ -893,6 +898,9 @@ export function NoteModal(props: {
           <div class="modal-error">{error()}</div>
         </Show>
 
+        <Show when={props.state?.outsideText !== undefined}>
+          <OutsideBanner />
+        </Show>
         <Show when={props.state?.bannerKind === 'shipped'}>
           <div class="modal-banner modal-banner--info" role="status">
             Shipped by condash. The on-disk content matches the version installed by{' '}

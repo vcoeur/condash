@@ -4,8 +4,8 @@
  */
 import highlight from 'highlight.js/lib/common';
 import MarkdownIt from 'markdown-it';
-import anchor from 'markdown-it-anchor';
 import taskLists from 'markdown-it-task-lists';
+import { headingIds } from './heading-ids';
 
 export { highlight };
 
@@ -28,14 +28,14 @@ export function createMarkdown(): MarkdownIt {
       return '';
     },
   })
-    .use(anchor, { permalink: false })
+    .use(headingIds)
     .use(taskLists, { enabled: false })
     .use(wikilinks);
 
   const defaultFence = md.renderer.rules.fence!;
   md.renderer.rules.fence = (tokens, idx, options, env, slf) => {
     const token = tokens[idx];
-    if (token.info.trim().toLowerCase() === 'mermaid') {
+    if (isMermaidFence(token)) {
       const content = md.utils.escapeHtml(token.content);
       return `<pre class="mermaid">${content}</pre>\n`;
     }
@@ -43,6 +43,11 @@ export function createMarkdown(): MarkdownIt {
   };
 
   return md;
+}
+
+/** Whether a fence holds a Mermaid diagram. */
+export function isMermaidFence(fence: { info: string }): boolean {
+  return fence.info.trim().toLowerCase() === 'mermaid';
 }
 
 /**
