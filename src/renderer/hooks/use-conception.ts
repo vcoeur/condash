@@ -1,5 +1,5 @@
 import { batch } from 'solid-js';
-import type { SkillNode } from '@shared/types';
+import type { OpenedConception, SkillNode } from '@shared/types';
 import type { createTreeStore } from '../tree-store';
 import { closeMenus } from '../dropdown-menu';
 import { focusedField, isFocusRestorePending, placeLostFocus } from '../modal-helpers';
@@ -12,6 +12,7 @@ export interface UseConceptionDeps {
   conceptionChanging: () => boolean;
   leaveWindowsThen: WindowGuards['leaveWindowsThen'];
   closeWindows: () => void;
+  closeProjects: () => void;
   /** Leave the step being edited, which saves it. */
   saveOpenStep: () => Promise<void>;
   departProjects: () => void;
@@ -93,14 +94,18 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     }
   };
 
-  /** The windows close in the update that shows the new conception, not before: a
-   *  change that does not happen gives them back with their text. */
-  const commitConception = (
-    path: string | null,
-    isAnother = path !== deps.conceptionPath(),
-  ): void =>
+  const reportFailedOpen = (error: unknown): void =>
+    deps.flashToast(`Open failed: ${(error as Error).message}`, 'error');
+
+  /** The windows and projects close in the update that shows the new conception, not
+   *  before: a change that does not happen gives them back with their text.
+   *  @param isAnother As main tells it: another folder can come under the same path. */
+  const commitConception = (path: string | null, isAnother: boolean): void =>
     batch(() => {
-      if (isAnother) deps.closeWindows();
+      if (isAnother) {
+        deps.closeWindows();
+        deps.closeProjects();
+      }
       deps.setConceptionPath(path);
     });
 
@@ -125,23 +130,21 @@ export function useConception(deps: UseConceptionDeps): UseConception {
 
   /** @param focused What had the focus before the change, and has it again after. */
   const changeConception = async (
-    select: () => Promise<string | null>,
+    select: () => Promise<OpenedConception | null>,
     focused: HTMLElement | null,
-  ): Promise<string | null> => {
-    let picked: string | null = null;
+  ): Promise<OpenedConception | null> => {
+    let picked: OpenedConception | null = null;
     try {
       await deps.withConceptionChange(async () => {
         const prior = deps.conceptionPath();
-        // Not so when the settings file was edited: windows may then show files of
-        // another conception under the same path.
-        const isPriorOpen = prior !== null && (await window.condash.isConceptionOpen(prior, prior));
         deps.departProjects();
         try {
           picked = await select();
         } catch (error) {
           // Main may already have committed its trust root before a later
           // setup step failed. Reconcile before releasing transition ownership.
-          commitConception(await window.condash.getConceptionPath().catch(() => null));
+          const current = await window.condash.getConceptionPath().catch(() => null);
+          commitConception(current, current !== prior);
           await deps.reloadProjects();
           throw error;
         }
@@ -149,12 +152,13 @@ export function useConception(deps: UseConceptionDeps): UseConception {
           await deps.reloadProjects();
           return;
         }
-        commitConception(picked, picked !== prior || !isPriorOpen);
-        if (prior === picked) void reloadAll();
+        commitConception(picked.path, picked.isAnother);
+        // The stores read again by themselves only when the path changes.
+        if (picked.path === prior) void reloadAll();
       });
       return picked;
     } catch (error) {
-      deps.flashToast(`Open failed: ${(error as Error).message}`, 'error');
+      reportFailedOpen(error);
       return null;
     } finally {
       const isLost = (): boolean =>
@@ -167,22 +171,24 @@ export function useConception(deps: UseConceptionDeps): UseConception {
   };
 
   const openRecent = async (path: string): Promise<void> => {
-    const isOpen = await window.condash.isConceptionOpen(path, deps.conceptionPath());
-    if (deps.conceptionChanging()) return;
-    // Only read again, without a call that could change it: nothing was asked.
-    if (isOpen) await reloadAll();
-    else
-      await leaveThen((focused) =>
-        changeConception(() => window.condash.openConception(path, deps.conceptionPath()), focused),
-      );
+    try {
+      const isOpen = await window.condash.isConceptionOpen(path);
+      if (deps.conceptionChanging()) return;
+      // Only read again, without a call that could change it: nothing was asked.
+      if (isOpen && deps.conceptionPath() !== null) return await reloadAll();
+    } catch (error) {
+      reportFailedOpen(error);
+      return;
+    }
+    await leaveThen((focused) =>
+      changeConception(() => window.condash.openConception(path), focused),
+    );
   };
 
   const pickConception = async (focused: HTMLElement | null): Promise<void> => {
-    const picked = await changeConception(
-      () => window.condash.pickConceptionPath(deps.conceptionPath()),
-      focused,
-    );
-    if (!picked) return;
+    const opened = await changeConception(() => window.condash.pickConceptionPath(), focused);
+    if (!opened) return;
+    const picked = opened.path;
 
     // Surface the bundled-template init when the picked folder lacks the
     // conception markers (projects/ + a condash config file). Init never overwrites

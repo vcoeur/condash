@@ -181,7 +181,7 @@ To make it stick, write the path into the per-machine settings file:
 condash config set lastConceptionPath ~/src/conception
 ```
 
-Both the GUI and the CLI pick that up. Note that `condash config conception-path` **only prints** the resolved path and how it was resolved — it takes no argument and writes nothing; it is the verb to run when you want to know *which* tree the CLI thinks it is looking at.
+The CLI picks that up at once, the GUI at its next start. Note that `condash config conception-path` **only prints** the resolved path and how it was resolved — it takes no argument and writes nothing; it is the verb to run when you want to know *which* tree the CLI thinks it is looking at.
 
 ### `condash` reports an unknown noun
 

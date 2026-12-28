@@ -1,6 +1,7 @@
 /**
  * Unit tests for the settings.json read/write layer: the session-only
- * `CONDASH_CONCEPTION_PATH` override (it must never persist to disk),
+ * `CONDASH_CONCEPTION_PATH` override and the conception of the running app
+ * (neither must ever persist to disk),
  * the read-path legacy migration, and the degenerate-JSON-root guard.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -61,6 +62,51 @@ describe('CONDASH_CONCEPTION_PATH override', () => {
     await updateSettings((cur) => ({ ...cur, lastConceptionPath: '/picked/tree' }));
     const onDisk = JSON.parse(await fs.readFile(settingsFile, 'utf8')) as Record<string, unknown>;
     expect(onDisk.lastConceptionPath).toBe('/picked/tree');
+  });
+});
+
+describe('the conception of the session', () => {
+  const lastOnDisk = async (): Promise<unknown> =>
+    JSON.parse(await fs.readFile(settingsFile, 'utf8')).lastConceptionPath;
+  const writeLast = (path: string): Promise<void> =>
+    fs.writeFile(settingsFile, JSON.stringify({ lastConceptionPath: path, theme: 'dark' }));
+
+  it('is what is read, whatever the variable and the file say', async () => {
+    await writeLast('/file/tree');
+    process.env.CONDASH_CONCEPTION_PATH = '/scratch/tree';
+    const { readSettings, setSessionConception } = await loadSettingsModule();
+    setSessionConception('/session/tree');
+    expect((await readSettings()).lastConceptionPath).toBe('/session/tree');
+    await writeLast('/edited/other-tree');
+    expect(await readSettings()).toMatchObject({
+      lastConceptionPath: '/session/tree',
+      theme: 'dark',
+    });
+    await fs.rm(settingsFile);
+    expect((await readSettings()).lastConceptionPath).toBe('/session/tree');
+  });
+
+  it('can be none, and the file does not bring one in', async () => {
+    const { readSettings, setSessionConception } = await loadSettingsModule();
+    setSessionConception(null);
+    await writeLast('/edited/tree');
+    expect((await readSettings()).lastConceptionPath).toBeNull();
+  });
+
+  it('is never written by a mutation, which keeps a hand edit of the file', async () => {
+    await writeLast('/file/tree');
+    process.env.CONDASH_CONCEPTION_PATH = '/scratch/tree';
+    const { mutateSettingsJson, readSettings, setSessionConception, updateSettings } =
+      await loadSettingsModule();
+    setSessionConception('/scratch/tree');
+    await readSettings();
+    await writeLast('/edited/other-tree');
+    await updateSettings((cur) => ({ ...cur, theme: 'light' }));
+    expect(await lastOnDisk()).toBe('/edited/other-tree');
+    await mutateSettingsJson((current) => {
+      current.theme = 'dark';
+    });
+    expect(await lastOnDisk()).toBe('/edited/other-tree');
   });
 });
 

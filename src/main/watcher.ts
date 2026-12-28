@@ -51,11 +51,14 @@ let rootGeneration = 0;
 // persistent error (e.g. EMFILE surviving the rebuild) can't loop (W3a).
 let treeReArmedForPath: string | null = null;
 
+/** @param opts.isAnother The path leads to another folder than the one watched, even if it
+ *  is spelled the same: a folder can take the place of a link. */
 export async function setWatchedConception(
   conceptionPath: string | null,
-  opts: { deferIndexBuild?: boolean } = {},
+  opts: { deferIndexBuild?: boolean; isAnother?: boolean } = {},
 ): Promise<void> {
-  if (current?.path === conceptionPath) return;
+  if (current?.path === conceptionPath && !opts.isAnother) return;
+  if (opts.isAnother) treeReArmedForPath = null;
   await replaceWatchedConception(conceptionPath, opts, false);
 }
 

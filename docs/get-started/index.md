@@ -164,7 +164,7 @@ This is strictly better than making the directories yourself: a bare `mkdir proj
 
 Two ways to try condash against it without changing your default:
 
-- **`CONDASH_CONCEPTION_PATH=/path/to/tree condash`** — a session-only override. It wins for that launch and is never written back to `lastConceptionPath`, so your usual tree is untouched next time you start condash normally.
+- **`CONDASH_CONCEPTION_PATH=/path/to/tree condash`** — a session-only override. It wins for that launch and is never written back to `lastConceptionPath`, so your usual tree is untouched next time you start condash normally, unless you open another tree in the app.
 - **File → Open Recent** keeps the last **5** trees you opened, with **Clear menu** at the bottom. Switching is one click, no dialog.
 
 Fuller treatment: **[Configure the conception path](../guides/configure-conception-path.md)**.

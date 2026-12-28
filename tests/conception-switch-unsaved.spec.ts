@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -54,7 +55,9 @@ async function filesUnder(root: string): Promise<Record<string, string>> {
   return files;
 }
 
-async function boot(): Promise<Fixture> {
+/** @param isSecondInVariable Start on the second conception, by CONDASH_CONCEPTION_PATH;
+ *  the settings file names the first. */
+async function boot(isSecondInVariable = false): Promise<Fixture> {
   const second = await mkdtemp(join(tmpdir(), 'condash-test-second-'));
   const project = join(second, 'projects', '2026-05', '2026-05-01-second');
   await mkdir(project, { recursive: true });
@@ -67,6 +70,7 @@ async function boot(): Promise<Fixture> {
   await writeNotes(second);
   const booted = await bootApp({
     prepare: writeNotes,
+    env: isSecondInVariable ? { CONDASH_CONCEPTION_PATH: second } : {},
     globalConfig: {
       theme: 'light',
       layout: { projects: true, working: 'resources', terminal: false },
@@ -588,7 +592,7 @@ const withLink = (run: (fixture: Fixture & { link: string }) => Promise<void>) =
       await expect(conception(fixture.window)).toHaveText(link);
       await run({ ...fixture, link });
     } finally {
-      await rm(link, { force: true });
+      await rm(link, { recursive: true, force: true });
     }
   });
 
@@ -663,12 +667,15 @@ async function writeLastConception({ userDataDir }: Fixture, path: string): Prom
   await writeFile(file, JSON.stringify({ ...settings, lastConceptionPath: path }));
 }
 
+async function lastConception({ userDataDir }: Fixture): Promise<string> {
+  const file = join(userDataDir, 'condash', 'settings.json');
+  return JSON.parse(await readFile(file, 'utf8')).lastConceptionPath;
+}
+
 /** The whole app is on the first conception: what it shows, reads and writes. */
 async function expectOnFirst(fixture: Fixture): Promise<void> {
   const { window: page, conceptionDir, second, files } = fixture;
-  await expect
-    .poll(() => page.evaluate(() => window.condash.getConceptionPath()))
-    .toBe(conceptionDir);
+  await expect(page.locator('.app.conception-changing')).toHaveCount(0);
   await expect(conception(page)).toHaveText(conceptionDir);
   await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
   await expect(page.locator('article.row', { hasText: 'Second project' })).toHaveCount(0);
@@ -681,52 +688,178 @@ async function expectOnFirst(fixture: Fixture): Promise<void> {
   const added = Object.keys(await files()).filter((path) => !before.includes(path));
   expect(added.filter((path) => path.startsWith(conceptionDir))).not.toEqual([]);
   expect(added.filter((path) => path.startsWith(second))).toEqual([]);
+  await expectNotSwitched(fixture);
 }
 
-const showsSecond = async ({ window: page, second }: Fixture): Promise<void> => {
-  await expect(conception(page)).toHaveText(second);
-  await expect(page.locator('article.row', { hasText: 'Second project' })).toBeVisible();
-};
-
-const DISAGREEMENTS: Record<string, (fixture: Fixture) => Promise<void>> = {
-  'the settings file names another one': async () => {},
-  'the page was reloaded on the one of the settings file': async (fixture) => {
-    await fixture.window.reload();
-    await showsSecond(fixture);
+const AFTER_EDIT: Record<string, (fixture: Fixture) => Promise<void>> = {
+  'as it is': async () => {},
+  'after a reload of the page': async ({ window: page }) => {
+    await page.reload();
+    await expect(page.locator('.app')).toBeAttached();
   },
-  'a folder that does not open showed the one of the settings file': async (fixture) => {
-    await fixture.switchTo(join(fixture.second, 'missing'));
-    await showsSecond(fixture);
+  'after a folder that does not open': async ({ window: page, second, switchTo }) => {
+    await switchTo(join(second, 'missing'));
+    await expect(page.locator('.toast')).toContainText('Open failed');
   },
 };
 
-for (const [name, disagree] of Object.entries(DISAGREEMENTS)) {
+for (const [name, act] of Object.entries(AFTER_EDIT)) {
   test(
-    `Open Recent brings the whole app back to the first conception when ${name}`,
+    `the settings file names another conception: the whole app stays on its own, ${name}`,
     withFixture(async (fixture) => {
       await writeLastConception(fixture, fixture.second);
-      await disagree(fixture);
-      await fixture.switchTo(fixture.conceptionDir);
+      await act(fixture);
       await expectOnFirst(fixture);
+      expect(await lastConception(fixture)).toBe(fixture.second);
+    }),
+  );
+}
+
+test(
+  'the settings file names another conception: a refresh keeps the step being typed',
+  withFixture(async (fixture) => {
+    const { app, window: page } = fixture;
+    const typed = await SURFACES['a new step'](fixture);
+    await writeLastConception(fixture, fixture.second);
+    const reads = await holdFirstCalls(app, 'listProjects', 1);
+    await sendMenu(app, 'refresh');
+    await expect.poll(reads.count).toBe(1);
+    await reads.releaseWithOriginal(0);
+    // A round trip to main ends after the list has arrived.
+    await page.evaluate(() => window.condash.getConceptionPath());
+    await typed.isTyped();
+    await expectNotSwitched(fixture);
+    await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
+  }),
+);
+
+test(
+  'the settings file names another conception: a folder not chosen gives the step back',
+  withFixture(async (fixture) => {
+    const { app, window: page } = fixture;
+    const typed = await SURFACES['a new step'](fixture);
+    await writeLastConception(fixture, fixture.second);
+    const end = await startChange(fixture, 'the folder picker');
+    await answer(typed, typed.discard);
+    await isChanging(page);
+    const reads = await holdFirstCalls(app, 'listProjects', 0);
+    await end(false);
+    await expect(page.locator('.app.conception-changing')).toHaveCount(0);
+    expect(await reads.count()).toBeGreaterThan(0);
+    await typed.isTyped();
+    await expectNotSwitched(fixture);
+  }),
+);
+
+for (const name of Object.keys(SAVED_NAMES)) {
+  test(
+    `the settings file names another conception: ${name} is still saved in its own`,
+    withFixture(async (fixture) => {
+      const typed = await SURFACES[name](fixture);
+      await writeLastConception(fixture, fixture.second);
+      const before = await fixture.files();
+      await fixture.switchTo(fixture.second);
+      await answer(typed, typed.save!);
+      await expectSwitched(fixture);
+      const [path, content] = typed.saved!;
+      const savedPath = join(fixture.conceptionDir, path);
+      const after = await fixture.files();
+      expect(after[savedPath]).toMatch(content);
+      expect({ ...after, [savedPath]: before[savedPath] }).toEqual(before);
     }),
   );
 }
 
 for (const way of ['Open Recent', 'the folder picker'] as const) {
   test(
-    `the conception on screen, no longer the one of the settings file, asks and closes the windows, by ${way}`,
+    `the settings file names another conception: the one on screen is still the open one, by ${way}`,
     withFixture(async (fixture) => {
       const { app, conceptionDir, second, switchTo } = fixture;
       const typed = await SURFACES['a Markdown note'](fixture);
       await writeLastConception(fixture, second);
       await choose(app, conceptionDir);
+      const reads = await holdFirstCalls(app, 'listProjects', 0);
       if (way === 'Open Recent') await switchTo(conceptionDir);
-      else await sendMenu(app, 'open-folder');
-      await answer(typed, typed.discard);
-      await expectOnFirst(fixture);
+      else {
+        await sendMenu(app, 'open-folder');
+        await answer(typed, typed.discard);
+      }
+      await expect.poll(reads.count).toBeGreaterThan(0);
+      await expect(typed.question).toHaveCount(0);
+      await expect(typed.field).toBeFocused();
+      await typed.isTyped();
+      await expectNotSwitched(fixture);
     }),
   );
 }
+
+test('a switch moves the whole app off the conception of the variable, until the next start', async () => {
+  const fixture = await boot(true);
+  try {
+    const { window: page, conceptionDir, second, switchTo } = fixture;
+    await expect(conception(page)).toHaveText(second);
+    await expect(page.locator('article.row', { hasText: 'Second project' })).toBeVisible();
+    // Until a switch, the file keeps what it names.
+    await page.evaluate(() => window.condash.setTheme('dark'));
+    expect(await lastConception(fixture)).toBe(conceptionDir);
+    await writeLastConception(fixture, second);
+    await switchTo(conceptionDir);
+    await expect(conception(page)).toHaveText(conceptionDir);
+    await expectOnFirst(fixture);
+    expect(await lastConception(fixture)).toBe(conceptionDir);
+
+    const { window: restarted } = await fixture.restart();
+    await expect(conception(restarted)).toHaveText(second);
+    await expect(restarted.locator('article.row', { hasText: 'Second project' })).toBeVisible();
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
+test(
+  'another folder under the path on screen: Discard drops the step and closes its project',
+  withFixture(async (fixture) => {
+    const { app, window: page, conceptionDir, second, switchTo } = fixture;
+    const link = `${second}-link`;
+    try {
+      await switchTo(second);
+      await expect(conception(page)).toHaveText(second);
+      await symlink(conceptionDir, link);
+      await choose(app, link);
+      await sendMenu(app, 'open-folder');
+      await expect(conception(page)).toHaveText(link);
+      const typed = await SURFACES['a new step'](fixture);
+      await rm(link);
+      await cp(conceptionDir, link, { recursive: true });
+      await switchTo(link);
+      await answer(typed, typed.discard);
+      await expect(typed.field).toHaveCount(0);
+      await expect(page.locator('.project-tab')).toHaveCount(0);
+      await expect(conception(page)).toHaveText(link);
+      await page.locator('article.row', { hasText: 'Sample project' }).click();
+      await expect(page.getByRole('button', { name: '+ Add step' })).toBeVisible();
+      await expect(typed.field).toHaveCount(0);
+    } finally {
+      await rm(link, { recursive: true, force: true });
+    }
+  }),
+);
+
+test(
+  'Open Recent says so when main cannot tell what is open',
+  withFixture(async (fixture) => {
+    const { app, window: page, second, switchTo } = fixture;
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('isConceptionOpen');
+      ipcMain.handle('isConceptionOpen', () => {
+        throw new Error('no settings');
+      });
+    });
+    await switchTo(second);
+    await expect(page.locator('.toast')).toContainText('Open failed');
+    await expectNotSwitched(fixture);
+  }),
+);
 
 /** Start a change that stays under way. Resolves to what ends it: with the second
  *  conception, or for the picker with none. */
@@ -918,5 +1051,155 @@ test(
     await end();
     await expect(conception(page)).toHaveText(fixture.second);
     await expect(shell).toBeFocused();
+  }),
+);
+
+/** Park the first call that main makes to a file function with this path. */
+async function holdFileCall(
+  app: Fixture['app'],
+  name: 'stat' | 'rename',
+  path: string,
+): Promise<{ isHeld: () => Promise<boolean>; release: () => Promise<void> }> {
+  await app.evaluate(
+    (_electron, { name, path }) => {
+      const files = process.getBuiltinModule('fs').promises as unknown as Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      >;
+      const original = files[name];
+      files[name] = async (...args) => {
+        if (args.includes(path)) {
+          files[name] = original;
+          await new Promise<void>((resolve) => {
+            (globalThis as { releaseFile?: () => void }).releaseFile = resolve;
+          });
+        }
+        return original.apply(files, args);
+      };
+    },
+    { name, path },
+  );
+  return {
+    isHeld: () => app.evaluate(() => 'releaseFile' in globalThis),
+    release: () =>
+      app.evaluate(() => (globalThis as unknown as { releaseFile: () => void }).releaseFile()),
+  };
+}
+
+test(
+  'a folder chosen after a reload of the page changes nothing, and keeps what was typed since',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const end = await startChange(fixture, 'the folder picker');
+    await isChanging(page);
+    await page.reload();
+    await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
+    const typed = await SURFACES['New project'](fixture);
+    await end();
+    await page.waitForTimeout(500);
+    await typed.isTyped();
+    await expectNotSwitched(fixture);
+    await typed.field.press('Escape');
+    await expectOnFirst(fixture);
+    expect(await lastConception(fixture)).toBe(fixture.conceptionDir);
+  }),
+);
+
+test(
+  'a page reloaded while main still checks the folder to open stays where it was',
+  withFixture(async (fixture) => {
+    const { app, window: page, second, switchTo } = fixture;
+    const check = await holdFileCall(app, 'stat', join(second, 'projects'));
+    await switchTo(second);
+    await expect.poll(check.isHeld).toBe(true);
+    await page.reload();
+    await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
+    await check.release();
+    await page.waitForTimeout(500);
+    await expectOnFirst(fixture);
+  }),
+);
+
+test(
+  'a page reloaded while main switches starts on the conception it switches to',
+  withFixture(async (fixture) => {
+    const { app, window: page, second, switchTo, userDataDir } = fixture;
+    const write = await holdFileCall(app, 'rename', join(userDataDir, 'condash', 'settings.json'));
+    await switchTo(second);
+    await expect.poll(write.isHeld).toBe(true);
+    await page.reload();
+    await expect(page.locator('.app')).toBeAttached();
+    // Longer than the wait for the settings being written.
+    await page.waitForTimeout(1500);
+    await expect(page.locator('article.row')).toHaveCount(0);
+    await write.release();
+    await expectSwitched(fixture);
+    expect(await page.evaluate(() => window.condash.getConceptionPath())).toBe(second);
+  }),
+);
+
+test('what is started after a switch gets the new conception in the variable', async () => {
+  const fixture = await boot(true);
+  try {
+    const { window: page, conceptionDir, second, switchTo, userDataDir } = fixture;
+    const seenBy = async (name: string): Promise<string> =>
+      (await readFile(join(userDataDir, name), 'utf8').catch(() => '')).trim();
+    const print = (name: string): string =>
+      `printenv CONDASH_CONCEPTION_PATH > ${join(userDataDir, name)}`;
+    const openTerminal = (name: string): Promise<unknown> =>
+      page.evaluate((command) => window.condash.termSpawn({ side: 'my', command }), print(name));
+
+    await writeFile(
+      join(conceptionDir, '.condash', 'settings.json'),
+      JSON.stringify({ workspace_path: '/tmp', repositories: [{ name: '.', run: print('run') }] }),
+    );
+    const settings = join(userDataDir, 'condash', 'settings.json');
+    await writeFile(
+      settings,
+      JSON.stringify({
+        ...JSON.parse(await readFile(settings, 'utf8')),
+        open_with: { main_ide: { label: 'Print', command: `sh -c "${print('launcher')}"` } },
+      }),
+    );
+    await openTerminal('before');
+    await expect.poll(() => seenBy('before')).toBe(second);
+
+    await switchTo(conceptionDir);
+    await expect(conception(page)).toHaveText(conceptionDir);
+    await expect(page.locator('.app.conception-changing')).toHaveCount(0);
+    await openTerminal('after');
+    await page.evaluate(() => window.condash.termSpawn({ side: 'code', repo: '.' }));
+    await page.evaluate((path) => window.condash.launchOpenWith('main_ide', path), conceptionDir);
+    for (const name of ['after', 'run', 'launcher']) {
+      await expect.poll(() => seenBy(name), name).toBe(conceptionDir);
+    }
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
+test(
+  'a folder that took the place of a link: search and changes on disk follow it',
+  withLink(async (fixture) => {
+    const { window: page, second, link, switchTo } = fixture;
+    const found = async (title: string): Promise<boolean> =>
+      JSON.stringify(await page.evaluate((query) => window.condash.search(query), title)).includes(
+        `${title} project`,
+      );
+    const row = (title: string): Locator =>
+      page.locator('article.row', { hasText: `${title} project` });
+    await expect.poll(() => found('Second')).toBe(true);
+    await rm(link);
+    await cp(second, link, { recursive: true });
+    const readme = join(link, 'projects', '2026-05', '2026-05-01-second', 'README.md');
+    const text = await readFile(readme, 'utf8');
+    await writeFile(readme, text.replace('Second project', 'Avocet project'));
+    await switchTo(link);
+    await expect(row('Avocet')).toBeVisible();
+    await expect.poll(() => found('Avocet')).toBe(true);
+    expect(await found('Second')).toBe(false);
+    await writeFile(readme, text.replace('Second project', 'Bittern project'));
+    await expect(row('Bittern')).toBeVisible();
+    await expect.poll(() => found('Bittern')).toBe(true);
   }),
 );

@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import { basename, dirname, join, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { toPosix } from '../../shared/path';
+import type { OpenedConception } from '../../shared/types';
 import {
   prependRecent,
   readSettings,
@@ -14,7 +15,13 @@ import { resolveConceptionConfigPath } from '../effective-config';
 import { assertInitTargetAllowed, detectConceptionState, initConception } from '../conception-init';
 import { htmlToPdf } from '../export-pdf';
 import { locatePath, requirePathUnder, requirePathUnderWorkspace } from '../path-bounds';
-import { isConceptionOpen, pathToOpen, rememberOpenConception } from '../open-conception';
+import {
+  conceptionToOpen,
+  currentPage,
+  isConceptionOpen,
+  setOpenConception,
+  switchFrom,
+} from '../open-conception';
 import { setWatchedConception } from '../watcher';
 import { setMentionConception, syncPerfLogging } from '../terminals';
 import { disposeRepoWatchers } from '../repo-watchers';
@@ -247,18 +254,20 @@ export function registerSystemIpc(opts: {
     return { created };
   });
 
-  async function switchConception(picked: string): Promise<void> {
+  async function switchConception(folder: string): Promise<OpenedConception> {
+    const opened = await conceptionToOpen(folder);
+    const { path: picked, isAnother } = opened;
     await updateSettings((cur) => ({
       ...cur,
       lastConceptionPath: picked,
       recentConceptionPaths: prependRecent(cur.recentConceptionPaths, picked),
     }));
-    await rememberOpenConception(picked);
+    await setOpenConception(picked);
     // Tear down repo watchers from the previous conception before re-pointing
     // them; otherwise stale `repo-events` carry paths the renderer no longer
     // tracks until the next listRepos reconciles.
     await disposeRepoWatchers();
-    await setWatchedConception(picked);
+    await setWatchedConception(picked, { isAnother });
     // Re-point perf recording at the new conception. Records live under
     // `<conception>/.condash/perf/`, so without this a session left recording
     // across a conception switch keeps writing into the previous tree.
@@ -268,42 +277,41 @@ export function registerSystemIpc(opts: {
     setMentionConception(picked);
     opts.onConceptionPicked(picked);
     fireRecentsChange();
+    return opened;
   }
 
-  ipcMain.handle('pickConceptionPath', async (event, shown: string | null) => {
+  ipcMain.handle('pickConceptionPath', async (event) => {
     requireMainWindowSender(event);
-    if (shown !== null) requireNonEmptyString('pickConceptionPath', shown);
+    const askedBy = currentPage();
     const result = await dialog.showOpenDialog({
       title: 'Choose conception directory',
       properties: ['openDirectory'],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
 
-    const picked = await pathToOpen(toPosix(result.filePaths[0]), shown);
-    lastPickedConceptionPath = picked;
-    await switchConception(picked);
-    return picked;
+    const opened = await switchFrom(askedBy, () => switchConception(toPosix(result.filePaths[0])));
+    if (opened) lastPickedConceptionPath = opened.path;
+    return opened;
   });
 
-  ipcMain.handle('isConceptionOpen', (event, path: string, shown: string | null) => {
+  ipcMain.handle('isConceptionOpen', (event, path: string) => {
     requireMainWindowSender(event);
     requireNonEmptyString('isConceptionOpen', path);
-    if (shown !== null) requireNonEmptyString('isConceptionOpen', shown);
-    return isConceptionOpen(path, shown);
+    return isConceptionOpen(path);
   });
 
   /**
    * Switch the active conception to one of the recents (e.g. driven by the
    * File → Open Recent menu). Same effect as `pickConceptionPath`'s success
    * branch — promotes the picked path to the head of recents, swaps the
-   * watchers, broadcasts. Returns the path so the renderer can re-render
+   * watchers, broadcasts. Returns the path in use so the renderer can re-render
    * against the new conception without a second `getConceptionPath` round-trip.
    */
-  ipcMain.handle('openConception', async (event, path: string, shown: string | null) => {
+  ipcMain.handle('openConception', async (event, path: string) => {
     requireMainWindowSender(event);
     requireNonEmptyString('openConception', path);
-    if (shown !== null) requireNonEmptyString('openConception', shown);
-    // `lastConceptionPath` is the trust root every bounded handler measures
+    const askedBy = currentPage();
+    // The conception of the session is the trust root every bounded handler measures
     // against, so this handler must not accept an arbitrary directory from
     // the renderer (a compromised renderer pointing it at `/` would unbound
     // every "bounded" read/write). Realpath the candidate, refuse filesystem
@@ -324,9 +332,9 @@ export function registerSystemIpc(opts: {
     if (!state.pathExists || (!state.hasProjects && !state.hasConfiguration)) {
       throw new Error('openConception: path does not look like a conception');
     }
-    const picked = await pathToOpen(toPosix(real), shown);
-    await switchConception(picked);
-    return picked;
+    const opened = await switchFrom(askedBy, () => switchConception(toPosix(real)));
+    if (!opened) throw new Error('openConception: the page that asked was reloaded');
+    return opened;
   });
 
   ipcMain.handle('getRecentConceptionPaths', async (event) => {

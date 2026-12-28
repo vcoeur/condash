@@ -1,7 +1,7 @@
 import chokidar from 'chokidar';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setWatchedConception } from './watcher';
-import { applyIndexFsEvent, clearSearchIndex } from './search/index-cache';
+import { applyIndexFsEvent, clearSearchIndex, rebuildSearchIndex } from './search/index-cache';
 import { safeSend } from './safe-send';
 
 const watchers = vi.hoisted(
@@ -161,6 +161,21 @@ it('retains received exact note/resource events on the same-root error re-arm ro
     changedPath: '/c/projects/2026-10/one/notes/error.md',
   });
   expect(delivered()).toContainEqual(RESOURCE_CHANGE);
+});
+
+it('watches again a path that now leads to another folder, and only then', async () => {
+  const first = watchers.at(-1)!;
+  const count = watchers.length;
+  await setWatchedConception('/c', { isAnother: false });
+  expect(watchers).toHaveLength(count);
+  emit('/c/resources/one.txt');
+  await setWatchedConception('/c', { isAnother: true });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(first.close).toHaveBeenCalled();
+  expect(watchers).toHaveLength(count + 1);
+  expect(rebuildSearchIndex).toHaveBeenLastCalledWith('/c');
+  // What the folder before had reported is not told of the new one.
+  expect(safeSend).not.toHaveBeenCalled();
 });
 
 it('a queued same-root re-arm cannot retarget itself to a genuinely new root', async () => {

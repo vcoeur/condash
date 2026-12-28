@@ -17,8 +17,9 @@ export type SkillScope = 'conception' | 'user';
 export const SKILL_SCOPES: readonly SkillScope[] = ['conception', 'user'] as const;
 
 export interface Settings {
-  /** Currently-open conception path. Replaces the legacy `conceptionPath`
-   * field; a one-shot migration in `readSettings` rewrites old files. */
+  /** The conception to open at the next start in the file, the one in use in what
+   * `readSettings` returns. Replaces the legacy `conceptionPath` field; a one-shot
+   * migration in `readSettings` rewrites old files. */
   lastConceptionPath: string | null;
   /** Most-recently-opened conception paths, newest first. Capped on every
    * write — oldest evicted on overflow. Drives the File → Open Recent

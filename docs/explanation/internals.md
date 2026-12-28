@@ -278,7 +278,7 @@ The network switch applies to the whole app. It costs little because condash mak
 
 ## Environment hygiene { #environment-hygiene }
 
-condash spawns subprocesses (terminals, runners, `force_stop` commands, open-with launchers). Every one of them starts from a **copy** of `process.env` — `process.env` itself is never mutated. How much is done to that copy depends on whether the child is a pty; either way the code is all in `src/main/shell-env.ts`:
+condash spawns subprocesses (terminals, runners, `force_stop` commands, open-with launchers). Every one of them starts from a **copy** of `process.env`. `process.env` itself is changed in one place: when `CONDASH_CONCEPTION_PATH` is set, `setOpenConception` (`src/main/open-conception.ts`) keeps it on the conception in use, so every child started after a switch gets it, whatever starts it. How much is done to that copy depends on whether the child is a pty; either way the code is all in `src/main/shell-env.ts`:
 
 1. **`PATH` is replaced** with the login-shell PATH — the one edit **every** child gets. A Wayland session, the macOS Dock, or a `.desktop` entry never sources `~/.profile` / `~/.zprofile`, so the inherited `process.env.PATH` lacks user-installed CLIs (`opencode`, `~/bin` wrappers). `spawnEnv()` resolves the real one once at boot (`$SHELL -lic`, memoised, 5 s timeout) the way VS Code's integrated terminal does. On Windows, and on any probe failure, it falls back to the inherited PATH.
 2. **`TERM` is forced to `xterm-256color`** on pty spawns (`spawnPtyEnv`).

@@ -35,7 +35,7 @@ Each way of switching works the same. If a window holds text you have not saved,
 - **Discard**: the text is dropped once the other conception is open.
 - **Save**, where it is offered: the text is saved in the conception you are leaving, then condash switches. If the save fails, you stay: a message names what could not be saved, and its window says why.
 
-Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were. Until the change is over, only the terminal takes what you type.
+Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were. If you reload the window while the picker is open, a folder you then choose in it changes nothing: open the picker again. Until the change is over, only the terminal takes what you type.
 
 Choosing the conception that is already open in **Open Recent** only reads it again: condash asks nothing and closes nothing, even if the path is another way to the same folder, such as a symbolic link. If a link now leads to another folder, it is a switch like any other.
 
@@ -49,7 +49,7 @@ Change the saved path without re-launching the picker by editing `${XDG_CONFIG_H
 }
 ```
 
-Quit condash first. If you edit the path while condash runs, condash uses the new one for part of its work before its window shows it. To correct this, choose the conception you want in **Open Recent**.
+`condash config set lastConceptionPath <path>` does the same. The path is read when condash starts: if condash is running, it stays on the conception it has open, and uses the new path the next time you start it. Switching to another conception in the app before that replaces the path you wrote.
 
 Delete the file to force the folder picker on the next launch.
 
@@ -61,7 +61,7 @@ A session-scoped override:
 CONDASH_CONCEPTION_PATH=/tmp/scratch-tree condash
 ```
 
-The env var wins over `settings.json` for that launch only. It is **not** persisted, so the next plain `condash` falls back to the saved path. Useful for demos and scratch trees.
+The env var wins over `settings.json` for that launch only. It is **not** persisted, so the next plain `condash` falls back to the saved path. If you switch to another conception in the app, the whole app follows, and that choice is saved as usual; the next launch with the variable starts on the variable's tree again. Terminals, runs and launchers started after the switch get the new path in `CONDASH_CONCEPTION_PATH`, so `condash` works on the same tree there. A terminal that was already open keeps the path it started with: open a new one, or set the variable in it. Useful for demos and scratch trees.
 
 ## Resolution order
 

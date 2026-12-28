@@ -1,6 +1,6 @@
 /**
  * System-IPC trust-boundary tests: `openConception` must refuse to re-point
- * the trust root (`lastConceptionPath`) at anything that isn't a conception,
+ * the trust root (the conception of the session) at anything that isn't a conception,
  * and the shell-out verbs `openPath` / `showInFolder` must stay bounded to
  * the workspace roots (with the single settings.json exemption). Handlers
  * are captured off a mocked `ipcMain.handle` — same pattern as logs.test.ts.
@@ -47,6 +47,9 @@ vi.mock('../settings', () => ({
     lastConceptionPath: testGlobals.__testConception ?? null,
     recentConceptionPaths: [],
   })),
+  setSessionConception: vi.fn((path: string | null) => {
+    testGlobals.__testConception = path;
+  }),
   updateSettings: vi.fn(async () => undefined),
   prependRecent: vi.fn((list: string[] | undefined, path: string) => [path, ...(list ?? [])]),
   removeRecent: vi.fn((list: string[] | undefined) => list ?? []),
@@ -110,13 +113,13 @@ afterEach(() => {
 
 describe('openConception', () => {
   it('rejects a filesystem root', async () => {
-    await expect(handlers.openConception(trustedEvent, '/', null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, '/')).rejects.toThrow(
       /refusing a filesystem root/,
     );
   });
 
   it('rejects a non-existent path', async () => {
-    await expect(handlers.openConception(trustedEvent, join(tmp, 'nope'), null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, join(tmp, 'nope'))).rejects.toThrow(
       /does not resolve/,
     );
   });
@@ -124,31 +127,33 @@ describe('openConception', () => {
   it('rejects an existing directory without conception markers', async () => {
     const plain = join(tmp, 'plain');
     mkdirSync(plain);
-    await expect(handlers.openConception(trustedEvent, plain, null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, plain)).rejects.toThrow(
       /does not look like a conception/,
     );
   });
 
   it('rejects an empty path', async () => {
-    await expect(handlers.openConception(trustedEvent, '', null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, '')).rejects.toThrow(
       /expected a non-empty string/,
     );
   });
 
   it('rejects an untrusted (webview) sender before doing any work', async () => {
-    await expect(handlers.openConception(webviewEvent, conception, null)).rejects.toThrow(
+    await expect(handlers.openConception(webviewEvent, conception)).rejects.toThrow(
       /not an app window/,
     );
     expect(onConceptionPicked).not.toHaveBeenCalled();
   });
 
   it('accepts a directory carrying the conception markers and switches to it', async () => {
-    const picked = (await handlers.openConception(trustedEvent, conception, null)) as string;
+    const { path: picked } = (await handlers.openConception(trustedEvent, conception)) as {
+      path: string;
+    };
     expect(picked).toBe((await fs.realpath(conception)).split('\\').join('/'));
     const { updateSettings } = await import('../settings');
     expect(updateSettings).toHaveBeenCalled();
     const { setWatchedConception } = await import('../watcher');
-    expect(setWatchedConception).toHaveBeenCalledWith(picked);
+    expect(setWatchedConception).toHaveBeenCalledWith(picked, { isAnother: true });
     expect(onConceptionPicked).toHaveBeenCalledWith(picked);
   });
 
@@ -156,7 +161,7 @@ describe('openConception', () => {
     const legacy = join(tmp, 'legacy');
     mkdirSync(legacy);
     writeFileSync(join(legacy, 'condash.json'), '{}\n');
-    await expect(handlers.openConception(trustedEvent, legacy, null)).resolves.toBeTruthy();
+    await expect(handlers.openConception(trustedEvent, legacy)).resolves.toBeTruthy();
   });
 });
 
@@ -164,55 +169,132 @@ describe('the conception already open', () => {
   const pick = async (path: string): Promise<unknown> => {
     const { dialog } = await import('electron');
     (dialog.showOpenDialog as any).mockResolvedValue({ canceled: false, filePaths: [path] });
-    return handlers.pickConceptionPath(trustedEvent, link);
+    return handlers.pickConceptionPath(trustedEvent);
   };
-  const isOpen = (path: string, shown: string | null = link): Promise<unknown> =>
-    handlers.isConceptionOpen(trustedEvent, path, shown);
+  const open = (path: string): Promise<unknown> => handlers.openConception(trustedEvent, path);
+  const isOpen = (path: string): Promise<unknown> => handlers.isConceptionOpen(trustedEvent, path);
   let link: string;
+  let other: string;
 
   beforeEach(async () => {
     link = join(tmp, 'link');
     symlinkSync(conception, link);
-    await pick(link);
-    testGlobals.__testConception = link;
+    other = join(tmp, 'other');
+    mkdirSync(join(other, 'projects'), { recursive: true });
+    await open(other);
+    expect(await pick(link)).toEqual({ path: link, isAnother: true });
   });
 
   it('is known by any spelling, and keeps the one it was opened under', async () => {
+    const same = { path: link, isAnother: false };
     for (const path of [link, conception, `${link}/`, `${conception}/projects/..`]) {
       expect(await isOpen(path)).toBe(true);
-      expect(await handlers.openConception(trustedEvent, path, link)).toBe(link);
+      expect(await open(path)).toEqual(same);
     }
-    expect(await pick(conception)).toBe(link);
+    expect(await pick(conception)).toEqual(same);
     expect(await isOpen(tmp)).toBe(false);
     expect(await isOpen(join(tmp, 'missing'))).toBe(false);
   });
 
   it('is another one once its link leads elsewhere, under another path', async () => {
-    const other = join(tmp, 'other');
-    mkdirSync(join(other, 'projects'), { recursive: true });
     rmSync(link);
     symlinkSync(other, link);
     expect(await isOpen(link)).toBe(false);
     expect(await isOpen(conception)).toBe(false);
-    expect(await pick(link)).toBe(await fs.realpath(other));
+    expect(await pick(link)).toEqual({ path: await fs.realpath(other), isAnother: true });
   });
 
-  it('is open only where the renderer, the settings file and main agree', async () => {
-    const other = join(tmp, 'other');
-    mkdirSync(join(other, 'projects'), { recursive: true });
-    expect(await isOpen(link, conception)).toBe(true);
-    expect(await isOpen(link, other)).toBe(false);
-    expect(await isOpen(link, null)).toBe(false);
-    testGlobals.__testConception = other;
+  it('is another one once a folder took the place of its link, under the same path', async () => {
+    rmSync(link);
+    mkdirSync(join(link, 'projects'), { recursive: true });
     expect(await isOpen(link)).toBe(false);
-    expect(await isOpen(other, other)).toBe(false);
-    expect(await handlers.openConception(trustedEvent, link, link)).toBe(
-      await fs.realpath(conception),
-    );
+    expect(await open(link)).toEqual({ path: await fs.realpath(link), isAnother: true });
+    expect(await isOpen(link)).toBe(true);
+    const { setWatchedConception } = await import('../watcher');
+    expect(setWatchedConception).toHaveBeenLastCalledWith(link, { isAnother: true });
+  });
+
+  it('stays the one of the session when the settings cannot be written', async () => {
+    const { updateSettings } = await import('../settings');
+    (updateSettings as any).mockRejectedValueOnce(new Error('disk full'));
+    await expect(open(other)).rejects.toThrow('disk full');
+    expect(await isOpen(link)).toBe(true);
+    expect(await handlers.getConceptionPath(trustedEvent)).toBe(link);
   });
 
   it('is not told to a webview', () => {
-    expect(() => handlers.isConceptionOpen(webviewEvent, link, link)).toThrow(/not an app window/);
+    expect(() => handlers.isConceptionOpen(webviewEvent, link)).toThrow(/not an app window/);
+  });
+});
+
+describe('a page reloaded while a switch is under way', () => {
+  let other: string;
+  const inUse = (): Promise<unknown> => handlers.getConceptionPath(trustedEvent);
+
+  beforeEach(async () => {
+    other = join(tmp, 'other');
+    mkdirSync(join(other, 'projects'), { recursive: true });
+    await handlers.openConception(trustedEvent, conception);
+    vi.clearAllMocks();
+  });
+
+  it('gives up a folder chosen in the picker of the page before', async () => {
+    const { startPage } = await import('../open-conception');
+    const { dialog } = await import('electron');
+    let choose!: (answer: unknown) => void;
+    (dialog.showOpenDialog as any).mockReturnValue(new Promise((resolve) => (choose = resolve)));
+    const picked = handlers.pickConceptionPath(trustedEvent);
+    await startPage();
+    choose({ canceled: false, filePaths: [other] });
+    expect(await picked).toBeNull();
+    expect(await inUse()).toBe(conception);
+    expect(onConceptionPicked).not.toHaveBeenCalled();
+    await expect(handlers.initConception(trustedEvent, other)).rejects.toThrow();
+  });
+
+  it('waits for a switch that has started, and starts on its conception', async () => {
+    const { startPage } = await import('../open-conception');
+    const { updateSettings } = await import('../settings');
+    let write!: () => void;
+    (updateSettings as any).mockReturnValueOnce(new Promise<void>((resolve) => (write = resolve)));
+    const opened = handlers.openConception(trustedEvent, other);
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    let seen: unknown;
+    const started = startPage().then(async () => (seen = await inUse()));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seen).toBeUndefined();
+    write();
+    await Promise.all([opened, started]);
+    expect(seen).toBe(other);
+  });
+
+  it('starts after a switch that fails, and lets the next one go', async () => {
+    const { startPage } = await import('../open-conception');
+    const { updateSettings } = await import('../settings');
+    (updateSettings as any).mockRejectedValueOnce(new Error('disk full'));
+    await expect(handlers.openConception(trustedEvent, other)).rejects.toThrow('disk full');
+    await startPage();
+    expect(await inUse()).toBe(conception);
+    await handlers.openConception(trustedEvent, other);
+    expect(await inUse()).toBe(other);
+  });
+});
+
+describe('CONDASH_CONCEPTION_PATH for the processes started later', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('follows a switch when it is set', async () => {
+    vi.stubEnv('CONDASH_CONCEPTION_PATH', '/start/tree');
+    await handlers.openConception(trustedEvent, conception);
+    expect(process.env.CONDASH_CONCEPTION_PATH).toBe(conception);
+  });
+
+  it('is not added when it is not set', async () => {
+    vi.stubEnv('CONDASH_CONCEPTION_PATH', undefined);
+    await handlers.openConception(trustedEvent, conception);
+    expect('CONDASH_CONCEPTION_PATH' in process.env).toBe(false);
   });
 });
 

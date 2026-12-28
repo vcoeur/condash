@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on } from 'solid-js';
+import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Project } from '@shared/types';
 import type { StepEditing } from '../project-preview-parts/step-editing';
 
@@ -72,7 +72,6 @@ export function pruneTabs(
 
 export interface UseProjectTabsDeps {
   projects: () => readonly Project[];
-  conceptionPath: () => string | null;
 }
 
 export interface UseProjectTabs {
@@ -93,6 +92,8 @@ export interface UseProjectTabs {
   saveOpenStep: () => Promise<void>;
   openTab: (path: string) => void;
   closeTab: (path: string) => void;
+  /** Close every tab and drop every step field: the conception changed. */
+  closeAll: () => void;
   showPane: () => void;
 }
 
@@ -103,16 +104,6 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
   const listed = new Set<string>();
   const stepEdits = new Map<string, StepEditing>();
 
-  createEffect(
-    on(
-      deps.conceptionPath,
-      () => {
-        stepEdits.clear();
-        setTabs(NO_PROJECT_TABS);
-      },
-      { defer: true },
-    ),
-  );
   createEffect(() => {
     const present = new Set(deps.projects().map((project) => project.path));
     for (const path of present) listed.add(path);
@@ -139,6 +130,10 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
     closeTab: (path) => {
       stepEdits.delete(path);
       setTabs((state) => closeTab(state, path));
+    },
+    closeAll: () => {
+      stepEdits.clear();
+      setTabs(NO_PROJECT_TABS);
     },
     showPane: () => setTabs(showPane),
   };
