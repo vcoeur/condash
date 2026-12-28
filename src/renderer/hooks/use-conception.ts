@@ -150,6 +150,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     reportFailedSave: ReportFailedSave = (name) =>
       deps.flashToast(`Conception not changed: could not save ${name}.`, 'error'),
     waitLonger = waitToSwitch,
+    askWindowsThen = deps.leaveWindowsThen,
   ): Promise<void> => {
     // They are drawn outside the workspace, which is inert during the change.
     closeMenus();
@@ -162,7 +163,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
       new Promise<boolean>((resolve) => setTimeout(resolve, SLOW_WRITE_MS, true)),
     ]);
     if (isSlow && !(await waitLonger(writes, unfinished))) return;
-    deps.leaveWindowsThen(() => {
+    askWindowsThen(() => {
       // One may have been opened while the step was saved.
       closeMenus();
       void change(focused);
@@ -270,6 +271,13 @@ export function useConception(deps: UseConceptionDeps): UseConception {
         },
         (name) => deps.flashToast(`Not ${doing}: could not save ${name}.`, 'error'),
         (writes, unfinished) => deps.askToLeaveAnyway(action, writes, unfinished),
+        (leaveNow, reportFailedSave) => {
+          // A switch that waited for the same note goes first. Its windows have been asked.
+          if (deps.conceptionChanging()) leaveNow();
+          else if (deps.isAsking()) {
+            deps.flashToast(`Not ${doing}: answer the question on screen first.`, 'error');
+          } else deps.leaveWindowsThen(leaveNow, reportFailedSave);
+        },
       );
     } finally {
       isLeavingPage = false;

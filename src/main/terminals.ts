@@ -120,12 +120,11 @@ interface Session {
   /** Set the moment condash begins terminating this session — a Stop, a tab
    * close, or app quit. The pipeline ends in SIGKILL, which `deriveDeath` would
    * otherwise be free to read as an external kill and, on a tab resting near
-   * `MemoryHigh`, blame on memory pressure. Set BEFORE the first signal, since
-   * the pty can exit on the SIGTERM. */
-  stopping?: boolean;
-  /** The `force_stop` under way: a quit stops a session that its closed window is
-   *  already stopping, and the command must not run twice. */
-  forceStopping?: Promise<void>;
+   * `MemoryHigh`, blame on memory pressure. Shared by every request to stop: a
+   * quit stops a session that its closed window is already stopping. */
+  stopping?: Promise<void>;
+  /** Called once the exit is in the log, for a stop that waits for it. */
+  onExitLogged?: () => void;
   /** Wall-clock ms of the sample that produced `memBytes` — the other half of
    * the growth-rate calculation. */
   memSampledAt?: number;
@@ -920,12 +919,13 @@ export async function spawnTerminal(
       bracketsDeath: exitEvents !== undefined,
       // condash's own kill pipeline ends in SIGKILL; without this a deliberate
       // Stop or app quit of a tab resting near MemoryHigh records as an OOM kill.
-      intentional: session.stopping === true,
+      intentional: session.stopping !== undefined,
     });
     session.exited = exitCode;
     session.death = death;
     session.pty = null;
     session.logger?.exit(exitCode, death);
+    session.onExitLogged?.();
     // Dispose the logger's headless xterm as soon as the pty is gone. An
     // abnormally-exited row is now kept on screen until the user dismisses it,
     // so without this each dead row would pin a full headless Terminal plus its
@@ -1054,6 +1054,10 @@ function isAlive(p: pty.IPty | null): boolean {
  * tab-close path. */
 const FORCE_STOP_TIMEOUT_MS = 3000;
 
+/** node-pty reports an exit up to 200 ms after it, when a program left behind keeps the
+ * terminal open, and later still while a window that closes blocks the main process. */
+const EXIT_REPORT_TIMEOUT_MS = 500;
+
 async function runForceStop(command: string): Promise<void> {
   // Tokenise + shell:false to mirror launchers.runForceStopRepo. Routing
   // the user-configured force_stop: string through the shell costs us
@@ -1093,8 +1097,6 @@ async function runForceStop(command: string): Promise<void> {
 }
 
 interface StopOpts {
-  /** Run the configured force_stop: command after SIGTERM. Default true. */
-  runForceStop?: boolean;
   /** Remove the session entry from the map and broadcast. Default true. The
    * killAll path passes false so it can clear the map in one shot. */
   removeEntry?: boolean;
@@ -1102,25 +1104,15 @@ interface StopOpts {
 
 /** Terminate a session's process tree via the parity-batch-7 pipeline:
  * SIGTERM the process group → run force_stop: → SIGKILL fallback after a
- * 500 ms grace if the leader is still alive. Resolves once the kill is
- * issued — does not wait for the pty's onExit callback. */
-async function stopSession(id: string, opts: StopOpts = {}): Promise<void> {
-  const session = sessions.get(id);
-  if (!session) return;
-  const runFs = opts.runForceStop !== false;
-  const removeEntry = opts.removeEntry !== false;
-
-  // Mark BEFORE the first signal: the pty can exit on the SIGTERM, and onExit
-  // reads this flag to tell a deliberate shutdown from an external kill.
-  session.stopping = true;
-
+ * 500 ms grace if the leader is still alive. Resolves once the exit is in the
+ * log, or after EXIT_REPORT_TIMEOUT_MS without it. */
+async function endProcessTree(session: Session): Promise<void> {
   const p = session.pty;
   killTree(p, 'SIGTERM');
 
-  if (runFs && session.forceStop) {
+  if (session.forceStop) {
     try {
-      session.forceStopping ??= runForceStop(session.forceStop);
-      await session.forceStopping;
+      await runForceStop(session.forceStop);
     } catch {
       /* surfaced via toast at the renderer; don't block the kill */
     }
@@ -1136,7 +1128,21 @@ async function stopSession(id: string, opts: StopOpts = {}): Promise<void> {
     if (stillSamePty && isAlive(p)) killTree(p, 'SIGKILL');
   }
 
-  if (removeEntry) {
+  if (session.pty) {
+    const exitLogged = new Promise<void>((resolve) => (session.onExitLogged = resolve));
+    await bounded(exitLogged, EXIT_REPORT_TIMEOUT_MS);
+  }
+}
+
+/** Stop a session, once however many ask: a second request that did not wait for the
+ * first would close the log before the exit is in it. */
+async function stopSession(id: string, opts: StopOpts = {}): Promise<void> {
+  const session = sessions.get(id);
+  if (!session) return;
+  session.stopping ??= endProcessTree(session);
+  await session.stopping;
+
+  if (opts.removeEntry !== false) {
     // Deliver any batched-but-unsent output and clear the coalescing timer so
     // nothing fires after the entry is dropped. onExit usually already flushed;
     // this covers a Stop while the pty was still emitting.

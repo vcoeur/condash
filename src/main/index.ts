@@ -714,6 +714,9 @@ app.whenReady().then(async () => {
   });
 
   app.on('activate', async () => {
+    // The last flush of a quit is under way: a window opened now could refuse the quit,
+    // and the next one would stop no terminal.
+    if (quitFlushStarted) return;
     if (BrowserWindow.getAllWindows().length === 0) {
       const settings = await readSettings();
       mainWindow = await createWindow(settings.lastConceptionPath);
@@ -735,7 +738,7 @@ app.on('window-all-closed', () => {
   if (process.platform === 'darwin') {
     // macOS: the app stays alive without windows, but the pty sessions were
     // attached to the closed window — stop them now. No quit is in flight,
-    // so the flush completes naturally; idempotent with the before-quit path.
+    // so the flush completes naturally; idempotent with the will-quit path.
     void killAll();
   } else {
     // Other platforms: quit. The will-quit handler below awaits killAll before

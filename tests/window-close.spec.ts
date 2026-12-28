@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import electronPath from 'electron';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
@@ -37,11 +37,17 @@ const leaveBy = ({ app }: BootedApp, way: Way): Promise<void> =>
     });
   }, way);
 
-/** Resolves once the app has ended. Call it before what ends it. */
+/** Tells whether the app has ended, and fails if it was not by itself. Call it before
+ *  what ends it. */
 function watchExit({ app }: BootedApp): { hasExited: () => boolean } {
-  let hasExited = false;
-  app.process().once('exit', () => (hasExited = true));
-  return { hasExited: () => hasExited };
+  let end: { code: number | null; signal: string | null } | undefined;
+  app.process().once('exit', (code, signal) => (end = { code, signal }));
+  return {
+    hasExited: () => {
+      if (end) expect(end).toEqual({ code: 0, signal: null });
+      return end !== undefined;
+    },
+  };
 }
 
 /** Count the loads of the page from now on. In main: an answer of a page that goes away
@@ -63,12 +69,17 @@ async function expectReloaded(page: Page, loads: () => Promise<number>): Promise
   await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
 }
 
-/** Start a terminal. Resolves to whether its program still runs. */
-async function startTerminal({ window: page, userDataDir }: BootedApp): Promise<() => boolean> {
+/** Start a terminal whose program outlives the app, unless the app waits to kill it:
+ *  it ignores the hang-up of its terminal and the first signal of a stop.
+ *  @param first What its shell runs before. Resolves to whether its program still runs. */
+async function startTerminal(
+  { window: page, userDataDir }: BootedApp,
+  first = '',
+): Promise<() => boolean> {
   const pidFile = join(userDataDir, 'terminal.pid');
   await page.evaluate(
     (command) => window.condash.termSpawn({ side: 'my', command }),
-    `echo $$ > '${pidFile}'; exec sleep 600`,
+    `${first} trap '' HUP TERM; echo $$ > '${pidFile}'; exec sleep 60`,
   );
   const readPid = (): Promise<number> => readFile(pidFile, 'utf8').then(Number, () => Number.NaN);
   await expect.poll(readPid).toBeGreaterThan(0);
@@ -144,6 +155,21 @@ test(
     await leaveBy(fixture, 'close');
     await expect.poll(hasExited).toBe(true);
     expect(isRunning()).toBe(false);
+  }),
+);
+
+test(
+  'the log of a terminal stopped by a quit tells its end',
+  withFixture(async (fixture) => {
+    const { hasExited } = watchExit(fixture);
+    // A program left behind keeps the terminal open, so that its end is told late.
+    await startTerminal(fixture, 'setsid sleep 5 &');
+    await leaveBy(fixture, 'close');
+    await expect.poll(hasExited).toBe(true);
+    const root = join(fixture.conceptionDir, '.condash', 'logs');
+    const logs = (await readdir(root, { recursive: true })).filter((name) => name.endsWith('.txt'));
+    expect(logs).toHaveLength(1);
+    expect(await readFile(join(root, logs[0]), 'utf8')).toContain('# condash: {"finished":');
   }),
 );
 
@@ -253,6 +279,47 @@ test(
     const question = withoutWaiting(page, 'Close');
     await question.getByRole('button', { name: 'Close anyway' }).click();
     await expect.poll(hasExited).toBe(true);
+  }),
+);
+
+for (const isTyped of [false, true]) {
+  test(
+    `a close asked while a switch waits for the same note ${isTyped ? 'gives way to its question, and says so' : 'closes after it'}`,
+    withFixture(async (fixture) => {
+      const { window: page, second, switchTo } = fixture;
+      const { hasExited } = watchExit(fixture);
+      const gate = await startCreation(fixture);
+      const typed = isTyped ? await SURFACES['New project'](fixture) : null;
+      await switchTo(second);
+      await expect(page.locator('.toast')).toContainText('Conception not changed yet');
+      await leaveBy(fixture, 'close');
+      await expect(withoutWaiting(page, 'Close')).toBeVisible();
+      await gate.releaseWithOriginal(0);
+      if (typed) {
+        await expect(typed.question).toBeVisible();
+        await expect(
+          page.locator('.toast', { hasText: 'Not closing: answer the question on screen first.' }),
+        ).toBeVisible();
+        await answer(typed, typed.cancel);
+        await typed.isTyped();
+        expect(hasExited()).toBe(false);
+      } else await expect.poll(hasExited).toBe(true);
+    }),
+  );
+}
+
+test(
+  'a hidden window comes back to ask',
+  withFixture(async (fixture) => {
+    const { app } = fixture;
+    const typed = await SURFACES['New project'](fixture);
+    const isVisible = () =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
+    expect(await isVisible()).toBe(false);
+    await leaveBy(fixture, 'close');
+    await expect.poll(isVisible).toBe(true);
+    await expect(typed.question).toBeVisible();
   }),
 );
 
@@ -442,18 +509,62 @@ test(
   }),
 );
 
-for (const isAsking of [false, true]) {
+for (const way of ['close', 'quit'] as const) {
   test(
-    `the signal that ends a session is obeyed with unsaved text${isAsking ? ', a question on screen' : ''}`,
+    `a page that crashed before it answered a ${way} takes a later reload for a reload`,
+    withFixture(async (fixture) => {
+      const { app, window: page } = fixture;
+      const { hasExited } = watchExit(fixture);
+      const loads = await watchLoads(fixture);
+      await SURFACES['New project'](fixture);
+      page.evaluate('for (;;);').catch(() => undefined);
+      await leaveBy(fixture, way);
+      await app.evaluate(async ({ BrowserWindow }) => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer();
+      });
+      await expect.poll(loads).toBe(1);
+      // From main: Playwright has lost the page that crashed.
+      const inPage = (script: string) =>
+        app.evaluate(
+          ({ BrowserWindow }, code) =>
+            BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(code, true),
+          script,
+        );
+      const has = (selector: string) => () => inPage(`!!document.querySelector('${selector}')`);
+      await expect.poll(has('article.row')).toBe(true);
+      await sendMenu(app, 'new-project');
+      await expect.poll(has('.new-project-modal input')).toBe(true);
+      await inPage(`document.querySelector('.new-project-modal input').focus()`);
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].webContents.insertText('typed'),
+      );
+      await leaveBy(fixture, 'reload');
+      await expect.poll(has('[role="alertdialog"]')).toBe(true);
+      await inPage(`[...document.querySelectorAll('[role="alertdialog"] button')]
+        .find((button) => button.textContent.trim() === 'Discard changes').click()`);
+      await expect.poll(loads).toBe(2);
+      expect(hasExited()).toBe(false);
+    }),
+  );
+}
+
+for (const state of ['nothing unsaved', 'unsaved text', 'a question on screen'] as const) {
+  test(
+    `the signal that ends a session is obeyed with ${state}`,
     withFixture(async (fixture) => {
       const { app } = fixture;
       const { hasExited } = watchExit(fixture);
       const isRunning = await startTerminal(fixture);
-      const typed = await SURFACES['New project'](fixture);
-      if (isAsking) {
+      const typed = state === 'nothing unsaved' ? null : await SURFACES['New project'](fixture);
+      if (typed && state === 'a question on screen') {
         await leaveBy(fixture, 'close');
         await expect(typed.question).toBeVisible();
       }
+      // A window that is slow to go can stop its terminals before the quit has to.
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0].webContents.removeAllListeners('destroyed');
+      });
       app.process().kill('SIGTERM');
       await expect.poll(hasExited).toBe(true);
       expect(isRunning()).toBe(false);

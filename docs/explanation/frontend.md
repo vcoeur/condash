@@ -126,6 +126,7 @@ Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gat
 
 - Main keeps no copy of what is unsaved: a page that is frozen or has crashed refuses nothing, so it never holds the window, nor the reload after a crash.
 - While a question is on screen, another close or reload changes nothing: the first request is the one that is answered.
+- A switch of conception that waits for the same note goes first. The page then leaves at once if the switch is under way, and says that it does not leave if the switch is asking about a window.
 - The terminals stop in `will-quit`, once the window has closed, and never in `before-quit`, which comes before the page can refuse.
 - `SIGTERM`, `SIGINT` and `SIGHUP` do not ask, and unsaved text is lost: the session ends, and nobody may be there to answer.
 - The page of a preview has a `beforeunload` of its own, which main does not listen to. A reload that Vite starts after an edit asks nothing; one after its server restarts asks.

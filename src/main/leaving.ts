@@ -34,6 +34,11 @@ export function reportRefusedLeave(window: BrowserWindow): void {
   window.on('close', () => {
     isClosing = true;
   });
+  // It crashed before it answered, and loads again: nothing is asked of the new page.
+  window.webContents.on('render-process-gone', () => {
+    isQuitting = false;
+    isClosing = false;
+  });
   window.webContents.on('will-prevent-unload', (event) => {
     if (mustLeave) {
       event.preventDefault();
@@ -42,8 +47,10 @@ export function reportRefusedLeave(window: BrowserWindow): void {
     const refused: LeaveAction = isQuitting ? 'quit' : isClosing ? 'close' : 'reload';
     isQuitting = false;
     isClosing = false;
-    // Its question would not be seen.
+    // Its question would not be seen in a window that is minimised, hidden or elsewhere.
     if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
     safeSend(window.webContents, EVENT_CHANNELS.leaveRefused, refused);
   });
 }
