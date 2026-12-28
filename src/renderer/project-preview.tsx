@@ -17,6 +17,7 @@ import {
   isKnownStatus,
   ProjectHeader,
   type ProjectHeaderProps,
+  StepBeam,
 } from './project-preview-parts/header';
 import { ProjectSteps } from './project-preview-parts/steps';
 import type { StepEditing } from './project-preview-parts/step-editing';
@@ -296,6 +297,7 @@ export function ProjectPreview(props: ProjectPreviewProps) {
                 )}
               </Index>
             </nav>
+            <StepBeam project={project()} />
           </div>
           <div class="preview-content" ref={content} onScroll={markSection} on:scrollend={endJump}>
             <Show when={project().summary}>

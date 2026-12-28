@@ -147,7 +147,7 @@ function MoreMenu(props: { actions: MoreAction[]; onScreen: boolean }) {
 }
 
 /** One segment per step, or one plain bar when there are too many to tell apart. */
-function StepBeam(props: { project: Project }) {
+export function StepBeam(props: { project: Project }) {
   const progress = () => stepProgress(props.project.stepCounts);
   return (
     <Show when={progress().total > 0}>
@@ -264,7 +264,7 @@ export interface ProjectHeaderProps {
   flashToast: (message: string, kind?: 'success' | 'error' | 'info') => void;
 }
 
-/** Title, status and buttons, then one line of facts and the progress bar. */
+/** Title, status and buttons, then the facts and what the project waits for. */
 export function ProjectHeader(props: ProjectHeaderProps) {
   // Still needed once this header is gone.
   const { flashToast } = props;
@@ -350,7 +350,7 @@ export function ProjectHeader(props: ProjectHeaderProps) {
           <MoreMenu actions={moreActions()} onScreen={props.onScreen} />
         </div>
       </div>
-      <p class="project-facts">
+      <div class="project-facts">
         <KindGlyph kind={props.project.kind} />
         <For each={props.project.apps ?? []}>
           {(app) => <span class="project-fact">{appPillText(app)}</span>}
@@ -365,16 +365,15 @@ export function ProjectHeader(props: ProjectHeaderProps) {
         <span class="project-fact" title={props.project.slug.slice(0, 10)}>
           {projectDay(props.project.slug)}
         </span>
-      </p>
-      <Show when={props.project.status !== 'done'}>
-        <NextLine
-          project={props.project}
-          allProjects={props.allProjects}
-          onEdit={() => props.onEditNext(props.project)}
-          onOpenProject={props.onOpenProject}
-        />
-      </Show>
-      <StepBeam project={props.project} />
+        <Show when={props.project.status !== 'done'}>
+          <NextLine
+            project={props.project}
+            allProjects={props.allProjects}
+            onEdit={() => props.onEditNext(props.project)}
+            onOpenProject={props.onOpenProject}
+          />
+        </Show>
+      </div>
       <Show when={exportedReadme()} keyed>
         {(readmePath) => (
           <ProjectExportDialog
