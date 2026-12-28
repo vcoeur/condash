@@ -24,6 +24,7 @@ import type {
   TabsData,
   WireframeData,
 } from '@shared/plan-blocks/schemas';
+import { usePlanDoc } from './doc-context';
 import { MermaidBlock, RichTextBlock } from './prose';
 import { AnnotatedCodeBlock, CodeBlock, DiffBlock } from './code-blocks';
 import {
@@ -56,12 +57,28 @@ export interface AnswerBinding {
   onChange: (block: PlanBlock, answers: Record<string, string | string[]>) => void;
 }
 
+/** The blocks that put the document's own HTML, SVG or CSS in the page of the app. */
+const BLOCKS_WITH_OWN_MARKUP: ReadonlySet<string> = new Set([
+  'custom-html',
+  'diagram',
+  'svg',
+  'wireframe',
+]);
+
 export function BlockView(props: {
   block: PlanBlock;
   baseDir: string;
   answers?: AnswerBinding;
 }): JSX.Element {
   const data = <T,>(): T => props.block.data as unknown as T;
+  if (usePlanDoc()?.isOutside && BLOCKS_WITH_OWN_MARKUP.has(props.block.type)) {
+    return (
+      <div class="plan-block plan-muted">
+        [{props.block.type} not shown: the document is outside the conception. Its text is under
+        Source.]
+      </div>
+    );
+  }
   switch (props.block.type) {
     case 'rich-text':
       return <RichTextBlock data={data<RichTextData>()} baseDir={props.baseDir} />;

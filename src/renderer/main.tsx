@@ -38,6 +38,7 @@ import {
   TERMINAL_DOCUMENT_EVENT,
   TERMINAL_LINK_EVENT,
 } from './terminal-document-links';
+import { errorMessage } from './error-message';
 import { createTerminalBridge } from './terminal-bridge';
 import { createTreeExpansion } from './tree-expansion';
 import { createBranchFilterStore } from './branch-filter-store';
@@ -144,6 +145,8 @@ function App() {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    outsideDocument,
+    setOutsideDocument,
     documentOrder,
     heightModalOpen,
     helpDoc,
@@ -561,13 +564,14 @@ function App() {
     if (conceptionChanging() || heightModalOpen()) return;
     const root = conceptionPath();
     try {
-      const path = await window.condash.termResolveDocument(sessionId, uri);
+      const { path, outsideText } = await window.condash.termResolveDocument(sessionId, uri);
       // A pending resolution may not replace a viewer/draft or cross a root change.
       if (conceptionPath() !== root || conceptionChanging() || heightModalOpen()) return;
-      handleOpenDeliverable(path);
+      if (outsideText === undefined) handleOpenDeliverable(path);
+      else setOutsideDocument({ path, text: outsideText });
     } catch (error) {
       if (conceptionPath() === root)
-        flashToast(`Cannot open terminal document: ${String(error)}`, 'error');
+        flashToast(`Cannot open terminal document: ${errorMessage(error)}`, 'error');
     }
   };
   const onTerminalDocument = (event: Event): void => {
@@ -591,7 +595,7 @@ function App() {
       else if (!conceptionChanging() && !heightModalOpen()) openProjectFromWindow(link.target);
     } catch (error) {
       if (conceptionPath() === root)
-        flashToast(`Cannot open terminal file: ${String(error)}`, 'error');
+        flashToast(`Cannot open terminal file: ${errorMessage(error)}`, 'error');
     }
   };
   window.addEventListener(TERMINAL_LINK_EVENT, openTerminalLink);
@@ -1164,6 +1168,8 @@ function App() {
         setMdxPath={setMdxPath}
         htmlNotePath={htmlNotePath}
         setHtmlNotePath={setHtmlNotePath}
+        outsideDocument={outsideDocument}
+        setOutsideDocument={setOutsideDocument}
         documentOrder={documentOrder}
         leavePlacesThen={leavePlacesThen}
         leftStepField={projectTabs.leftStepField}

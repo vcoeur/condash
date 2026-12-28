@@ -97,7 +97,7 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
   readlink: vi.fn(async () => '/fake/live-cwd'),
 }));
 vi.mock('./terminal-document', () => ({
-  resolveTerminalDocument: vi.fn(async () => '/fake/conception/guide.md'),
+  resolveTerminalDocument: vi.fn(async () => ({ path: '/fake/conception/guide.md' })),
 }));
 vi.mock('./terminal-links', () => ({ findTerminalLinks: vi.fn(async () => []) }));
 // Keep real fs everywhere except the two write ops a conception spawn/close
@@ -189,7 +189,7 @@ describe('terminal document session ownership', () => {
     ).rejects.toThrow('not active');
     await expect(
       terminalDocument(id, 'guide.md', owner as unknown as WebContents, '/fake/conception'),
-    ).resolves.toBe('/fake/conception/guide.md');
+    ).resolves.toEqual({ path: '/fake/conception/guide.md' });
     expect(resolveTerminalDocument).toHaveBeenLastCalledWith(
       'guide.md',
       process.platform === 'linux'

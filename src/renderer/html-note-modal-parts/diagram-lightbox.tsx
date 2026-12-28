@@ -1,7 +1,8 @@
-import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { Button } from '../actions';
 import { Modal } from '../modal';
+import { OutsideBanner } from '../outside-banner';
 import { fitDiagram, zoomAt, type Point } from './zoom';
 
 const WHEEL_SPEED = 0.0015;
@@ -22,7 +23,12 @@ export interface LightboxDiagram {
  * dragging moves it. Portalled to `document.body`, since the animation of the
  * note's window would otherwise hold it inside that window.
  */
-export function DiagramLightbox(props: { diagram: LightboxDiagram; onClose: () => void }) {
+export function DiagramLightbox(props: {
+  diagram: LightboxDiagram;
+  /** The note is outside the conception: say so here too, over its window. */
+  isOutside: boolean;
+  onClose: () => void;
+}) {
   let stage!: HTMLDivElement;
   let host!: HTMLDivElement;
   let dragFrom: Point | null = null;
@@ -105,6 +111,9 @@ export function DiagramLightbox(props: { diagram: LightboxDiagram; onClose: () =
           </>
         }
       >
+        <Show when={props.isOutside}>
+          <OutsideBanner />
+        </Show>
         <div
           ref={stage}
           class="html-note-tokens html-note-stage"

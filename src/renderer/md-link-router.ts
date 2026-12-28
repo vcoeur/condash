@@ -140,8 +140,8 @@ export function routeMarkdownClick(
 
 /**
  * Scroll to an element with the given id inside `container`. No-op if not
- * found. Used for `#anchor` links in rendered markdown — markdown-it-anchor
- * adds ids to headings.
+ * found. Used for `#anchor` links in rendered markdown, whose headings get their
+ * ids from `heading-ids.ts`.
  */
 export function scrollToAnchor(container: HTMLElement, id: string): void {
   // CSS.escape isn't available in older test envs; fall back to manual escape.

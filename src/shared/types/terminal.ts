@@ -303,6 +303,15 @@ export interface TermDeath {
   label: string;
 }
 
+/** The document that a terminal link names. */
+export interface TerminalDocument {
+  /** Symbolic links followed. */
+  path: string;
+  /** The text of a document outside the conception, read once, on the click. Absent
+   *  for one inside, which the note verbs read. */
+  outsideText?: string;
+}
+
 /** A link found in a terminal's plain text. */
 export interface TerminalLink {
   /** Offsets in the searched text, the end excluded. */
