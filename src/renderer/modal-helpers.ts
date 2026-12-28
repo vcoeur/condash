@@ -189,9 +189,13 @@ export function keepFocusInWindows(): void {
   document.addEventListener('pointerup', handlePointerEnd, true);
   document.addEventListener('pointercancel', handlePointerEnd, true);
   window.addEventListener('focus', handleAppFocus);
-  createEffect(
-    on(isAnyMenuOpen, (isOpen) => !isOpen && queueMicrotask(placeFocus), { defer: true }),
-  );
+  const handleMenuChange = (isOpen: boolean): void => {
+    // The press that opens a menu took the focus for good, even if the menu closes before
+    // the end of that press is handled.
+    if (isOpen) lost = null;
+    else queueMicrotask(placeFocus);
+  };
+  createEffect(on(isAnyMenuOpen, handleMenuChange, { defer: true }));
   onCleanup(() => {
     document.removeEventListener('blur', handleBlur, true);
     disabledControls.disconnect();
