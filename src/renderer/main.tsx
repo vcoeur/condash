@@ -19,7 +19,6 @@ import type {
   WorkingSurface,
 } from '@shared/types';
 import { isHtmlNote } from '@shared/file-category';
-import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
@@ -76,6 +75,7 @@ import { RightSideLine } from './right-side-line';
 import { ProjectPreview } from './project-preview';
 import { ProjectsIcon, SettingsIcon } from './icons';
 import { StatusBarIndicators } from './status-bar-indicators';
+import { ThemeMenu } from './theme-menu';
 import './styles.css';
 import './ui-fonts.css';
 import './app-shell.css';
@@ -115,7 +115,7 @@ function App() {
 
   // --- Self-contained hooks (no cross-deps) -----------------------------
   const { promptState, setPromptState, openPrompt } = usePromptModal();
-  const { theme, isDark, handleThemeChange, previewTheme, cycleTheme } = useTheme({ flashToast });
+  const { theme, isDark, handleThemeChange, previewTheme, chooseTheme } = useTheme({ flashToast });
   const { cardMinWidth, handleCardMinWidthChange } = useCardMinWidth();
   const { uiFonts, handleUiFontsChange } = useUiFonts();
 
@@ -831,15 +831,7 @@ function App() {
           >
             <SettingsIcon />
           </button>
-          <button
-            type="button"
-            class="status-bar-action icon-only"
-            onClick={() => cycleTheme(nextTheme(theme()))}
-            title={`Theme: ${themeLabel(theme())} — click to cycle`}
-            aria-label="Cycle theme"
-          >
-            {isDark() ? '☀' : '☾'}
-          </button>
+          <ThemeMenu theme={theme()} isDark={isDark()} onChoose={chooseTheme} />
         </header>
       </Show>
 

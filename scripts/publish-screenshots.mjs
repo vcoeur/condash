@@ -64,6 +64,26 @@ async function pngSize(file) {
   return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
 }
 
+/** Adds a strip of each small flat colour under the picture, to be cropped off
+ *  after pngquant. pngquant shares the palette out by area, so without them a
+ *  status dot or a theme's accent takes the colour of a neighbour. */
+async function appendColourStrips(file, width) {
+  const { stdout } = await run(
+    'convert',
+    [file, '-depth', '8', '-format', '%c', 'histogram:info:-'],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+  const colours = [...stdout.matchAll(/(\d+): .*?#([0-9A-F]{6})/g)]
+    .filter(([, count, hex]) => {
+      const channels = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+      return Number(count) >= 20 && Math.max(...channels) - Math.min(...channels) >= 40;
+    })
+    .map(([, , hex]) => hex);
+  if (!colours.length) return;
+  const strips = colours.flatMap((hex) => ['(', '-size', `${width}x4`, `xc:#${hex}`, ')']);
+  await run('convert', [file, ...strips, '-append', file]);
+}
+
 async function main() {
   let slugs;
   if (checkOnly) {
@@ -104,10 +124,12 @@ async function main() {
         // is", not "abort" — and aborting here left docs/ half-written with the
         // verification below never reached. The old shell recipe ran pngquant
         // over a glob, where the status was simply discarded.
+        const size = await pngSize(dest);
+        await appendColourStrips(dest, size.width);
         await run('pngquant', [
           '--force',
           '--skip-if-larger',
-          '--quality=70-95',
+          '--quality=70-100',
           '--ext',
           '.png',
           dest,
@@ -115,6 +137,7 @@ async function main() {
           if (err?.code === 98 || err?.code === 99) return;
           throw err;
         });
+        await run('convert', [dest, '-crop', `${size.width}x${size.height}+0+0`, '+repage', dest]);
         // Tiny crops (the shortened rail) can quantize below the verification
         // floor. Keep their ordinary full-colour rendition, not a weaker gate.
         if ((await stat(dest)).size < 2048) {

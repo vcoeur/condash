@@ -219,10 +219,10 @@
   gap: 2px;
 }
 .plan-diff-added {
-  background: color-mix(in srgb, var(--col-added) 12%, transparent);
+  background: color-mix(in srgb, var(--col-added) 9%, transparent);
 }
 .plan-diff-removed {
-  background: color-mix(in srgb, var(--col-removed) 12%, transparent);
+  background: color-mix(in srgb, var(--col-removed) 9%, transparent);
 }
 .plan-diff-empty {
   background: var(--bg-subtle);
@@ -372,20 +372,25 @@
   border-radius: var(--radius-sm);
   padding: 1px 6px;
   color: var(--fill-ink);
-  background: var(--col-backlog);
+  --method-fill: var(--col-backlog);
+  background: var(--method-fill);
+}
+/* Small light text needs a darker fill than a dot or an icon does. */
+[data-theme-kind='light'] .plan-method {
+  background: color-mix(in srgb, var(--method-fill) 85%, black);
 }
 .plan-method[data-method='GET'] {
-  background: var(--col-later);
+  --method-fill: var(--col-later);
 }
 .plan-method[data-method='POST'] {
-  background: var(--col-now);
+  --method-fill: var(--col-now);
 }
 .plan-method[data-method='PUT'],
 .plan-method[data-method='PATCH'] {
-  background: var(--col-review);
+  --method-fill: var(--col-review);
 }
 .plan-method[data-method='DELETE'] {
-  background: var(--col-removed);
+  --method-fill: var(--col-removed);
 }
 .plan-endpoint-path {
   font-family: var(--font-mono);

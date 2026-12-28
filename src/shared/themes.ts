@@ -45,7 +45,7 @@ export const THEME_PRESETS = [
     label: 'Paper',
     kind: 'light',
     description: 'Warm ivory light with a bronze accent — the calm-neutral palette.',
-    swatch: ['#faf9f6', '#ffffff', '#7d6134'],
+    swatch: ['#faf9f6', '#ffffff', '#7c6034'],
   },
   {
     id: 'mist',
@@ -130,13 +130,6 @@ export function themePreset(theme: Theme): ThemePreset | undefined {
 export function themeLabel(theme: Theme): string {
   if (theme === 'system') return 'System';
   return themePreset(theme)?.label ?? theme;
-}
-
-/** The next choice in `THEME_VALUES` order — what the status-bar button cycles
- *  to. An unrecognised current value restarts the cycle at `system`. */
-export function nextTheme(theme: Theme): Theme {
-  const index = THEME_VALUES.indexOf(theme);
-  return THEME_VALUES[(index + 1) % THEME_VALUES.length] ?? 'system';
 }
 
 /** Resolve a stored choice to the concrete preset that should paint. `system`

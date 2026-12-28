@@ -2,11 +2,11 @@
 :root {
   color-scheme: light dark;
   --wf-ink: light-dark(#201d19, #edeae3);
-  --wf-muted: light-dark(#6d685e, #a19a8e);
+  --wf-muted: light-dark(#6a655b, #a19a8e);
   --wf-line: light-dark(#d2cec2, #403c35);
   --wf-paper: light-dark(#ffffff, #1d1c19);
   --wf-card: light-dark(#f2f0ea, #211f1c);
-  --wf-accent: light-dark(#7d6134, #c9a86f);
+  --wf-accent: light-dark(#7c6034, #c9a86f);
   --wf-accent-fg: light-dark(#ffffff, #161514);
   --wf-accent-soft: light-dark(#f1e9d9, #2c271e);
   --wf-warn: light-dark(#b0433a, #d98070);

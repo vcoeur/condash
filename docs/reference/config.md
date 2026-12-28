@@ -679,8 +679,8 @@ Lower numbers pack more cards per row at the same window size; higher numbers ke
 Each preset is **self-contained**: it carries its own palette. There is no
 separate dark/light switch — a preset's `kind` is the only place the distinction
 lives, and it is what every binary subsystem (CodeMirror, mermaid, the app labels)
-reads. Highlighted code and the terminal also start from the kind, and a preset can
-colour them itself: all do, except Paper and Warm Gallery. Colours you set in
+reads. Highlighted code also starts from the kind, and a preset can colour it itself,
+as it can the terminal: all do, except Warm Gallery. Colours you set in
 `terminal.xterm.colors` win over those of the theme.
 
 The Catppuccin themes take the colours of the
@@ -697,8 +697,8 @@ Pick a theme in **Settings → Appearance**, where each preset renders as a card
 with a swatch of its own colours, the light ones first, then the dark ones. **Selecting a card previews it immediately**
 across the whole app — that is how you see a theme before committing to it — but
 nothing is written until you press Save, so closing the modal without saving
-puts the current theme back. The status-bar moon/sun button cycles through the
-list and persists straight away. Note that the ids `light`
+puts the current theme back. The moon/sun button of the top bar opens a menu of the
+same themes, System first; a choice there applies and is saved at once. Note that the ids `light`
 and `dark` predate the registry and are kept so existing `settings.json` files
 keep working — they are the *ids* of Paper and Warm Gallery, not a mode.
 
@@ -707,7 +707,8 @@ The renderer resolves the choice in JS and stamps two attributes on `<html>`:
 `data-theme-kind` (`dark` or `light`, which every dark-only CSS rule keys on).
 Adding a preset is one registry entry plus one `[data-theme='<id>']` block, with
 the `--code-*` colours of highlighted code; its `--term-*` terminal colours are
-optional. `tests/theme-contrast.test.ts` checks the contrast of every preset.
+optional, but come all together. `tests/theme-contrast.test.ts` checks the contrast of
+every preset, and that its block forgets no colour.
 
 ### UiFonts
 

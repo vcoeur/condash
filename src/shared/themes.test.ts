@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  SYSTEM_PAIR,
-  THEME_PRESETS,
-  THEME_VALUES,
-  nextTheme,
-  resolveThemePreset,
-  themeLabel,
-} from './themes';
+import { SYSTEM_PAIR, THEME_PRESETS, THEME_VALUES, resolveThemePreset, themeLabel } from './themes';
 import type { Theme } from './themes';
 
 describe('theme registry', () => {
@@ -66,23 +59,6 @@ describe('resolveThemePreset', () => {
     const dropped = 'console' as Theme;
     expect(resolveThemePreset(dropped, true).id).toBe(SYSTEM_PAIR.dark);
     expect(resolveThemePreset(dropped, false).id).toBe(SYSTEM_PAIR.light);
-  });
-});
-
-describe('nextTheme', () => {
-  it('cycles through every value and returns to the start', () => {
-    const seen: Theme[] = [];
-    let current: Theme = 'system';
-    for (let step = 0; step < THEME_VALUES.length; step += 1) {
-      seen.push(current);
-      current = nextTheme(current);
-    }
-    expect(seen).toEqual(THEME_VALUES);
-    expect(current).toBe('system');
-  });
-
-  it('restarts the cycle from an unknown value', () => {
-    expect(nextTheme('broadsheet' as Theme)).toBe('system');
   });
 });
 

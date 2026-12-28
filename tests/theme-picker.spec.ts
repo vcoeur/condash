@@ -1,5 +1,6 @@
 /**
- * Settings → Appearance theme picker: selection, preview, and keyboard.
+ * Settings → Appearance theme picker: selection, preview, and keyboard; and the
+ * theme menu of the top bar.
  *
  * Runs against the standard fixture conception (not a personal tree), so these
  * assertions execute in every suite run — including the tag-time release run.
@@ -187,19 +188,58 @@ test('arrow keys move the selection, the preview, and the tab stop together', as
   }
 });
 
-test('the status-bar cycle persists its choice', async () => {
-  // Pre-existing before this branch: the cycle only moved the in-memory signal,
-  // so the app came back on the old theme after a restart. It has no modal
-  // behind it to do the write.
+test('the theme menu: groups, keyboard, and a choice saved at once', async () => {
   const booted = await bootApp({ globalConfig: { theme: 'light' } });
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
+  const page = booted.window;
+  const savedTheme = async (): Promise<unknown> =>
+    JSON.parse(await readFile(globalPath, 'utf8')).theme;
   try {
-    await booted.window.locator('[aria-label="Cycle theme"]').click();
-    // Deterministic: the cycle order is THEME_VALUES, so light → mist. A
-    // `.not.toBe('light')` here would also pass on an absent or garbage value.
-    await expect
-      .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).theme)
-      .toBe('mist');
+    const button = page.getByRole('button', { name: 'Theme', exact: true });
+    const menu = page.getByRole('menu', { name: 'Theme' });
+    const entries = menu.getByRole('menuitemradio');
+    await expect(button).toHaveAttribute('title', 'Theme: Paper');
+
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(entries.first()).toBeFocused();
+    await expect(entries.locator('.action-dropdown-menu-label')).toHaveText([
+      'System',
+      ...THEME_PRESETS.map((preset) => preset.label),
+    ]);
+    for (const [name, kind] of [
+      ['Light', 'light'],
+      ['Dark', 'dark'],
+    ]) {
+      await expect(menu.getByRole('group', { name }).getByRole('menuitemradio')).toHaveCount(
+        THEME_PRESETS.filter((preset) => preset.kind === kind).length,
+      );
+    }
+    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText(/Paper/);
+
+    // Moving through the entries changes nothing.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(entries.nth(2)).toBeFocused();
+    expect((await activeTheme(booted)).id).toBe('light');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    expect(await savedTheme()).toBe('light');
+
+    await page.keyboard.press('Enter');
+    await expect(entries.first()).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    expect(await activeTheme(booted)).toEqual({ id: 'catppuccin-mocha', kind: 'dark' });
+    await expect.poll(savedTheme).toBe('catppuccin-mocha');
+
+    await button.click();
+    await menu.getByRole('menuitemradio', { name: 'System' }).click();
+    await expect.poll(savedTheme).toBe('system');
+    await expect(button).toHaveAttribute('title', 'Theme: System');
   } finally {
     await booted.cleanup();
   }

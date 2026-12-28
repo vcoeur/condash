@@ -1,7 +1,7 @@
 /**
- * Contrast of every theme in the registry, computed from the stylesheets: 4.5 for
- * text, for accent text and for code, 3 for status colours, kind colours and the
- * faint text.
+ * Every theme in the registry, read from the stylesheets: its block forgets no
+ * colour, and its contrast is at least 4.5 for text, for accent text and for code,
+ * 3 for status colours, kind colours and the faint text.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -9,26 +9,38 @@ import { describe, expect, it } from 'vitest';
 import { resolveValue } from '../scripts/generate-note-export-tokens.mjs';
 import { THEME_PRESETS } from '../src/shared/themes';
 
-function stylesheet(path: string): string {
-  const css = readFileSync(resolve(__dirname, '../src/renderer', path), 'utf8');
-  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+function rendererFile(path: string): string {
+  return readFileSync(resolve(__dirname, '../src/renderer', path), 'utf8');
 }
 
-/** The custom properties of every rule whose selector list holds `selector`. */
-function declarations(css: string, selector: string): Record<string, string> {
+function stylesheet(path: string): string {
+  return rendererFile(path).replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/** The declarations of every rule whose selector list holds `selector`. */
+function rulesOf(css: string, selector: string): Record<string, string> {
   const found: Record<string, string> = {};
   for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!selectors.split(',').some((one) => one.trim() === selector)) continue;
-    for (const [, name, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
-      found[name] = value.trim();
+    for (const [, name, value] of body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) {
+      found[name] = value.replace(/\s+/g, ' ').trim();
     }
   }
   return found;
 }
 
+/** The custom properties among them. */
+function declarations(css: string, selector: string): Record<string, string> {
+  const all = Object.entries(rulesOf(css, selector));
+  return Object.fromEntries(all.filter(([name]) => name.startsWith('--')));
+}
+
 const APP_CSS = stylesheet('styles.css');
 const CODE_CSS = stylesheet('code-theme.css');
 const PILL_CSS = stylesheet('panes/app-pill.css');
+const NOTE_CSS = stylesheet('note-modal.css');
+const SEARCH_CSS = stylesheet('search-modal.css');
+const PLAN_CSS = stylesheet('mdx-modal-parts/plan-blocks.css');
 
 type Preset = (typeof THEME_PRESETS)[number];
 
@@ -128,6 +140,68 @@ const TERMINAL_RULES: typeof RULES = [
   { colours: ['term-cursor-ink'], surfaces: ['term-cursor'], minimum: 3 },
 ];
 
+/** Text on a ground that a stylesheet paints from the colours of the theme. */
+interface Painted {
+  name: string;
+  background: string;
+  inks: string[];
+  /** What the rule reads besides the theme. */
+  own?: Record<string, string>;
+}
+
+/** The background a rule gives, with the one of its light variant when it has one. */
+function backgroundOf(css: string, selector: string, kind: string): string {
+  const variant = rulesOf(css, `[data-theme-kind='${kind}'] ${selector}`);
+  return variant.background ?? rulesOf(css, selector).background;
+}
+
+function paintedIn(kind: string): Painted[] {
+  const code = CODE.map((name) => `var(--${name})`);
+  const matches = ['.find-hit', '.find-current'].map((selector) => ({
+    name: selector,
+    background: backgroundOf(NOTE_CSS, selector, kind),
+    inks: [rulesOf(NOTE_CSS, selector).color],
+  }));
+  const searchMarks = [0, 1, 2, 3].map((slot) => ({
+    name: `.search-mark-${slot}`,
+    background: backgroundOf(SEARCH_CSS, `.search-mark-${slot}`, kind),
+    inks: [rulesOf(SEARCH_CSS, '.search-mark').color],
+  }));
+  const codeLines = ['.plan-diff-added', '.plan-diff-removed', '.plan-line-marked'].map(
+    (selector) => ({
+      name: selector,
+      background: backgroundOf(PLAN_CSS, selector, kind),
+      inks: code,
+    }),
+  );
+  const methods = ['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({
+    name: `.plan-method ${method}`,
+    background: backgroundOf(PLAN_CSS, '.plan-method', kind),
+    inks: [rulesOf(PLAN_CSS, '.plan-method').color],
+    own: {
+      ...declarations(PLAN_CSS, '.plan-method'),
+      ...declarations(PLAN_CSS, `.plan-method[data-method='${method}']`),
+    },
+  }));
+  const sources = ['kind-project', 'col-later', 'col-soon', 'col-review', 'text-muted', 'accent'];
+  const filters = sources.map((source) => ({
+    name: `.search-filter-btn.active ${source}`,
+    background: backgroundOf(SEARCH_CSS, '.search-filter-btn.active', kind),
+    inks: [rulesOf(SEARCH_CSS, '.search-filter-btn.active').color],
+    own: { '--source-color': `var(--${source})` },
+  }));
+  return [...matches, ...searchMarks, ...codeLines, ...methods, ...filters];
+}
+
+/** A resolved background as a plain colour, over `surface` where it lets it through. */
+function flatten(background: string, surface: string): string {
+  const mix = /^color-mix\(in srgb, (#\w+) (\d+)%, (#\w+|transparent|black)\)$/.exec(background);
+  if (!mix) return background;
+  const [, colour, share, other] = mix;
+  const under = { transparent: surface, black: '#000000' }[other] ?? other;
+  return wash(colour, Number(share) / 100, under);
+}
+
 function failuresOf(preset: Preset): string[] {
   const tokens = tokensOf(preset);
   const failures: string[] = [];
@@ -155,50 +229,48 @@ function failuresOf(preset: Preset): string[] {
       }
     }
   }
+  for (const { name, background, inks, own } of paintedIn(preset.kind)) {
+    const inForce = { ...tokens, ...own };
+    const surface = resolveValue('var(--bg-elevated)', inForce);
+    const ground = flatten(resolveValue(background, inForce), surface);
+    for (const ink of inks) {
+      const ratio = contrast(resolveValue(ink, inForce), ground);
+      if (ratio < 4.5) failures.push(`${ink} on ${name}: ${ratio.toFixed(2)}`);
+    }
+  }
   return failures;
 }
 
-/** What the two oldest themes do not reach. Kept as they are until their colours
- *  are reviewed; a new entry here is a regression. */
-const KNOWN_FAILURES: Record<string, string[]> = {
-  light: [
-    'text-muted on bg-card-open: 4.36',
-    'code-keyword on bg-hover: 3.74',
-    'code-keyword on bg-subtle: 4.01',
-    'code-symbol on bg-hover: 2.85',
-    'code-symbol on bg-subtle: 3.06',
-    'code-symbol on bg-elevated: 3.49',
-    'code-comment on bg-hover: 3.93',
-    'code-comment on bg-subtle: 4.23',
-    'code-tag on bg-hover: 3.78',
-    'code-tag on bg-subtle: 4.06',
-    'code-added on code-added-bg: 4.48',
-    'col-soon on bg-card-open: 2.98',
-    'col-dirty on bg-card-open: 2.98',
-    'accent on its wash over bg-card-ground: 4.47',
-  ],
-  dark: [
-    'code-section on bg-hover: 3.34',
-    'code-section on bg-subtle: 3.55',
-    'code-section on bg-elevated: 3.68',
-    'col-done on bg-card-hover: 2.96',
-    'col-done on bg-card-open: 2.96',
-    'fill-ink on col-now: 2.38',
-    'fill-ink on col-review: 2.00',
-    'fill-ink on col-soon: 2.47',
-    'fill-ink on col-later: 2.66',
-    'fill-ink on col-unknown: 2.80',
-    'fill-ink on col-removed: 2.86',
-    'fill-ink on kind-project: 2.58',
-    'fill-ink on text-muted: 2.79',
-    'fill-ink on accent: 2.25',
-    'col-done on its wash over bg-card: 2.91',
-  ],
-};
+/** A colour that a block leaves out comes from Paper, without any error. */
+describe('the block of every theme', () => {
+  const blockOf = (preset: Preset): Record<string, string> =>
+    declarations(APP_CSS, `[data-theme='${preset.id}']`);
+  const newer = THEME_PRESETS.filter((preset) => !['light', 'dark'].includes(preset.id));
+
+  it.each(newer.map((preset) => [preset.id, preset] as const))('%s: complete', (_id, preset) => {
+    const required = [
+      ...Object.keys(declarations(APP_CSS, "[data-theme='dark']")),
+      ...Object.keys(declarations(CODE_CSS, ':where(:root)')),
+    ];
+    const block = blockOf(preset);
+    expect(required.filter((name) => !(name in block))).toEqual([]);
+  });
+
+  it.each(THEME_PRESETS.map((preset) => [preset.id, preset] as const))(
+    '%s: all the terminal colours, or none',
+    (_id, preset) => {
+      const read = new Set(rendererFile('xterm-mount.ts').match(/--term-[a-z-]+[a-z]/g));
+      expect(read.size).toBe(19);
+      const block = blockOf(preset);
+      const missing = [...read].filter((name) => !(name in block));
+      expect(missing.length === read.size ? [] : missing).toEqual([]);
+    },
+  );
+});
 
 describe('the contrast of every theme', () => {
-  it.each(THEME_PRESETS.map((preset) => [preset.id, preset] as const))('%s', (id, preset) => {
-    expect(failuresOf(preset)).toEqual(KNOWN_FAILURES[id] ?? []);
+  it.each(THEME_PRESETS.map((preset) => [preset.id, preset] as const))('%s', (_id, preset) => {
+    expect(failuresOf(preset)).toEqual([]);
   });
 
   it('holds for every app label, light and dark', () => {
