@@ -728,8 +728,9 @@ for (const file of ['conception', 'global'] as const) {
         await openSettings();
         await otherField.fill('/bin/typed');
         await settings.locator('.settings-save').click();
+        // Save is also disabled while it writes.
+        await expect.poll(() => readFile(otherPath, 'utf8')).toContain('/bin/typed');
         await expect(settings.locator('.settings-save')).toBeDisabled();
-        expect(await readFile(otherPath, 'utf8')).toContain('/bin/typed');
 
         await otherField.fill('/bin/again');
         await switchTo(second);

@@ -15,6 +15,9 @@ const settingsPath = ({ userDataDir }: Fixture): string =>
 const settingsFiles = async (fixture: Fixture): Promise<string[]> =>
   (await readdir(dirname(settingsPath(fixture)))).filter((name) => name.startsWith('settings'));
 
+const readSaved = async (fixture: Fixture) =>
+  JSON.parse(await readFile(settingsPath(fixture), 'utf8'));
+
 const errors = (page: Page): Locator => page.locator('.settings-modal .modal-error');
 const saveButton = (page: Page): Locator => page.locator('.settings-save');
 const interval = (page: Page): Locator => page.getByLabel(/^Commit interval/);
@@ -88,10 +91,10 @@ for (const [name, lookAgain] of Object.entries(WAYS)) {
       await expect(page.locator('.settings-agent-card')).toHaveCount(AGENTS.length);
       await interval(page).fill('15');
       await saveButton(page).click();
+      await expect
+        .poll(() => readSaved(fixture))
+        .toEqual({ ...kept, autoSync: expect.objectContaining({ intervalMinutes: 15 }) });
       await expect(saveButton(page)).toBeDisabled();
-      const { autoSync, ...others } = JSON.parse(await readFile(settingsPath(fixture), 'utf8'));
-      expect(autoSync).toMatchObject({ intervalMinutes: 15 });
-      expect(others).toEqual(kept);
     }),
   );
 }
@@ -183,23 +186,11 @@ test(
     await expect(interval(page)).toHaveValue('15');
     await writeFile(path, good.replace('"one"', '"changed"'));
     await saveButton(page).click();
+    // Save is also disabled while it writes.
+    await expect.poll(async () => (await readSaved(fixture)).autoSync?.intervalMinutes).toBe(15);
     await expect(saveButton(page)).toBeDisabled();
-    const saved = JSON.parse(await readFile(path, 'utf8'));
-    expect(saved.autoSync.intervalMinutes).toBe(15);
+    const saved = await readSaved(fixture);
     expect(saved.agents).toHaveLength(AGENTS.length);
     expect(saved.agents[0]).toMatchObject({ id: 'changed' });
-  }),
-);
-
-test(
-  'the app starts with a broken settings.json, which it sets aside',
-  withFixture(async (fixture) => {
-    const { broken } = await breakFile(fixture);
-    const { app, window: page } = await fixture.restart();
-    await expect(page.locator('.app')).toBeVisible();
-    const aside = (await settingsFiles(fixture)).filter((name) => name.includes('.corrupt-'));
-    expect(aside).toHaveLength(1);
-    expect(await readFile(join(dirname(settingsPath(fixture)), aside[0]), 'utf8')).toBe(broken);
-    await app.close();
   }),
 );

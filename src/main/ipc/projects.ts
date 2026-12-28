@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
-import { promises as fsp } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, promises as fsp } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { parseHeader } from '../../shared/header';
 import { MAX_EXPORT_CHARACTERS } from '../../shared/html-note/export/limits';
 import {
@@ -17,6 +17,8 @@ import type {
   ProjectCreateResult,
   StepMarker,
 } from '../../shared/types';
+import { condashSettingsPath } from '../condash-dir';
+import { migrateLegacyConfig } from '../condash-dir-migrate';
 import { createProjectCore } from '../create-project';
 import { touchDirtyMarker } from '../dirty';
 import { getEffectiveConceptionConfig, mutateConceptionConfig } from '../effective-config';
@@ -39,6 +41,7 @@ import { parseReadmeCached } from '../parse-cache';
 import { readProjectForExport, readProjectImage } from '../project-export';
 import { getProjectForgeLink } from '../project-forge-link';
 import { requirePathUnder } from '../path-bounds';
+import { partitionSettingsScopes } from '../scope-partition-migrate';
 import { readSettings, readSettingsText, settingsPath } from '../settings';
 import { findProjectReadmes } from '../walk';
 import { checkBranchState } from '../worktree-ops';
@@ -65,6 +68,23 @@ async function assertUnderConception(path: string): Promise<void> {
     throw new Error('no conception path is set');
   }
   await requirePathUnder(path, conceptionPath);
+}
+
+/**
+ * What to check in place of `path` before a write: itself, or the nearest folder that
+ * exists when it is the settings file of the conception, which the first save creates. What
+ * an older file holds is moved there first, as when the conception opens.
+ */
+async function prepareSettingsWrite(path: string): Promise<string> {
+  const { lastConceptionPath: root } = await readSettings();
+  if (!root || resolve(path) !== resolve(condashSettingsPath(root))) return path;
+  const { migrated } = await migrateLegacyConfig(root);
+  if (migrated) {
+    await partitionSettingsScopes(root).catch((err) =>
+      process.stderr.write(`condash: partitionSettingsScopes failed: ${err}\n`),
+    );
+  }
+  return [path, dirname(path)].find((candidate) => existsSync(candidate)) ?? root;
 }
 
 function requireNextFields(channel: string, value: unknown): NextFields {
@@ -345,7 +365,7 @@ export function registerProjectsIpc(): void {
     'writeNote',
     async (event, path: string, expectedContent: string, newContent: string) => {
       requireMainWindowSender(event);
-      await assertUnderConception(path);
+      await assertUnderConception(await prepareSettingsWrite(path));
       return writeNote(path, expectedContent, newContent);
     },
   );

@@ -165,7 +165,7 @@ export function invalidateSettingsMemo(): void {
 }
 
 /** settings.json is there and holds no JSON object: a hand edit, a save half written. */
-class BrokenSettingsError extends Error {
+export class BrokenSettingsError extends Error {
   /**
    * @param path Absolute path of the file.
    * @param detail What is wrong with it, never what it holds: Electron prints every field
@@ -266,44 +266,6 @@ export async function readSettingsLeniently(path: string): Promise<Record<string
       );
     }
     return known === null ? {} : parseSettings(path, known);
-  }
-}
-
-/**
- * Move a broken settings.json aside, so that the app starts with defaults and can save.
- * Only the start of the app calls this, once, before its first read: later, the file is
- * one that the user is editing.
- */
-export async function setBrokenSettingsAside(): Promise<void> {
-  const path = settingsPath();
-  try {
-    await readSettingsStrictly(path);
-  } catch (err) {
-    if (!(err instanceof BrokenSettingsError)) throw err;
-    await quarantineCorruptSettings(path, err.detail);
-  }
-}
-
-/**
- * Move a corrupt `settings.json` aside so this boot starts clean, logging
- * what happened. Best-effort: a rename failure (permissions, cross-device) is
- * logged and swallowed — booting with defaults still beats not booting.
- *
- * @param path Absolute path of the corrupt settings file.
- * @param detail What is wrong with it.
- */
-async function quarantineCorruptSettings(path: string, detail: string): Promise<void> {
-  const asidePath = `${path}.corrupt-${Date.now()}`;
-  try {
-    await fs.rename(path, asidePath);
-    process.stderr.write(
-      `condash: ${FILE_NAME} is corrupt (${detail}); renamed to ${asidePath} — using defaults\n`,
-    );
-  } catch (renameErr) {
-    process.stderr.write(
-      `condash: ${FILE_NAME} is corrupt (${detail}) and could not be renamed aside ` +
-        `(${(renameErr as Error).message}) — using defaults\n`,
-    );
   }
 }
 
