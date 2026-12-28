@@ -127,7 +127,8 @@ test(
     await page.waitForTimeout(500);
     await expect(toast(page)).toHaveCount(0);
 
-    await page.locator('[aria-label="Cycle theme"]').click();
+    await page.getByRole('button', { name: 'Theme', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Mist' }).click();
     await expect(toast(page)).toContainText('Could not save theme: settings.json is broken');
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].webContents.send('menu-clear-recents'),

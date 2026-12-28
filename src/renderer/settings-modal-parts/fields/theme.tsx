@@ -19,6 +19,14 @@ const CARDS = [
   })),
 ] as const;
 
+/** The groups in reading order. The arrow keys follow `CARDS`, so the registry
+ *  keeps its light presets before its dark ones. */
+const GROUPS = [
+  { label: null, cards: CARDS.filter((card) => card.value === 'system') },
+  { label: 'Light', cards: CARDS.filter((card) => themePreset(card.value)?.kind === 'light') },
+  { label: 'Dark', cards: CARDS.filter((card) => themePreset(card.value)?.kind === 'dark') },
+];
+
 /**
  * Theme picker — one card per preset plus a System card, each painting its own
  * palette as a swatch.
@@ -102,24 +110,42 @@ export function ThemePicker(props: {
     <div class="settings-field">
       <span class="settings-field-label">Theme</span>
       <div class="theme-picker" role="radiogroup" aria-label="Theme">
-        <For each={CARDS}>
-          {(card, index) => (
-            <button
-              type="button"
-              ref={(el) => (cardRefs[index()] = el)}
-              role="radio"
-              aria-checked={props.current === card.value}
-              tabindex={tabStopIndex() === index() ? 0 : -1}
-              class="theme-card"
-              data-theme-id={card.value}
-              classList={{ 'is-active': props.current === card.value }}
-              onClick={() => select(card.value)}
-              onKeyDown={(event) => onKeyDown(event, index())}
+        <For each={GROUPS}>
+          {(group) => (
+            <div
+              class="theme-group"
+              role={group.label ? 'group' : undefined}
+              aria-label={group.label ?? undefined}
             >
-              <Swatch value={card.value} />
-              <span class="theme-card-label">{card.label}</span>
-              <span class="theme-card-desc">{card.description}</span>
-            </button>
+              <Show when={group.label}>
+                <span class="theme-group-label" aria-hidden="true">
+                  {group.label}
+                </span>
+              </Show>
+              <For each={group.cards}>
+                {(card) => {
+                  const index = CARDS.indexOf(card);
+                  return (
+                    <button
+                      type="button"
+                      ref={(el) => (cardRefs[index] = el)}
+                      role="radio"
+                      aria-checked={props.current === card.value}
+                      tabindex={tabStopIndex() === index ? 0 : -1}
+                      class="theme-card"
+                      data-theme-id={card.value}
+                      classList={{ 'is-active': props.current === card.value }}
+                      onClick={() => select(card.value)}
+                      onKeyDown={(event) => onKeyDown(event, index)}
+                    >
+                      <Swatch value={card.value} />
+                      <span class="theme-card-label">{card.label}</span>
+                      <span class="theme-card-desc">{card.description}</span>
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
           )}
         </For>
       </div>

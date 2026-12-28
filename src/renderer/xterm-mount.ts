@@ -3,7 +3,7 @@
 // data through the same termWrite / termResize / onTermData IPC. Putting the
 // setup in one place avoids drift between the two surfaces.
 
-import { Terminal, type FontWeight, type IDecoration } from '@xterm/xterm';
+import { Terminal, type FontWeight, type IDecoration, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -82,7 +82,7 @@ interface MountOptions {
    * geometry makes the replay land intact instead. */
   geometry?: { cols: number; rows: number };
   /** Theme override; defaults to reading CSS custom properties. */
-  theme?: { background: string; foreground: string };
+  theme?: ITheme;
   /** User-configured xterm preferences from settings.json. Overrides
    * fontSize / theme when set. */
   prefs?: XtermPrefs;
@@ -96,41 +96,62 @@ interface MountOptions {
 // without pulling xterm into the boot chunk. mountXterm registers each term in
 // `liveTerms` (added on mount, pruned on dispose).
 
-function themeFromCss(): { background: string; foreground: string } {
+/** The terminal colours of the active theme. A theme without `--term-*` colours
+ *  leaves them undefined, and xterm keeps its own. */
+function themeFromCss(): ITheme {
   const css = getComputedStyle(document.documentElement);
+  const token = (name: string): string | undefined =>
+    css.getPropertyValue(name).trim() || undefined;
   return {
-    background: css.getPropertyValue('--bg-elevated').trim() || '#1f1f23',
-    foreground: css.getPropertyValue('--text').trim() || '#ececf1',
+    background: token('--bg-elevated') ?? '#1f1f23',
+    foreground: token('--text') ?? '#ececf1',
+    cursor: token('--term-cursor'),
+    cursorAccent: token('--term-cursor-ink'),
+    selectionBackground: token('--term-selection'),
+    black: token('--term-black'),
+    red: token('--term-red'),
+    green: token('--term-green'),
+    yellow: token('--term-yellow'),
+    blue: token('--term-blue'),
+    magenta: token('--term-magenta'),
+    cyan: token('--term-cyan'),
+    white: token('--term-white'),
+    brightBlack: token('--term-bright-black'),
+    brightRed: token('--term-bright-red'),
+    brightGreen: token('--term-bright-green'),
+    brightYellow: token('--term-bright-yellow'),
+    brightBlue: token('--term-bright-blue'),
+    brightMagenta: token('--term-bright-magenta'),
+    brightCyan: token('--term-bright-cyan'),
+    brightWhite: token('--term-bright-white'),
   };
 }
 
-function buildTheme(
-  prefs: XtermPrefs | undefined,
-  fallback: { background: string; foreground: string },
-) {
+/** The user's own terminal colours over those of the theme. */
+function buildTheme(prefs: XtermPrefs | undefined, fallback: ITheme): ITheme {
   const colors = (prefs?.colors ?? {}) as Record<string, string | undefined>;
   return {
     background: colors.background ?? fallback.background,
     foreground: colors.foreground ?? fallback.foreground,
-    cursor: colors.cursor,
-    cursorAccent: colors.cursor_accent,
-    selectionBackground: colors.selection_background,
-    black: colors.black,
-    red: colors.red,
-    green: colors.green,
-    yellow: colors.yellow,
-    blue: colors.blue,
-    magenta: colors.magenta,
-    cyan: colors.cyan,
-    white: colors.white,
-    brightBlack: colors.bright_black,
-    brightRed: colors.bright_red,
-    brightGreen: colors.bright_green,
-    brightYellow: colors.bright_yellow,
-    brightBlue: colors.bright_blue,
-    brightMagenta: colors.bright_magenta,
-    brightCyan: colors.bright_cyan,
-    brightWhite: colors.bright_white,
+    cursor: colors.cursor ?? fallback.cursor,
+    cursorAccent: colors.cursor_accent ?? fallback.cursorAccent,
+    selectionBackground: colors.selection_background ?? fallback.selectionBackground,
+    black: colors.black ?? fallback.black,
+    red: colors.red ?? fallback.red,
+    green: colors.green ?? fallback.green,
+    yellow: colors.yellow ?? fallback.yellow,
+    blue: colors.blue ?? fallback.blue,
+    magenta: colors.magenta ?? fallback.magenta,
+    cyan: colors.cyan ?? fallback.cyan,
+    white: colors.white ?? fallback.white,
+    brightBlack: colors.bright_black ?? fallback.brightBlack,
+    brightRed: colors.bright_red ?? fallback.brightRed,
+    brightGreen: colors.bright_green ?? fallback.brightGreen,
+    brightYellow: colors.bright_yellow ?? fallback.brightYellow,
+    brightBlue: colors.bright_blue ?? fallback.brightBlue,
+    brightMagenta: colors.bright_magenta ?? fallback.brightMagenta,
+    brightCyan: colors.bright_cyan ?? fallback.brightCyan,
+    brightWhite: colors.bright_white ?? fallback.brightWhite,
   };
 }
 
