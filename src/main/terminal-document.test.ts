@@ -102,13 +102,13 @@ describe('a document outside the conception', () => {
     await expect(resolveTerminalDocument('../pipe.md', root, root)).rejects.toThrow('must resolve');
   });
 
-  it('may be 5 MB, and not one byte more', async () => {
+  it('may be 2 MB, and not one byte more', async () => {
     const { outer, root } = await conceptionInFolder();
     const path = join(outer, 'large.md');
     await writeFile(path, 'x'.repeat(MAX_OUTSIDE_DOCUMENT_BYTES));
     const { outsideText } = await resolveTerminalDocument(path, root, root);
     expect(outsideText).toHaveLength(MAX_OUTSIDE_DOCUMENT_BYTES);
     await writeFile(path, 'x'.repeat(MAX_OUTSIDE_DOCUMENT_BYTES + 1));
-    await expect(resolveTerminalDocument(path, root, root)).rejects.toThrow('larger than 5 MB');
+    await expect(resolveTerminalDocument(path, root, root)).rejects.toThrow('larger than 2 MB');
   });
 });

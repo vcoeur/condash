@@ -8,8 +8,9 @@ import { locatePath, requirePathUnder } from './path-bounds';
 
 const NOT_A_DOCUMENT = 'Terminal document link must resolve to a Markdown file or a visual note';
 
-/** Drawing a larger one would block the window. */
-export const MAX_OUTSIDE_DOCUMENT_BYTES = 5 * 1024 * 1024;
+/** Keeps ordinary text to a few seconds of drawing. It promises nothing for other
+ *  text: what matters there is how the document is made, not its size. */
+export const MAX_OUTSIDE_DOCUMENT_BYTES = 2 * 1024 * 1024;
 
 /**
  * Resolve a link from the folder of its terminal. A document of the conception is
@@ -49,7 +50,7 @@ async function readOutsideDocument(requested: string): Promise<TerminalDocument>
     for await (const chunk of stream) chunks.push(chunk as Buffer);
     const content = Buffer.concat(chunks);
     if (content.length > MAX_OUTSIDE_DOCUMENT_BYTES) {
-      throw new Error(`The document is larger than 5 MB: ${path}`);
+      throw new Error(`The document is larger than 2 MB: ${path}`);
     }
     return { path, outsideText: content.toString('utf8') };
   } finally {

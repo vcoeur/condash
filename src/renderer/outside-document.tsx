@@ -69,7 +69,7 @@ export function OutsideDocumentWindow(props: {
           outsideText={props.document.text}
           dark={props.dark}
           onClose={props.onClose}
-          onOpenInEditor={openInEditor}
+          onOpenInEditor={refuseLink}
         />
       </Match>
       <Match when={props.document.path.toLowerCase().endsWith('.mdx')}>

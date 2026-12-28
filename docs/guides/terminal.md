@@ -84,10 +84,10 @@ URLs in the buffer are clickable thanks to the web-links addon — clicking open
 **Documents outside the conception.** A document that is not in the active conception, symbolic links followed, opens too, read-only: its window says "Outside the conception, read-only" for as long as it is open.
 
 - condash reads the file once, when you click. To see a later version, close the window and click again.
-- Nothing can be edited, and the questions of a visual note are locked. **Open in editor** opens the file in your own editor.
+- Nothing can be edited, and the questions of a visual note are locked. For Markdown and MDX, **Open in editor** opens the file in your own editor. An HTML note has no such button: your system often opens HTML in a browser, which would run the scripts that condash leaves out.
 - Its links to other files and its wikilinks do not open. Web links and links inside the document do.
-- Images kept in other files are not shown. An `.mdx` document also shows the name of its wireframes, diagrams, SVG drawings and custom HTML instead of drawing them; **Source** has their text.
-- A file larger than 5 MB is refused, and so is a link that leads to anything but a regular `.md`, `.mdx` or `.note.html` file.
+- Images kept in other files are not shown, and exports leave them out too: a text such as "[image not shown: plan]" takes their place. An `.mdx` document also shows the name of its wireframes, diagrams, SVG drawings and custom HTML instead of drawing them; **Source** has their text.
+- A file larger than 2 MB is refused, and so is a link that leads to anything but a regular `.md`, `.mdx` or `.note.html` file.
 
 **Paths and project names in plain text.** What a program prints as ordinary text is underlined on hover and clickable too, but only when its target exists:
 

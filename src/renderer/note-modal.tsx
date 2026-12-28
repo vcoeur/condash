@@ -532,7 +532,8 @@ export function NoteModal(props: {
     try {
       const baseDir = state.path.replace(/\/[^/]*$/, '');
       const title = state.title ?? state.path.split('/').pop() ?? 'note';
-      const doc = await buildNotePdfHtml(text, { baseDir, title });
+      const withoutImageFiles = state.outsideText !== undefined;
+      const doc = await buildNotePdfHtml(text, { baseDir, withoutImageFiles, title });
       const saved = await window.condash.exportNotePdf(state.path, doc);
       if (saved) {
         setExportedAt(Date.now());

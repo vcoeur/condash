@@ -102,7 +102,7 @@ export function HtmlNoteModal(props: {
     const source = props.outsideText ?? (await window.condash.readNote(path));
     const { openNote, readAnswers } = await import('./html-note-modal-parts/open-note');
     // First, since it refuses a note that would block the app.
-    const opened = await openNote(path, source);
+    const opened = await openNote(path, source, isOutside());
     // A note outside the conception has no question to answer: its controls are locked.
     return { note: opened, saved: isOutside() ? { source, questions: [] } : readAnswers(source) };
   };
@@ -593,14 +593,17 @@ export function HtmlNoteModal(props: {
               ⤷
             </Button>
           </Show>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onOpenInEditor(props.path)}
-            title="Open in editor"
-          >
-            ↗
-          </Button>
+          {/* Often a browser, which would run the scripts that are left out here. */}
+          <Show when={!isOutside()}>
+            <Button
+              variant="default"
+              class="btn--modal-head"
+              onClick={() => props.onOpenInEditor(props.path)}
+              title="Open in editor"
+            >
+              ↗
+            </Button>
+          </Show>
         </>
       }
     >
@@ -691,7 +694,9 @@ export function HtmlNoteModal(props: {
         </Show>
       </div>
       <Show when={lightbox()}>
-        {(diagram) => <DiagramLightbox diagram={diagram()} onClose={closeLightbox} />}
+        {(diagram) => (
+          <DiagramLightbox diagram={diagram()} isOutside={isOutside()} onClose={closeLightbox} />
+        )}
       </Show>
       <Show when={isPasting()}>
         <AnswersPasteDialog

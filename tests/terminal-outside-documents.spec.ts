@@ -1,7 +1,7 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
 
 /** A document outside the conception, clicked in a terminal (issue #690): it opens
@@ -24,6 +24,10 @@ const NOTE = `<!doctype html>
 <label><input type="radio" name="colour" value="red"> Red</label></fieldset>
 <fieldset class="question" name="why"><legend>Why</legend><textarea name="why"></textarea></fieldset>
 <p><a href="other.md">other file</a></p>
+<p><img src="picture.png" alt="relative"><img src="INSIDE" alt="inside">
+<img src="data:image/png;base64,${PIXEL.toString('base64')}" alt="embedded"></p>
+<figure><svg viewBox="0 0 100 50" role="img" aria-label="A box"><rect width="100" height="50"/>
+<image href="INSIDE" width="20" height="20"/></svg></figure>
 </body></html>
 `;
 
@@ -49,9 +53,11 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
       conception = await realpath(root);
       await mkdir(join(root, 'resources'));
       await writeFile(join(root, 'resources', 'inside.md'), '# Inside');
+      await writeFile(join(root, 'resources', 'inside.png'), PIXEL);
     },
   });
   try {
+    const insideImage = relative(outside, join(conception, 'resources', 'inside.png'));
     await writeFile(join(outside, 'picture.png'), PIXEL);
     await writeFile(join(outside, 'other.md'), '# Another file');
     await writeFile(
@@ -60,6 +66,8 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
         '# Outside guide',
         '![relative](picture.png)',
         `![absolute](${join(outside, 'picture.png')})`,
+        `![inside](${insideImage})`,
+        '![other computer](//localhost/share/picture.png)',
         `![embedded](data:image/png;base64,${PIXEL.toString('base64')})`,
         '[other file](other.md)',
         `[inside file](${join(conception, 'resources', 'inside.md')})`,
@@ -69,10 +77,10 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
     );
     await writeFile(
       join(outside, 'form.mdx'),
-      `# Outside form\n\n[other file](other.md)\n\n${COVER}\n\n${FORM}`,
+      `# Outside form\n\n[other file](other.md)\n\n![relative](picture.png)\n\n${COVER}\n\n${FORM}`,
     );
-    await writeFile(join(outside, 'note.note.html'), NOTE);
-    await writeFile(join(outside, 'large.md'), 'x'.repeat(5 * 1024 * 1024 + 1));
+    await writeFile(join(outside, 'note.note.html'), NOTE.replaceAll('INSIDE', insideImage));
+    await writeFile(join(outside, 'large.md'), 'x'.repeat(2 * 1024 * 1024 + 1));
 
     const { app, window } = booted;
     await window.setViewportSize({ width: 1400, height: 1000 });
@@ -132,6 +140,16 @@ function cellOf(window: Page, id: string, text: string) {
   );
 }
 
+/** Fills up with the image files that the page asks for. */
+function recordFileRequests(window: Page): string[] {
+  const requests: string[] = [];
+  window.on('request', (request) => {
+    if (request.resourceType() === 'image' && !request.url().startsWith('data:'))
+      requests.push(request.url());
+  });
+  return requests;
+}
+
 const openedPaths = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as { openedPaths?: string[] }).openedPaths);
 
@@ -161,7 +179,7 @@ test('Markdown opens read-only, says so, and leads to no other file', async () =
     expect(await openedPaths(app)).toEqual([]);
     await expect(note.locator('img')).toHaveCount(1);
     await expect(note.locator('img')).toHaveAttribute('src', /^data:/);
-    for (const name of ['relative', 'absolute'])
+    for (const name of ['relative', 'absolute', 'inside', 'other computer'])
       await expect(note).toContainText(`[image not shown: ${name}]`);
 
     // The page knows the path, and main still gives it nothing for it.
@@ -203,11 +221,83 @@ test('visual notes open with their questions locked', async () => {
         }
         for (const label of ['Save answers', 'Paste answers', 'Reveal in file manager'])
           await expect(modal.getByRole('button', { name: label })).toHaveCount(0);
+        // The default application of an HTML file is a browser, which runs its scripts.
+        await expect(modal.getByTitle('Open in editor')).toHaveCount(name === 'form.mdx' ? 1 : 0);
         await modal.getByRole('link', { name: 'other file' }).click();
         await expect(window.locator('.toast')).toContainText('outside the conception');
         await window.locator('.toast').click();
         await modal.getByRole('tab', { name: 'Source' }).click();
         await expect(modal.locator('.outside-banner')).toContainText(MENTION);
+        await window.keyboard.press('Escape');
+        await expect(modal).toHaveCount(0);
+      });
+    }
+  });
+});
+
+test('an HTML note shows its own images only, and says where it stands in full screen', async () => {
+  test.setTimeout(90_000);
+  await withOutsideDocuments(async ({ window, click }) => {
+    const requests = recordFileRequests(window);
+    await click('note.note.html');
+    const note = window.locator('.html-note-modal');
+    for (const name of ['relative', 'inside'])
+      await expect(note.locator('.html-note')).toContainText(`[image not shown: ${name}]`);
+    await expect(note.locator('.html-note img')).toHaveCount(1);
+    await expect(note.locator('.html-note img')).toHaveAttribute('alt', 'embedded');
+    await expect(note.locator('.html-note svg image')).toHaveCount(0);
+    await expect(note.locator('.html-note svg text')).toHaveText('[image not shown]');
+
+    await note.locator('.html-note figure svg').click();
+    const drawing = window.locator('.html-note-lightbox');
+    await expect(drawing.locator('.outside-banner')).toContainText(MENTION);
+    await window.screenshot({ path: test.info().outputPath('outside-full-screen.png') });
+    expect(requests).toEqual([]);
+  });
+});
+
+test('an export asks for no image file and names each one', async () => {
+  test.setTimeout(120_000);
+  await withOutsideDocuments(async ({ app, window, outside, click }) => {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('exportNotePdf');
+      ipcMain.handle('exportNotePdf', (_event, _path: string, html: string) => {
+        (globalThis as { printed?: string }).printed = html;
+        return 'printed.pdf';
+      });
+    });
+    for (const { name, viewer, images } of [
+      {
+        name: 'guide.md',
+        viewer: '.note-modal',
+        images: ['relative', 'absolute', 'inside', 'other computer'],
+      },
+      { name: 'form.mdx', viewer: '.mdx-modal', images: ['relative'] },
+      { name: 'note.note.html', viewer: '.html-note-modal', images: ['relative', 'inside'] },
+    ]) {
+      await test.step(name, async () => {
+        await click(name);
+        const modal = window.locator(viewer);
+        await expect(modal).toContainText('[image not shown: relative]');
+        const requests = recordFileRequests(window);
+        await modal.getByRole('button', { name: 'Export as PDF' }).click();
+        await expect(modal.getByTitle('PDF exported')).toBeVisible();
+        const printed = await app.evaluate(() => (globalThis as { printed?: string }).printed!);
+        const exported = [printed];
+        if (name === 'note.note.html') {
+          const target = join(outside, 'exported.html');
+          await app.evaluate(({ dialog }, filePath) => {
+            dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
+          }, target);
+          await modal.getByRole('button', { name: 'Export as HTML' }).click();
+          await expect(modal.getByTitle('HTML exported')).toBeVisible();
+          exported.push(await readFile(target, 'utf8'));
+        }
+        expect(requests).toEqual([]);
+        for (const html of exported) {
+          for (const image of images) expect(html).toContain(`[image not shown: ${image}]`);
+          expect(html).not.toMatch(/<ima?ge?\s(?![^>]*data:image)/);
+        }
         await window.keyboard.press('Escape');
         await expect(modal).toHaveCount(0);
       });
@@ -221,7 +311,7 @@ test('a file that is gone or too large is refused in plain words', async () => {
     const toast = window.locator('.toast');
     await click('large.md');
     await expect(toast).toHaveText(
-      `Cannot open terminal document: The document is larger than 5 MB: ${join(outside, 'large.md')}`,
+      `Cannot open terminal document: The document is larger than 2 MB: ${join(outside, 'large.md')}`,
     );
     await toast.click();
     await click('gone.md', () => rm(join(outside, 'gone.md')));

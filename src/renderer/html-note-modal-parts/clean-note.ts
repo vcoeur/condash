@@ -24,6 +24,7 @@ import { resolvePath } from '../md-link-router';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const IMAGE_ADDRESSES = ['src', 'href', 'xlink:href'];
 
 let cleaner: DOMPurify | null = null;
 
@@ -43,9 +44,14 @@ function getCleaner(): DOMPurify {
  *
  * @param source the file, untrusted
  * @param notePath absolute path of the note, which its images are relative to
+ * @param withoutImageFiles name each image instead of loading it, unless the note holds it
  * @returns the `<html>` element, still outside the app's document
  */
-export function cleanNote(source: string, notePath: string): HTMLElement {
+export function cleanNote(
+  source: string,
+  notePath: string,
+  withoutImageFiles = false,
+): HTMLElement {
   const html = getCleaner().sanitize(source, {
     WHOLE_DOCUMENT: true,
     RETURN_DOM: true,
@@ -63,7 +69,8 @@ export function cleanNote(source: string, notePath: string): HTMLElement {
     SANITIZE_DOM: false,
   }) as HTMLElement;
   removeCostlyCopies(html);
-  loadLocalImages(html, notePath);
+  if (withoutImageFiles) nameImageFiles(html);
+  else loadLocalImages(html, notePath);
   return html;
 }
 
@@ -112,10 +119,39 @@ function isSafeAttribute(namespace: NoteNamespace, element: string, attribute: A
  *  lies outside the conception. */
 function loadLocalImages(html: HTMLElement, notePath: string): void {
   for (const image of html.querySelectorAll('img, image')) {
-    for (const name of ['src', 'href', 'xlink:href']) {
+    for (const name of IMAGE_ADDRESSES) {
       const address = image.getAttribute(name);
       if (address === null || classifyNoteUrl(address) !== 'local') continue;
       image.setAttribute(name, pathToCondashFileUrl(resolvePath(notePath, address)));
     }
   }
+}
+
+/** Put a text in place of each image that the note does not hold itself. */
+function nameImageFiles(html: HTMLElement): void {
+  for (const image of html.querySelectorAll('img, image')) {
+    const addresses = IMAGE_ADDRESSES.flatMap((name) => image.getAttribute(name) ?? []);
+    const isEmbedded = addresses.every((address) => classifyNoteUrl(address) === 'image-data');
+    if (addresses.length > 0 && isEmbedded) continue;
+    image.replaceWith(image.localName === 'img' ? nameOfImage(image) : placeOfDrawnImage(image));
+  }
+}
+
+function nameOfImage(image: Element): Element {
+  const name = image.ownerDocument.createElement('em');
+  name.textContent = `[image not shown: ${image.getAttribute('alt') ?? ''}]`;
+  return name;
+}
+
+/** An image of a drawing has no `alt`, and only SVG text can stand in for it. */
+function placeOfDrawnImage(image: Element): Element {
+  const text = image.ownerDocument.createElementNS(SVG_NAMESPACE, 'text');
+  for (const name of ['x', 'y', 'transform']) {
+    const value = image.getAttribute(name);
+    if (value !== null) text.setAttribute(name, value);
+  }
+  text.setAttribute('dominant-baseline', 'hanging');
+  text.setAttribute('fill', 'currentColor');
+  text.textContent = '[image not shown]';
+  return text;
 }

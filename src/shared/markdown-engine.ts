@@ -4,8 +4,8 @@
  */
 import highlight from 'highlight.js/lib/common';
 import MarkdownIt from 'markdown-it';
-import anchor from 'markdown-it-anchor';
 import taskLists from 'markdown-it-task-lists';
+import { headingIds } from './heading-ids';
 
 export { highlight };
 
@@ -28,7 +28,7 @@ export function createMarkdown(): MarkdownIt {
       return '';
     },
   })
-    .use(anchor, { permalink: false })
+    .use(headingIds)
     .use(taskLists, { enabled: false })
     .use(wikilinks);
 
