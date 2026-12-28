@@ -1,8 +1,8 @@
 // Deterministic sustained/burst generator for the terminal-acceptance harness.
 //
 // Emits printable-ASCII lines at a pinned byte rate until an exact byte budget,
-// carrying in-stream probe tokens for the received-token census. Disciplines
-// reused from scripts/perf-load.mjs: seeded xorshift determinism (both arms of
+// carrying in-stream probe tokens for the received-token census. Disciplines:
+// seeded xorshift determinism (both arms of
 // a comparison must see a byte-identical load), exactly-lengthed lines whose
 // last character is never blank (trailing blanks render shorter than written
 // and silently drag the achieved rate), and a final accounting line so the
@@ -69,7 +69,7 @@ function parseArgs(argv) {
   return args;
 }
 
-// xorshift32 — seeded determinism, same generator as perf-load.
+// xorshift32 — seeded determinism, so two runs emit the same bytes.
 function makeRandom(seed) {
   let state = seed >>> 0 || 1;
   return (bound) => {

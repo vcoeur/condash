@@ -6,8 +6,6 @@ import {
   MAX_TRANSCRIPT_BYTES,
   MAX_TRANSCRIPT_LINES,
   OscTranscriptExtractor,
-  formatMinute,
-  timestampMarker,
 } from './osc-transcript';
 
 const BEL = '\x07';
@@ -69,8 +67,6 @@ describe('OscTranscriptExtractor', () => {
   });
 
   it('orders multiple messages and joins them', () => {
-    // The extractor no longer emits timestamp markers (the SessionLogger owns
-    // the cadence gate now), so this exact-render assertion is deterministic.
     const ex = new OscTranscriptExtractor();
     ex.feed(packets('0', { v: 1, t: 'msg', role: 'user', text: 'q' }));
     ex.feed(packets('1', { v: 1, t: 'msg', role: 'assistant', text: 'a' }));
@@ -98,7 +94,7 @@ describe('OscTranscriptExtractor', () => {
     // A prefix with no terminator: held back at first…
     expect(ex.feed(`${PREFIX}0;0;1;`)).toBe('');
     // …but once the accumulated sequence exceeds the cap, the buffered bytes
-    // come back out so the grid render isn't silenced for the session.
+    // come back out so the terminal isn't silenced for the session.
     const flood = 'A'.repeat(MAX_OSC_BUFFER_CHARS + 1024);
     const reEmitted = ex.feed(flood);
     expect(reEmitted.startsWith(PREFIX)).toBe(true);
@@ -134,8 +130,6 @@ describe('OscTranscriptExtractor', () => {
   });
 
   it('caps the transcript line count, dropping the oldest lines', () => {
-    // The extractor no longer splices timestamp markers into the line list, so
-    // the cap maths is exact and deterministic (no marker occupies a slot).
     const ex = new OscTranscriptExtractor();
     const overshoot = 50;
     for (let k = 0; k < MAX_TRANSCRIPT_LINES + overshoot; k++) {
@@ -165,8 +159,7 @@ describe('OscTranscriptExtractor', () => {
   });
 
   it('display-safety: the OSC is not rendered by xterm', async () => {
-    // condash's headless logger and the live renderer both parse the stream
-    // through @xterm/headless; an unknown OSC must be swallowed, never shown.
+    // The live renderer parses the same stream; an unknown OSC must be swallowed, never shown.
     const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
     const pkt = packets('0', { v: 1, t: 'msg', role: 'assistant', text: 'SECRET_PAYLOAD' });
     await new Promise<void>((resolve) => term.write(`visible${pkt}`, () => resolve()));
@@ -178,30 +171,6 @@ describe('OscTranscriptExtractor', () => {
     expect(rendered).not.toContain('SECRET_PAYLOAD');
     expect(rendered).not.toContain('agent-transcript');
     term.dispose();
-  });
-});
-
-describe('OscTranscriptExtractor.pushTimestampMarker', () => {
-  /** Feed one complete `msg` frame with a unique frameId. */
-  function feedMsg(ex: OscTranscriptExtractor, role: string, text: string, id: string): void {
-    ex.feed(packets(id, { v: 1, t: 'msg', role, text }));
-  }
-
-  it('appends the marker line at a message boundary (between whole messages)', () => {
-    // The SessionLogger now owns the content + cadence gate and calls this when
-    // a marker is due; the extractor just appends a pre-formatted line.
-    const ex = new OscTranscriptExtractor();
-    feedMsg(ex, 'user', 'first', 'a');
-    ex.pushTimestampMarker('<!-- 2026-05-30:20:16 -->');
-    feedMsg(ex, 'assistant', 'second', 'b');
-    expect(ex.render()).toBe('[user] first\n\n<!-- 2026-05-30:20:16 -->\n\n[assistant] second');
-  });
-
-  it('is a no-op on render ordering beyond appending the given line verbatim', () => {
-    const ex = new OscTranscriptExtractor();
-    feedMsg(ex, 'user', 'only', 'a');
-    ex.pushTimestampMarker('<!-- 2026-01-03:04:06 -->');
-    expect(ex.render()).toBe('[user] only\n\n<!-- 2026-01-03:04:06 -->');
   });
 });
 
@@ -246,97 +215,5 @@ describe('OscTranscriptExtractor.renderTail', () => {
       const capped = full.length > maxChars ? full.slice(-maxChars) : full;
       expect(ex.renderTail(maxChars)).toBe(capped);
     }
-  });
-});
-
-describe('OscTranscriptExtractor single-scan sharing', () => {
-  it('feedCapturingFrames + applyDecodedFrame reproduces a feed()-scanned transcript', () => {
-    // The main process scans the pty bytes once (the session's extractor) and
-    // replays the decoded frames into the logger's separate extractor. Both must
-    // reach byte-identical transcript state.
-    const chunks = [
-      'plain output\r\n',
-      packets('a', { v: 1, t: 'msg', role: 'user', text: 'hello' }),
-      'more grid text',
-      packets('b', { v: 1, t: 'msg', role: 'assistant', text: 'a reply' }, 4),
-      packets('c', { v: 1, t: 'end', sid: 's' }),
-    ];
-    const scanned = new OscTranscriptExtractor(); // feed() path (today's behaviour)
-    const replayed = new OscTranscriptExtractor(); // shared-scan path
-    let scannedClean = '';
-    let sharedClean = '';
-    for (const chunk of chunks) {
-      scannedClean += scanned.feed(chunk);
-      const { clean, frames } = replayed.feedCapturingFrames(chunk);
-      // feedCapturingFrames both applies to `replayed` AND returns the frames; a
-      // logger's extractor would apply the SAME frames — model that here.
-      const loggerSide = frames;
-      sharedClean += clean;
-      void loggerSide;
-    }
-    expect(sharedClean).toBe(scannedClean);
-    expect(replayed.render()).toBe(scanned.render());
-    expect(replayed.hasTranscript()).toBe(scanned.hasTranscript());
-  });
-
-  it('a second extractor fed only via applyDecodedFrame matches the scanned one', () => {
-    const chunks = [
-      packets('a', { v: 1, t: 'msg', role: 'user', text: 'q1' }),
-      packets('b', { v: 1, t: 'msg', role: 'reasoning', text: 'hmm' }),
-      packets('c', { v: 1, t: 'msg', role: 'assistant', text: 'a1' }),
-    ];
-    const scanned = new OscTranscriptExtractor();
-    const logger = new OscTranscriptExtractor();
-    for (const chunk of chunks) {
-      const { frames } = scanned.feedCapturingFrames(chunk);
-      for (const frame of frames) logger.applyDecodedFrame(frame);
-    }
-    expect(logger.render()).toBe(scanned.render());
-    expect(logger.render()).toBe('[user] q1\n\n[reasoning] hmm\n\n[assistant] a1');
-  });
-});
-
-describe('OscTranscriptExtractor.appendedSince', () => {
-  function feedMsg(ex: OscTranscriptExtractor, k: number): void {
-    ex.feed(packets(`m${k}`, { v: 1, t: 'msg', role: 'assistant', text: `msg ${k}` }));
-  }
-
-  it('returns only the suffix added since the cursor, with the separator', () => {
-    const ex = new OscTranscriptExtractor();
-    feedMsg(ex, 0);
-    const c0 = ex.cursor();
-    feedMsg(ex, 1);
-    feedMsg(ex, 2);
-    const delta = ex.appendedSince(c0);
-    expect(delta).not.toBeNull();
-    expect(delta?.appended).toBe('\n\n[assistant] msg 1\n\n[assistant] msg 2');
-    // Stitching the suffix onto the prior render reproduces render() exactly.
-    expect('[assistant] msg 0' + delta?.appended).toBe(ex.render());
-  });
-
-  it('returns an empty suffix when nothing new arrived', () => {
-    const ex = new OscTranscriptExtractor();
-    feedMsg(ex, 0);
-    const c = ex.cursor();
-    expect(ex.appendedSince(c)?.appended).toBe('');
-  });
-
-  it('returns null once a cap trim has dropped lines at/before the cursor', () => {
-    const ex = new OscTranscriptExtractor();
-    const big = 'x'.repeat(1_000_000);
-    ex.feed(packets('b0', { v: 1, t: 'msg', role: 'assistant', text: `0:${big}` }));
-    const c0 = ex.cursor();
-    // Push enough big messages to blow past the 8 MB byte cap → oldest trimmed.
-    for (let k = 1; k < 12; k++) {
-      ex.feed(packets(`b${k}`, { v: 1, t: 'msg', role: 'assistant', text: `${k}:${big}` }));
-    }
-    expect(ex.appendedSince(c0)).toBeNull();
-  });
-});
-
-describe('timestampMarker / formatMinute', () => {
-  it('formats a local-time Date as a zero-padded HTML-comment marker', () => {
-    expect(formatMinute(new Date(2026, 0, 3, 4, 6, 0))).toBe('2026-01-03:04:06');
-    expect(timestampMarker(new Date(2026, 0, 3, 4, 6, 0))).toBe('<!-- 2026-01-03:04:06 -->');
   });
 });

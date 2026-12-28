@@ -66,7 +66,7 @@ condash projects list --status now,review --json | jq '.data[] | select(.kind ==
 
 ## 3. Search
 
-Full-text search across projects, knowledge, resources, and skills (saved session logs only under `--scope logs`):
+Full-text search across projects, knowledge, resources, and skills:
 
 ```bash
 condash search "fuzzy search"

@@ -65,15 +65,15 @@ The line is still on `4`, and by the scheme above that means nothing since 4.0.0
 
 | Landed in 4.x | What it added |
 |---|---|
-| The right bar | The icon bar on the right edge — one button per working pane: Code, Knowledge, Resources, and Skills, then Logs and Diagnostics. Projects is the first button of the top bar, which also holds Settings, Terminal the first of the terminal strip. |
+| The right bar | The icon bar on the right edge — one button per working pane: Code, Knowledge, Resources, Skills, and Diagnostics. Projects is the first button of the top bar, which also holds Settings, Terminal the first of the terminal strip. |
 | [Auto-commit](../guides/auto-commit.md) + `condash sync run` | condash as the single git writer for a shared conception checkout. |
-| The RAM search index | Search stopped re-walking the tree per query. Logs stay on-disk-scanned. |
+| The RAM search index | Search stopped re-walking the tree per query. |
 | `parent:` / subprojects | Link a spin-off item to the plan it derives from — see [README format](../reference/readme-format.md#parent-subprojects). |
 | `#handle` app registry | Stable app identity across items and repos — see [Applications and handles](../guides/applications-and-handles.md). |
 | The `/notes` skill + visual notes | Notes of an item in Markdown, or in HTML (`.note.html`) for plans, designs and reviews with figures and questions — see [Visual notes](../guides/plan-documents.md). |
 
-!!! warning "The Dashboard, Automations and Voice are gone"
-    `v4.147.1` is the last version with the **Dashboard** tab of the terminal pane and the **Automations** pane. `v4.159.0` is the last version with **Voice** (Dictate, Read and push-to-talk). They were removed because they were not used. An older settings file still loads, and your files stay on disk. The first save the app makes removes the old settings of these features, API keys included: copy a key you still need first. See [Removed features](../explanation/non-goals.md#removed-features).
+!!! warning "The Dashboard, Automations, Voice and Logs are gone"
+    `v4.147.1` is the last version with the **Dashboard** tab of the terminal pane and the **Automations** pane. `v4.159.0` is the last version with **Voice** (Dictate, Read and push-to-talk) and with **Logs** (the recording of terminals, its pane, its search filter and `condash logs`). They were removed because they were not used. An older settings file still loads, and your files stay on disk. The first save the app makes removes the old settings of these features, API keys included: copy a key you still need first. Recordings under `.condash/logs/` are no longer trimmed: delete them yourself when you no longer want them. See [Removed features](../explanation/non-goals.md#removed-features).
 
 !!! warning "MDX visual notes are frozen"
     Visual notes used to be `.mdx` files. New ones are HTML (`.note.html`), and no skill writes `.mdx` any more. Your `.mdx` notes keep opening, saving and exporting, and you have nothing to convert. They get fixes for security and breakage, and no new features.

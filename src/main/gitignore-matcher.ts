@@ -29,7 +29,7 @@ import { toPosix } from '../shared/path';
  * the repo-root-relative POSIX path.
  *
  * `.condash` is the load-bearing entry: it is condash's own per-conception
- * state dir (session logs flush every few seconds), so the self-trigger fix
+ * state dir (perf records and transcripts are written every few seconds), so the self-trigger fix
  * must not depend on the conception's `.gitignore` actually listing it. `.git`
  * and `node_modules` are the other invariant "never a real file" dirs. All
  * three are directories in every practical case.

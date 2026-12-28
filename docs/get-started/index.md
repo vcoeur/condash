@@ -182,7 +182,7 @@ The Projects pane is showing five empty sections — `NOW`, `REVIEW`, `LATER`, `
 
 ??? info "…unless you're looking at the Welcome screen instead"
 
-    On a tree that has **no projects and no `knowledge/` content**, condash shows a **Welcome screen** with four cards — **Create your first project**, **Open my tree**, **Read the welcome doc**, **Open the documentation site** — plus the tree path with an inline **edit** button that jumps to Settings, and a **Don't show this again** link. Choosing a pane, from the right bar, the View menu or a log found by Search, puts the Welcome screen away until you restart condash.
+    On a tree that has **no projects and no `knowledge/` content**, condash shows a **Welcome screen** with four cards — **Create your first project**, **Open my tree**, **Read the welcome doc**, **Open the documentation site** — plus the tree path with an inline **edit** button that jumps to Settings, and a **Don't show this again** link. Choosing a pane, from the right bar or the View menu, puts the Welcome screen away until you restart condash.
 
     The template init seeds `knowledge/`, so a folder you just initialised shows the Welcome screen once anyway — the init marks it to appear a single time — and it does not reappear on later launches. You'll also see the Welcome screen if you point condash at a bare directory and decline the init, or open a tree you manage entirely from your editor.
 
@@ -281,20 +281,19 @@ Four ways to change an item's status: **drag its card** to another section, pres
 
 ### Reference and utilities
 
-Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, **Logs**, **Diagnostics** — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain on each project; there is no aggregate Deliverables route.
+Each button sits next to what it opens: **Projects** first in the top bar, **Terminal** first in the terminal strip, and the working panes — **Code**, **Knowledge**, **Resources**, **Skills**, **Diagnostics** — in the right bar. Clicking an active button hides its pane; selecting an inactive working button preserves Projects visibility. Visibility persists across restarts. Native menu and search selection show panes without toggling them. The **Settings** icon sits in the top bar, next to Search. Item-level `## Deliverables` remain on each project; there is no aggregate Deliverables route.
 
 | Route | What it is | Guide |
 |---|---|---|
 | Top bar → Projects | Your items, grouped by status | [The Projects pane](../guides/projects-pane.md) |
 | Right bar → Code | Repos, branches, dirty counts, launchers | [The Code pane](../guides/code-pane.md) |
 | Right bar → Knowledge / Resources / Skills | Browse `knowledge/`, `resources/`, or `.agents/skills/` | [Knowledge](../guides/knowledge-tree.md), [Resources](../guides/resources-pane.md), [Skills](../guides/skills-pane.md) |
-| Right bar → Logs | Saved session logs | [Logs pane](../guides/logs-pane.md) |
 | Right bar → Diagnostics | Live Terminal diagnostics | [Diagnostics](../guides/performance-pane.md) |
 
 Bottom-band and global tools:
 
 - **Terminal** — the bottom band, toggled with the **Terminal** button at the start of its strip, `` Ctrl+` ``, or **View → Show Terminal**.
-- **Search** (`Ctrl+Shift+F` or `Ctrl+K`) — one modal across projects, knowledge, resources, skills, and (on request) logs. [Guide](../guides/search.md).
+- **Search** (`Ctrl+Shift+F` or `Ctrl+K`) — one modal across projects, knowledge, resources, and skills. [Guide](../guides/search.md).
 - **Status-bar indicators** — the auto-commit state with a **Sync now** button, and the shipped-skills state with an **Install** button that runs `condash skills install` for you. See [Auto-commit](../guides/auto-commit.md) and [Extend the management skills](../guides/skill-extensions.md).
 
 ### The CLI you already installed

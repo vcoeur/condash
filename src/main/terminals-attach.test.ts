@@ -71,9 +71,9 @@ import {
   ackTerminal,
   attachTerminal,
   killAll,
+  listTerminalSessions,
   resetFlowsForWebContents,
   spawnTerminal,
-  trackedSessionIds,
 } from './terminals';
 
 interface FakeWebContents {
@@ -106,7 +106,7 @@ function makeWebContents(): FakeWebContents {
 }
 
 /** Spawn one 'my'-side session bound to `wc`; returns its sid and the fake pty
- *  node-pty handed back for it. Null conception → no disk logger, no sidecar. */
+ *  node-pty handed back for it. Null conception → no sidecar. */
 async function spawnSession(wc: FakeWebContents): Promise<{ id: string; pty: FakePty }> {
   const { id } = await spawnTerminal(null, wc as unknown as WebContents, { side: 'my' });
   const pty = hoisted.spawned[hoisted.spawned.length - 1] as FakePty;
@@ -141,7 +141,7 @@ describe('terminals attach ↔ flow seam (M8a)', () => {
     const payloads = termDataPayloads(wc);
     expect(payloads).toHaveLength(1);
     expect(payloads[0]).toEqual({ id, data: CHUNK, epoch: 0 });
-    expect(trackedSessionIds().has(id)).toBe(true);
+    expect(listTerminalSessions().map((s) => s.id)).toEqual([id]);
   });
 
   it('attachTerminal resets flow (resumes a paused pty) and re-targets sends', async () => {
@@ -244,7 +244,7 @@ describe('terminals attach ↔ flow seam (M8a)', () => {
     // The freshly-created pty was killed and the session was never tracked.
     const pty = hoisted.spawned[hoisted.spawned.length - 1] as FakePty;
     expect(pty.kill).toHaveBeenCalled();
-    expect(trackedSessionIds().size).toBe(0);
+    expect(listTerminalSessions()).toEqual([]);
   });
 
   it('attachTerminal returns null without reassigning when the sender is destroyed (RB1)', async () => {

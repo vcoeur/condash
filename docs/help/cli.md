@@ -29,13 +29,12 @@ condash <noun> <verb> [args] [--flags]
 | `init` | `condash init [--path <dir>]` — bootstrap a conception tree from the bundled template (existing files are never overwritten; re-running exits 0) |
 | `projects` | `list`, `read`, `activity`, `search`, `validate`, `status get/set`, `next set/clear`, `close`, `check-knowledge`, `reopen`, `index`, `create`, `rename <old> <new>` (moves the item dir + rewrites every reference; `--dry-run` previews) |
 | `knowledge` | `tree`, `verify`, `retrieve`, `stamp`, `index` |
-| `search` | `condash search "<query>" [--scope all\|projects\|knowledge\|resources\|skills\|logs]` |
+| `search` | `condash search "<query>" [--scope all\|projects\|knowledge\|resources\|skills]` |
 | `repos` | `list [--include-worktrees]` |
 | `applications` | `list`, `add`, `set`, `rename`, `sync-docs`, `validate` (the `#handle` registry) |
 | `worktrees` | `list`, `setup <branch>`, `remove <branch>`, `check <branch>`, `mismatch` |
 | `audit` | `--include all\|lfs,binaries,cross-repo,worktrees,index,links,stale-index,stale-verification,check-knowledge-deferred,check-knowledge,hooks` |
 | `sync` | `run` (executes the sweep), `commit <item> --message "…"` — the single-writer git sweeper: default `ff-only` fetches/fast-forwards and refuses divergence; opt-in `safe-merge` joins clean/generated-row-only histories in isolation, preserving prose/curation and requiring a clean checkout. Unsafe conflicts remain manual. Bare `condash sync` is a dry-run; `sync run` executes. Backs Settings → Auto-commit, with one desktop notification per blocked integration episode. |
-| `logs` | `days` (default), `list [<day>]`, `read <sid\|path>`, `tail` |
 | `skills` | `list`, `install`, `status`, `validate` |
 | `mdx` | `check <path>`, `blocks` |
 | `notes` | `check <path>...`, `export <note> --output <file>`, `classes` (HTML visual notes) |

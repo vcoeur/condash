@@ -42,7 +42,7 @@ describe('partitionSettingsScopes', () => {
     async (working) => {
       const misplaced = { projects: true, working, terminal: false, projectsSplit: 0.47 };
       const starredProjects = ['2026-10-01-demo'];
-      writeGlobal({ terminal: { logging: { enabled: true }, perf: { enabled: true } } });
+      writeGlobal({ terminal: { memory: { enabled: true }, perf: { enabled: true } } });
       writeConception({ layout: misplaced, starredProjects });
       await partitionSettingsScopes(tmp, globalFile);
       expect(readGlobal().layout).toEqual({ ...misplaced, working: 'code' });
@@ -169,18 +169,17 @@ describe('partitionSettingsScopes', () => {
     expect(readGlobal().theme).toBe('dark');
   });
 
-  it('(b2) deep-merges a split object key — disjoint sub-keys survive (regression: terminal.logging)', async () => {
-    // The real-world shape that broke logging on Jun 27: `terminal` lived in
-    // BOTH files under the old inheritance model — global held the shell/
-    // screenshot keys, the conception held `logging`. A whole-key drop loses
-    // `terminal.logging`; the merge must keep both sides.
+  it('(b2) deep-merges a split object key — disjoint sub-keys survive (regression)', async () => {
+    // A shape from the old inheritance model: `terminal` lived in BOTH files —
+    // global held the shell/screenshot keys, the conception held `memory`. A
+    // whole-key drop loses `terminal.memory`; the merge must keep both sides.
     writeGlobal({
       theme: 'dark',
       terminal: { screenshot_dir: '/s', move_tab_left_shortcut: 'Ctrl+Left' },
     });
     writeConception({
       workspace_path: '/x',
-      terminal: { logging: { enabled: true, retentionDays: 30 } },
+      terminal: { memory: { enabled: true, max: '6G' } },
     });
 
     const result = await partitionSettingsScopes(tmp, globalFile);
@@ -188,11 +187,11 @@ describe('partitionSettingsScopes', () => {
     // The misplaced object is merged into the owning (global) file, not dropped.
     expect(result.merged).toEqual([{ key: 'terminal', into: 'global' }]);
     expect(result.dropped).toEqual([]);
-    // Global keeps its own sub-keys AND gains the conception's `logging`.
+    // Global keeps its own sub-keys AND gains the conception's `memory`.
     expect(readGlobal().terminal).toEqual({
       screenshot_dir: '/s',
       move_tab_left_shortcut: 'Ctrl+Left',
-      logging: { enabled: true, retentionDays: 30 },
+      memory: { enabled: true, max: '6G' },
     });
     expect(result.globalWritten).toBe(true);
     // The conception file no longer carries the misplaced `terminal`.
@@ -202,19 +201,30 @@ describe('partitionSettingsScopes', () => {
   });
 
   it('(b3) on a leaf conflict inside a merged object the owning file wins', async () => {
-    writeGlobal({ terminal: { logging: { enabled: false } } });
-    writeConception({ terminal: { logging: { enabled: true }, screenshot_dir: '/s' } });
+    writeGlobal({ terminal: { memory: { enabled: false } } });
+    writeConception({ terminal: { memory: { enabled: true }, screenshot_dir: '/s' } });
 
     const result = await partitionSettingsScopes(tmp, globalFile);
 
     expect(result.merged).toEqual([{ key: 'terminal', into: 'global' }]);
-    // Owning leaf (`logging.enabled: false`) wins; the conception-only
+    // Owning leaf (`memory.enabled: false`) wins; the conception-only
     // `screenshot_dir` is still recovered.
     expect(readGlobal().terminal).toEqual({
-      logging: { enabled: false },
+      memory: { enabled: false },
       screenshot_dir: '/s',
     });
     expect('terminal' in readConception()).toBe(false);
+  });
+
+  it('(b4) drops the removed terminal recording, whichever file holds it', async () => {
+    const logging = { enabled: true, retentionDays: 30, maxDirMb: 500, scrollback: 10000 };
+    writeGlobal({ terminal: { shell: '/bin/zsh', logging } });
+    writeConception({ workspace_path: '/x', theme: 'dark', terminal: { logging } });
+
+    await partitionSettingsScopes(tmp, globalFile);
+
+    expect(readGlobal().terminal).toEqual({ shell: '/bin/zsh' });
+    expect(readConception()).toEqual({ workspace_path: '/x' });
   });
 
   it('(c) is idempotent — a second run moves nothing and writes nothing', async () => {

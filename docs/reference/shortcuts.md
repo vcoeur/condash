@@ -42,7 +42,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
 
-The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Logs and Diagnostics have no native View entry: use their buttons in the right bar.
+The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Diagnostics has no native View entry: use its button in the right bar.
 
 ### OS-default menu items
 
@@ -57,7 +57,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 
 ### The navigation buttons
 
-**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The **Settings** icon sits in the top bar between Search and the theme button. The right bar holds the working panes: **Code**, **Knowledge**, **Resources**, **Skills**, **Logs**, and **Diagnostics**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. `Esc` closes a dialog opened from a pane, never the pane or an open project.
+**Projects** is the first button of the top bar and **Terminal** the first of the terminal strip. The **Settings** icon sits in the top bar between Search and the theme button. The right bar holds the working panes: **Code**, **Knowledge**, **Resources**, **Skills**, and **Diagnostics**. Active clicks hide their pane; inactive working clicks select without changing Projects visibility. Visibility persists. `Ctrl+Shift+C` and native View working commands show/select rather than toggle. `Esc` closes a dialog opened from a pane, never the pane or an open project.
 
 ## Dashboard global
 
@@ -222,7 +222,7 @@ Copy writes the system clipboard through the browser's native [`navigator.clipbo
 | Screenshot-paste (`Ctrl+Shift+V`) | **Fires anyway** when the terminal pane is open, and suppresses xterm's own paste. |
 | `?` overlay, `Ctrl+K` search, move-tab | Yields. |
 | Project-card digits (`Ctrl+1..5`) | Yields when the target is an `<input>` / `<textarea>` / `<select>` / contenteditable, and it additionally ignores any keypress carrying `Alt` or `Shift`. |
-| Shortcuts of a window (note, Search, log viewer, …) and `Escape` | Work in its own fields, and yield to the terminal beside it and to the fields of its pane, not to the buttons of its strip. |
+| Shortcuts of a window (note, Search, …) and `Escape` | Work in its own fields, and yield to the terminal beside it and to the fields of its pane, not to the buttons of its strip. |
 
 The application-menu accelerators are owned by the OS menu bar and are unaffected by renderer focus entirely.
 

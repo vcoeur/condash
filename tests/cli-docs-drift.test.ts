@@ -24,7 +24,6 @@ import { runRepos } from '../src/cli/commands/repos';
 import { runApplications } from '../src/cli/commands/applications';
 import { runWorktrees } from '../src/cli/commands/worktrees';
 import { runDirty } from '../src/cli/commands/dirty';
-import { runLogs } from '../src/cli/commands/logs';
 import { runSync } from '../src/cli/commands/sync';
 import { runSkills } from '../src/cli/commands/skills';
 import { runConfig } from '../src/cli/commands/config';
@@ -103,7 +102,6 @@ const SAMPLE_NOUNS: Record<string, (verb: string | null) => Promise<void> | void
   applications: (v) => runApplications(v, emptyArgs('applications'), humanCtx(), '', true),
   worktrees: (v) => runWorktrees(v, emptyArgs('worktrees'), humanCtx(), '', true),
   dirty: (v) => runDirty(v, emptyArgs('dirty'), humanCtx(), '', true),
-  logs: (v) => runLogs(v, emptyArgs('logs'), humanCtx(), '', true),
   sync: (v) => runSync(v, emptyArgs('sync'), humanCtx(), '', true),
   skills: (v) => runSkills(v, emptyArgs('skills'), humanCtx(), true),
   mdx: (v) => runMdx(v, emptyArgs('mdx'), humanCtx(), '', true),

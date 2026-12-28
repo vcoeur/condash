@@ -221,11 +221,11 @@ export class TerminalFlow {
    *  wedged — and a still-paused pty can never reach EOF (pause() is
    *  socket.pause(), so a child that exits while paused never delivers its final
    *  bytes; node-pty then destroys the socket after its short drain timeout and
-   *  the log / buffer lose the tail — L3). Resume regardless.
+   *  the buffer loses the tail — L3). Resume regardless.
    *
    *  Bounding argument (must not reintroduce the T1 unbounded-queue regression):
-   *  main's own consumers — the rolling buffer, the OSC transcript, and the disk
-   *  logger — read every chunk synchronously in the pty `onData` handler, and the
+   *  main's own consumers — the rolling buffer and the OSC transcript — read every
+   *  chunk synchronously in the pty `onData` handler, and the
    *  buffer is a fixed-size rolling tail, so the resumed bytes are captured
    *  regardless of renderer speed. The renderer send itself stays bounded: a gone
    *  frame drops the payload (`safeSend` returns false → the bytes aren't even

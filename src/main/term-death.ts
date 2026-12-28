@@ -85,11 +85,10 @@ export interface DeathEvidence {
  * OOM killer picks one victim from the whole tab — often a child (a compiler, a
  * test runner), leaving the shell alive to report the failure and exit on its
  * own. That tab was not killed, so it does not get a "killed" label; the raw
- * `oomKillDelta` still rides along on the verdict for the log footer.
+ * `oomKillDelta` still rides along on the verdict.
  *
- * Two further guards keep the record honest, because this verdict is persisted
- * to the session log footer and is the longitudinal evidence the whole feature
- * exists to produce — a false entry is worse than a missing one:
+ * Two further guards keep the verdict honest: it is all the user is told about
+ * the death, and a false one is worse than a missing one:
  *
  * - **An intentional stop is never an OOM verdict.** condash's own kill pipeline
  *   ends in SIGKILL, and a tab resting near `MemoryHigh` has `high` ticking
@@ -100,8 +99,8 @@ export interface DeathEvidence {
  *   exit-time read loses its race with `--collect`, the caller can only offer
  *   the last two periodic samples — a window closing up to one sampling interval
  *   *before* the death, which therefore cannot contain the `oom_kill` written at
- *   the moment of death. Such counters still ride along for the footer, but they
- *   do not promote a verdict.
+ *   the moment of death. Such counters still ride along, but they do not
+ *   promote a verdict.
  *
  * @param evidence Exit status, signal, and the cgroup counters bracketing the death.
  * @returns The verdict, carrying both the classification and its evidence.

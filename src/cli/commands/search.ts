@@ -9,9 +9,8 @@ const KNOWN_FLAGS_SEARCH = ['scope', 'limit'] as const;
 
 const NOUN_FLAGS: readonly string[] = [...new Set<string>([...KNOWN_FLAGS_SEARCH])];
 
-/** Every accepted `--scope` value: the four indexed markdown scopes, the
- * on-demand logs disk-scan, and `all` (= ALL_SCOPES, logs excluded). */
-const VALID_SCOPES: readonly string[] = [...ALL_SCOPES, 'logs', 'all'];
+/** Every accepted `--scope` value: the four markdown scopes, and `all`. */
+const VALID_SCOPES: readonly string[] = [...ALL_SCOPES, 'all'];
 
 export async function runSearch(
   args: ParsedArgs,
@@ -33,15 +32,9 @@ export async function runSearch(
   const query = args.positional.join(' ').trim();
   if (!query) throw new CliError(ExitCodes.USAGE, 'Usage: condash search <query>');
   if (!VALID_SCOPES.includes(scope)) {
-    throw new CliError(
-      ExitCodes.USAGE,
-      '--scope must be all|projects|knowledge|resources|skills|logs',
-    );
+    throw new CliError(ExitCodes.USAGE, '--scope must be all|projects|knowledge|resources|skills');
   }
 
-  // `all` forwards exactly the four indexed markdown scopes — never
-  // `undefined`, which the backend treats as "everything" and would pay the
-  // logs disk-scan on every default query.
   const scopes = scope === 'all' ? [...ALL_SCOPES] : [scope];
   const results = await searchAll(conceptionPath, query, scopes);
   const filtered = results.hits;
@@ -70,19 +63,17 @@ function printHelp(): void {
     renderHelp([
       'condash search <query> [--scope <scope>] [--limit <n>]',
       '',
-      'Cross-tree search across project READMEs/notes, knowledge, resources,',
-      'skill files, and saved session logs.',
+      'Cross-tree search across project READMEs/notes, knowledge, resources',
+      'and skill files.',
       '',
       'Optional:',
-      '  --scope    all | projects | knowledge | resources | skills | logs',
-      '             (default: all = the four markdown scopes; logs are',
-      '             disk-scanned and searched only with --scope logs)',
+      '  --scope    all | projects | knowledge | resources | skills',
+      '             (default: all)',
       '  --limit    Maximum hits to return  (default: 50)',
       '',
       'Examples:',
       '  condash search "dirty marker"',
       '  condash search retention --scope knowledge --limit 10',
-      '  condash search "exit code" --scope logs',
     ]),
   );
 }

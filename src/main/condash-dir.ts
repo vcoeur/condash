@@ -12,9 +12,9 @@ import { basename, dirname, join } from 'node:path';
  *   <conception>/
  *     .condash/
  *       settings.json          ← new canonical config (was condash.json)
- *       logs/
- *         YYYY/MM/DD/
- *           HHMMSS-<sid>.txt   ← one plain-text file per pty spawn (since v2.27.0)
+ *       perf/                  ← opt-in performance records
+ *       transcripts/           ← one sidecar per live terminal tab
+ *       logs/                  ← written by versions up to v4.159.0, never touched now
  *     condash.json             ← legacy primary (kept as fallback)
  *     configuration.json       ← legacy² (kept as fallback)
  *
@@ -26,7 +26,6 @@ import { basename, dirname, join } from 'node:path';
 
 export const CONDASH_DIR = '.condash';
 export const CONDASH_SETTINGS_FILENAME = 'settings.json';
-export const CONDASH_LOGS_SUBDIR = 'logs';
 
 /** Legacy filenames at the conception root. Read indefinitely so existing
  * trees keep working; the migrator copies their content into
@@ -42,11 +41,6 @@ export function condashDir(conception: string): string {
 /** Absolute path to `<conception>/.condash/settings.json`. */
 export function condashSettingsPath(conception: string): string {
   return join(conception, CONDASH_DIR, CONDASH_SETTINGS_FILENAME);
-}
-
-/** Absolute path to `<conception>/.condash/logs/`. */
-export function condashLogsRoot(conception: string): string {
-  return join(conception, CONDASH_DIR, CONDASH_LOGS_SUBDIR);
 }
 
 /** Absolute path to `<conception>/condash.json` (legacy, read-only). */

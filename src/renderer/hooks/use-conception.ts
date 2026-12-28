@@ -37,9 +37,6 @@ export interface UseConceptionDeps {
   reloadRepos: () => Promise<void>;
   /** Refetch the Agents pane's createResource. Fire-and-forget. */
   reloadAgents: () => void;
-  /** Bump the Logs pane's external refresh trigger (the pane owns its own
-   *  createResource, so refresh is push-via-signal rather than a reload fn). */
-  reloadLogs: () => void;
   setInitConfirmState: (next: { path: string; missing: string[] } | null) => void;
   flashToast: UseToast['flashToast'];
   keepToast: UseToast['keepToast'];
@@ -50,7 +47,7 @@ export interface UseConceptionDeps {
 export interface UseConception {
   /** Full fan-out reload. Used by View → Refresh and as the success tail
    *  of initConception. Covers every working surface: projects, code,
-   *  knowledge, resources, skills, agents, and logs. Deliverables
+   *  knowledge, resources, skills, and agents. Deliverables
    *  are derived from the projects list, so reloadProjects refreshes them
    *  too. Each store applies `reconcile` on swap-in so card / row DOM
    *  identity survives — the visible effect is content updating in place,
@@ -70,11 +67,9 @@ export interface UseConception {
 
 export function useConception(deps: UseConceptionDeps): UseConception {
   const reloadAll = async (): Promise<void> => {
-    // Panes that own their own createResource (agents) or a push-refresh
-    // signal (logs) are kicked off synchronously — they don't return a promise
-    // to await alongside the store reloads.
+    // The agents list owns its createResource: it returns no promise to await
+    // alongside the store reloads.
     deps.reloadAgents();
-    deps.reloadLogs();
     await Promise.all([
       deps.reloadProjects(),
       deps.knowledgeStore.reload(),

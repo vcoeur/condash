@@ -131,7 +131,7 @@ describe('read-path legacy migration', () => {
     expect(settings.layout?.working).toBe('code');
   });
 
-  it.each(['knowledge', 'resources', 'skills', 'logs', 'diagnostics'])(
+  it.each(['knowledge', 'resources', 'skills', 'diagnostics'])(
     'keeps working: %s persisted (the rail re-map widened the union)',
     async (leftView) => {
       await fs.writeFile(
@@ -229,24 +229,78 @@ describe('a settings.json from a version with the Automations pane', () => {
       JSON.stringify({
         theme: 'dark',
         layout,
-        cardMinWidth: { tasks: 400, logs: 420 },
+        cardMinWidth: { tasks: 400, code: 420 },
         taskConfig: { review: { schedule: '5m' } },
       }),
     );
     const { readSettings, updateSettings } = await loadSettingsModule();
     const settings = await readSettings();
     expect(settings.layout).toEqual({ ...layout, working: 'code' });
-    expect(settings.cardMinWidth).toEqual({ logs: 420 });
+    expect(settings.cardMinWidth).toEqual({ code: 420 });
     expect('taskConfig' in settings).toBe(false);
 
     await updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } }));
     expect(JSON.parse(await fs.readFile(settingsFile, 'utf8'))).toMatchObject({
       theme: 'dark',
       layout: { ...layout, working: 'code' },
-      cardMinWidth: { logs: 420 },
+      cardMinWidth: { code: 420 },
       welcome: { dismissed: true },
     });
     expect(await fs.readFile(settingsFile, 'utf8')).not.toMatch(/taskConfig|tasks|automations/);
+  });
+});
+
+describe('a settings.json from a version with the Logs pane', () => {
+  const layout = { projects: true, working: 'logs', terminal: true, projectsSplit: 0.45 };
+  const logging = {
+    enabled: true,
+    retentionDays: 30,
+    maxDirMb: 2000,
+    scrollback: 10000,
+    markerIntervalSec: 60,
+  };
+  const others = { theme: 'dark', pdf_viewer: ['viewer'] };
+
+  it('loads on the default pane, and any save removes only the Logs keys', async () => {
+    const { readSettings, updateSettings } = await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    const old = {
+      ...others,
+      layout,
+      cardMinWidth: { logs: 420, code: 700 },
+      terminal: { shell: '/bin/zsh', logging },
+    };
+    const before = JSON.stringify(old);
+    const kept = {
+      ...others,
+      layout: { ...layout, working: 'code' },
+      cardMinWidth: { code: 700 },
+      terminal: { shell: '/bin/zsh' },
+    };
+    for (const save of [
+      () => updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } })),
+      // The Settings window sends back the block it read.
+      () => writeNote(settingsFile, before, JSON.stringify({ ...old, welcome: {} })),
+    ]) {
+      await fs.writeFile(settingsFile, before);
+      expect(await readSettings()).toMatchObject(kept);
+
+      await save();
+      const onDisk = await fs.readFile(settingsFile, 'utf8');
+      expect(JSON.parse(onDisk)).toMatchObject(kept);
+      expect(onDisk).not.toMatch(/logs|logging/);
+    }
+  });
+
+  it('loads and saves when the recording was the only terminal setting', async () => {
+    await fs.writeFile(settingsFile, JSON.stringify({ ...others, terminal: { logging } }));
+    const { readSettings, updateSettings } = await loadSettingsModule();
+    expect((await readSettings()).terminal).toEqual({});
+
+    await updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } }));
+    const onDisk = await fs.readFile(settingsFile, 'utf8');
+    expect(JSON.parse(onDisk)).toMatchObject({ ...others, welcome: { dismissed: true } });
+    expect(onDisk).not.toContain('logging');
   });
 });
 

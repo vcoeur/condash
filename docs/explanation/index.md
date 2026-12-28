@@ -53,7 +53,7 @@ Every piece earns its keep. The YAML frontmatter parses straight into the metada
 - **No code editing.** Source files open in your IDE via configurable launcher slots.
 - **No telemetry.** Nothing leaves your machine, period.
 - **No general-purpose terminal.** The xterm pane is a log view + project-scoped shell, not a Konsole / iTerm replacement.
-- **No log search index.** The Markdown *is* indexed in RAM, so a query never re-walks the tree. Terminal transcripts are not — they're the bulk of the bytes and rarely searched, so they stay scanned on disk and only when you pick the Logs filter.
+- **No recording of terminals.** Terminal output stays in memory, and is neither saved to disk nor searched.
 
 → Full list with rationale per item: **[Non-goals](non-goals.md)**.
 
@@ -61,7 +61,7 @@ Every piece earns its keep. The YAML frontmatter parses straight into the metada
 
 condash is an Electron app: a main process (Node.js — filesystem, IPC, watcher) and a renderer (Solid.js — dashboard UI). They talk over a single typed `CondashApi` IPC contract. Markdown reads on every refresh; mutations rewrite specific lines in your README files. A chokidar watcher fires on every file change so the UI is live without polling.
 
-The window is one shell, with each button next to what it opens: **Projects** at the start of the top bar, **Terminal** at the start of the terminal strip, and **Settings** beside Search in the top bar, and a **right bar** with one button per working pane: Code, Knowledge, Resources, Skills, Logs, Diagnostics. A project opens in the same place, in front of the pane, with a tab for each open project and a way back to the pane. Clicking the button of a visible pane hides it; working selection preserves independent Projects visibility. Hidden state persists, while menu/search operations show rather than toggle. The terminal has the bottom band. Search and Settings are global modals, not panes.
+The window is one shell, with each button next to what it opens: **Projects** at the start of the top bar, **Terminal** at the start of the terminal strip, and **Settings** beside Search in the top bar, and a **right bar** with one button per working pane: Code, Knowledge, Resources, Skills, Diagnostics. A project opens in the same place, in front of the pane, with a tab for each open project and a way back to the pane. Clicking the button of a visible pane hides it; working selection preserves independent Projects visibility. Hidden state persists, while menu/search operations show rather than toggle. The terminal has the bottom band. Search and Settings are global modals, not panes.
 
 → Process layout, IPC contract, write queue: **[Internals](internals.md)**.
 

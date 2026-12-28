@@ -230,14 +230,14 @@ describe('config set', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('routes a dotted global key (terminal.logging.retentionDays) to settings.json without --global', async () => {
+  it('routes a dotted global key (terminal.memory.max) to settings.json without --global', async () => {
     await captureStdout(() =>
       runConfig(
         'set',
         {
           noun: 'config',
           verb: 'set',
-          positional: ['terminal.logging.retentionDays', '30'],
+          positional: ['terminal.memory.max', '6G'],
           flags: {},
         },
         jsonCtx(),
@@ -245,7 +245,7 @@ describe('config set', () => {
       ),
     );
     const written = JSON.parse(await fs.readFile(join(xdgTmp, 'condash', 'settings.json'), 'utf8'));
-    expect(written.terminal.logging.retentionDays).toBe(30);
+    expect(written.terminal.memory.max).toBe('6G');
   });
 
   it('errors when --global is passed for a conception-owned key', async () => {

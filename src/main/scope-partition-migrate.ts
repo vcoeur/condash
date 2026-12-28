@@ -4,7 +4,7 @@
  * `SCOPE_OF`. A key found in the wrong file is moved to its owning file; when
  * the owning file already carries that key, an object value is **deep-merged**
  * into the owner (owner leaf wins, so disjoint sub-keys split across the two
- * files — e.g. `terminal.screenshot_dir` in global + `terminal.logging` in the
+ * files — e.g. `terminal.screenshot_dir` in global + `terminal.memory` in the
  * conception — survive), while a scalar / array value is dropped (owner wins
  * wholesale). All of it is reported.
  *
@@ -38,7 +38,7 @@ export interface ScopeMigrationDrop {
 /** A misplaced **object** key whose sub-keys were deep-merged into the owning
  *  file's existing object instead of dropped, so disjoint sub-keys split across
  *  the two files survive (e.g. `terminal.screenshot_dir` in global +
- *  `terminal.logging` in the conception). `into` is the owning file. */
+ *  `terminal.memory` in the conception). `into` is the owning file. */
 export interface ScopeMigrationMerge {
   key: string;
   into: SettingsScope;
@@ -123,7 +123,7 @@ function deepMergeOwnerWins(
  * `ownerOut`, the owning file's output. A key absent from the owner is moved
  * verbatim; a key already present is **deep-merged** when both values are plain
  * objects (owner leaf wins, disjoint sub-keys preserved — the
- * `terminal.{screenshot_dir,logging}` split) and otherwise dropped (owner value
+ * `terminal.{screenshot_dir,memory}` split) and otherwise dropped (owner value
  * wins wholesale, as for scalars and arrays). Mutates `ownerOut` and appends to
  * `result`; returns whether the owner gained sub-keys via a merge (the signal
  * that the owning file must be rewritten).

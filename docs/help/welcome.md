@@ -37,10 +37,6 @@ are independent, and what is visible is remembered:
   `/knowledge`, `/pr`, `/applications`, `/notes` — once
   `condash skills install` has run, with a Conception/User segmented
   control for user-scope sources.
-- **Logs** — the per-session terminal capture viewer. Sessions are a
-  collapsible card grid grouped by date; a click opens the viewer,
-  with virtualised text + case-insensitive search. Turn capture on
-  under Settings → Terminal → Logging.
 - **Diagnostics** — live per-terminal memory, growth rate, and throttle
   state.
 
@@ -50,7 +46,7 @@ to the pane.
 
 The **View** menu shows/selects Code, Knowledge, Resources, and Skills under **Working pane**
 idempotently rather than hiding an already active pane, and carries the **Show Terminal** toggle.
-**Logs** and **Diagnostics** open from the right bar only.
+**Diagnostics** opens from the right bar only.
 `Esc` closes a dialog, never a pane.
 
 Across the bottom:
@@ -60,7 +56,7 @@ Across the bottom:
 And one modal:
 
 - **Search** — `Ctrl+K` or `Ctrl+Shift+F` for full-text search across
-  projects, knowledge, resources, skills, and (on request) logs.
+  projects, knowledge, resources, and skills.
 
 ## Changing the conception folder
 

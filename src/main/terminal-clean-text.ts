@@ -5,9 +5,7 @@
  * This is deliberately NOT a faithful terminal renderer — a full-screen TUI
  * that repaints via cursor addressing (vim, htop) will read roughly. It gets
  * line-oriented command output, where stripping escapes and collapsing `\r`
- * progress redraws is enough. The accurate path (a headless xterm) lives in the
- * terminal logger but only runs when on-disk logging is enabled; the callers must
- * work either way, so they clean the rolling raw buffer instead.
+ * progress redraws is enough.
  */
 // Control-character ranges we drop (everything below 0x20 except \n and \t,
 // plus DEL). Declared once; the `\r` overwrite pass runs before this so lone

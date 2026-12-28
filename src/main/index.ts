@@ -28,17 +28,13 @@ import {
   startMemorySampling,
   syncPerfLogging,
   setMentionConception,
-  trackedSessionIds,
 } from './terminals';
 import { clearBootRepos } from './repos';
 import { capOwnAppScopeAsync } from './tab-scope';
 import { prewarmDefaultPanes } from './prewarm';
 import { migrateTerminalFromConfigIfNeeded } from './settings-migrations';
 import { loginPath } from './shell-env';
-import { runLogJanitor } from './terminal-logger-janitor';
 import { runPerfJanitor } from './perf-log';
-import { sealOrphanLogs } from './seal-orphan-logs';
-import { getEffectiveConceptionConfig } from './effective-config';
 import { buildMenu, rebuildMenu, rebuildMenuFromSettings, setMenuWindow } from './menu';
 import { registerBootstrapIpc } from './ipc/bootstrap';
 import { registerAgentsIpc } from './ipc/agents';
@@ -47,7 +43,6 @@ import { registerReposIpc } from './ipc/repos';
 import { registerSettingsIpc } from './ipc/settings';
 import { registerSystemIpc } from './ipc/system';
 import { registerTerminalIpc } from './ipc/terminal';
-import { registerLogsIpc } from './ipc/logs';
 import { registerTreesIpc } from './ipc/trees';
 import { registerAutoSyncIpc } from './ipc/auto-sync';
 import { instrumentIpcMain } from './ipc/instrument';
@@ -214,7 +209,7 @@ let cachedConceptionPath: string | null = null;
 // for a conception that is no longer active (S1).
 let bootSearchKickHandle: BootSearchKickHandle | null = null;
 
-// Handle for the recurring log-janitor interval. Cleared and re-created
+// Handle for the recurring perf-janitor interval. Cleared and re-created
 // whenever the active conception changes so the sweep targets the right
 // tree.
 let janitorInterval: ReturnType<typeof setInterval> | null = null;
@@ -396,7 +391,6 @@ function registerIpc(): void {
   registerTreesIpc();
   registerReposIpc();
   registerTerminalIpc();
-  registerLogsIpc();
   registerAutoSyncIpc();
   registerSettingsIpc({ onLayoutChange: rebuildMenu });
   registerSystemIpc({
@@ -415,13 +409,6 @@ function registerIpc(): void {
       startJanitor(picked);
       // Re-point the auto-sync commit engine.
       void setSyncConception(picked);
-      // Heal any orphan "running" logs in the newly-picked conception so
-      // the Logs pane reflects reality on first render. Sessions are NOT
-      // killed on a conception switch, so skip every tracked sid — a quiet
-      // live tab must not be stamped with a recovery footer (E4).
-      void sealOrphanLogs(picked, trackedSessionIds()).catch((err) => {
-        process.stderr.write(`condash seal-orphan-logs: ${(err as Error).message}\n`);
-      });
     },
     onRecentsChange: () => {
       void rebuildMenuFromSettings();
@@ -672,17 +659,8 @@ app.whenReady().then(async () => {
     }
   });
   // Background maintenance — independent of first paint, so kick it after the
-  // window is up rather than ahead of it. Sweep `.condash/logs/` for expired
-  // day-directories (once now + every 24 h; bounded by the effective
-  // `terminal.logging.retentionDays` / `maxDirMb`, defaults 14 days / 500 MB),
-  // and seal any orphan logs left looking "running forever" by an abrupt exit
-  // (SIGKILL / OS shutdown / dev hot reload) so the Logs UI shows "ended ?".
-  if (conceptionPath) {
-    startJanitor(conceptionPath);
-    void sealOrphanLogs(conceptionPath, trackedSessionIds()).catch((err) => {
-      process.stderr.write(`condash seal-orphan-logs: ${(err as Error).message}\n`);
-    });
-  }
+  // window is up rather than ahead of it.
+  if (conceptionPath) startJanitor(conceptionPath);
   mainWindow.on('closed', () => {
     mainWindow = null;
     setMenuWindow(null);
@@ -723,8 +701,7 @@ app.on('window-all-closed', () => {
 // Windows funnel through here from window-all-closed's app.quit() too.
 //
 // Electron exits as soon as before-quit returns unless we preventDefault —
-// a fire-and-forget killAll would be cut off mid-flush (terminal loggers
-// lose their final write). So: on the first quit signal, hold the quit,
+// a fire-and-forget killAll would be cut off before its SIGKILL fallback. So: on the first quit signal, hold the quit,
 // await killAll (internally bounded ~1 s), then re-issue app.quit(), which
 // passes straight through the guard.
 let quitFlushStarted = false;
@@ -742,20 +719,9 @@ app.on('before-quit', (event) => {
   });
 });
 
-/** Run the terminal-logs janitor for `conceptionPath`. Pulls the
- * effective config so settings-level overrides apply. Errors are
- * swallowed locally — a janitor failure must not crash app start nor
- * propagate into the IPC layer. */
+/** Prune the perf records of `conceptionPath`. Errors are swallowed locally — a
+ * janitor failure must not crash app start nor propagate into the IPC layer. */
 async function runJanitorSafe(conceptionPath: string): Promise<void> {
-  try {
-    const config = await getEffectiveConceptionConfig(conceptionPath);
-    await runLogJanitor(conceptionPath, config.terminal?.logging);
-  } catch (err) {
-    process.stderr.write(`condash terminal-logs janitor: ${(err as Error).message}\n`);
-  }
-  // Separate try: a failure pruning terminal logs must not leave perf records
-  // unpruned, and vice versa. `.condash/perf/` previously had no janitor at all,
-  // so recording left on grew without limit in a directory nothing reports.
   try {
     await runPerfJanitor(conceptionPath);
   } catch (err) {
@@ -763,7 +729,7 @@ async function runJanitorSafe(conceptionPath: string): Promise<void> {
   }
 }
 
-/** Start (or re-point) the 24-hour log-janitor interval for `conceptionPath`.
+/** Start (or re-point) the 24-hour perf-janitor interval for `conceptionPath`.
  *  Clears any existing interval first so conception switches don't leave
  *  stale sweepers targeting the old tree. */
 function startJanitor(conceptionPath: string): void {

@@ -1,5 +1,5 @@
 import { batch, createSignal, type Setter } from 'solid-js';
-import type { RepoEntry, LogsOpenRequest } from '@shared/types';
+import type { RepoEntry } from '@shared/types';
 import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
 import type { Section } from '../settings-modal-parts/data';
@@ -82,19 +82,13 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   conceptionChanging: () => boolean;
   /** Close every window without asking, as the new conception is committed. */
   closeWindows: () => void;
-  /** A working pane reports its own dialogs here (the log viewer). */
-  setPaneDialogOpen: Setter<boolean>;
   /** True while a modal that should take over the terminal's vertical space is
    *  open — the note/doc viewers (note, pdf, html, image, mdx, HTML note) and the
    *  full-screen singleton overlays (search, settings, new-project, about,
-   *  shortcuts, help), or a dialog a working pane opened. A pane or a project
-   *  alone never counts. Excludes the transient confirm dialogs: quit,
+   *  shortcuts, help). A pane or a project never counts. Excludes the transient confirm dialogs: quit,
    *  force-stop, init-confirm and prompt are intentionally not counted. Drives the
    *  terminal-pane auto-collapse (App effect → `setTerminalAutoCollapsed`). */
   heightModalOpen: () => boolean;
-  /** The same without the dialogs of a working pane, which close with the pane
-   *  when a project replaces it. */
-  windowModalOpen: () => boolean;
   helpDoc: () => HelpDoc | null;
   setHelpDoc: (doc: HelpDoc | null) => void;
   searchModalOpen: () => boolean;
@@ -121,12 +115,6 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   setInitConfirmState: Setter<{ path: string; missing: string[] } | null>;
   forceStopState: () => RepoEntry | null;
   setForceStopState: Setter<RepoEntry | null>;
-  /** Logs pane: external "open this session" requests posted by the
-   *  global-search modal. Carries a path + nonce so reactivating the
-   *  same session twice in a row still triggers the pane's effect. */
-  logsOpenRequest: () => LogsOpenRequest | null;
-  setLogsOpenRequest: Setter<LogsOpenRequest | null>;
-  nextLogsOpenNonce: () => number;
 }
 
 /** Modal + transient overlay signal bag. Holds the open-state for every
@@ -149,7 +137,6 @@ export function useModals(deps: UseModalsDeps): UseModals {
     'mdx',
     'htmlNote',
   ]);
-  const [paneDialogOpen, setPaneDialogOpen] = createSignal(false);
   const [conceptionChanging, setConceptionChanging] = createSignal(false);
   const withConceptionChange = async (change: () => Promise<void>): Promise<boolean> => {
     if (conceptionChanging()) return false;
@@ -254,9 +241,6 @@ export function useModals(deps: UseModalsDeps): UseModals {
   } | null>(null);
   const [forceStopState, setForceStopState] = createSignal<RepoEntry | null>(null);
   const [settingsSection, setSettingsSection] = createSignal<Section | null>(null);
-  const [logsOpenRequest, setLogsOpenRequest] = createSignal<LogsOpenRequest | null>(null);
-  let logsOpenNonce = 0;
-  const nextLogsOpenNonce = (): number => ++logsOpenNonce;
 
   // Toggle one singleton overlay on/off. Opening any overlay implicitly
   // closes whichever was open (mutual exclusion); closing only clears the
@@ -275,7 +259,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
   // payload-carrying doc viewers plus every singleton overlay; the quit /
   // force-stop / init-confirm / prompt dialogs keep their own signals and are
   // deliberately excluded.
-  const windowModalOpen = (): boolean =>
+  const heightModalOpen = (): boolean =>
     modal() !== null ||
     pdfPath() !== null ||
     htmlPath() !== null ||
@@ -283,7 +267,6 @@ export function useModals(deps: UseModalsDeps): UseModals {
     mdxPath() !== null ||
     htmlNotePath() !== null ||
     activeModal() !== null;
-  const heightModalOpen = (): boolean => windowModalOpen() || paneDialogOpen();
 
   const helpDoc = (): HelpDoc | null => {
     const m = activeModal();
@@ -317,9 +300,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
     leaveWindowsThen,
     leavePlacesThen,
     closeWindows,
-    setPaneDialogOpen,
     heightModalOpen,
-    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen: () => isOpen('search'),
@@ -343,8 +324,5 @@ export function useModals(deps: UseModalsDeps): UseModals {
     setInitConfirmState,
     forceStopState,
     setForceStopState,
-    logsOpenRequest,
-    setLogsOpenRequest,
-    nextLogsOpenNonce,
   };
 }

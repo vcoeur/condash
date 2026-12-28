@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONDASH_DIR,
-  CONDASH_LOGS_SUBDIR,
   CONDASH_SETTINGS_FILENAME,
   condashDir,
-  condashLogsRoot,
   condashSettingsPath,
   isConceptionSettingsPath,
   isTombstone,
@@ -22,12 +20,6 @@ describe('condash-dir helpers', () => {
   it('derives the new canonical settings path', () => {
     expect(condashSettingsPath(conception)).toBe(
       `/tmp/conception/${CONDASH_DIR}/${CONDASH_SETTINGS_FILENAME}`,
-    );
-  });
-
-  it('derives the logs root', () => {
-    expect(condashLogsRoot(conception)).toBe(
-      `/tmp/conception/${CONDASH_DIR}/${CONDASH_LOGS_SUBDIR}`,
     );
   });
 

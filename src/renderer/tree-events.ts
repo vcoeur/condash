@@ -83,7 +83,6 @@ async function dispatchTreeEvents(events: TreeEvent[], deps: TreeEventsDeps): Pr
       // before notifying; guarded here so a stray one is a no-op, not a crash.
       continue;
     }
-    if (event.kind === 'logs') continue;
     if (event.kind === 'projects-reload') {
       // Project-tree structure changed (dir add/remove, bulk checkout): reload
       // only the project list — none of the other panes (R1).

@@ -92,8 +92,6 @@ export interface ModalHostProps {
   // --- Search modal ---
   searchModalOpen: UseModals['searchModalOpen'];
   setSearchModalOpen: UseModals['setSearchModalOpen'];
-  /** Show the Logs pane with this session open in its viewer. */
-  showSessionLog: (path: string) => void;
   // --- Settings modal ---
   settingsOpen: UseModals['settingsOpen'];
   setSettingsOpen: UseModals['setSettingsOpen'];
@@ -171,7 +169,6 @@ export function ModalHost(props: ModalHostProps) {
     leavePlacesThen,
     searchModalOpen,
     setSearchModalOpen,
-    showSessionLog,
     settingsOpen,
     setSettingsOpen,
     settingsSection,
@@ -367,10 +364,6 @@ export function ModalHost(props: ModalHostProps) {
             handleOpenKnowledgeFile(path);
           }}
           leaveForFile={(path, open) => leavePlacesThen(placesTakenBy(path), open)}
-          onOpenLog={(path) => {
-            setSearchModalOpen(false);
-            showSessionLog(path);
-          }}
         />
       </Show>
 

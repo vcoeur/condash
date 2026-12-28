@@ -290,7 +290,7 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-/* Compact segmented control for dense toolbars (e.g. the Logs view switch). */
+/* Compact segmented control for dense toolbars (e.g. the Code pane's tabs). */
 .seg--sm .seg-item {
   padding: 3px 10px;
   font-size: var(--text-xs);

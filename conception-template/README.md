@@ -17,7 +17,7 @@ them, and it never overwrites what you write by hand.
 - `AGENTS.md` — instructions for AI coding agents working in this tree. condash
   owns the `## General` section and rewrites it on skill installs; your own
   content goes in `## Specifics` below the marker, which condash never touches.
-- `.condash/` — per-conception settings and logs (gitignored by default).
+- `.condash/` — per-conception settings and machine state (gitignored by default).
 
 ## How to start
 

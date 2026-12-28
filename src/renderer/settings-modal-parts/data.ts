@@ -206,8 +206,8 @@ export const UI_FONT_CATEGORY_FIELDS = [
   },
   {
     key: 'terminal',
-    label: 'Terminal & logs',
-    hint: 'Terminal chrome and log viewers (the terminal canvas keeps its own font in Terminal settings).',
+    label: 'Terminal',
+    hint: 'Terminal tab names (the terminal canvas keeps its own font in Terminal settings).',
   },
 ] as const satisfies readonly { key: UiFontCategory; label: string; hint: string }[];
 
@@ -460,7 +460,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * staged draft, `theirs` is the file as it stands now. A subtree only one side
  * moved takes that side's value; a subtree both sides moved recurses, so an
  * external write to `terminal.perf` survives a staged edit to
- * `terminal.logging` even though both sit under the same top-level key.
+ * `terminal.memory` even though both sit under the same top-level key.
  *
  * Two deliberate asymmetries:
  *

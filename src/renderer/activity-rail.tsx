@@ -1,14 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { WorkingSurface } from '@shared/types';
-import {
-  CodeIcon,
-  DiagnosticsIcon,
-  KnowledgeIcon,
-  LogsIcon,
-  ResourcesIcon,
-  SkillsIcon,
-} from './icons';
+import { CodeIcon, DiagnosticsIcon, KnowledgeIcon, ResourcesIcon, SkillsIcon } from './icons';
 
 interface RailItemDef {
   key: WorkingSurface;
@@ -23,7 +16,6 @@ const RAIL_ITEMS: RailItemDef[] = [
   { key: 'knowledge', title: 'Knowledge', icon: KnowledgeIcon },
   { key: 'resources', title: 'Resources', icon: ResourcesIcon },
   { key: 'skills', title: 'Skills', icon: SkillsIcon },
-  { key: 'logs', title: 'Logs', icon: LogsIcon },
   { key: 'diagnostics', title: 'Diagnostics', icon: DiagnosticsIcon },
 ];
 

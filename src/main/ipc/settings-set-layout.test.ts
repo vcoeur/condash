@@ -85,8 +85,8 @@ describe('setLayout (lazily-imported config-schema seam)', () => {
       handlers.setLayout(trustedEvent, { ...validLayout, working: 'nope' }),
     ).rejects.toThrow(/^setLayout: expected a LayoutState \(working — /);
     expect(await fs.readFile(settingsPathValue, 'utf8')).toBe(before);
-    await handlers.setLayout(trustedEvent, { ...validLayout, working: 'logs' });
-    expect(await handlers.getLayout(trustedEvent)).toMatchObject({ working: 'logs' });
+    await handlers.setLayout(trustedEvent, { ...validLayout, working: 'resources' });
+    expect(await handlers.getLayout(trustedEvent)).toMatchObject({ working: 'resources' });
   });
 
   it('does not replace a file that breaks while the schema loads', async () => {

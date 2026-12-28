@@ -54,7 +54,7 @@ export function registerTerminalIpc(): void {
   ipcMain.handle('perfSetEnabled', async (event, enabled: unknown) => {
     requireMainWindowSender(event);
     // Merged over what the file holds, or flipping this toggle would silently wipe
-    // the shell, shortcuts, logging, and memory caps.
+    // the shell, shortcuts and memory caps.
     await updateSettings((cur) => ({
       ...cur,
       terminal: { ...cur.terminal, perf: { enabled: enabled === true } },

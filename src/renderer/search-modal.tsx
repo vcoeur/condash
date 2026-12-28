@@ -15,8 +15,8 @@ import { ALL_SCOPES, type SearchResults, type TreeEvent } from '@shared/types';
 import { groupHits } from './search/grouping';
 import { Modal } from './modal';
 import { isEnterOnControl, ownsKey } from './modal-helpers';
-import { KnowledgeIcon, LogsIcon, ProjectsIcon, ResourcesIcon, SkillsIcon } from './icons';
-import { FileResultRow, LogResultRow, ProjectGroupRow } from './search-modal-parts/result-rows';
+import { KnowledgeIcon, ProjectsIcon, ResourcesIcon, SkillsIcon } from './icons';
+import { FileResultRow, ProjectGroupRow } from './search-modal-parts/result-rows';
 import { SearchTips } from './search-modal-parts/search-tips';
 import './search-modal.css';
 
@@ -25,13 +25,6 @@ const EMPTY_RESULTS: SearchResults = { hits: [], terms: [], totalBeforeCap: 0, t
 /** Minimum query length before hitting the backend. A 1-char query matches
  *  nearly everything and produces the worst-case scan for no useful result. */
 const MIN_QUERY_LEN = 2;
-
-// The default "All" filter forwards ALL_SCOPES (shared constant in
-// `src/shared/types/search.ts`) — the four indexed markdown buckets, never the
-// heavy, unindexed logs. Forwarding these scopes (rather than `undefined` =
-// "everything") keeps the default search on the ~45 ms index path; logs stay
-// one click away behind the Logs pill, which forwards `['logs']` and triggers
-// the on-demand disk scan.
 
 /**
  * Modal-shell around the search backend. Top-anchored (command-palette
@@ -50,7 +43,7 @@ const MIN_QUERY_LEN = 2;
  *  both — projects (with their notes) and knowledge files. The pill
  *  filter sits on the search modal header. The backend doesn't know
  *  about the filter; we just hide non-matching buckets in the UI. */
-type SourceFilter = 'all' | 'projects' | 'knowledge' | 'resources' | 'skills' | 'logs';
+type SourceFilter = 'all' | 'projects' | 'knowledge' | 'resources' | 'skills';
 
 interface SourceMeta {
   label: string;
@@ -64,7 +57,6 @@ const SOURCE_META: Record<SourceFilter, SourceMeta> = {
   knowledge: { label: 'Knowledge', icon: KnowledgeIcon, color: 'var(--col-later)' },
   resources: { label: 'Resources', icon: ResourcesIcon, color: 'var(--col-soon)' },
   skills: { label: 'Skills', icon: SkillsIcon, color: 'var(--col-review)' },
-  logs: { label: 'Logs', icon: LogsIcon, color: 'var(--text-muted)' },
 };
 
 export function SearchModal(props: {
@@ -75,9 +67,6 @@ export function SearchModal(props: {
   onOpenFile: (path: string, projectPath?: string, projectTitle?: string) => void;
   /** Run `open` once the window that the file replaces may go. Search stays till then. */
   leaveForFile: (path: string, open: () => void) => void;
-  /** Optional — when provided, log hits are surfaced as their own row
-   * type that, on click, opens the Logs pane and selects that session. */
-  onOpenLog?: (logPath: string) => void;
 }) {
   const [input, setInput] = createSignal('');
   const [query, setQuery] = createSignal('');
@@ -97,10 +86,8 @@ export function SearchModal(props: {
 
   // Re-runs whenever the query OR the active source filter changes. The scope
   // is always forwarded to the backend so it scans only what's needed: a
-  // specific filter narrows to that one bucket, and the default 'all' narrows to
-  // the four indexed markdown sources (ALL_SCOPES) — never the heavy, unindexed
-  // logs tree. Logs are searched only when the Logs filter is active. Sub-
-  // MIN_QUERY_LEN queries never reach the backend.
+  // specific filter narrows to that one bucket, 'all' to the four of ALL_SCOPES.
+  // Sub-MIN_QUERY_LEN queries never reach the backend.
   const eligible = () => !disposed && query() === input() && query().trim().length >= MIN_QUERY_LEN;
   const read = async (): Promise<void> => {
     if (!eligible() || inFlight || !dirtyAgain) return;
@@ -156,7 +143,6 @@ export function SearchModal(props: {
       () => props.treeEvents,
       (events) => {
         const filter = sourceFilter();
-        if (filter === 'logs') return;
         const scopes = filter === 'all' ? ALL_SCOPES : [filter];
         if (
           events?.some(
@@ -189,9 +175,8 @@ export function SearchModal(props: {
   const knowledgeCount = createMemo(() => grouped().knowledge.length);
   const resourcesCount = createMemo(() => grouped().resources.length);
   const skillsCount = createMemo(() => grouped().skills.length);
-  const logsCount = createMemo(() => grouped().logs.length);
   const totalCount = createMemo(
-    () => projectCount() + knowledgeCount() + resourcesCount() + skillsCount() + logsCount(),
+    () => projectCount() + knowledgeCount() + resourcesCount() + skillsCount(),
   );
 
   const counts = createMemo(() => ({
@@ -200,14 +185,12 @@ export function SearchModal(props: {
     knowledge: knowledgeCount(),
     resources: resourcesCount(),
     skills: skillsCount(),
-    logs: logsCount(),
   }));
 
   const showProjects = (): boolean => sourceFilter() === 'all' || sourceFilter() === 'projects';
   const showKnowledge = (): boolean => sourceFilter() === 'all' || sourceFilter() === 'knowledge';
   const showResources = (): boolean => sourceFilter() === 'all' || sourceFilter() === 'resources';
   const showSkills = (): boolean => sourceFilter() === 'all' || sourceFilter() === 'skills';
-  const showLogs = (): boolean => sourceFilter() === 'all' || sourceFilter() === 'logs';
 
   // Long enough to search — below this we keep showing the tips rather than
   // flashing a premature "no matches" while the user is still typing.
@@ -220,7 +203,6 @@ export function SearchModal(props: {
     if (sourceFilter() === 'knowledge') return knowledgeCount();
     if (sourceFilter() === 'resources') return resourcesCount();
     if (sourceFilter() === 'skills') return skillsCount();
-    if (sourceFilter() === 'logs') return logsCount();
     return totalCount();
   });
 
@@ -235,8 +217,6 @@ export function SearchModal(props: {
       hints.push({ label: 'Resources', filter: 'resources', count: resourcesCount() });
     if (current !== 'skills' && skillsCount() > 0)
       hints.push({ label: 'Skills', filter: 'skills', count: skillsCount() });
-    if (current !== 'logs' && logsCount() > 0)
-      hints.push({ label: 'Logs', filter: 'logs', count: logsCount() });
     return hints;
   });
 
@@ -321,21 +301,7 @@ export function SearchModal(props: {
     card?.blur();
     props.onClose();
   };
-  const openLogAndClose = (path: string): void => {
-    if (props.onOpenLog) props.onOpenLog(path);
-    props.onClose();
-  };
-
   const meta = (filter: SourceFilter): SourceMeta => SOURCE_META[filter];
-
-  const filterCount = (filter: SourceFilter): number => {
-    if (filter === 'logs') {
-      // Logs aren't scanned in the 'all' view (ALL_SCOPES excludes them),
-      // so their count is only known when the Logs filter is active.
-      return sourceFilter() === 'logs' ? counts().logs : 0;
-    }
-    return counts()[filter];
-  };
 
   const FilterButton = (p: { filter: SourceFilter }): JSX.Element => {
     const active = (): boolean => sourceFilter() === p.filter;
@@ -355,7 +321,7 @@ export function SearchModal(props: {
           </span>
         </Show>
         <span class="search-filter-label">{meta(p.filter).label}</span>
-        <span class="search-filter-count">{filterCount(p.filter) || ''}</span>
+        <span class="search-filter-count">{counts()[p.filter] || ''}</span>
       </button>
     );
   };
@@ -387,7 +353,7 @@ export function SearchModal(props: {
           class="search-input search-modal-input"
           type="search"
           aria-label="Search"
-          placeholder='Search projects, knowledge, logs — "phrases" stay together'
+          placeholder='Search projects, knowledge, resources, skills — "phrases" stay together'
           value={input()}
           onInput={(e) => onInput(e.currentTarget.value)}
         />
@@ -400,7 +366,6 @@ export function SearchModal(props: {
           <FilterButton filter="knowledge" />
           <FilterButton filter="resources" />
           <FilterButton filter="skills" />
-          <FilterButton filter="logs" />
         </div>
       </Show>
       <div class="search-modal-body" ref={bodyEl}>
@@ -466,12 +431,6 @@ export function SearchModal(props: {
                 <SectionHeader filter="skills" count={skillsCount()} />
                 <For each={grouped().skills}>
                   {(hit) => <FileResultRow hit={hit} onOpen={openFileAndClose} />}
-                </For>
-              </Show>
-              <Show when={showLogs() && logsCount() > 0}>
-                <SectionHeader filter="logs" count={logsCount()} />
-                <For each={grouped().logs}>
-                  {(hit) => <LogResultRow hit={hit} onOpen={openLogAndClose} />}
                 </For>
               </Show>
             </ul>

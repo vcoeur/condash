@@ -7,7 +7,7 @@
 import { For, Show, type JSX } from 'solid-js';
 import type { SearchHighlight, SearchHit, SearchSnippet } from '@shared/types';
 import { HighlightedText } from '../search/highlight';
-import { KnowledgeIcon, LogsIcon, ProjectsIcon, ResourcesIcon, SkillsIcon } from '../icons';
+import { KnowledgeIcon, ProjectsIcon, ResourcesIcon, SkillsIcon } from '../icons';
 import type { ProjectGroup } from '../search/grouping';
 
 const SOURCE_ICON: Record<string, () => JSX.Element> = {
@@ -15,7 +15,6 @@ const SOURCE_ICON: Record<string, () => JSX.Element> = {
   knowledge: KnowledgeIcon,
   resources: ResourcesIcon,
   skills: SkillsIcon,
-  logs: LogsIcon,
 };
 
 const SOURCE_COLOR: Record<string, string> = {
@@ -23,7 +22,6 @@ const SOURCE_COLOR: Record<string, string> = {
   knowledge: 'var(--col-later)',
   resources: 'var(--col-soon)',
   skills: 'var(--col-review)',
-  logs: 'var(--text-muted)',
 };
 
 /** Leading source icon for a result row. */
@@ -129,41 +127,6 @@ export function FileResultRow(props: { hit: SearchHit; onOpen: (path: string) =>
           <div class="search-row-content">
             <div class="search-head">
               <span class="search-title">{props.hit.title}</span>
-              <span class="search-count">{props.hit.score}</span>
-            </div>
-            <ResultPath relPath={props.hit.relPath} pathMatches={props.hit.pathMatches} />
-            <SnippetList snippets={props.hit.snippets} />
-          </div>
-        </div>
-      </button>
-    </li>
-  );
-}
-
-/** Log hit row — title is derived from the rel-path so a session shows
- * as `YYYY-MM-DD HH:MM:SS` instead of a meaningless first line of the
- * transcript. Activating it sends an open-log request the Logs pane
- * reacts to. */
-export function LogResultRow(props: { hit: SearchHit; onOpen: (path: string) => void }) {
-  const niceTitle = (): string => {
-    // relPath: `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt(.gz)`
-    const m = /\/(\d{4})\/(\d{2})\/(\d{2})\/(\d{2})(\d{2})(\d{2})-/.exec(props.hit.relPath);
-    if (!m) return props.hit.title;
-    const [, y, mo, d, hh, mm, ss] = m;
-    return `${y}-${mo}-${d} ${hh}:${mm}:${ss}`;
-  };
-  return (
-    <li class="search-result">
-      <button
-        class="search-row"
-        data-result-id={`logs:${props.hit.path}`}
-        onClick={() => props.onOpen(props.hit.path)}
-      >
-        <div class="search-row-main">
-          <RowIcon source="logs" />
-          <div class="search-row-content">
-            <div class="search-head">
-              <span class="search-title">{niceTitle()}</span>
               <span class="search-count">{props.hit.score}</span>
             </div>
             <ResultPath relPath={props.hit.relPath} pathMatches={props.hit.pathMatches} />

@@ -24,7 +24,6 @@ Every mutation the dashboard performs is exposed as an [IPC verb](ipc-api.md) on
 
 **Machine-generated state**, all under the gitignored `.condash/` and never edited by hand:
 
-- `.condash/logs/YYYY/MM/DD/` — terminal session transcripts, when `terminal.logging.enabled`.
 - `.condash/perf/YYYY-MM-DD.jsonl` — perf records, when `terminal.perf.enabled`.
 - `.condash/transcripts/<sid>.ndjson` — the per-tab in-band agent transcript sidecar.
 - `.condash/cache/readme-parse.json` — the CLI's mtime-keyed README parse cache.
@@ -114,7 +113,6 @@ These write on their own schedule, without a user action, and all live under the
 
 | Path | Written when | Deleted by |
 |---|---|---|
-| `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` | `terminal.logging.enabled` — one file per pty session | `logsDeleteDay` / `logsDeleteSession`, plus the in-app janitor's retention caps |
 | `.condash/perf/YYYY-MM-DD.jsonl` | `terminal.perf.enabled` | The perf janitor's caps |
 | `.condash/transcripts/<sid>.ndjson` | A cooperating agent appends in-band transcript frames for its tab | Manually |
 | `.condash/cache/readme-parse.json` | Every CLI invocation that parses READMEs | Manually; regenerated on the next run |

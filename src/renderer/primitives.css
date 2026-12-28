@@ -18,8 +18,8 @@
  *                      a list of cards. The generic TreeView already owns
  *                      the live pane variant (.tree-dir-header in
  *                      tree-view.css); this base captures the shared text
- *                      treatment so future headers (and the Code / Logs
- *                      variants) can compose from one place instead of
+ *                      treatment so future headers (and the Code
+ *                      variant) can compose from one place instead of
  *                      re-typing the uppercase/letter-spacing/weight trio.
  *   .pill            — the rounded chip shape shared by every badge/pill in
  *                      the app (app-pill, repo-status-badge, tree-special-
@@ -34,8 +34,7 @@
 
 /* Section-header base. Apply `.section-header` to a header row; the
  * `.name` / `.count` / `.rule` children get their shared treatment for
- * free. Variants (Code repos header, Logs month/day headers) layer their
- * own rules on top. */
+ * free. The Code repos header layers its own rules on top. */
 .section-header {
   display: flex;
   align-items: center;
@@ -96,15 +95,14 @@
   transform: rotate(90deg);
 }
 
-/* Native-`<details>` surfaces (Deliverables / Logs groups) can't thread an
- * `expanded` prop into the Caret component — the open state lives on the
- * element. One structural rule covers them all. */
+/* A native `<details>` (Deliverables groups) can't thread an `expanded` prop
+ * into the Caret component — the open state lives on the element. */
 details[open] > summary .caret-icon svg {
   transform: rotate(90deg);
 }
 
 /* Card base. The one secondary-card silhouette shared by every card pane
- * (Code repos, Knowledge, Resources, Skills, Logs, Deliverables):
+ * (Code repos, Knowledge, Resources, Skills, Deliverables):
  * elevated fill, strong hairline, large radius, resting card shadow, and the
  * bg + lift hover. Panes keep their identity (stripes, tints, density) on
  * their own class; the Projects `.row` deliberately keeps its own
@@ -229,7 +227,7 @@ details[open] > summary .caret-icon svg {
   font-size: var(--text-xs);
 }
 
-/* Reveal-in-file-manager side button. Deliverable / log cards can't nest it
+/* Reveal-in-file-manager side button. Deliverable cards can't nest it
  * inside their open <button> (button-in-button is invalid), so it rides as a
  * sibling — a quiet square instead of a full-height slab beside the card. It
  * lies on the ground, where only its frame shows in the light theme. */

@@ -1,10 +1,10 @@
 /**
  * Settings-IPC tests for the card-density (`cardMinWidth`) read/write path.
  *
- * Regression cover for the shipped bug where the Logs / Deliverables
- * panes were added to the type + UI but the IPC handler kept a stale five-key
- * allow-list — so `setCardMinWidth({ logs })` threw `unknown key "logs"` on the
- * Global tab and `getCardMinWidth` silently dropped those keys on read. The
+ * Regression cover for the shipped bug where the Deliverables
+ * pane was added to the type + UI but the IPC handler kept a stale five-key
+ * allow-list — so `setCardMinWidth({ deliverables })` threw `unknown key "deliverables"` on the
+ * Global tab and `getCardMinWidth` silently dropped that key on read. The
  * handler now derives its key list from the canonical `CARD_MIN_WIDTH_KEYS`.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -70,17 +70,17 @@ afterEach(async () => {
 });
 
 describe('setCardMinWidth / getCardMinWidth round-trip', () => {
-  it('persists and reads back the logs / deliverables keys', async () => {
+  it('persists and reads back the resources / deliverables keys', async () => {
     await handlers.setCardMinWidth(trustedEvent, {
       code: 700,
-      logs: 500,
+      resources: 500,
       deliverables: 380,
     });
 
     // Read path returns the set values, with built-in defaults for the rest.
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
     expect(effective.code).toBe(700);
-    expect(effective.logs).toBe(500);
+    expect(effective.resources).toBe(500);
     expect(effective.deliverables).toBe(380);
     expect(effective.knowledge).toBe(DEFAULT_CARD_MIN_WIDTH.knowledge);
 
@@ -88,7 +88,7 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
     const onDisk = await readSettingsFile();
     expect(onDisk.cardMinWidth).toEqual({
       code: 700,
-      logs: 500,
+      resources: 500,
       deliverables: 380,
     });
   });
@@ -108,14 +108,14 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
       recentConceptionPaths: [],
       theme: 'dark',
       terminal: {},
-      cardMinWidth: { projects: 500, tasks: 400, logs: 480 },
+      cardMinWidth: { projects: 500, tasks: 400, logs: 420, skills: 480 },
     });
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
-    expect(effective).toEqual({ ...DEFAULT_CARD_MIN_WIDTH, logs: 480 });
+    expect(effective).toEqual({ ...DEFAULT_CARD_MIN_WIDTH, skills: 480 });
 
     await handlers.setBranchFilterStickyAll(trustedEvent, false);
     const onDisk = await readSettingsFile();
-    expect(onDisk.cardMinWidth).toEqual({ logs: 480 });
+    expect(onDisk.cardMinWidth).toEqual({ skills: 480 });
     expect(onDisk.theme).toBe('dark');
   });
 
@@ -127,20 +127,20 @@ describe('setCardMinWidth / getCardMinWidth round-trip', () => {
 
   it('drops a key whose value equals the built-in default', async () => {
     await handlers.setCardMinWidth(trustedEvent, {
-      logs: DEFAULT_CARD_MIN_WIDTH.logs,
+      resources: DEFAULT_CARD_MIN_WIDTH.resources,
       deliverables: 360,
     });
     const onDisk = await readSettingsFile();
-    // logs == default → pruned; deliverables != default → kept.
+    // resources == default → pruned; deliverables != default → kept.
     expect(onDisk.cardMinWidth).toEqual({ deliverables: 360 });
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
-    expect(effective.logs).toBe(DEFAULT_CARD_MIN_WIDTH.logs);
+    expect(effective.resources).toBe(DEFAULT_CARD_MIN_WIDTH.resources);
   });
 
   it('clamps an out-of-range value to the inherited default', async () => {
-    await handlers.setCardMinWidth(trustedEvent, { logs: 5 });
+    await handlers.setCardMinWidth(trustedEvent, { resources: 5 });
     const effective = (await handlers.getCardMinWidth(trustedEvent)) as Record<string, number>;
     // 5 < 120 floor → rejected by clampMinWidth → inherits the default.
-    expect(effective.logs).toBe(DEFAULT_CARD_MIN_WIDTH.logs);
+    expect(effective.resources).toBe(DEFAULT_CARD_MIN_WIDTH.resources);
   });
 });

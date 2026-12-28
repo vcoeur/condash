@@ -31,7 +31,6 @@ import { deriveDeath, isAbnormal } from './term-death';
 import { perfLog } from './perf-log';
 import { spawnEnv, spawnPtyEnv } from './shell-env';
 import { safeSend } from './safe-send';
-import { SessionLogger } from './terminal-logger';
 import { cleanTerminalText } from './terminal-clean-text';
 import { OscTranscriptExtractor } from './osc-transcript';
 import { readFileTranscript, sidecarTranscriptPath } from './file-transcript';
@@ -140,14 +139,7 @@ interface Session {
    * session so `stopSession` can remove it (otherwise long-lived renderers
    * accumulate one stale closure per spawned-and-closed session). */
   onWebContentsDestroyed?: () => void;
-  /** Per-session disk logger — renders pty output to a plain-text
-   * `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` (since v2.27.0; stdin is
-   * deliberately not captured — the pty echoes it back through stdout).
-   * Null when the spawn happened without an active conception (no place
-   * to write). */
-  logger: SessionLogger | null;
-  /** Always-on in-band transcript capture (OSC 7373), independent of the disk
-   * logger and of on-disk logging being enabled. An alternate-screen agent TUI
+  /** In-band transcript capture (OSC 7373). An alternate-screen agent TUI
    * (claude / opencode) leaves its conversation only in this protocol, never in
    * the terminal grid — so {@link tabRecentText} reads this when present
    * instead of the repaint-noise raw `buffer`. Stays empty for programs that
@@ -162,7 +154,7 @@ interface Session {
    * (no place to write). */
   transcriptFile?: string;
   /** Pty → renderer micro-batch + backpressure state (review findings T1/T2).
-   * The raw `onData` chunk is still fed to the buffer / transcript / logger
+   * The raw `onData` chunk is still fed to the buffer / transcript
    * synchronously; only the `termData` send is routed through here, so it
    * coalesces bursts and pauses the pty when the renderer falls behind. */
   flow: TerminalFlow;
@@ -517,8 +509,7 @@ export function startMemorySampling(intervalMs = 2500): void {
  *  addressing, so the rolling raw buffer is just frame noise that reads as
  *  "only a control sequence". Falls back to the cleaned raw buffer (ANSI
  *  stripped, `\r` overwrites resolved) for plain shells and non-emitters.
- *  Both sources are in-memory, so this works whether or not on-disk terminal
- *  logging is enabled. Fully synchronous main-thread work. */
+ *  Fully synchronous main-thread work. */
 export function tabRecentText(sid: string, maxChars: number): string {
   const s = sessions.get(sid);
   if (!s || s.exited !== undefined) return '';
@@ -604,14 +595,6 @@ export function resetFlowsForWebContents(wc: WebContents): void {
   }
 }
 
-/** Sids of every tracked session — live ptys and exited-but-still-open rows,
- * whose `SessionLogger` stays open until `closeSession`. The orphan-log seal
- * skips these so a quiet live tab (or a lingering exited row mid-close) is
- * never stamped with a bogus recovery footer (E4). */
-export function trackedSessionIds(): Set<string> {
-  return new Set(sessions.keys());
-}
-
 /** Move a session between the "my" and "code" sides. Used by the Code pane's
  * pop-out button to surface a running dev server in the bottom pane. */
 export function setSessionSide(id: string, side: TermSide): void {
@@ -622,9 +605,8 @@ export function setSessionSide(id: string, side: TermSide): void {
 }
 
 /** Generate an opaque session id. The 8-hex-char random suffix is
- * filename-safe (used in the log writer's path) and unique across
- * restarts / windows — the previous monotonic counter collided with
- * filenames after a crash + restart in the same second. */
+ * filename-safe (it names the tab's sidecar transcript) and unique across
+ * restarts / windows. */
 function makeId(): string {
   return `t-${randomBytes(4).toString('hex')}`;
 }
@@ -735,8 +717,7 @@ export async function spawnTerminal(
   // Contain the tab in its own memory-limited systemd scope (Linux + systemd +
   // cgroup v2) so a runaway agent is OOM-killed alone instead of pressuring the
   // whole machine into a global OOM. No-op elsewhere. Conception override wins
-  // over the per-machine default; both may be unset (→ enabled defaults). The
-  // logger keeps recording the *real* program/argv, not the wrapper.
+  // over the per-machine default; both may be unset (→ enabled defaults).
   const memPrefs = config.terminal?.memory ?? settings.terminal?.memory;
   const spawnTarget = wrapWithMemoryScope(program, argv, memPrefs, id);
   const ptyProcess = pty.spawn(spawnTarget.program, spawnTarget.argv, {
@@ -747,19 +728,6 @@ export async function spawnTerminal(
     env: childEnv,
   });
 
-  const logger = conceptionPath
-    ? new SessionLogger(
-        conceptionPath,
-        {
-          sid: id,
-          side: request.side,
-          repo: request.repo,
-          cwd,
-          spawn: { cmd: program, argv },
-        },
-        config.terminal?.logging,
-      )
-    : null;
   // `flow` closes over `session`, so declare the binding first and fill it in
   // once the object exists. The `send` / `getPty` closures read `session` live:
   // attachTerminal reassigns `webContents` on renderer reload and onExit nulls
@@ -794,7 +762,6 @@ export async function spawnTerminal(
     rows,
     forceStop,
     buffer: '',
-    logger,
     transcript: new OscTranscriptExtractor(),
     transcriptFile,
     memScoped: spawnTarget.program === 'systemd-run',
@@ -810,13 +777,9 @@ export async function spawnTerminal(
     } catch {
       /* pty may already be gone */
     }
-    if (logger) {
-      void logger.close();
-    }
     throw new Error('Terminal spawn failed: target WebContents was destroyed');
   }
   sessions.set(id, session);
-  logger?.spawn();
 
   // Resolve the cgroup path while the pid is alive, but only once the child has
   // actually MIGRATED into its scope. Both halves are load-bearing:
@@ -858,34 +821,15 @@ export async function spawnTerminal(
   ptyProcess.onData((data) => {
     session.bytesSeen += data.length;
     appendBuffer(session, data);
-    // Time the OSC scan and the logger's parse SEPARATELY, not as one span:
-    // they are the two competing candidates for what dominates the main thread,
-    // and the whole point of measuring is to tell them apart. Both are gated on
-    // recording being on, so a normal run pays one boolean check per chunk.
+    // Capture any in-band transcript — `tabRecentText` reads it. The raw `data`
+    // still drives the buffer and the renderer. Timed only while recording is
+    // on, so a normal run pays one boolean check per chunk.
     const timing = perfLog.isEnabled();
     const started = timing ? process.hrtime.bigint() : 0n;
-    // Capture any in-band transcript regardless of disk logging —
-    // `tabRecentText` reads it. Scan the OSC out **once** here: when a
-    // disk logger is present, hand it the stripped `clean` text and the decoded
-    // `frames` so it need not re-scan the same bytes (it replays the frames into
-    // its own transcript extractor). The raw `data` still drives the grid buffer
-    // and the renderer. When there's no logger, the plain scan suffices.
-    if (session.logger) {
-      const { clean, frames } = session.transcript.feedCapturingFrames(data);
-      const afterScan = timing ? process.hrtime.bigint() : 0n;
-      session.logger.output(data, { clean, frames });
-      if (timing) {
-        perfLog.recordChunk(id, data.length, afterScan - started);
-        perfLog.recordLogParse(id, process.hrtime.bigint() - afterScan);
-      }
-    } else {
-      session.transcript.feed(data);
-      if (timing) perfLog.recordChunk(id, data.length, process.hrtime.bigint() - started);
-    }
-    // Batch the renderer send only — the buffer / transcript / logger above
-    // still see every raw chunk, so on-disk output stays byte-identical. The
-    // flow controller coalesces and feeds the in-flight counter that gates
-    // pty.pause()/resume().
+    session.transcript.feed(data);
+    if (timing) perfLog.recordChunk(id, data.length, process.hrtime.bigint() - started);
+    // Batch the renderer send only. The flow controller coalesces and feeds the
+    // in-flight counter that gates pty.pause()/resume().
     session.flow.enqueue(data);
   });
   ptyProcess.onExit(({ exitCode, signal }) => {
@@ -902,7 +846,7 @@ export async function spawnTerminal(
     // Tier 2 exists for when it doesn't, and is deliberately weaker: the last
     // two periodic samples span a window that CLOSES UP TO ONE SAMPLING INTERVAL
     // BEFORE the death, so it cannot contain the `oom_kill` the kernel writes at
-    // the moment of death. Those counters ride along for the log footer, but
+    // the moment of death. Those counters ride along as evidence, but
     // `bracketsDeath: false` stops them promoting an OOM verdict — a confident
     // wrong attribution is worse than an honest "killed — SIGKILL".
     const exitEvents =
@@ -922,19 +866,9 @@ export async function spawnTerminal(
     session.exited = exitCode;
     session.death = death;
     session.pty = null;
-    session.logger?.exit(exitCode, death);
-    // Dispose the logger's headless xterm as soon as the pty is gone. An
-    // abnormally-exited row is now kept on screen until the user dismisses it,
-    // so without this each dead row would pin a full headless Terminal plus its
-    // 5000-line scrollback for the app's lifetime — a crash-looping run or a
-    // repeatedly-OOMing agent leaks one per death. `exit()` above has already
-    // written the footer and `close()` is idempotent (it memoizes its pass), so
-    // `stopSession` closing again later is a no-op.
-    //
     // The rolling `buffer` is deliberately NOT cleared: it is capped at 64 KB,
     // and it is what a reloaded renderer replays into a dead row — clearing it
     // would blank the very output the row is being kept on screen to show.
-    void session.logger?.close();
     // Deliver any batched-but-unsent output before the exit notification so the
     // renderer never sees termExit ahead of the tab's final bytes; this also
     // clears the coalescing timer so nothing fires after the pty is gone.
@@ -963,7 +897,6 @@ export async function spawnTerminal(
 export function writeTerminal(id: string, data: string): void {
   const session = sessions.get(id);
   if (!session?.pty) return;
-  session.logger?.input(data);
   session.pty.write(data);
 }
 
@@ -1144,11 +1077,6 @@ async function stopSession(id: string, opts: StopOpts = {}): Promise<void> {
         /* webContents already torn down */
       }
     }
-    // Flush + close the log file. close() is idempotent, so a logger that
-    // killAll already closed in its own sweep doesn't double-close here.
-    if (session.logger) {
-      void session.logger.close();
-    }
     // Drop the per-tab sidecar transcript — it's only useful while the tab is
     // live. Best-effort; a leftover is harmless (gitignored) if this fails.
     if (session.transcriptFile) {
@@ -1247,12 +1175,8 @@ async function bounded(work: Promise<unknown>, ms: number): Promise<void> {
 
 /** Kill every session (or every session attached to `forWebContents`) via the
  * full Stop pipeline — process-group SIGTERM, force_stop if configured,
- * SIGKILL fallback — then close every session's logger. The returned promise
- * resolves once the loggers have flushed and closed, so a quit handler that
- * awaits killAll gets the final debounce window's output (and the exit
- * footer, when onExit landed during the stop pipeline) on disk. Each phase is
- * time-bounded so the window can still close if a force_stop or a filesystem
- * write hangs. */
+ * SIGKILL fallback. Time-bounded, so the window can still close if a
+ * force_stop hangs. */
 export async function killAll(forWebContents?: WebContents): Promise<void> {
   const targets = [...sessions.entries()].filter(
     ([, s]) => !forWebContents || s.webContents === forWebContents,
@@ -1261,12 +1185,6 @@ export async function killAll(forWebContents?: WebContents): Promise<void> {
 
   const stops = targets.map(([id]) => stopSession(id, { removeEntry: false }));
   await bounded(Promise.allSettled(stops), 1000);
-
-  // stopSession({ removeEntry: false }) deliberately skips the logger, so the
-  // sweep here is the only close on this path. close() is idempotent — a
-  // session that separately goes through closeSession doesn't double-close.
-  const closes = targets.map(([, s]) => s.logger?.close() ?? Promise.resolve());
-  await bounded(Promise.allSettled(closes), 1500);
 
   // Flush + clear each session's batch timer before dropping the entry so no
   // coalescing timer outlives the map (it would later fire on a dead session).

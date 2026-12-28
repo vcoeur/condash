@@ -3,10 +3,6 @@
 // incrementally by the chokidar watcher — so a keystroke search never re-walks
 // + re-reads + re-lowercases the tree (the dominant per-query cost; see the
 // perf research project's measurement note).
-//
-// Logs are deliberately NOT indexed: they're ~9/10 of the corpus bytes and
-// rarely searched, so caching them would cost ~100 MB+ resident for little gain.
-// They stay on-disk-scanned, and only when 'logs' is in scope (search/index.ts).
 import { join, relative } from 'node:path';
 import { toPosix } from '../../shared/path';
 import type { SearchTerm } from '../../shared/types';
@@ -263,7 +259,7 @@ export async function rebuildSearchIndex(conceptionPath: string | null): Promise
  * Apply one chokidar FS event to the index (called from the watcher). Keeps the
  * index incrementally fresh without a full rebuild: re-prepare a changed/added
  * markdown file, drop a removed one. No-op when the path isn't an indexed
- * markdown file (logs, dotfiles, `local/`, non-markdown) or when no index is
+ * markdown file (dotfiles, `local/`, non-markdown) or when no index is
  * built for this conception.
  */
 export async function applyIndexFsEvent(
