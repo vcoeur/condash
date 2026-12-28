@@ -34,10 +34,10 @@ export interface UseTheme {
    * unmount, so a cancelled edit cannot leave it stranded.
    */
   previewTheme: (next: Theme | null) => void;
-  /** Commit a theme **and persist it**. The status-bar cycle's entry point —
+  /** Commit a theme **and persist it**. The theme menu's entry point —
    *  unlike `handleThemeChange`, which leaves persistence to the Settings
    *  modal's own write. */
-  cycleTheme: (next: Theme) => void;
+  chooseTheme: (next: Theme) => void;
 }
 
 export function useTheme(deps: UseThemeDeps): UseTheme {
@@ -136,14 +136,13 @@ export function useTheme(deps: UseThemeDeps): UseTheme {
     setPreviewed(next);
   };
 
-  // The status-bar cycle has no modal behind it to persist the choice, so it
+  // The theme menu has no modal behind it to persist the choice, so it
   // writes settings.json itself. `handleThemeChange` deliberately does not: the
   // Settings modal owns its own write, and a second one from here would race
-  // its compare-and-set baseline. (The cycle silently lost its choice on
-  // restart before this — pre-existing on main, surfaced by review here.)
-  let cycleSeq = 0;
-  const cycleTheme = (next: Theme): void => {
-    const seq = ++cycleSeq;
+  // its compare-and-set baseline.
+  let choiceSeq = 0;
+  const chooseTheme = (next: Theme): void => {
+    const seq = ++choiceSeq;
     handleThemeChange(next);
     void window.condash.setTheme(next).catch(async (err) => {
       // Optimistic UI with rollback on IPC failure, per the repo convention.
@@ -152,21 +151,21 @@ export function useTheme(deps: UseThemeDeps): UseTheme {
       // happened, and the next launch silently reverts it.
       deps.flashToast(`Could not save theme: ${errorMessage(err)}`, 'error');
 
-      // Only the newest cycle may roll back, and only if nothing has moved the
-      // theme since. Two fast clicks whose writes settle out of order would
+      // Only the newest choice may roll back, and only if nothing has moved the
+      // theme since. Two fast choices whose writes settle out of order would
       // otherwise let a stale rejection stomp a newer choice that did reach
       // disk — recreating the desync this rollback exists to prevent.
-      if (seq !== cycleSeq || theme() !== next) return;
+      if (seq !== choiceSeq || theme() !== next) return;
 
       // Re-read the file rather than restoring a locally-remembered value.
-      // `theme()` may hold an optimistic value from an earlier failed cycle, and
+      // `theme()` may hold an optimistic value from an earlier failed choice, and
       // a renderer-side "last confirmed" anchor goes stale the moment the
       // Settings modal saves a theme through its own write path — rolling back
       // to either one restores something that is not what is on disk. The file
       // is the only authority, whoever last wrote it.
       try {
         const onDisk = await window.condash.getTheme();
-        if (seq === cycleSeq && theme() === next) handleThemeChange(onDisk);
+        if (seq === choiceSeq && theme() === next) handleThemeChange(onDisk);
       } catch {
         // Both the write and the read failed: settings IPC is down entirely.
         // Leave the optimistic value rather than guessing — there is nothing
@@ -175,5 +174,5 @@ export function useTheme(deps: UseThemeDeps): UseTheme {
     });
   };
 
-  return { theme, isDark, handleThemeChange, previewTheme, cycleTheme };
+  return { theme, isDark, handleThemeChange, previewTheme, chooseTheme };
 }

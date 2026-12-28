@@ -41,3 +41,5 @@ Contributions are welcome. Start with [Contributing](https://condash.vcoeur.com/
 ## License
 
 MIT.
+
+The Catppuccin themes use the colours of the [Catppuccin palette](https://github.com/catppuccin/palette), MIT, © 2021 Catppuccin.

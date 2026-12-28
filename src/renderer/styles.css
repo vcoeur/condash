@@ -76,14 +76,14 @@
   --text: #201d19;
   --text-primary: var(--text);
   --text-body: #45413a;
-  --text-muted: #6d685e;
+  --text-muted: #6a655b;
   /* De-emphasised 11px meta only — it gates at 3:1, not AA text. */
   --text-faint: #8b8578;
   /* The same step, holding 3:1 on the project-card surface. */
   --text-faint-on-card: #8b8578;
   --border: #e6e3da;
   --border-strong: #d2cec2;
-  --accent: #7d6134;
+  --accent: #7c6034;
   /* Hover step of the bronze — darker, not lighter, so it keeps its weight
    * on the ivory ground (the light half of the calibrated pair). */
   --accent-hover: #66502a;
@@ -91,6 +91,10 @@
   /* Ink to print ON the accent — backs the rail's reverse-video active
    * (solid accent pill + ink icon) and any other filled-accent surface. */
   --accent-ink: #ffffff;
+  /* Ink on a fill of a status or source colour. */
+  --fill-ink: #ffffff;
+  /* Ink on the current match of Find, which --col-soon fills. */
+  --find-ink: var(--text);
   --warn: #b0433a;
 
   /* Status palette — a green→blue→gray temperature scale so the six
@@ -105,7 +109,7 @@
    * family — one fewer hue, and it reads as a caution everywhere. */
   --col-now: #2f8b4e;
   --col-review: #8f7a24;
-  --col-soon: #b0781f;
+  --col-soon: #ae771f;
   --col-later: #4a7cb8;
   --col-backlog: #6e7a86;
   --col-done: #7a756b;
@@ -115,8 +119,8 @@
    * "running" or "dirty" indicator reads on its own terms. running shares a
    * hue with --col-now but they never co-occur (Code pane vs Projects pane);
    * it equals the accent — the one live signal is the accent. */
-  --col-running: #7d6134;
-  --col-dirty: #b0781f;
+  --col-running: #7c6034;
+  --col-dirty: #ae771f;
 
   /* Diff-stat accents — added / removed line counts in the branch-dirty
    * popover. Conventional diff green / red, darkened for contrast on the
@@ -296,6 +300,8 @@
   /* Solid wash hex rather than an accent alpha — see the border note. */
   --dark-accent-soft: #2c271e;
   --dark-accent-ink: #161514;
+  --dark-fill-ink: #161514;
+  --dark-find-ink: #161514;
   --dark-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
   --dark-shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
   /* Floating menus (dropdown + popover grade) — the light --shadow-menu's
@@ -307,7 +313,7 @@
   --dark-col-soon: #cf9c4e;
   --dark-col-later: #7aa2cf;
   --dark-col-backlog: #8a94a0;
-  --dark-col-done: #7c766c;
+  --dark-col-done: #807a70;
   --dark-warn: #d98070;
   --dark-success: #58a06a;
   --dark-col-unknown: #d6857c;
@@ -349,6 +355,8 @@
     --accent-hover: var(--dark-accent-hover);
     --accent-soft: var(--dark-accent-soft);
     --accent-ink: var(--dark-accent-ink);
+    --fill-ink: var(--dark-fill-ink);
+    --find-ink: var(--dark-find-ink);
     --shadow-card: var(--dark-shadow-card);
     --shadow-lift: var(--dark-shadow-lift);
     --shadow-menu: var(--dark-shadow-menu);
@@ -391,6 +399,8 @@
   --accent-hover: var(--dark-accent-hover);
   --accent-soft: var(--dark-accent-soft);
   --accent-ink: var(--dark-accent-ink);
+  --fill-ink: var(--dark-fill-ink);
+  --find-ink: var(--dark-find-ink);
   --shadow-card: var(--dark-shadow-card);
   --shadow-lift: var(--dark-shadow-lift);
   --shadow-menu: var(--dark-shadow-menu);
@@ -426,8 +436,496 @@
   color: var(--bg);
 }
 
+/* Terminal colours of Paper: those of xterm, the ones too pale for white made darker,
+ * with a cursor and a selection that show on it. */
 [data-theme='light'] {
+  --term-cursor: var(--text);
+  --term-cursor-ink: var(--bg-elevated);
+  --term-selection: #7c603440;
+  --term-black: #2e3436;
+  --term-red: #cc0000;
+  --term-green: #448605;
+  --term-yellow: #8d7300;
+  --term-blue: #3465a4;
+  --term-magenta: #75507b;
+  --term-cyan: #058486;
+  --term-white: #b8b3a6;
+  --term-bright-black: #555753;
+  --term-bright-red: #e52727;
+  --term-bright-green: #50831e;
+  --term-bright-yellow: #817728;
+  --term-bright-blue: #57799d;
+  --term-bright-magenta: #90698b;
+  --term-bright-cyan: #1e8383;
+  --term-bright-white: #d6d1c5;
   color-scheme: light;
+}
+
+/* Mist: cool grey-blue ground, blue-black ink, steel-blue accent. */
+[data-theme='mist'] {
+  --bg: #edf1f5;
+  --bg-panel: var(--bg);
+  --bg-elevated: #fcfdfe;
+  --bg-subtle: #e4e9ee;
+  --bg-hover: #dbe2e8;
+  --bg-card-ground: var(--bg);
+  --bg-card: var(--bg-elevated);
+  --bg-card-hover: var(--bg-subtle);
+  --bg-card-open: var(--bg-hover);
+  --text: #16202b;
+  --text-body: #3d4854;
+  --text-muted: #596572;
+  --text-faint: #6f7a87;
+  --text-faint-on-card: var(--text-faint);
+  --border: #d5dde4;
+  --border-strong: #bcc8d2;
+  --accent: #275e80;
+  --accent-hover: #1c4a66;
+  --accent-soft: #d3e3ec;
+  --accent-ink: #ffffff;
+  --fill-ink: #ffffff;
+  --find-ink: var(--text);
+  --shadow-card: 0 1px 2px rgba(18, 26, 36, 0.05), 0 1px 0 rgba(18, 26, 36, 0.03);
+  --shadow-lift: 0 4px 14px rgba(18, 26, 36, 0.09), 0 2px 4px rgba(18, 26, 36, 0.05);
+  --shadow-menu: 0 8px 24px rgba(18, 26, 36, 0.13), 0 2px 6px rgba(18, 26, 36, 0.08);
+  --col-now: #217a3f;
+  --col-review: #83690a;
+  --col-soon: #a3660c;
+  --col-later: #3a70c4;
+  --col-backlog: #5e7186;
+  --col-done: #626a74;
+  --col-unknown: #a8545a;
+  --col-running: var(--accent);
+  --col-dirty: var(--col-soon);
+  --col-added: #1e7d3d;
+  --col-removed: #c22b3d;
+  --warn: #b3323c;
+  --success: #22764c;
+  --kind-project: #276f56;
+  color-scheme: light;
+}
+
+/* Porcelain: white and neutral grey with a cobalt accent, the strongest contrast. */
+[data-theme='porcelain'] {
+  --bg: #f5f6f7;
+  --bg-panel: var(--bg);
+  --bg-elevated: #ffffff;
+  --bg-subtle: #eceef0;
+  --bg-hover: #e4e6e9;
+  --bg-card-ground: var(--bg);
+  --bg-card: var(--bg-elevated);
+  --bg-card-hover: var(--bg-subtle);
+  --bg-card-open: var(--bg-hover);
+  --text: #111315;
+  --text-body: #34383d;
+  --text-muted: #5b6168;
+  --text-faint: #767c84;
+  --text-faint-on-card: var(--text-faint);
+  --border: #dcdfe3;
+  --border-strong: #c1c6cc;
+  --accent: #1f55c4;
+  --accent-hover: #17439e;
+  --accent-soft: #dce6fb;
+  --accent-ink: #ffffff;
+  --fill-ink: #ffffff;
+  --find-ink: var(--text);
+  --shadow-card: 0 1px 2px rgba(17, 19, 21, 0.05), 0 1px 0 rgba(17, 19, 21, 0.03);
+  --shadow-lift: 0 4px 14px rgba(17, 19, 21, 0.09), 0 2px 4px rgba(17, 19, 21, 0.05);
+  --shadow-menu: 0 8px 24px rgba(17, 19, 21, 0.13), 0 2px 6px rgba(17, 19, 21, 0.08);
+  --col-now: #1d7d3d;
+  --col-review: #80670a;
+  --col-soon: #a8650a;
+  --col-later: #2868c8;
+  --col-backlog: #5c6f85;
+  --col-done: #676d74;
+  --col-unknown: #ad5750;
+  --col-running: var(--accent);
+  --col-dirty: var(--col-soon);
+  --col-added: #1d7d3d;
+  --col-removed: #c4302f;
+  --warn: #b92d2d;
+  --success: #1f7a44;
+  --kind-project: #1f7452;
+  color-scheme: light;
+}
+
+/* Code colours of the three light themes that are not Catppuccin's, dark enough for
+ * their code grounds. */
+[data-theme='light'],
+[data-theme='mist'],
+[data-theme='porcelain'] {
+  --code-text: var(--text);
+  --code-keyword: #b3202c;
+  --code-name: #6639ba;
+  --code-value: #0550ae;
+  --code-string: #0a3069;
+  --code-symbol: #953800;
+  --code-comment: #57606a;
+  --code-tag: #116329;
+  --code-section: #0550ae;
+  --code-bullet: #6b5208;
+  --code-added: #116329;
+  --code-added-bg: #dcf5e2;
+  --code-removed: #a11422;
+  --code-removed-bg: #fde4e6;
+}
+
+/* Terminal colours of the two cool light themes. */
+[data-theme='mist'],
+[data-theme='porcelain'] {
+  --term-cursor: var(--text);
+  --term-cursor-ink: var(--bg-elevated);
+  --term-selection: #8fb2cc66;
+  --term-black: #0b0f14;
+  --term-red: #b3323c;
+  --term-green: #217a3f;
+  --term-yellow: #83690a;
+  --term-blue: #2f66b8;
+  --term-magenta: #8a3f94;
+  --term-cyan: #0f7480;
+  --term-white: #b4bfc9;
+  --term-bright-black: #66717d;
+  --term-bright-red: #c03743;
+  --term-bright-green: #1d7d3d;
+  --term-bright-yellow: #80670a;
+  --term-bright-blue: #3a70c4;
+  --term-bright-magenta: #9a4aa5;
+  --term-bright-cyan: #0b7886;
+  --term-bright-white: #cfd7de;
+}
+
+/*! Catppuccin colours: https://github.com/catppuccin/palette, version 1.8.0.
+ *
+ * MIT License
+ *
+ * Copyright (c) 2021 Catppuccin
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+/* The four Catppuccin flavours, mapped by role after the Catppuccin style guide:
+ * Base for documents, cards and the terminal, Crust and Mantle around them, Mauve
+ * as the accent. A colour that is in no palette is an official one made darker
+ * (Latte) or lighter (Frappé) until it can be read on its surfaces, or a wash.
+ * Latte has no near-black of its own: it borrows Mocha's Crust, #11111b. */
+[data-theme='catppuccin-latte'] {
+  --bg: #e6e9ef;
+  --bg-panel: var(--bg);
+  --bg-elevated: #eff1f5;
+  --bg-subtle: #e6e9ef;
+  --bg-hover: #dce0e8;
+  --bg-card-ground: #e6e9ef;
+  --bg-card: #eff1f5;
+  --bg-card-hover: #e6e9ef;
+  --bg-card-open: #dce0e8;
+  --text: #4c4f69;
+  --text-body: #4c4f69;
+  --text-muted: #5c5f77;
+  --text-faint: #7b7e92;
+  --text-faint-on-card: #7b7e92;
+  --border: #ccd0da;
+  --border-strong: #bcc0cc;
+  --accent: #7e29e2;
+  --accent-hover: #6a1fc9;
+  --accent-soft: #e5dff4;
+  --accent-ink: #eff1f5;
+  --fill-ink: #eff1f5;
+  --find-ink: #11111b;
+  --shadow-card: 0 1px 2px rgba(76, 79, 105, 0.08), 0 1px 0 rgba(76, 79, 105, 0.04);
+  --shadow-lift: 0 4px 14px rgba(76, 79, 105, 0.12), 0 2px 4px rgba(76, 79, 105, 0.06);
+  --shadow-menu: 0 8px 24px rgba(76, 79, 105, 0.18), 0 2px 6px rgba(76, 79, 105, 0.1);
+  --col-now: #309217;
+  --col-review: #b36f03;
+  --col-soon: #d7540a;
+  --col-later: #1e66f5;
+  --col-backlog: #5c5f77;
+  --col-done: #6c6f85;
+  --col-unknown: #e24150;
+  --col-running: var(--accent);
+  --col-dirty: var(--col-soon);
+  --col-added: #309217;
+  --col-removed: #d20f39;
+  --warn: #d20f39;
+  --success: #309217;
+  --kind-project: #0a8d94;
+  --code-text: var(--text);
+  --code-keyword: #7e29e2;
+  --code-name: #0c57e5;
+  --code-value: #ad4000;
+  --code-string: #1e7304;
+  --code-symbol: #c80034;
+  --code-comment: #5c5f77;
+  --code-tag: #0c57e5;
+  --code-section: #0c57e5;
+  --code-bullet: #046e74;
+  --code-added: #1b6e01;
+  --code-added-bg: #cdded2;
+  --code-removed: #b90430;
+  --code-removed-bg: #e4cfd9;
+  --term-cursor: #c57564;
+  --term-cursor-ink: #eff1f5;
+  --term-selection: #7c7f934d;
+  --term-black: #11111b;
+  --term-red: #d20f39;
+  --term-green: #227e04;
+  --term-yellow: #9d6000;
+  --term-blue: #1b63f1;
+  --term-magenta: #b14296;
+  --term-cyan: #087a80;
+  --term-white: #acb0be;
+  --term-bright-black: #6c6f85;
+  --term-bright-red: #d61d38;
+  --term-bright-green: #147f02;
+  --term-bright-yellow: #996206;
+  --term-bright-blue: #3a5fef;
+  --term-bright-magenta: #b34093;
+  --term-bright-cyan: #067a81;
+  --term-bright-white: #bcc0cc;
+  color-scheme: light;
+}
+
+[data-theme='catppuccin-frappe'] {
+  --bg: #232634;
+  --bg-panel: #292c3c;
+  --bg-elevated: #303446;
+  --bg-subtle: #292c3c;
+  --bg-hover: #414559;
+  --bg-card-ground: #232634;
+  --bg-card: #303446;
+  --bg-card-hover: #414559;
+  --bg-card-open: #414559;
+  --text: #c6d0f5;
+  --text-body: #c6d0f5;
+  --text-muted: #b5bfe2;
+  --text-faint: #838ba7;
+  --text-faint-on-card: #949cbb;
+  --border: #414559;
+  --border-strong: #51576d;
+  --accent: #cfa3eb;
+  --accent-hover: #babbf1;
+  --accent-soft: #424159;
+  --accent-ink: #303446;
+  --fill-ink: #303446;
+  --find-ink: #232634;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
+  --shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --col-now: #a6d189;
+  --col-review: #e5c890;
+  --col-soon: #ef9f76;
+  --col-later: #8caaee;
+  --col-backlog: #a5adce;
+  --col-done: #949cbb;
+  --col-unknown: #ea999c;
+  --col-running: var(--accent);
+  --col-dirty: var(--col-soon);
+  --col-added: #a6d189;
+  --col-removed: #e78284;
+  --warn: #e78284;
+  --success: #a6d189;
+  --kind-project: #81c8be;
+  --code-text: var(--text);
+  --code-keyword: #cfa3eb;
+  --code-name: #95b3f7;
+  --code-value: #f1a178;
+  --code-string: #a6d189;
+  --code-symbol: #fe9798;
+  --code-comment: #b5bfe2;
+  --code-tag: #95b3f7;
+  --code-section: #95b3f7;
+  --code-bullet: #81c8be;
+  --code-added: #a6d189;
+  --code-added-bg: #3c4548;
+  --code-removed: #ea999c;
+  --code-removed-bg: #463947;
+  --term-cursor: #f2d5cf;
+  --term-cursor-ink: #232634;
+  --term-selection: #949cbb4d;
+  --term-black: #51576d;
+  --term-red: #e78284;
+  --term-green: #a6d189;
+  --term-yellow: #e5c890;
+  --term-blue: #8caaee;
+  --term-magenta: #f4b8e4;
+  --term-cyan: #81c8be;
+  --term-white: #a5adce;
+  --term-bright-black: #838ba7;
+  --term-bright-red: #f07a7a;
+  --term-bright-green: #8ec772;
+  --term-bright-yellow: #d9ba73;
+  --term-bright-blue: #7b9ef0;
+  --term-bright-magenta: #f2a4db;
+  --term-bright-cyan: #5abfb5;
+  --term-bright-white: #b5bfe2;
+  color-scheme: dark;
+}
+
+[data-theme='catppuccin-macchiato'] {
+  --bg: #181926;
+  --bg-panel: #1e2030;
+  --bg-elevated: #24273a;
+  --bg-subtle: #1e2030;
+  --bg-hover: #363a4f;
+  --bg-card-ground: #181926;
+  --bg-card: #24273a;
+  --bg-card-hover: #363a4f;
+  --bg-card-open: #363a4f;
+  --text: #cad3f5;
+  --text-body: #cad3f5;
+  --text-muted: #a5adcb;
+  --text-faint: #8087a2;
+  --text-faint-on-card: #939ab7;
+  --border: #363a4f;
+  --border-strong: #494d64;
+  --accent: #c6a0f6;
+  --accent-hover: #b7bdf8;
+  --accent-soft: #373651;
+  --accent-ink: #24273a;
+  --fill-ink: #24273a;
+  --find-ink: #181926;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
+  --shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --col-now: #a6da95;
+  --col-review: #eed49f;
+  --col-soon: #f5a97f;
+  --col-later: #8aadf4;
+  --col-backlog: #a5adcb;
+  --col-done: #939ab7;
+  --col-unknown: #ee99a0;
+  --col-running: var(--accent);
+  --col-dirty: var(--col-soon);
+  --col-added: #a6da95;
+  --col-removed: #ed8796;
+  --warn: #ed8796;
+  --success: #a6da95;
+  --kind-project: #8bd5ca;
+  --code-text: var(--text);
+  --code-keyword: #c6a0f6;
+  --code-name: #8aadf4;
+  --code-value: #f5a97f;
+  --code-string: #a6da95;
+  --code-symbol: #ed8796;
+  --code-comment: #a5adcb;
+  --code-tag: #8aadf4;
+  --code-section: #8aadf4;
+  --code-bullet: #8bd5ca;
+  --code-added: #a6da95;
+  --code-added-bg: #323c3f;
+  --code-removed: #ee99a0;
+  --code-removed-bg: #3d2f3f;
+  --term-cursor: #f4dbd6;
+  --term-cursor-ink: #181926;
+  --term-selection: #939ab74d;
+  --term-black: #494d64;
+  --term-red: #ed8796;
+  --term-green: #a6da95;
+  --term-yellow: #eed49f;
+  --term-blue: #8aadf4;
+  --term-magenta: #f5bde6;
+  --term-cyan: #8bd5ca;
+  --term-white: #a5adcb;
+  --term-bright-black: #8087a2;
+  --term-bright-red: #ec7486;
+  --term-bright-green: #8ccf7f;
+  --term-bright-yellow: #e1c682;
+  --term-bright-blue: #78a1f6;
+  --term-bright-magenta: #f2a9dd;
+  --term-bright-cyan: #63cbc0;
+  --term-bright-white: #b8c0e0;
+  color-scheme: dark;
+}
+
+[data-theme='catppuccin-mocha'] {
+  --bg: #11111b;
+  --bg-panel: #181825;
+  --bg-elevated: #1e1e2e;
+  --bg-subtle: #181825;
+  --bg-hover: #313244;
+  --bg-card-ground: #11111b;
+  --bg-card: #1e1e2e;
+  --bg-card-hover: #313244;
+  --bg-card-open: #313244;
+  --text: #cdd6f4;
+  --text-body: #cdd6f4;
+  --text-muted: #a6adc8;
+  --text-faint: #7f849c;
+  --text-faint-on-card: #9399b2;
+  --border: #313244;
+  --border-strong: #45475a;
+  --accent: #cba6f7;
+  --accent-hover: #b4befe;
+  --accent-soft: #332e46;
+  --accent-ink: #1e1e2e;
+  --fill-ink: #1e1e2e;
+  --find-ink: #11111b;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-lift: 0 4px 14px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.22);
+  --shadow-menu: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --col-now: #a6e3a1;
+  --col-review: #f9e2af;
+  --col-soon: #fab387;
+  --col-later: #89b4fa;
+  --col-backlog: #a6adc8;
+  --col-done: #9399b2;
+  --col-unknown: #eba0ac;
+  --col-running: var(--accent);
+  --col-dirty: var(--col-soon);
+  --col-added: #a6e3a1;
+  --col-removed: #f38ba8;
+  --warn: #f38ba8;
+  --success: #a6e3a1;
+  --kind-project: #94e2d5;
+  --code-text: var(--text);
+  --code-keyword: #cba6f7;
+  --code-name: #89b4fa;
+  --code-value: #fab387;
+  --code-string: #a6e3a1;
+  --code-symbol: #f38ba8;
+  --code-comment: #a6adc8;
+  --code-tag: #89b4fa;
+  --code-section: #89b4fa;
+  --code-bullet: #94e2d5;
+  --code-added: #a6e3a1;
+  --code-added-bg: #2d3638;
+  --code-removed: #eba0ac;
+  --code-removed-bg: #392939;
+  --term-cursor: #f5e0dc;
+  --term-cursor-ink: #11111b;
+  --term-selection: #9399b24d;
+  --term-black: #45475a;
+  --term-red: #f38ba8;
+  --term-green: #a6e3a1;
+  --term-yellow: #f9e2af;
+  --term-blue: #89b4fa;
+  --term-magenta: #f5c2e7;
+  --term-cyan: #94e2d5;
+  --term-white: #a6adc8;
+  --term-bright-black: #7f849c;
+  --term-bright-red: #f37799;
+  --term-bright-green: #89d88b;
+  --term-bright-yellow: #ebd391;
+  --term-bright-blue: #74a8fc;
+  --term-bright-magenta: #f2aede;
+  --term-bright-cyan: #6bd7ca;
+  --term-bright-white: #bac2de;
+  color-scheme: dark;
 }
 
 /* Kind glyph — outline SVG, in the muted ink of the line of text it stands in. */

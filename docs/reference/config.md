@@ -50,7 +50,7 @@ Every top-level key, in one place. **Scope** is the one file the key lives in: _
 | `pdf_viewer`            | global      | array        | —        | Ordered fallback chain of external PDF viewers.                                                                                                                                                                          |
 | `terminal`              | global      | object       | —        | Shell, shortcuts, screenshot dir, `xterm` theming, `logging`, `memory` containment, project-action templates — one whole personal/per-machine key. [↓](#terminal)                                                                        |
 | `autoSync`              | global      | object       | —        | GUI-driven periodic committer: `{enabled, intervalMinutes, quietPeriodSeconds, push, integration}`. While a conception is open, runs `condash sync run` on a timer. Off by default; set it in **Settings → Auto-commit**. [↓](#auto-commit)                                                                                    |
-| `theme`                 | global      | enum         | `system`  | Colour theme: `light` (Paper) \| `dark` (Warm Gallery) \| `system` (follow the OS between Paper and Warm Gallery). [↓](#theme)                                                                     |
+| `theme`                 | global      | enum         | `system`  | Colour theme: one of eight names, or `system` (follow the OS between Paper and Warm Gallery). [↓](#theme)                                                                     |
 | `uiFonts`               | global      | object       | —        | Per-category UI typography `{cardTitle, heading, body, code, terminal}`, each a `{family, weight, size}` object. Any field left `default` keeps the theme's value for that surface. [↓](#uifonts)                            |
 | `layout`                | global      | object       | —        | Persisted pane layout. [↓](#layoutstate)                                                                                                                 |
 | `welcome`               | global      | object       | —        | `{ dismissed, initShown }` — first-launch welcome-screen state.                                                                                                                                                                     |
@@ -617,36 +617,51 @@ Lower numbers pack more cards per row at the same window size; higher numbers ke
 
 `theme` names one of the presets in the registry (`src/shared/themes.ts`), or `system`.
 
-| Value      | Name         | Kind  | Character                                                        |
-| ---------- | ------------ | ----- | ---------------------------------------------------------------- |
-| `light`    | Paper        | light | Warm ivory light with a bronze accent — the calm-neutral palette.   |
-| `dark`     | Warm Gallery | dark  | Sand-gold on warm near-black — the calm-neutral dark.              |
-| `system`   | System       | —     | Follows the OS preference between Paper and Warm Gallery.          |
+| Value                  | Name                 | Kind  | Character                                                            |
+| ---------------------- | -------------------- | ----- | -------------------------------------------------------------------- |
+| `system`               | System               | —     | Follows the OS preference between Paper and Warm Gallery.            |
+| `light`                | Paper                | light | Warm ivory light with a bronze accent — the calm-neutral palette.    |
+| `mist`                 | Mist                 | light | Cool grey-blue with blue-black ink and a steel-blue accent.          |
+| `porcelain`            | Porcelain            | light | White and neutral grey with a cobalt accent, the strongest contrast. |
+| `catppuccin-latte`     | Catppuccin Latte     | light | The light Catppuccin flavour: soft blue-grey, mauve accent.          |
+| `dark`                 | Warm Gallery         | dark  | Sand-gold on warm near-black — the calm-neutral dark.                |
+| `catppuccin-frappe`    | Catppuccin Frappé    | dark  | The lightest dark flavour: muted slate blue, mauve accent.           |
+| `catppuccin-macchiato` | Catppuccin Macchiato | dark  | The medium dark flavour: deep slate blue, mauve accent.              |
+| `catppuccin-mocha`     | Catppuccin Mocha     | dark  | The darkest flavour: blue-black, mauve accent.                       |
 
-Each preset is **self-contained**: it carries its own palette, and the two presets
-share one accent family (bronze light, sand-gold dark) calibrated per mode. There
-is no separate dark/light switch — a preset's `kind` is the only place the
-distinction lives, and it is what every binary subsystem (xterm, CodeMirror,
-highlight.js, mermaid) reads.
+Each preset is **self-contained**: it carries its own palette. There is no
+separate dark/light switch — a preset's `kind` is the only place the distinction
+lives, and it is what every binary subsystem (CodeMirror, mermaid, the app labels)
+reads. Highlighted code also starts from the kind, and a preset can colour it itself,
+as it can the terminal: all do, except Warm Gallery. Colours you set in
+`terminal.xterm.colors` win over those of the theme.
 
-The registry once carried three more presets (`mist`, `nocturne`, `console`),
-cut in the 2026-12 UI redesign; their definitions live in git history. A
-settings file that still names one degrades to the OS-following pair through
-the unknown-id fallback — no migration code, and the app is never unstyled.
+The Catppuccin themes take the colours of the
+[Catppuccin palette](https://github.com/catppuccin/palette) (MIT licence, © 2021
+Catppuccin). A few are made slightly darker or lighter, so that every text keeps a
+contrast of 4.5 on its ground.
+
+A settings file with a name that the app does not know, from a newer condash or
+from a theme since removed, follows the OS like `system`: the app is never
+unstyled. Until you pick a theme, saving other settings in the Settings window
+fails with an error that names `theme`.
 
 Pick a theme in **Settings → Appearance**, where each preset renders as a card
-with a swatch of its own colours. **Selecting a card previews it immediately**
+with a swatch of its own colours, the light ones first, then the dark ones. **Selecting a card previews it immediately**
 across the whole app — that is how you see a theme before committing to it — but
 nothing is written until you press Save, so closing the modal without saving
-puts the current theme back. The status-bar moon/sun button cycles through the
-list and persists straight away. Note that the ids `light`
+puts the current theme back. The moon/sun button of the top bar opens a menu of the
+same themes, System first; a choice there applies and is saved at once. Note that the ids `light`
 and `dark` predate the registry and are kept so existing `settings.json` files
 keep working — they are the *ids* of Paper and Warm Gallery, not a mode.
 
 The renderer resolves the choice in JS and stamps two attributes on `<html>`:
 `data-theme` (the preset id, selecting the palette block in `styles.css`) and
 `data-theme-kind` (`dark` or `light`, which every dark-only CSS rule keys on).
-Adding a preset is one registry entry plus one `[data-theme='<id>']` block.
+Adding a preset is one registry entry plus one `[data-theme='<id>']` block, with
+the `--code-*` colours of highlighted code; its `--term-*` terminal colours are
+optional, but come all together. `tests/theme-contrast.test.ts` checks the contrast of
+every preset, and that its block forgets no colour.
 
 ### UiFonts
 
