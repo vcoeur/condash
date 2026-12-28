@@ -26,20 +26,12 @@ The few you'll actually use.
 |---|---|
 | `` Ctrl+` `` | Toggle the terminal pane |
 | `Ctrl+Shift+V` | Paste path of the most recent screenshot |
-| `Ctrl+Shift+Space` | Hold to dictate, release to insert (push-to-talk; needs Voice enabled) |
 | `Ctrl+Left` / `Ctrl+Right` | Show the previous / next terminal tab of the same column (outside a focused terminal, an HTML preview or a PDF) |
 | `Ctrl+F` (in xterm) | In-pane output search |
 | `Ctrl+Up` / `Ctrl+Down` | Jump between OSC 133 prompts (needs shell integration) |
 
 The terminal toggle, screenshot-paste, and move-tab shortcuts are
-configurable in the **Terminal** section of **File → Settings**. The
-push-to-talk chord is configurable in **Settings → Voice** (an empty field
-disables it).
-
-Push-to-talk release acts only on the recording acquired by its matched keydown;
-ordinary Space typing never stops click dictation. Repeats or an old release cannot
-stop a newer recording. A held gesture keeps its original base key through shortcut
-changes; leaving the window cancels that held recording without inserting text.
+configurable in the **Terminal** section of **File → Settings**.
 
 ## Menus
 

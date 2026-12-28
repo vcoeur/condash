@@ -38,6 +38,8 @@ import {
  *   dropped, so an older global `settings.json` keeps saving.
  * - `dashboard` — dropped with the terminal-tab summaries it configured. Its API
  *   key goes with it: the value is deleted, never moved or reported.
+ * - `voice` — dropped with dictation and read aloud, push-to-talk shortcut
+ *   included. Its API key is deleted in the same way.
  * - `taskConfig` and `cardMinWidth.tasks` — dropped with the Automations pane.
  *   The task files under `<conception>/tasks/` are not touched.
  * - `cardMinWidth.projects` — dropped: the Projects pane is always one column.
@@ -77,16 +79,17 @@ export function migrateRawSettings(parsed: unknown): unknown {
   // The reframe dropped `resources_path` / `skills_path` in favour of the
   // DEFAULT_RESOURCES_PATH / DEFAULT_SKILLS_PATH constants; `skillsActiveTab` is
   // a defunct UI-state key with no remaining reader; `dashboard` configured the
-  // removed terminal-tab summaries, `taskConfig` the removed Automations. Strip
-  // them all at the top level (before the terminal early-return below) so the
-  // strict schema accepts older files — otherwise every Settings save throws
-  // `Unrecognized key` and the user can't persist any change. The next write
-  // drops them from disk.
+  // removed terminal-tab summaries, `voice` the removed dictation and read aloud,
+  // `taskConfig` the removed Automations. Strip them all at the top level (before
+  // the terminal early-return below) so the strict schema accepts older files —
+  // otherwise every Settings save throws `Unrecognized key` and the user can't
+  // persist any change. The next write drops them from disk.
   for (const defunctKey of [
     'resources_path',
     'skills_path',
     'skillsActiveTab',
     'dashboard',
+    'voice',
     'taskConfig',
   ]) {
     if (defunctKey in root) delete root[defunctKey];

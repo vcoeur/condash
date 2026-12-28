@@ -160,7 +160,7 @@ These owners fix the five reproduced stale-state races (held tree reply losing a
 
 ### 7. IPC contract
 
-`CondashApi` in `src/shared/api.ts` is the *whole* IPC surface. The preload (`src/preload/index.ts`) implements every verb as a one-line `ipcRenderer.invoke`; the main process registers one handler per verb. `src/main/index.ts:registerIpc` is a thin dispatcher that calls each per-domain module under `src/main/ipc/` — all eleven, in registration order: `bootstrap.ts`, `projects.ts`, `agents.ts`, `trees.ts`, `repos.ts`, `terminal.ts`, `voice.ts`, `logs.ts`, `auto-sync.ts`, `settings.ts`, `system.ts`. No string-mux'd actions, no implicit channels. Every main → renderer *push* (the tree + repo watchers, `termData`/`termExit`/`termSessions`, the `watcher-status` toast, and the menu) funnels through the shared `safeSend` helper (`src/main/safe-send.ts`), which delivers only to a live frame and returns whether the payload landed.
+`CondashApi` in `src/shared/api.ts` is the *whole* IPC surface. The preload (`src/preload/index.ts`) implements every verb as a one-line `ipcRenderer.invoke`; the main process registers one handler per verb. `src/main/index.ts:registerIpc` is a thin dispatcher that calls each per-domain module under `src/main/ipc/` — all ten, in registration order: `bootstrap.ts`, `projects.ts`, `agents.ts`, `trees.ts`, `repos.ts`, `terminal.ts`, `logs.ts`, `auto-sync.ts`, `settings.ts`, `system.ts`. No string-mux'd actions, no implicit channels. Every main → renderer *push* (the tree + repo watchers, `termData`/`termExit`/`termSessions`, the `watcher-status` toast, and the menu) funnels through the shared `safeSend` helper (`src/main/safe-send.ts`), which delivers only to a live frame and returns whether the payload landed.
 
 **`listProjects` projection.** `listProjects` returns the same `Project[]` shape as `getProject`, but with the potentially large `timeline[]` **emptied** on every row (`toListProjection` in `ipc/projects.ts`) — the array grows with a project's age, and multiplied across hundreds of resident projects + every reload's structured-clone it was a real long-session cost (review G1). The single timeline datum the card needs — the most recent entry's date — is precomputed at parse time as `Project.lastActivity` (kept on the row). The **open project** is the only surface that renders the full `timeline[]`, and it lazy-fetches the full project via `getProject` (a parse-cache hit, so effectively free) when it opens. The tree-events single-card patch strips the timeline the same way so the resident list stays uniformly timeline-free.
 
@@ -329,7 +329,7 @@ Two blocks beyond the terminal byte path ride the same record:
   spans also **nest** — `repoRecompute` contains `gitStatus` and `gitUpstream` —
   and concurrent same-name spans overlap, so summing them double-counts.
   `ipc.*.ms` is elapsed too, attributed to the window the handler *finished* in, and may exceed
-  `windowMs` (a voice handler waits seconds on its provider); the instrument's own `perfRendererReport`
+  `windowMs` (a handler can wait seconds on a subprocess); the instrument's own `perfRendererReport`
   channel is deliberately not timed. GC is reported as `{n, ms, maxMs}` **whenever the runtime can
   observe it** — an absent `gc` block means unobservable, `n: 0` means no collection.
 - **`renderer`** — the renderer's own event-loop delay (computed by the same shared function main

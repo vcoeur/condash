@@ -59,7 +59,6 @@ import { useCardMinWidth } from './hooks/use-card-min-width';
 import { useUiFonts } from './hooks/use-ui-fonts';
 import { useLayout } from './hooks/use-layout';
 import { useConfigBindings } from './hooks/use-config-bindings';
-import { useVoiceEnabled } from './hooks/use-voice-enabled';
 import { useModals } from './hooks/use-modals';
 import { useProjectActions } from './hooks/use-project-actions';
 import { useNextChange } from './hooks/use-next-change';
@@ -401,19 +400,6 @@ function App() {
   // --- Config bindings (Open With + terminal prefs) ---------------------
   const { openWithSlots, terminalPrefs, reloadConfig } = useConfigBindings({ conceptionPath });
 
-  // --- Voice master switch (global; default off) ------------------------
-  // Seeds from the boot bundle; the Settings modal live-fires a change once
-  // its global write lands. Gates the terminal-pane Dictate/Read controls.
-  const { voiceEnabled, handleVoiceEnabledChange } = useVoiceEnabled();
-
-  // Push-to-talk chord (`voice.pptShortcut`) as a renderer signal — seeded
-  // from the boot bundle and live-fired by the Settings modal alongside the
-  // master switch. Verbatim: undefined → default chord, '' → disabled.
-  const [voicePptShortcut, setVoicePptShortcut] = createSignal<string | undefined>(undefined);
-  void getBootstrap()
-    .then((boot) => setVoicePptShortcut(boot.voicePptShortcut))
-    .catch(() => undefined);
-
   // --- Agents (tab-strip spawn dropdown + action-template bindings) -----
   // The `agents` settings list, re-fetched whenever the conception changes.
   // `reloadAgents` refreshes the dropdown after a settings edit.
@@ -745,7 +731,6 @@ function App() {
     bridge,
     setSearchModalOpen,
     setShortcutsOpen,
-    voicePptShortcut,
   });
   createMenuRouter({
     openRecent,
@@ -1177,10 +1162,6 @@ function App() {
         cwd={conceptionPath()}
         xtermPrefs={terminalPrefs()?.xterm}
         autoRefreshOnTabSwitch={terminalPrefs()?.autoRefreshOnTabSwitch}
-        voiceEnabled={voiceEnabled()}
-        // Voice notices (dictation results, mic/transcribe errors) surface on
-        // the app toast — the pane's own onError hop would otherwise drop
-        // them, since nothing above the pane consumed it.
         onError={(message) => flashToast(message)}
         registerHandle={(handle) => {
           terminalHandle = handle;
@@ -1190,8 +1171,6 @@ function App() {
       <ModalHost
         liveViewEvents={liveViewEvents}
         settingsButton={() => settingsButton}
-        onChangeVoiceEnabled={handleVoiceEnabledChange}
-        onChangeVoicePptShortcut={setVoicePptShortcut}
         openProject={openProjectFromWindow}
         openProjectNote={openProjectNote}
         handleWikilink={handleWikilink}

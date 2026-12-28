@@ -97,6 +97,7 @@ describe('partitionSettingsScopes', () => {
 
   it.each([
     { key: 'dashboard', value: { apiKey: 'sk-fixture' } },
+    { key: 'voice', value: { enabled: true, openrouterApiKey: 'sk-fixture' } },
     { key: 'taskConfig', value: { review: { schedule: '5m' } } },
   ])('never copies the removed `$key` block out of a conception file', async ({ key, value }) => {
     writeGlobal({});
