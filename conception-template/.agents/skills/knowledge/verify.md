@@ -39,7 +39,7 @@ If unreachable, mark `SHA missing` — the fact may need re-verifying even if st
 
 ### `lfs` (report only — applying it is the user's step)
 
-A `*.pdf|*.png|*.jpg|*.jpeg` under `projects/` is not tracked by git-lfs. Group the paths and report sizes (in `fix.sizeKb`). Tracking a path takes `git` **in the conception checkout**, which agents never run — so hand the commands over instead of running them:
+A `*.pdf|*.png|*.jpg|*.jpeg` under `projects/` is not tracked by git-lfs. Group the paths and report sizes (in `fix.sizeKb`). Tracking a path takes `git` commands that write **in the conception checkout**, which agents never run — so hand the commands over instead of running them:
 
 ```bash
 git -C <conception-path> lfs track <path>

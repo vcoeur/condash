@@ -17,7 +17,7 @@ Trigger: `/projects create` — all arguments are flags (`--kind`, `--slug`, `--
    - Title (becomes the H1 heading).
    - Short slug (`^[a-z0-9-]+$`; CLI rejects violations).
    - Apps (comma-separated, e.g. `condash, conception`).
-   - Branch (optional).
+   - Branch (optional; code work needs one).
    - Base (optional, only when targeting a non-default base branch).
    - Parent (optional, only for a spin-off implementation project — the slug of the plan it derives from).
    - Kind-specific:
@@ -54,7 +54,7 @@ Trigger: `/projects create` — all arguments are flags (`--kind`, `--slug`, `--
 
 ## Rules
 
-- The creation date and month are always **today** (CLI default), not a date the user gives. Backdating an item is a `git mv` + README edit, not a create.
+- The creation date and month are always **today** (CLI default), not a date the user gives. Backdating an item is a README edit plus a `git mv`, which is the user's step.
 - Folder name must match `^\d{4}-\d{2}-\d{2}-[a-z0-9-]+$` — CLI rejects violations.
 - Status / Kind values must be in the canonical enums — CLI rejects near-misses.
 - **All arguments to `condash projects create` must be flags.** The CLI silently ignores positional arguments; passing `create project "My Title"` produces a cascade of "missing --kind", "missing --slug", "missing --title" errors because `project` and `"My Title"` are discarded.

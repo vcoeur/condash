@@ -441,6 +441,16 @@ function substituteVariables(content: string, variables: Record<string, string>)
   return content.replace(VARIABLE_RE, (_, name: string) => variables[name] ?? '');
 }
 
+/**
+ * Remove the description line and the blank line after it when there is no description.
+ *
+ * @param content The shipped head, before substitution.
+ * @param description The description of the conception, maybe empty.
+ */
+function dropEmptyDescription(content: string, description: string): string {
+  return description.trim() === '' ? content.replace('{{ description }}\n\n', '') : content;
+}
+
 /** Split a document at the first line equal to `AGENTS_MD_MARKER`. Returns the
  *  head (lines `[0 .. marker]`, joined, no trailing newline) and the tail
  *  (everything after the marker, joined, no leading newline added). `markerIdx`
@@ -494,7 +504,10 @@ export async function planAgentsMd(
     conception_name: basename(dest),
     description: await readConceptionDescription(dest),
   };
-  const text = substituteVariables(shippedSplit.head, variables);
+  const text = substituteVariables(
+    dropEmptyDescription(shippedSplit.head, variables.description),
+    variables,
+  );
   const head = addVersionLine(text, shippedVersion);
 
   const onDisk = await readFileOrNull(join(dest, AGENTS_MD_PATH));
@@ -577,7 +590,7 @@ async function readFileOrNull(path: string): Promise<string | null> {
  * Optional one-line conception description for the `{{ description }}` preamble
  * variable. Read tolerantly from the versioned `condash.json` (`.description`),
  * falling back to the legacy `configuration.json`. Empty string when unset or
- * unparseable — the placeholder then resolves to a blank tagline.
+ * unparseable — the head then has no description line.
  */
 async function readConceptionDescription(dest: string): Promise<string> {
   for (const name of ['condash.json', 'configuration.json']) {

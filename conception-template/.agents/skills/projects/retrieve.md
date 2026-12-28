@@ -77,7 +77,7 @@ Trigger: `/projects export <slug>` or "send this project to someone".
 condash projects export <slug> --output <file>.html
 ```
 
-Writes the README and the notes directly in `notes/` as one HTML file that works offline. Nothing is read from `local/`. Write the file outside the conception, or in the item's `local/`.
+Writes the README and the notes directly in `notes/` as one HTML file that works offline. Nothing is read from `local/`. Write the file outside the conception, or in the item's `local/` if this conception's `.gitignore` covers it.
 
 1. Run the command. Exit code 3 → nothing is written: an HTML visual note has errors (fix them with `/notes`), or the images are too heavy.
 2. **Give the user the printed list** before the file goes to anyone: absolute paths in the text, images and links from outside the project, links that became text, missing images. It finds the usual paths, maybe not all. Do not send the file yourself.

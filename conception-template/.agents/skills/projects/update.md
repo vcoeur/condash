@@ -24,7 +24,7 @@ Trigger: `/projects update <slug>` or implicit ("add a note to <slug>", "change 
 
 4. **Timeline entries.** `<YYYY-MM-DD> — <what happened>`, in a few sentences: what happened, how it ended, and the evidence that proves it (a test count, a commit, a PR). Do not narrate how you got there (commands run, things checked and found unchanged), and do not list every value observed — keep the one or two that prove the outcome. Detail goes in a note about that work, which the entry names: the note that already covers it, or a new note whose name describes a subject (`NN-tls-rollout`), not an event or a date (`NN-2026-10-28-deploy-details`). Never repeat the note in the entry, and never create a note only to hold the rest of an entry.
 
-5. **Worktree check.** If the update involves code and `branch` is set, enforce branch isolation (edits go through `<worktrees_path>/<branch>/<repo>/`).
+5. **Worktree check.** If the update involves code, follow [Branch isolation](SKILL.md#branch-isolation): edits go through `<worktrees_path>/<branch>/<repo>/`.
 
 ## Who moves the project next
 
