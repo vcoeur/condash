@@ -10,7 +10,6 @@ import type {
   AppScopeMemoryPrefs,
   CardMinWidthPrefs,
   Platform,
-  TerminalLoggingPrefs,
   TerminalMemoryPrefs,
   TerminalPrefs,
   TerminalXtermPrefs,
@@ -82,7 +81,6 @@ interface TerminalSectionProps {
   moveNewProjectAction: (index: number, delta: -1 | 1) => Promise<void>;
   updateXterm: (patch: Partial<TerminalXtermPrefs>) => Promise<void>;
   updateColor: (key: ColorEntry['key'], value: string) => void;
-  updateLogging: (patch: Partial<TerminalLoggingPrefs>) => Promise<void>;
   updateMemory: (patch: Partial<TerminalMemoryPrefs>) => Promise<void>;
   updateAppScopeMemory: (patch: Partial<AppScopeMemoryPrefs>) => Promise<void>;
   setAutoRefreshOnTabSwitch: (value: boolean | undefined) => Promise<void>;
@@ -99,8 +97,7 @@ export function TerminalSection(props: TerminalSectionProps): JSX.Element {
       scope="global"
       hint={
         <p class="settings-section-hint">
-          Shell, shortcuts, font and colours, on-disk session logging, and project-action shortcuts
-          — all per-machine.
+          Shell, shortcuts, font and colours, and project-action shortcuts — all per-machine.
         </p>
       }
     >
@@ -122,7 +119,6 @@ export function TerminalSection(props: TerminalSectionProps): JSX.Element {
         moveNewProjectAction={props.moveNewProjectAction}
         updateXterm={props.updateXterm}
         updateColor={props.updateColor}
-        updateLogging={props.updateLogging}
         updateMemory={props.updateMemory}
         updateAppScopeMemory={props.updateAppScopeMemory}
         setAutoRefreshOnTabSwitch={props.setAutoRefreshOnTabSwitch}

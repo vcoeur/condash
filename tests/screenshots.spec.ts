@@ -2,7 +2,7 @@
  * Screenshot harness.
  *
  * Drives the packaged Electron build against the bundled `tests/fixtures/conception-demo`
- * and captures the 17 PNG slugs (× 2 themes = 34 files) that the public docs site references.
+ * and captures the 16 PNG slugs (× 2 themes = 32 files) that the public docs site references.
  *
  * Run as `npm run test -- --reporter=list screenshots.spec.ts`. Output lands in
  * `tests/screenshots-out/{light,dark}/<name>.png` — with NO theme suffix, one
@@ -188,7 +188,6 @@ const EXPECTED_SHOTS: { slug: string; minBytes: number }[] = [
   { slug: 'status-unknown-badge', minBytes: 150_000 },
   { slug: 'resources-pane', minBytes: 150_000 },
   { slug: 'skills-pane', minBytes: 150_000 },
-  { slug: 'logs-pane', minBytes: 30_000 },
   { slug: 'diagnostics-pane', minBytes: 30_000 },
   { slug: 'settings-modal', minBytes: 150_000 },
 ];
@@ -306,29 +305,6 @@ async function boot(theme: Theme): Promise<Booted> {
   await writeFile(conceptionConfigPath, JSON.stringify(conceptionConfig, null, 2) + '\n', 'utf8');
   await seedWorkspace(workspacePath);
   await seedDemoShell();
-  const now = new Date();
-  const logDay = [
-    String(now.getFullYear()),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ];
-  const logDir = join(conceptionDir, '.condash', 'logs', ...logDay);
-  await mkdir(logDir, { recursive: true });
-  await writeFile(
-    join(logDir, '091203-t-demo.txt'),
-    '# condash: ' +
-      JSON.stringify({
-        sid: 't-demo',
-        side: 'my',
-        cwd: conceptionDir,
-        cmd: 'helio',
-        argv: ['search'],
-        started: now.toISOString(),
-        kind: 'transcript',
-      }) +
-      '\n3 hits · first hit 0.14 s\n',
-  );
-
   await mkdir(join(userDataDir, 'condash'), { recursive: true });
   // Layout: projects + code visible at 50/50 so the documentation screenshots
   // show both panes with comparable weight. Terminal off by default — individual shots
@@ -807,7 +783,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
       await requireContent(page, 'activity-rail', {
         root: '.rail',
         items: '.rail-item',
-        minItems: 6,
+        minItems: 5,
       });
       const rail = await page.locator('.rail').first().boundingBox();
       const lastItem = await page.locator('.rail-item').last().boundingBox();
@@ -1085,16 +1061,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
     await shoot(page, theme, 'status-unknown-badge');
     await page.evaluate(() => window.scrollTo(0, 0));
 
-    // 14. logs-pane, diagnostics-pane — each in the working slot.
-    await page.getByRole('button', { name: 'Logs', exact: true }).click();
-    await requireContent(page, 'logs-pane', {
-      root: '.logs-pane',
-      items: '.logs-session-card',
-      minItems: 1,
-    });
-    await parkPointer(page);
-    await shoot(page, theme, 'logs-pane');
-
+    // 14. diagnostics-pane, in the working slot.
     await page.getByRole('button', { name: 'Diagnostics', exact: true }).click();
     await requireContent(page, 'diagnostics-pane', {
       root: '.perf-view',

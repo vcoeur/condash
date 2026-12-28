@@ -28,13 +28,13 @@ function openModals(...guards: WindowGuard[]) {
 }
 
 describe('working pane ownership', () => {
-  it('masks the terminal for a dialog of a pane, not for the pane', () => {
+  it('masks the terminal for a window, not for a pane', () => {
     const modals = useModals({ flashToast: () => {} });
     modals.changeRightSide(() => {});
     expect(modals.heightModalOpen()).toBe(false);
-    modals.setPaneDialogOpen(true);
+    modals.setHelpDoc('welcome');
     expect(modals.heightModalOpen()).toBe(true);
-    modals.setPaneDialogOpen(false);
+    modals.setHelpDoc(null);
     expect(modals.heightModalOpen()).toBe(false);
   });
 

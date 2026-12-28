@@ -100,11 +100,6 @@ export interface TerminalPrefs {
   move_tab_left_shortcut?: string;
   move_tab_right_shortcut?: string;
   xterm?: TerminalXtermPrefs;
-  /** Per-session capture of rendered pty output to a plain-text
-   * `<conception>/.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` (since
-   * v2.27.0; stdin is deliberately not captured — the pty echoes it back
-   * through stdout). The folder is fully gitignored by default. */
-  logging?: TerminalLoggingPrefs;
   /** Custom per-project actions exposed in the card / preview dropdown.
    *  Empty or missing → only the built-in "Work on <slug>" default. */
   projectActions?: ActionTemplate[];
@@ -176,32 +171,6 @@ export interface AppScopeMemoryPrefs {
    * stops a runaway from thrashing all of system swap into a global OOM.
    * Default "2G". */
   swapMax?: string;
-}
-
-/** Configuration for the per-session terminal log writer. Defaults are
- * applied by the writer when fields are absent (`enabled: false`,
- * `scrollback: 5000`, `retentionDays: 14`, `maxDirMb: 500`,
- * `markerIntervalSec: 60`) — the schema's defaults track the same values. */
-export interface TerminalLoggingPrefs {
-  /** Toggle capture entirely. Default: false (opt-in for privacy). The
-   * Logs pane stays usable for browsing existing transcripts even when
-   * disabled — flipping the toggle off does not sweep prior logs. */
-  enabled?: boolean;
-  /** Days of log history retained by the janitor. Older day-directories
-   * are evicted on next janitor run. Default: 14. */
-  retentionDays?: number;
-  /** Total size cap for the per-conception logs/ tree. The janitor
-   * evicts oldest day-directories first when over cap. Default: 500. */
-  maxDirMb?: number;
-  /** Scrollback lines retained by the headless xterm that produces the
-   * rendered `.txt`. Larger value → more history kept, larger per-session
-   * file. Default: 5000. */
-  scrollback?: number;
-  /** Wall-clock seconds between in-body `<!-- YYYY-MM-DD:HH:MM -->` timestamp
-   * markers. A marker is emitted only when new output has arrived since the
-   * previous one, so an idle session is never stamped. Applies to both
-   * transcript and grid logs. Default: 60. `0` disables periodic markers. */
-  markerIntervalSec?: number;
 }
 
 /** Process-level performance vitals for the perf pane. A read-only peek for
@@ -283,7 +252,7 @@ export interface RendererPerfReport {
   maxima?: Record<string, number>;
 }
 
-/** Main-process performance recording. Off by default, like disk logging: while
+/** Main-process performance recording. Off by default: while
  * disabled every instrumentation entry point is an immediate return, so an
  * ordinary user pays nothing. Records land in `<conception>/.condash/perf/` as
  * one JSONL file per day. */
@@ -316,8 +285,8 @@ export type TermDeathKind =
   /** Ran to completion with status 0. */
   | 'clean';
 
-/** Why a terminal session ended: the classification plus the raw evidence, so a
- * tab row can show a short label and a log footer can carry the full picture. */
+/** Why a terminal session ended: the classification, the short label a tab row
+ * shows, and the raw evidence. */
 export interface TermDeath {
   kind: TermDeathKind;
   /** Process exit status, when the process exited rather than being signalled. */

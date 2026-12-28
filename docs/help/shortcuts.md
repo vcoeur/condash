@@ -13,7 +13,7 @@ The few you'll actually use.
 | `?` | Show the full shortcut overlay |
 | `Ctrl+Shift+C` | Show **Code** pane |
 | — | **View → Working pane** — select Knowledge / Resources / Skills |
-| — | Right bar **Logs / Diagnostics** — the panes with no menu entry |
+| — | Right bar **Diagnostics** — the pane with no menu entry |
 | `F5` | **Refresh** — re-read repos, drop git-status cache |
 | `Ctrl+Shift+R` | **Reload window** — full hard reload; asks first about unsaved text |
 | `Ctrl+Shift+I` | Toggle DevTools |

@@ -36,7 +36,7 @@ const GITIGNORE_PATTERN_RE = /(^|\n)[ \t]*\/?\.condash(\/|\b)/;
  * Idempotent migration from a legacy conception-root config file
  * (`condash.json` or `configuration.json`) to the new canonical
  * `<conception>/.condash/settings.json`. Also wires `.gitignore` so the
- * `.condash/` tree (logs, future state) is ignored by default.
+ * `.condash/` tree (per-host state) is ignored by default.
  *
  * Behaviour:
  *

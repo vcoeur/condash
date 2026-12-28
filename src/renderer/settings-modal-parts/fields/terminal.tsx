@@ -4,7 +4,6 @@ import type {
   ActionTemplate,
   AppScopeMemoryPrefs,
   Platform,
-  TerminalLoggingPrefs,
   TerminalMemoryPrefs,
   TerminalPrefs,
   TerminalXtermPrefs,
@@ -44,7 +43,6 @@ export function TerminalFields(props: {
   moveNewProjectAction: (index: number, delta: -1 | 1) => Promise<void>;
   updateXterm: (patch: Partial<TerminalXtermPrefs>) => Promise<void>;
   updateColor: (key: ColorEntry['key'], value: string) => void;
-  updateLogging: (patch: Partial<TerminalLoggingPrefs>) => Promise<void>;
   updateMemory: (patch: Partial<TerminalMemoryPrefs>) => Promise<void>;
   updateAppScopeMemory: (patch: Partial<AppScopeMemoryPrefs>) => Promise<void>;
   setAutoRefreshOnTabSwitch: (value: boolean | undefined) => Promise<void>;
@@ -55,13 +53,9 @@ export function TerminalFields(props: {
   setPerfRecording: (value: boolean) => Promise<void>;
   platform: () => Platform | undefined;
 }): JSX.Element {
-  const logging = (): TerminalLoggingPrefs => props.prefs().logging ?? {};
   // On by default: only an explicit `false` renders unchecked.
   const autoRefreshOnTabSwitch = (): boolean => props.prefs().autoRefreshOnTabSwitch !== false;
-  // Opt-in by default: only treat the checkbox as on when the user has
-  // explicitly set the flag. `undefined` and `false` both render unchecked.
-  const loggingEnabled = (): boolean => logging().enabled === true;
-  // Memory containment is the inverse: on by default on capable hosts, so only
+  // Memory containment is on by default on capable hosts, so only
   // an explicit `false` renders unchecked. Toggling on prunes to undefined to
   // keep the config minimal (the default already means on).
   const memory = (): TerminalMemoryPrefs => props.prefs().memory ?? {};
@@ -338,90 +332,6 @@ export function TerminalFields(props: {
       </Subgroup>
 
       <Subgroup
-        id={subgroupId('logging')}
-        title="Logging"
-        keywords="logging record session transcript retention disk size scrollback privacy timestamp interval marker"
-      >
-        <p class="settings-hint">
-          Off by default for privacy. When enabled, every terminal tab records its rendered output
-          to <code>.condash/logs/YYYY/MM/DD/HHMMSS-&lt;id&gt;.txt</code> with sidecar
-          <code> .meta.json</code>. The <code> .condash/</code> tree is gitignored by default.
-          Toggling off does not delete past transcripts — the Logs pane keeps browsing them.
-        </p>
-        <div class="settings-grid">
-          <label class="settings-checkbox">
-            <input
-              type="checkbox"
-              checked={loggingEnabled()}
-              onChange={(e) => void props.updateLogging({ enabled: e.currentTarget.checked })}
-            />
-            <span>Record terminal sessions to disk</span>
-          </label>
-          <label>
-            <span>Retention (days)</span>
-            <NumberField
-              id={`${idPrefix}.logging.retentionDays`}
-              bindText={props.bindText}
-              value={() => logging().retentionDays}
-              save={(retentionDays) => void props.updateLogging({ retentionDays })}
-              min={0}
-              max={3650}
-              placeholder="14"
-            />
-            <small class="settings-field-hint">
-              Day-directories older than this are removed on next janitor run.
-              <code> 0</code> disables age-based eviction.
-            </small>
-          </label>
-          <label>
-            <span>Max total size (MB)</span>
-            <NumberField
-              id={`${idPrefix}.logging.maxDirMb`}
-              bindText={props.bindText}
-              value={() => logging().maxDirMb}
-              save={(maxDirMb) => void props.updateLogging({ maxDirMb })}
-              min={0}
-              placeholder="500"
-            />
-            <small class="settings-field-hint">
-              When over this cap, the oldest day-directory is removed first.
-            </small>
-          </label>
-          <label>
-            <span>Logged scrollback (lines)</span>
-            <NumberField
-              id={`${idPrefix}.logging.scrollback`}
-              bindText={props.bindText}
-              value={() => logging().scrollback}
-              save={(scrollback) => void props.updateLogging({ scrollback })}
-              min={100}
-              placeholder="5000"
-            />
-            <small class="settings-field-hint">
-              How many lines the headless xterm retains per session. Larger → bigger
-              <code> .txt</code> files; smaller → older output rolls off the top.
-            </small>
-          </label>
-          <label>
-            <span>Timestamp interval (seconds)</span>
-            <NumberField
-              id={`${idPrefix}.logging.markerIntervalSec`}
-              bindText={props.bindText}
-              value={() => logging().markerIntervalSec}
-              save={(markerIntervalSec) => void props.updateLogging({ markerIntervalSec })}
-              min={0}
-              placeholder="60"
-            />
-            <small class="settings-field-hint">
-              How often a <code>&lt;!-- timestamp --&gt;</code> marker is written, but only when new
-              output has arrived since the last one — an idle session is never stamped.
-              <code> 0</code> disables periodic markers.
-            </small>
-          </label>
-        </div>
-      </Subgroup>
-
-      <Subgroup
         id={subgroupId('memory')}
         title="Memory containment"
         keywords="memory cap limit oom crash scope systemd cgroup runaway agent leak backstop MemoryMax MemorySwapMax swap"
@@ -532,12 +442,12 @@ export function TerminalFields(props: {
         keywords="perf performance profiling instrumentation counters event loop lag latency diagnostics jsonl record measure"
       >
         <p class="settings-hint">
-          Records main-process counters — event-loop delay, the OSC scan, the log parse, grid
-          renders — to <code>.condash/perf/</code> as JSONL, one record every 2.5 s. Off by default;
-          while off the instrumentation is inert and an ordinary run pays nothing. Records older
-          than 14 days are pruned automatically, as are the oldest files whenever the directory
-          exceeds 200 MB — copy anything you need to keep. The same toggle sits in the{' '}
-          <strong>Diagnostics</strong> pane, shown from the right bar, next to the figures it feeds.
+          Records main-process counters — event-loop delay, the OSC scan, the output of each tab —
+          to <code>.condash/perf/</code> as JSONL, one record every 2.5 s. Off by default; while off
+          the instrumentation is inert and an ordinary run pays nothing. Records older than 14 days
+          are pruned automatically, as are the oldest files whenever the directory exceeds 200 MB —
+          copy anything you need to keep. The same toggle sits in the <strong>Diagnostics</strong>{' '}
+          pane, shown from the right bar, next to the figures it feeds.
         </p>
         <div class="settings-grid">
           <label class="settings-checkbox">

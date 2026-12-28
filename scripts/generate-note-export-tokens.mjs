@@ -32,7 +32,7 @@ function customProperties(css, selector) {
 }
 
 /** A value with every var() replaced, from the innermost out. */
-function resolveValue(value, properties) {
+export function resolveValue(value, properties) {
   const innermostVar = /var\((--[\w-]+)(?:,\s*([^()]*))?\)/;
   let resolved = value;
   for (let match = innermostVar.exec(resolved); match; match = innermostVar.exec(resolved)) {

@@ -137,8 +137,6 @@ Both keys live under `terminal.xterm` in the **per-machine** `settings.json` —
 
 If that doesn't account for it, measure rather than guess. Open the **Diagnostics** pane from the right bar: per-tab memory, growth rate, and throttle state are always live, and pressing **Record** adds main-process event-loop delay — the most direct measure of UI stalls, since main is a single thread shared by every tab as well as git status, file watching, and all IPC. Records land in `<conception>/.condash/perf/`.
 
-Disk logging (`terminal.logging.enabled`) is worth checking specifically: when it's on, the main process runs a second full ANSI parse of every byte, duplicating work the renderer already does. Turning it off is a quick A/B.
-
 ## A terminal tab disappeared
 
 A tab that vanishes on its own was killed, not closed. Since the tab now reports why, look at the row before dismissing it: an abnormal exit **keeps its row** with a verdict badge and a **Restart** button, and only a clean `exit 0` auto-closes.
@@ -149,9 +147,7 @@ The verdicts that matter:
 - **killed — out of memory (system pressure)** — the machine ran short of memory and an external killer (systemd-oomd, reacting to pressure) took the whole tab scope. The tab did **not** reach its own cap, so raising `terminal.memory.max` will not help; lowering `terminal.memory.high` so the tab throttles earlier, or reducing total load, will.
 - **killed — SIGKILL** — killed from outside with no memory evidence. Also what you get when the cgroup counters could not be read at the moment of death: condash reports the honest "cause unknown" rather than attributing the kill from a sample window that closed before it happened.
 - **exited — code N** — the program itself failed.
-- **stopped** — you stopped it, closed the tab, or quit condash. Never an OOM verdict, even though the kill pipeline ends in SIGKILL: a tab resting near its `MemoryHigh` has the throttle counter ticking under ordinary reclaim, so without this a deliberate shutdown would record as a memory kill and pollute the log history.
-
-The same verdict is written into the session's log footer under `.condash/logs/`, so a tab that died while you were away can still be diagnosed after the fact.
+- **stopped** — you stopped it, closed the tab, or quit condash. Never an OOM verdict, even though the kill pipeline ends in SIGKILL: a tab resting near its `MemoryHigh` has the throttle counter ticking under ordinary reclaim, so without this a deliberate shutdown would show as a memory kill.
 
 To catch the second case before it kills anything, watch **Terminal diagnostics** (the **Diagnostics** button in the right bar): a tab marked **throttled** is one the kernel is actively reclaiming against, and that is the state tabs die in.
 

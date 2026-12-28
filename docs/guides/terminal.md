@@ -24,7 +24,7 @@ Two ways:
 
 The pane pushes the dashboard up — it does not overlay. Toggling the pane closed suspends rendering but keeps every tab's PTY alive and its scrollback intact. Code-pane Run buttons no longer auto-open the pane — output stays in the per-row CodeRunRow inside the Code pane.
 
-**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, PDF / HTML / image / plan viewer, a session log, or the search / settings / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. What you type in a terminal shown beside a modal goes to its shell only, `Esc` included; click in the modal to use its keys. Opening a project is not a modal: it shows on the right side and never collapses or resizes the terminal. Changing the pane on the right side leaves the keyboard focus where it is, or moves it to the new pane when it was in the old one; the terminal never takes it. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
+**Auto-collapse under modals.** Opening a document or full-screen overlay — a note, PDF / HTML / image / plan viewer, or the search / settings / shortcuts / help / about panels — auto-collapses the pane so the modal takes the full window height, and re-opens it when you close the last one. Toggle the pane yourself (the shortcut, the strip's **Terminal** button, or **View → Show Terminal**) while a modal is open to override the collapse mask — your choice stands until that modal closes, after which the next one collapses it again. What you type in a terminal shown beside a modal goes to its shell only, `Esc` included; click in the modal to use its keys. Opening a project is not a modal: it shows on the right side and never collapses or resizes the terminal. Changing the pane on the right side leaves the keyboard focus where it is, or moves it to the new pane when it was in the old one; the terminal never takes it. Small confirmation dialogs (quit, force-stop) leave the pane alone. The collapse is display-only: your saved Show-Terminal preference in `settings.json` is never overwritten.
 
 ## Single-column by default; drag to split
 
@@ -209,7 +209,7 @@ A program may write to the system clipboard (OSC 52, selection `c`, `p` or none)
 
 ## Configuration surface
 
-`terminal` is a **personal, per-machine** setting: the whole block — including its `xterm`, `logging`, `memory`, and `perf` sub-blocks — lives in `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` and **nowhere else**. A conception's `.condash/settings.json` carrying a `terminal` key is rejected by the schema, and an older condash that wrote one there has it relocated by the scope-partition migrator. There is no per-conception terminal config and no inheritance.
+`terminal` is a **personal, per-machine** setting: the whole block — including its `xterm`, `memory`, and `perf` sub-blocks — lives in `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` and **nowhere else**. A conception's `.condash/settings.json` carrying a `terminal` key is rejected by the schema, and an older condash that wrote one there has it relocated by the scope-partition migrator. There is no per-conception terminal config and no inheritance.
 
 The scalar keys:
 
@@ -229,12 +229,11 @@ The scalar keys:
 
 `autoRefreshOnTabSwitch` defaults to `true` — only an explicit `false` narrows auto-refresh to alternate-buffer tabs (the previous default). See [Config files](../reference/config.md#terminal) for the full per-key detail.
 
-Plus six nested blocks:
+Plus five nested blocks:
 
 | Key | What it holds |
 |---|---|
 | `terminal.xterm` | Typography, cursor, scrollback depth, ligatures, the ANSI palette — [reference](../reference/config.md#terminalxterm). |
-| `terminal.logging` | Session capture: on/off, retention, directory cap, marker cadence — [Session logging](#session-logging) below. |
 | `terminal.memory` | Per-tab `MemoryHigh` / `MemoryMax` / swap caps, plus an `appScope` set for condash itself — [reference](../reference/config.md#terminal-memory). |
 | `terminal.perf` | Main-process performance recording — [Diagnostics](performance-pane.md). |
 | `terminal.projectActions` | Per-project action buttons, each able to link the tab it fires in — [reference](../reference/config.md#terminalprojectactions). |
@@ -246,7 +245,7 @@ The spawn dropdown is populated from the top-level **`agents`** list, not from a
 
 ## Editing shortcuts
 
-The Settings modal's **Terminal** section has a form field for every scalar `terminal.*` key listed under [Configuration surface](#configuration-surface) above — `shell`, `shortcut`, `screenshot_dir`, `screenshot_paste_shortcut`, `move_tab_left_shortcut`, `move_tab_right_shortcut`, and the *Refresh the active tab on switch* toggle (`autoRefreshOnTabSwitch`). The same section also edits the nested blocks: xterm typography and colours, logging, the memory limits, and the perf-recording toggle. Edit them there and the change applies on save. To test a new shortcut, set it and press the combination — no relaunch needed.
+The Settings modal's **Terminal** section has a form field for every scalar `terminal.*` key listed under [Configuration surface](#configuration-surface) above — `shell`, `shortcut`, `screenshot_dir`, `screenshot_paste_shortcut`, `move_tab_left_shortcut`, `move_tab_right_shortcut`, and the *Refresh the active tab on switch* toggle (`autoRefreshOnTabSwitch`). The same section also edits the nested blocks: xterm typography and colours, the memory limits, and the perf-recording toggle. Edit them there and the change applies on save. To test a new shortcut, set it and press the combination — no relaunch needed.
 
 Agents are the top-level [`agents`](../reference/config.md#agents) list, edited in the Settings modal's **Launchers** section (also under **Personal · this machine**).
 
@@ -259,96 +258,16 @@ The terminal works on Linux, macOS, and Windows. The shell defaults differ by pl
 
 Per-platform shell wrapping (so `terminal.run` strings reach the right shell) lives in `src/main/terminals.ts:wrapForShell`. The shell-integration snippets under `integrations/` cover **bash, zsh, and fish only** — there is no PowerShell snippet, so semantic prompts and prompt-jumping are unavailable in a PowerShell tab.
 
-## Session logging
+## Agent transcripts { #in-band-transcript }
 
-Every terminal tab can be captured to disk for later review. Capture is **opt-in** (default off, since 2.25.0) for privacy — flip *Record terminal sessions to disk* in `Settings → Terminal → Logging` to start recording. When on, each pty spawn produces **one plain-text file**:
-
-```
-<conception>/.condash/logs/YYYY/MM/DD/HHMMSS-<session-id>.txt
-```
-
-The file carries the rendered terminal buffer with two `# condash: {...}` JSON metadata lines folded in: a header at line 1 (`{sid, side, repo?, cwd, cmd, argv, started}`) and a footer at the last line, written when the session exits (`{finished, exitCode}`). `cat`ing the file shows everything — no sidecar to keep in sync.
-
-```
-# condash: {"sid":"t-…","side":"my","cmd":"npm","argv":["run","dev"],"repo":"condash","cwd":"/home/you/…","started":"2026-05-14T10:00:27Z"}
-
-<rendered terminal buffer — plain UTF-8 text, no SGR / ANSI escapes>
-
-# condash: {"finished":"2026-05-14T10:01:45Z","exitCode":0}
-```
-
-The writer pipes pty bytes into a headless xterm (`@xterm/headless`) and every 5 seconds reads the rows of the active buffer via `IBufferLine.translateToString(true)`. Rows that have scrolled above the viewport are out of the cursor's reach forever, so the body is **append-only**: those rows are written once, past the end of the file, and only the ≤ 50-row live tail is truncated and rewritten. A flush costs what the session just printed rather than what the buffer still holds — no whole-buffer join, no second copy to compose the file, no full rewrite. Colour / bold / underline are deliberately not preserved — for full ANSI fidelity, use the live terminal pane's **Save buffer** button instead.
-
-Two consequences follow from the append:
-
-- **The file is no longer capped by the scrollback.** It keeps output the buffer has since evicted, which the old repaint-every-flush writer silently dropped. Every flush still leaves the file ending with exactly the buffer snapshot that writer would have produced; the appended history sits in front of it. Growth is bounded at **2 MB** per file instead — roughly double what a saturated log held before, chosen so the janitor's `retentionDays` normally still binds before its `maxDirMb` does (see [Config](../reference/config.md#terminal-logging) for the derivation and the trade). Past it the oldest half of the history is dropped at a row boundary.
-- **A burst larger than the whole scrollback inside one 5 s window is still lost**, exactly as before, and the file carries no marker where it happened. At the byte rates a terminal tab actually produces that needs more than 5000 rows in five seconds.
-
-A full-screen TUI on the alternate screen has no scrollback, so its frames land in the rewritable tail and never in the appended history — the normal buffer's history survives underneath and reappears when the TUI exits. A full reset (`RIS`) starts a fresh appended region below whatever the file already holds.
-
-The body also carries periodic `<!-- YYYY-MM-DD:HH:MM -->` timestamp markers at the `markerIntervalSec` cadence (default 60 s), emitted **only when new output has arrived** since the previous marker — so an idle tab is never stamped. A transcript marker sits inline at a message boundary; a grid snapshot collects its markers in a trailing `<!-- timeline -->` block (a repaint can't host them inline). The HTML-comment form stays invisible in rendered markdown and is skippable by a parser. Set `markerIntervalSec` to `0` to disable them.
-
-Toggling logging off does **not** delete past transcripts — the Logs surface keeps browsing them and the janitor's age/cap eviction stays in charge of cleanup.
-
-The whole `.condash/` directory is gitignored by default — the auto-migrator appends a `.condash/` line to your `.gitignore` the first time it lifts a legacy `condash.json` into the new layout, so nothing under it can leak into a commit. Besides `logs/`, that directory now holds `perf/` (performance records), `transcripts/` (per-tab agent transcript sidecars), and the per-conception `settings.json` itself.
-
-### Browsing logs
-
-The **Logs** button in the right bar shows the Logs pane — sessions grouped by day and a virtualised viewer with search. Logs are also a source of the global search modal, scanned only when you pick the **Logs** filter pill.
-
-**→ Full walkthrough: [The Logs pane](logs-pane.md).**
-
-#### What's captured
-
-The writer treats the pty `output` stream as the source of truth. Typed keystrokes are **not captured separately** — the kernel pty echoes them back through `output`, so the rendered buffer already shows what was typed. Capturing keystrokes again would either double-echo (if fed into the same xterm) or build a parallel keystroke log (richer than `~/.bash_history`); we do neither.
-
-Long-running streams (`tail -f`, full-screen TUIs like `vim` / `htop` / Claude Code) are bounded by the xterm scrollback **per flush**: whatever is still in the buffer when the 5 s timer fires is captured, and the appended body keeps it after the buffer has moved on. Only a burst that overruns the whole scrollback inside one flush window is dropped, as it would be in the live terminal pane. The on-disk `.txt` is bounded by the 2 MB per-file cap, not by *scrollback × line width*.
-
-##### In-band transcript capture (alternate-screen TUIs) { #in-band-transcript }
-
-A full-screen, alternate-screen TUI (e.g. an agent CLI) only ever paints the current viewport — its scrolled-off conversation is repainted on demand, never retained — so the rendered-buffer snapshot above captures just the last frame. To recover a clean transcript without parsing escape-sequence redraws, a cooperating program may emit its transcript **in-band** as an OSC escape the terminal ignores for display:
+condash suggests a link between a terminal tab and a project that its recent output names. A full-screen program, such as an agent CLI, only ever paints the current viewport, so its screen is a poor source for that. A cooperating program may emit its transcript **in-band** instead, as an OSC escape the terminal ignores for display:
 
 ```
 ESC ] 7373 ; agent-transcript ; <frameId> ; <i> ; <n> ; <base64piece> BEL
 ```
 
-`src/main/osc-transcript.ts` (`OscTranscriptExtractor`) taps the pty stream in `SessionLogger.output`, strips these sequences (so the grid render stays clean), reassembles the base64 pieces per `frameId`, and decodes JSON frames (`{v,t:"msg",sid,mid,role,text}` / `{v,t:"end"}`; `role` ∈ `user` / `assistant` / `reasoning`, rendered as `[user]` / `[assistant]` / `[reasoning]`). When a session emits the protocol, the `.txt` body becomes the decoded transcript instead of the grid snapshot. This is **harness-blind** — condash implements only the generic OSC protocol and never special-cases a program; any tool that speaks it is captured cleanly.
+`src/main/osc-transcript.ts` (`OscTranscriptExtractor`) reads these sequences from the pty stream, reassembles the base64 pieces per `frameId`, and decodes JSON frames (`{v,t:"msg",sid,mid,role,text}` / `{v,t:"end"}`; `role` ∈ `user` / `assistant` / `reasoning`, rendered as `[user]` / `[assistant]` / `[reasoning]`). condash implements only this protocol and never special-cases a program.
 
-The in-band echo has a transport gap: a cooperating program writes the frames to its `/dev/tty`, which only reaches condash's pty when the writer inherits condash's controlling terminal. A transcript-emitting hook that runs **without** one (some agent CLIs spawn hooks in their own session) writes into the void, so condash never sees a frame. To close that gap, condash hands every spawned tab a per-tab **sidecar** path via the `CONDASH_TRANSCRIPT_FILE` environment variable: `.condash/transcripts/<sid>.ndjson`, keyed by session id so two tabs sharing a cwd never collide. A cooperating program appends the same neutral frames as newline-delimited JSON to that file; `src/main/file-transcript.ts` (`readFileTranscript`) reads it back, rendering identically to the OSC path. The project-mention scan reads the recent output in the order **sidecar file → in-band OSC → cleaned grid buffer**, so the reliable file wins when present and plain shells still fall back to the buffer. Still harness-blind: the file carries neutral frames, not a harness-specific format.
+The frames only reach condash when the program writes them to the terminal condash gave it. A hook that runs **without** that terminal (some agent CLIs spawn hooks in their own session) cannot. So condash also hands every tab a **sidecar** path in the `CONDASH_TRANSCRIPT_FILE` environment variable: `.condash/transcripts/<sid>.ndjson`, one per session, so two tabs in the same folder never collide. A cooperating program appends the same frames to that file, one JSON object per line, and `src/main/file-transcript.ts` (`readFileTranscript`) reads it back. The recent output of a tab is taken from the **sidecar file, then the in-band frames, then the terminal's own output**.
 
-### Tuning capture
-
-The `terminal.logging` block carries the knobs. Like the rest of `terminal`, it is **global-only** — it lives in the per-machine `settings.json` and there is exactly one copy, shared by every conception you open. A `.condash/settings.json` carrying it is rejected:
-
-```json
-{
-  "terminal": {
-    "logging": {
-      "enabled": false,
-      "retentionDays": 14,
-      "maxDirMb": 500,
-      "scrollback": 5000,
-      "markerIntervalSec": 60
-    }
-  }
-}
-```
-
-See the [config reference](../reference/config.md#terminal-logging) for per-key defaults and effects.
-
-A janitor runs at app start and every 24 hours. It works in **whole days**, never per file: first it deletes every day-directory older than `retentionDays` (`0` means "never delete by age"), then, while the total is still over `maxDirMb`, it deletes the oldest surviving day-directory. The current day is never a victim — live writers are still flushing into it. Nothing is compressed; the files stay plain `.txt` so `grep` and `cat` keep working on them.
-
-#### Migration from `.jsonl`
-
-condash ≤ 2.22 wrote a JSONL event stream (one record per pty burst) instead of the rendered `.txt`. Files in that format remain on disk if they were captured by an older version, but the Logs surface no longer reads them — only the janitor's age-based eviction touches them. To free space immediately, delete `<conception>/.condash/logs/` and start fresh on the new format.
-
-### Privacy
-
-Terminal output routinely carries secrets: `gh auth login` paste, env-var dumps, ssh passphrases, API tokens in `curl -H` lines. The on-disk-at-rest risk is comparable to `~/.bash_history`, but the file is much richer. Mitigations baked in:
-
-- `.condash/` is gitignored by default — no accidental commit.
-- Logs never leave the host — no telemetry, no cloud sync.
-- `terminal.logging.enabled = false` cuts capture. It is a single global switch, not a per-conception one, so turning it off stops capture everywhere; existing files stay on disk for the janitor.
-- The Logs surface's session viewer has a `⌫` button that deletes one session at a time. Bulk cleanup is the janitor's job (`retentionDays` / `maxDirMb`).
-
-No automatic redaction — pattern-based scrubbing is unreliable and gives false reassurance. To capture a sensitive command without recording its output, disable logging via the settings toggle before running it.
+condash writes no terminal output to disk. To keep the output of a tab, use **Save buffer** in the terminal pane. Versions up to `v4.161.0` could record tabs under `.condash/logs/`: see [Removed features](../explanation/non-goals.md#removed-features).

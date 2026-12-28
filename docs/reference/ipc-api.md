@@ -42,7 +42,7 @@ Verb names are **camelCase** (e.g. `toggleStep`, `termSpawn`) on both sides of t
 | `readResourcesTree()` | `ResourceNode \| null` | Walk `<conception>/resources/` (hard-coded, not configurable), return the file tree with per-file MIME / category metadata. `null` if the directory doesn't exist. |
 | `readSkillsTree(scope)` | `SkillNode \| null` | Walk one skills scope. `SkillScope` is `'conception' \| 'user'`: `conception` reads `<conception>/AGENTS.md` + `<conception>/.agents/skills/`; `user` reads `~/.config/agents/AGENTS.md` + `~/.config/agents/skills/`. Both are [agedum](skill.md#the-harness-launcher-agedum) **sources** — condash never reads a per-harness compiled output (`~/.claude/`, `~/.kimi/`, `~/.config/opencode/`). Markdown only, with title / summary parsed from the head and optional `shipped` / `diverged` chips (shipped SHAs come from `.condash-skills.json` when present). `null` when neither the skills directory nor the `AGENTS.md` exists. |
 | `readSkillFile(path)` | `string` | Read-only content fetch for a Skills-pane file. Like `readNote` but also permits the user-scope skill locations (the global scope lives outside the conception); rejects anything else. |
-| `search(query, scopes?)` | `SearchResults` | Full-text search across projects, knowledge, resources, skills, and logs. Markdown sources are served from an in-memory index; logs are scanned on disk, and only when in scope (see [Internals — The search index](../explanation/internals.md#search-index)). |
+| `search(query, scopes?)` | `SearchResults` | Full-text search across projects, knowledge, resources, and skills, served from an in-memory index (see [Internals — The search index](../explanation/internals.md#search-index)). |
 | `searchProjectReadmes(query)` | `string[]` | The Projects-pane [filter bar](../guides/projects-pane.md#filter)'s search: the `Project.path` of every item whose `README.md` content or slug carries every term of `query` — same grammar and index as `search`, but a boolean predicate (no scoring, no snippets, no match on the rest of the path), README files only, and **uncapped** (a filter must be exhaustive where the ranked search only has to be useful). Served from the in-memory index; the scan yields to the event loop every 64 files so a large corpus can't monopolise the main thread. |
 
 ## Mutations
@@ -94,7 +94,7 @@ All writes are `tmp` → `fsync` → `rename`. The per-file write queue (`mutate
 | `openConceptionDirectory()` | Reveal the conception root in the OS file manager. |
 | `openExternal(target)` | Open `target` with the OS default handler. Accepted schemes: `http:`, `https:`, `mailto:`. Other schemes (including `file:`) reject — call `openPath` for filesystem paths. |
 | `openPath(target)` | Open a local filesystem path with the OS default handler. Used by the Settings modal's "Open externally" buttons for `.condash/settings.json` and the global `settings.json`. Caller passes an absolute path. |
-| `showInFolder(target)` | Reveal a file or directory in the OS file manager (selects it in its parent folder). Backs the "reveal in file manager" affordance on the Resources and Logs cards and the PDF / HTML / image / MDX / HTML note viewer headers. (The Code pane's "Open in file manager" goes through `openInEditor`; item deliverable rows open first and reveal from the viewer.) Absolute path. |
+| `showInFolder(target)` | Reveal a file or directory in the OS file manager (selects it in its parent folder). Backs the "reveal in file manager" affordance on the Resources cards and the PDF / HTML / image / MDX / HTML note viewer headers. (The Code pane's "Open in file manager" goes through `openInEditor`; item deliverable rows open first and reveal from the viewer.) Absolute path. |
 | `pdfToFileUrl(path)` | Build a `file://` URL for a local PDF (handles Windows drive letters and percent-encoding). Returns the URL plus the basename so the renderer can render it without doing its own POSIX-only path split. |
 | `locateInConception(path)` | Tell whether a path, symbolic links followed, is `inside` the conception, `outside` of it or `missing`. The HTML note viewer asks before it follows a link to a file. |
 
@@ -140,18 +140,6 @@ The opt-in [auto-commit engine](config.md#auto-commit) runs [`condash sync run`]
 | `onAutoSyncStatus(cb)` | Subscribe to engine status pushed on every state change (channel `auto-sync-status`). Returns an unsubscribe function. |
 | `syncStatusSnapshot()` | Read-only git snapshot of the conception checkout: uncommitted-file count, unpushed-commit count, and the recent commits (each flagged pushed / unpushed) behind the status bar's click-to-open list. Zeroed when no conception is active or git can't be read. |
 | `skillsSyncStatus()` | Aggregate shipped-skills state for the status bar: whether condash-shipped skills are installed, and how many files are missing or outdated. `newer` holds both versions when a newer condash installed them or wrote the head of `AGENTS.md`. When it installed them, only a missing file that an install would write counts. Defaults to not-installed when no conception is active. |
-
-## Terminal log surfaces
-
-Per-session terminal capture (when `terminal.logging.enabled` is true) lands at `<conception>/.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt`. The **Logs** pane reads the directory tree through this set of verbs; deletions go through the same paths the in-app janitor uses, with `requirePathUnder` bounding every input against the conception's logs root.
-
-| Verb | What it does |
-|---|---|
-| `logsListDays()` | List day directories under `.condash/logs/` newest first. Returns `Array<{ day: string; path: string; sessions: number }>` — `day` is `YYYY-MM-DD`, `path` the absolute directory, `sessions` the file count. Empty when no conception is active or nothing has been captured. |
-| `logsListSessions(day)` | List session files within a given day. Returns `TermLogSessionMeta[]` — see [`src/shared/types/logs.ts:TermLogSessionMeta`](https://github.com/vcoeur/condash/blob/main/src/shared/types/logs.ts). Parses the `# condash: {...}` header (+ footer when present) on each file. |
-| `logsReadSession(filePath)` | Read one session file. Returns `TermLogSessionRead` — `{ text, meta }` with metadata header / footer stripped from the body. |
-| `logsDeleteDay(day)` | Delete an entire day directory. Returns `{ deleted: boolean }` — not a count. |
-| `logsDeleteSession(filePath)` | Delete one session file. Returns `{ deleted: boolean }`. Refuses paths outside `.condash/logs/` and files that don't end in `.txt`. |
 
 ## Agents
 
@@ -200,10 +188,10 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 
 | Verb | What it does |
 |---|---|
-| `getTheme()` / `setTheme(theme)` | Persist `'system'` or a preset id — `'light'` \| `'dark'` — in `settings.json`. The accepted set is `THEME_VALUES` in `src/shared/themes.ts`; adding a preset there widens this verb. |
-| `getLayout()` / `setLayout(layout)` | Read or write the global composite-layout snapshot (`projects: bool`; `working`: `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'logs' \| 'diagnostics' \| 'none'`; `terminal: bool`; `projectsSplit: number`). Hidden visibility persists. See [Config — LayoutState](config.md#layoutstate). |
+| `getTheme()` / `setTheme(theme)` | Persist `'system'` or a preset id, such as `'light'` or `'catppuccin-mocha'`, in `settings.json`. The accepted set is `THEME_VALUES` in `src/shared/themes.ts`; adding a preset there widens this verb. |
+| `getLayout()` / `setLayout(layout)` | Read or write the global composite-layout snapshot (`projects: bool`; `working`: `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'diagnostics' \| 'none'`; `terminal: bool`; `projectsSplit: number`). Hidden visibility persists. See [Config — LayoutState](config.md#layoutstate). |
 | `getWelcomeDismissed()` / `setWelcomeDismissed(value)` | Persistent first-launch welcome-screen flag (`welcome.dismissed` in `settings.json`). |
-| `getCardMinWidth()` / `setCardMinWidth(prefs)` | Read or write the per-pane card-grid min-width block (`projects`, `code`, `knowledge`, `resources`, `skills`, `logs`, `deliverables`). See [Config — CardMinWidth](config.md#cardminwidth). |
+| `getCardMinWidth()` / `setCardMinWidth(prefs)` | Read or write the per-pane card-grid min-width block (`projects`, `code`, `knowledge`, `resources`, `skills`, `deliverables`). See [Config — CardMinWidth](config.md#cardminwidth). |
 | `getTreeExpansion()` / `setTreeExpansion(prefs)` | Read or write the per-pane set of expanded directory `relPath`s (`knowledge`, `resources`, `skills` for the conception scope, `skillsUser` for the Skills pane's user scope). Empty values mean every directory is collapsed — the on-purpose first-load state. |
 | `getSelectedBranches()` / `setSelectedBranches(list)` | Read or write the Code-pane top-of-pane branch filter selection. Honoured only when `branchFilterStickyAll` is false. |
 | `getBranchFilterStickyAll()` / `setBranchFilterStickyAll(value)` | Read or write the "All (sticky)" mode flag for the Code-pane branch filter — when true, every branch is shown and new branches auto-pin. |
@@ -227,7 +215,7 @@ The main process pushes to the renderer over several one-way channels, **all** d
 
 The PTY (`onTermData` / `onTermExit` / `onTermSessions`), auto-sync (`onAutoSyncStatus`, channel `auto-sync-status`), and perf (`onPerfState`) channels are documented in their own sections above; the file-watcher and status channels follow. A single chokidar watcher rooted at `<conception>/`, debounced 250 ms, drives `onTreeEvents` and `onRepoEvents`.
 
-That watcher covers `projects/`, `knowledge/`, the resources and skills roots, the three conception-config candidates, and the conception-level `AGENTS.md` / `CLAUDE.md`. It does **not** cover the per-machine `settings.json`, user-scope skills, or `.condash/logs/` — a hand-edit there produces no tree event.
+That watcher covers `projects/`, `knowledge/`, the resources and skills roots, the three conception-config candidates, and the conception-level `AGENTS.md` / `CLAUDE.md`. It does **not** cover the per-machine `settings.json`, user-scope skills, or anything else under `.condash/` — a hand-edit there produces no tree event.
 
 ### `onTreeEvents(cb)`
 
@@ -237,7 +225,6 @@ Per-path tree events on the existing `tree-events` channel. Classification:
 - `knowledge` — any `.md` under `knowledge/`. Coarse — renderer bumps `refreshKey`.
 - `resources` — any file under `<conception>/resources/`. Coarse.
 - `skills` — any file under `<conception>/.agents/skills/`, the [agedum](skill.md#the-harness-launcher-agedum) source tree the Skills pane reads. Coarse.
-- `logs` — retained in the shared type for compatibility; the conception watcher does not emit it or watch session logs. An open transcript uses explicit `logsReadSession` Reload only.
 - `config` — `.condash/settings.json` (canonical), `condash.json` (legacy), or `configuration.json` (legacy²) at the conception root. Refreshes renderer config-backed consumers, not the watcher: the Resources/Skills watch roots and ignore policy are fixed.
 - `unknown` — any classification failure. Forces a full re-render.
 - `projects-reload` — project directory structure changed; reload only Projects. A pathless ancestor removal cannot identify an open child document.
@@ -270,7 +257,7 @@ new-project            show-skills            help-configuration
 request-quit           refresh                help-cli
 ```
 
-Every entry maps one-to-one to a menu item. The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Logs and Diagnostics are right-bar panes with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
+Every entry maps one-to-one to a menu item. The four `show-*` working-pane commands are idempotent persisted show/selections that preserve Projects visibility, unlike clicks on an active right-bar button, which hide its pane. Diagnostics is a right-bar pane with no native menu command. See [Keyboard shortcuts — Application menu](shortcuts.md#application-menu) for the user-facing list.
 
 ## What is intentionally **not** here
 

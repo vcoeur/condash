@@ -10,7 +10,7 @@
  * harmonized horizontal space:
  *   sm — compact dialogs (confirm / about / quit / prompt)
  *   md — forms + tools    (search / shortcuts / help / new-project)
- *   lg — content viewers  (note / project card / html / pdf / logs)
+ *   lg — content viewers  (note / project card / html / pdf)
  * Settings keeps its own full-bleed width. */
 :root {
   --modal-w-sm: min(520px, 92vw);
@@ -75,7 +75,7 @@ body:has(> #root > .conception-changing) .modal-backdrop {
 }
 
 /* What is read fills its window, which would cover a ring drawn outside it. */
-.modal > :is(.modal-body, .mdx-body, .image-body, .shortcuts-grid, .logs-transcript):focus-visible,
+.modal > :is(.modal-body, .mdx-body, .image-body, .shortcuts-grid):focus-visible,
 .html-note-body > :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

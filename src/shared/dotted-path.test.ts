@@ -3,12 +3,12 @@ import { pickByDottedPath, setByDottedPath } from './dotted-path';
 
 describe('pickByDottedPath', () => {
   const obj = {
-    terminal: { logging: { enabled: true } },
+    terminal: { perf: { enabled: true } },
     repos: [{ path: '/a' }, { path: '/b' }],
   };
 
   it('reads a nested key', () => {
-    expect(pickByDottedPath(obj, 'terminal.logging.enabled')).toBe(true);
+    expect(pickByDottedPath(obj, 'terminal.perf.enabled')).toBe(true);
   });
 
   it('reads an array element via [n]', () => {

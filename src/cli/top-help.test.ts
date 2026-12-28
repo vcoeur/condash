@@ -19,7 +19,6 @@ import { runRepos } from './commands/repos';
 import { runApplications } from './commands/applications';
 import { runWorktrees } from './commands/worktrees';
 import { runDirty } from './commands/dirty';
-import { runLogs } from './commands/logs';
 import { runSync } from './commands/sync';
 import { runSkills } from './commands/skills';
 import { runConfig } from './commands/config';
@@ -76,7 +75,7 @@ function verbsFromOverview(helpText: string): string[] {
 }
 
 // Every printHelp prints the noun overview (the `Verbs:` block) on either
-// a null verb (projects, knowledge, applications, worktrees, logs, repos,
+// a null verb (projects, knowledge, applications, worktrees, repos,
 // dirty — the D4 fix made the null case uniform) or its default/unknown-verb
 // case (skills, config — which map null to their primary verb's help). Both
 // paths short-circuit via universalHelp before any verb validation, so probe
@@ -90,7 +89,6 @@ const NOUN_RUNNERS: Record<string, (verb: string | null) => Promise<void> | void
   applications: (v) => runApplications(v, emptyArgs('applications'), humanCtx(), '', true),
   worktrees: (v) => runWorktrees(v, emptyArgs('worktrees'), humanCtx(), '', true),
   dirty: (v) => runDirty(v, emptyArgs('dirty'), humanCtx(), '', true),
-  logs: (v) => runLogs(v, emptyArgs('logs'), humanCtx(), '', true),
   sync: (v) => runSync(v, emptyArgs('sync'), humanCtx(), '', true),
   skills: (v) => runSkills(v, emptyArgs('skills'), humanCtx(), true),
   mdx: (v) => runMdx(v, emptyArgs('mdx'), humanCtx(), '', true),

@@ -19,7 +19,6 @@ import type {
   WorkingSurface,
 } from '@shared/types';
 import { isHtmlNote } from '@shared/file-category';
-import { nextTheme, themeLabel } from '@shared/themes';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
@@ -29,7 +28,6 @@ import { KnowledgeView } from './panes/knowledge';
 import { CodeView } from './panes/code';
 import { ResourcesView } from './panes/resources';
 import { SkillsView } from './panes/skills';
-import { LogsView } from './panes/logs';
 import { PerfView } from './panes/perf-view';
 import { usableActionTemplates, type Section } from './settings-modal-parts/data';
 import { getBootstrap } from './bootstrap';
@@ -76,6 +74,7 @@ import { RightSideLine } from './right-side-line';
 import { ProjectPreview } from './project-preview';
 import { ProjectsIcon, SettingsIcon } from './icons';
 import { StatusBarIndicators } from './status-bar-indicators';
+import { ThemeMenu } from './theme-menu';
 import './styles.css';
 import './ui-fonts.css';
 import './app-shell.css';
@@ -115,7 +114,7 @@ function App() {
 
   // --- Self-contained hooks (no cross-deps) -----------------------------
   const { promptState, setPromptState, openPrompt } = usePromptModal();
-  const { theme, isDark, handleThemeChange, previewTheme, cycleTheme } = useTheme({ flashToast });
+  const { theme, isDark, handleThemeChange, previewTheme, chooseTheme } = useTheme({ flashToast });
   const { cardMinWidth, handleCardMinWidthChange } = useCardMinWidth();
   const { uiFonts, handleUiFontsChange } = useUiFonts();
 
@@ -133,7 +132,6 @@ function App() {
     isAskingForWindow,
     answerForWindow,
     closeWindows,
-    setPaneDialogOpen,
     modal,
     setModal,
     pdfPath,
@@ -150,7 +148,6 @@ function App() {
     setOutsideDocument,
     documentOrder,
     heightModalOpen,
-    windowModalOpen,
     helpDoc,
     setHelpDoc,
     searchModalOpen,
@@ -173,17 +170,13 @@ function App() {
     setInitConfirmState,
     forceStopState,
     setForceStopState,
-    logsOpenRequest,
-    setLogsOpenRequest,
-    nextLogsOpenNonce,
   } = useModals({ flashToast });
 
-  // A search-open request belongs to its original conception, not a later Logs mount.
+  // Search belongs to the conception it was opened on.
   createEffect(
     on(
       conceptionPath,
       () => {
-        setLogsOpenRequest(null);
         if (activeModal()?.kind === 'search') setActiveModal(null);
       },
       { defer: true },
@@ -212,18 +205,9 @@ function App() {
     hideWelcomeForSession();
   };
   const changeWorking = (next: WorkingSurface): void => changeRightSide(() => showWorking(next));
-  const showSessionLog = (path: string): void =>
-    changeRightSide(() => {
-      setLogsOpenRequest({
-        path,
-        conceptionPath: conceptionPath()!,
-        nonce: nextLogsOpenNonce(),
-      });
-      showWorking('logs');
-    });
 
-  // The conception the Logs and Diagnostics panes belong to. They are unmounted
-  // while it changes, so nothing of the old one stays on screen.
+  // The conception the Diagnostics pane belongs to. It is unmounted while it
+  // changes, so nothing of the old one stays on screen.
   const paneConception = (): string | null => (conceptionChanging() ? null : conceptionPath());
 
   // Read by the status bar, shown there and in the Skills pane.
@@ -419,12 +403,6 @@ function App() {
 
   const [liveViewEvents, setLiveViewEvents] = createSignal<TreeEvent[]>([]);
 
-  // --- Logs refresh trigger ---------------------------------------------
-  // The Logs pane owns its own createResource, so it can't expose a reload
-  // function the way the stores do. View → Refresh bumps this counter and the
-  // pane refetches via a deferred `on(...)` effect. See reloadLogs below.
-  const [logsRefreshTick, setLogsRefreshTick] = createSignal(0);
-
   // Stable references to the filtered action-template arrays. `usableActionTemplates`
   // returns a *fresh* filtered array on every call; without memoising, any reactive
   // re-read of these props allocates a new array, which makes Solid's `<For>` inside
@@ -610,7 +588,7 @@ function App() {
       if (link?.start !== 0 || link.end !== text.length) throw new Error(`${text} is not there`);
       if (link.kind === 'document') await openTerminalDocument(sessionId, link.target);
       else if (link.kind === 'path') await window.condash.openPath(link.target);
-      else if (!conceptionChanging() && !windowModalOpen()) openProjectFromWindow(link.target);
+      else if (!conceptionChanging() && !heightModalOpen()) openProjectFromWindow(link.target);
     } catch (error) {
       if (conceptionPath() === root)
         flashToast(`Cannot open terminal file: ${errorMessage(error)}`, 'error');
@@ -725,7 +703,6 @@ function App() {
     reloadConfig,
     reloadRepos,
     reloadAgents: () => void reloadAgents(),
-    reloadLogs: () => setLogsRefreshTick((n) => n + 1),
     setInitConfirmState,
     flashToast,
     keepToast,
@@ -826,15 +803,7 @@ function App() {
           >
             <SettingsIcon />
           </button>
-          <button
-            type="button"
-            class="status-bar-action icon-only"
-            onClick={() => cycleTheme(nextTheme(theme()))}
-            title={`Theme: ${themeLabel(theme())} — click to cycle`}
-            aria-label="Cycle theme"
-          >
-            {isDark() ? '☀' : '☾'}
-          </button>
+          <ThemeMenu theme={theme()} isDark={isDark()} onChoose={chooseTheme} />
         </header>
       </Show>
 
@@ -1114,20 +1083,6 @@ function App() {
                     </section>
                   </Show>
 
-                  <Show when={paneOnScreen() === 'logs'}>
-                    <section class="pane pane-working">
-                      <Show when={paneConception()} keyed>
-                        <LogsView
-                          conceptionPath={conceptionPath}
-                          openRequest={logsOpenRequest}
-                          refreshSignal={logsRefreshTick}
-                          onRequestConsumed={() => setLogsOpenRequest(null)}
-                          onChildOpen={setPaneDialogOpen}
-                        />
-                      </Show>
-                    </section>
-                  </Show>
-
                   <Show when={paneOnScreen() === 'diagnostics'}>
                     <section class="pane pane-working">
                       <Show when={paneConception()} keyed>
@@ -1219,7 +1174,6 @@ function App() {
         answerForWindow={answerForWindow}
         searchModalOpen={searchModalOpen}
         setSearchModalOpen={setSearchModalOpen}
-        showSessionLog={showSessionLog}
         settingsOpen={settingsOpen}
         setSettingsOpen={setSettingsOpen}
         settingsSection={settingsSection}

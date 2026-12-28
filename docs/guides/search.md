@@ -21,7 +21,7 @@ To narrow the **Projects pane itself** rather than get a ranked list — a READM
 
 ## What's indexed
 
-Four Markdown sources are held in an in-memory index, plus terminal logs which are scanned from disk on demand:
+Four Markdown sources are held in an in-memory index:
 
 | Source | What's walked | Extensions |
 |---|---|---|
@@ -29,7 +29,6 @@ Four Markdown sources are held in an in-memory index, plus terminal logs which a
 | **Knowledge** | Everything under `knowledge/`, at any depth | `.md`, `.note.html` |
 | **Resources** | Everything under `resources/` | `.md`, `.markdown`, `.txt`, `.note.html` |
 | **Skills** | Everything under `.agents/skills/` | `.md` |
-| **Logs** | Saved session transcripts under `.condash/logs/` — **only** with the Logs filter picked | `.txt` |
 
 For each file, the **path** is indexed alongside the content, so you can find a note by its filename even when the body doesn't match.
 
@@ -39,9 +38,7 @@ There is no file-size cap: every file matching those extensions is indexed in fu
 
 ## Source filters
 
-Once your query is long enough, a row of filter pills appears: **All · Projects · Knowledge · Resources · Skills · Logs**. The default is **All**, which searches the four Markdown sources held in the in-memory index — so results land in milliseconds even on a large conception.
-
-**Terminal logs are not in the default results.** They're the bulk of the searchable bytes and rarely searched, so the default **All** view skips them to stay fast. To search transcripts, pick the **Logs** pill — that scans the log tree on demand and lists matching sessions (click one to open it in the log viewer). Because logs aren't scanned under **All**, the Logs pill shows a hit count only while it's the active filter.
+Once your query is long enough, a row of filter pills appears: **All · Projects · Knowledge · Resources · Skills**. The default is **All**, which searches the four sources — results land in milliseconds even on a large conception.
 
 ## Ranking
 
@@ -93,19 +90,19 @@ A hit with no snippet matched only in the path; it still shows, labelled by its 
 
 Each result has:
 
-- The **item title**, with a leading icon for the **source** it came from (project, knowledge, resources, skills, logs) — click to open that item's card. Results carry no per-item kind marker, so an incident and a project look alike here; the kind glyph is a Projects-pane thing.
+- The **item title**, with a leading icon for the **source** it came from (project, knowledge, resources, skills) — click to open that item's card. Results carry no per-item kind marker, so an incident and a project look alike here; the kind glyph is a Projects-pane thing.
 - One or more **hit rows** underneath, each showing its source, the file's path, and up to three snippets with the matched terms highlighted.
 
-Click any result to close the modal and jump to the corresponding card, knowledge file, or log session. When you close a knowledge file whose card is on screen, the focus goes to that card. When the raw hit count exceeded 100, a *Showing 100 of N* footer tells you the list was truncated — narrow the query rather than scrolling.
+Click any result to close the modal and jump to the corresponding card or knowledge file. When you close a knowledge file whose card is on screen, the focus goes to that card. When the raw hit count exceeded 100, a *Showing 100 of N* footer tells you the list was truncated — narrow the query rather than scrolling.
 
 ## Freshness while Search is open
 
-An unchanged query is re-run when a watcher batch affects its selected indexed scope. All means Projects, Knowledge, Resources and Skills, never Logs; unrelated events perform no Search reads. Bursts during an active read coalesce into one follow-up. Replies from an older query, filter or conception cannot replace current results. Query, input, filter, scroll and the selected result's identity are preserved when that row still exists. Closing Search stops queued reads. The explicit Logs filter is a disk-scanned snapshot and does not requery on tree events.
+An unchanged query is re-run when a watcher batch affects its selected indexed scope. All means Projects, Knowledge, Resources and Skills; unrelated events perform no Search reads. Bursts during an active read coalesce into one follow-up. Replies from an older query, filter or conception cannot replace current results. Query, input, filter, scroll and the selected result's identity are preserved when that row still exists. Closing Search stops queued reads.
 
 ## What isn't searched
 
 - Any extension outside the table above — images, PDFs, archives, and source files never reach the index at all, not even by filename.
-- Dot-prefixed files and directories **below** a source root (`.git/`, `.venv/`, …). The roots themselves may be dotted — `.agents/skills/` and `.condash/logs/` are always descended into.
+- Dot-prefixed files and directories **below** a source root (`.git/`, `.venv/`, …). The roots themselves may be dotted — `.agents/skills/` is always descended into.
 - `node_modules/`, `local/`, `dist/`, and `target/`, wherever they appear under a root. (`local/` is where gitignored deliverables live.)
 - `deliverables/` PDF **text** — condash doesn't extract PDF content, and a `.pdf` is not an indexed extension, so neither its text nor its path is searchable.
 
@@ -128,4 +125,4 @@ condash search "session cookie" --scope all --limit 20
 condash search fuzz --json | jq '.data.hits[].path'
 ```
 
-`--scope` accepts `all`, `projects`, `knowledge`, `resources`, `skills`, `logs` (default `all`, which is the four Markdown sources — logs are disk-scanned and only searched with `--scope logs`). `--limit` defaults to `50`. See [CLI reference — search](../reference/cli.md#search).
+`--scope` accepts `all`, `projects`, `knowledge`, `resources`, `skills` (default `all`, which is the four of them). `--limit` defaults to `50`. See [CLI reference — search](../reference/cli.md#search).

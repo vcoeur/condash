@@ -25,8 +25,7 @@ async function seedNavigationFixture(conceptionDir: string): Promise<void> {
 }
 
 const CONTENT_LABELS = ['Code', 'Knowledge', 'Resources', 'Skills'];
-const ACTIVITY_LABELS = ['Logs', 'Diagnostics'];
-const BAR_LABELS = [...CONTENT_LABELS, ...ACTIVITY_LABELS];
+const BAR_LABELS = [...CONTENT_LABELS, 'Diagnostics'];
 const TOGGLE_LABELS = ['Projects', ...BAR_LABELS, 'Terminal'];
 
 /** A navigation button, looked up only in the place it belongs. */
@@ -142,7 +141,7 @@ test('one click swaps any working pane, and the shown pane comes back after a re
 
     // Each button exists once in the whole window, in its own place.
     const items = window.locator('.rail-item');
-    await expect(items).toHaveCount(6);
+    await expect(items).toHaveCount(5);
     for (const label of [...TOGGLE_LABELS, 'Settings']) {
       await expect(navButton(window, label)).toBeVisible({ timeout: 10_000 });
       const name = label === 'Code' ? 'Code (Ctrl+Shift+C)' : label;
@@ -164,7 +163,6 @@ test('one click swaps any working pane, and the shown pane comes back after a re
         ...(item.submenu?.items.map((child) => child.label) ?? []),
       ]);
     });
-    expect(viewLabels).not.toEqual(expect.arrayContaining(['Show Logs']));
     expect(viewLabels).not.toEqual(expect.arrayContaining(['Terminal diagnostics']));
 
     // The default layout shows Code and Projects.
@@ -184,41 +182,44 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     await expect(window.locator('.repos-pane')).toBeVisible();
     await expect(window.getByText('Fixture knowledge')).toHaveCount(0);
 
-    // Logs replaces the working pane as any other surface does.
+    // Diagnostics replaces the working pane as any other surface does.
     await navButton(window, 'Resources').click();
     await expect(window.getByText('Fixture resource')).toBeVisible();
     await navButton(window, 'Skills').click();
     await expect(window.getByText('fixture-skill')).toBeVisible();
-    await navButton(window, 'Logs').click();
-    await expect(window.locator('.logs-pane')).toBeVisible();
+    await navButton(window, 'Diagnostics').click();
+    await expect(window.locator('.perf-view')).toBeVisible();
     await expect(window.getByText('fixture-skill')).toHaveCount(0);
 
     // View → Working pane shows/selects rather than toggling active panes.
     await sendMenu(app, 'show-knowledge');
     await expect(window.getByText('Fixture knowledge')).toBeVisible();
-    await expect(window.locator('.logs-pane')).toHaveCount(0);
+    await expect(window.locator('.perf-view')).toHaveCount(0);
 
     // The selection persists, whichever surface it is.
-    await navButton(window, 'Logs').click();
-    await expect(window.locator('.logs-pane')).toBeVisible();
-    const restartedOnLogs = await booted.restart();
-    await expect(restartedOnLogs.window.locator('.logs-pane')).toBeVisible();
-    await expect(navButton(restartedOnLogs.window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
-    await sendMenu(restartedOnLogs.app, 'show-knowledge');
-    await expect(restartedOnLogs.window.getByText('Fixture knowledge')).toBeVisible();
+    await navButton(window, 'Diagnostics').click();
+    await expect(window.locator('.perf-view')).toBeVisible();
+    const restarted = await booted.restart();
+    await expect(restarted.window.locator('.perf-view')).toBeVisible();
+    await expect(navButton(restarted.window, 'Diagnostics')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await sendMenu(restarted.app, 'show-knowledge');
+    await expect(restarted.window.getByText('Fixture knowledge')).toBeVisible();
 
     // Terminal is a bottom-band toggle, not another right-pane surface.
-    const terminalButton = navButton(restartedOnLogs.window, 'Terminal');
-    const terminalPane = restartedOnLogs.window.locator('.terminal-pane');
+    const terminalButton = navButton(restarted.window, 'Terminal');
+    const terminalPane = restarted.window.locator('.terminal-pane');
     await terminalButton.click();
     await expect(terminalPane).toHaveClass(/closed/);
     await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
-    await expect(restartedOnLogs.window.getByText('Fixture knowledge')).toBeVisible();
+    await expect(restarted.window.getByText('Fixture knowledge')).toBeVisible();
     await terminalButton.click();
     await expect(terminalPane).not.toHaveClass(/closed/);
     await expect(terminalButton).toHaveAttribute('aria-pressed', 'true');
     // Invoke the native View item itself, not merely the same IPC command.
-    await restartedOnLogs.app.evaluate(({ Menu }) => {
+    await restarted.app.evaluate(({ Menu }) => {
       const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'View');
       const toggle = view?.submenu?.items.find((item) => item.label === 'Show Terminal');
       if (!toggle?.click) throw new Error('View → Show Terminal is missing');
@@ -226,7 +227,7 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     });
     await expect(terminalPane).toHaveClass(/closed/);
     await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
-    await restartedOnLogs.app.evaluate(({ Menu }) => {
+    await restarted.app.evaluate(({ Menu }) => {
       const view = Menu.getApplicationMenu()?.items.find((item) => item.label === 'View');
       const toggle = view?.submenu?.items.find((item) => item.label === 'Show Terminal');
       if (!toggle?.click) throw new Error('View → Show Terminal is missing');
@@ -235,10 +236,10 @@ test('one click swaps any working pane, and the shown pane comes back after a re
     await expect(terminalPane).not.toHaveClass(/closed/);
 
     // Diagnostics is a working pane, not a terminal body.
-    await restartedOnLogs.window.getByRole('button', { name: 'Diagnostics', exact: true }).click();
-    await expect(restartedOnLogs.window.getByText('Terminal diagnostics')).toBeVisible();
-    await expect(restartedOnLogs.window.locator('.pane-working .perf-view')).toBeVisible();
-    await expect(restartedOnLogs.window.locator('.terminal-pane .perf-pane')).toHaveCount(0);
+    await restarted.window.getByRole('button', { name: 'Diagnostics', exact: true }).click();
+    await expect(restarted.window.getByText('Terminal diagnostics')).toBeVisible();
+    await expect(restarted.window.locator('.pane-working .perf-view')).toBeVisible();
+    await expect(restarted.window.locator('.terminal-pane .perf-pane')).toHaveCount(0);
     const afterDiagnostics = await booted.restart();
     await expect(afterDiagnostics.window.locator('.pane-working .perf-view')).toBeVisible();
     await expect(afterDiagnostics.window.locator('.terminal-pane.diagnostics-active')).toHaveCount(
@@ -289,57 +290,38 @@ test('one click swaps any working pane, and the shown pane comes back after a re
   }
 });
 
-test('Logs replaces the previous conception’s sessions while selected', async () => {
+test('Knowledge replaces the previous conception’s notes while selected', async () => {
   test.setTimeout(90_000);
   const secondConception = await mkdtemp(join(tmpdir(), 'condash-test-second-conception-'));
   const booted = await bootApp({
-    globalConfig: { terminal: { logging: { retentionDays: 0 } } },
     prepare: async (firstConception) => {
-      await mkdir(join(firstConception, '.condash', 'logs', '2026', '09', '29'), {
-        recursive: true,
-      });
-      await writeFile(
-        join(firstConception, '.condash', 'logs', '2026', '09', '29', '120000-t-first.txt'),
-        'first conception\n',
-      );
-      await mkdir(join(secondConception, '.condash', 'logs', '2026', '09', '28'), {
-        recursive: true,
-      });
+      await writeFile(join(firstConception, 'knowledge', 'first.md'), '# First note\n');
+      await mkdir(join(secondConception, '.condash'), { recursive: true });
       await writeFile(join(secondConception, '.condash', 'settings.json'), '{}\n');
-      await writeFile(
-        join(secondConception, '.condash', 'logs', '2026', '09', '28', '120000-t-second.txt'),
-        'second conception\n',
-      );
-      await mkdir(join(secondConception, 'projects', '2026-09', '2026-09-28-second'), {
-        recursive: true,
-      });
-      await writeFile(
-        join(secondConception, 'projects', '2026-09', '2026-09-28-second', 'README.md'),
-        '# Second project\n\n**Status**: now\n**Kind**: project\n\n## Goal\n\nSecond tree.\n',
-      );
+      await mkdir(join(secondConception, 'knowledge'), { recursive: true });
+      await writeFile(join(secondConception, 'knowledge', 'second.md'), '# Second note\n');
     },
   });
   try {
     const { app, window } = booted;
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
-    await expect(window.locator('.logs-pane')).toBeVisible();
-    await expect(window.locator('.logs-pane')).toContainText('Sep 29');
+    const pane = window.locator('.knowledge-pane');
+    const note = window.locator('.note-modal');
+    await navButton(window, 'Knowledge').click();
+    await expect(pane).toContainText('First note');
     await sendMenu(app, 'search');
-    await expect(window.locator('.modal.search-modal')).toBeVisible();
-    await window.locator('.search-modal-input').fill('first conception');
-    await window.locator('.search-filter-btn').filter({ hasText: 'Logs' }).click();
-    await expect(window.locator('.search-row').filter({ hasText: '2026-09-29' })).toBeVisible();
-    await window.locator('.search-row').filter({ hasText: '2026-09-29' }).click();
-    await expect(window.locator('.modal.logs-modal')).toBeVisible();
-    await window.locator('.modal.logs-modal [aria-label="Close"]').click();
-    await expect(window.locator('.modal.logs-modal')).toHaveCount(0);
+    await window.locator('.search-modal-input').fill('First note');
+    await window.locator('.search-filter-btn').filter({ hasText: 'Knowledge' }).click();
+    await window.locator('.search-row').filter({ hasText: 'first' }).first().click();
+    await expect(note).toBeVisible();
+    await note.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(note).toHaveCount(0);
     await app.evaluate(({ BrowserWindow }, path) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
     }, secondConception);
     await expect(window.locator('.status-bar-path')).toHaveText(secondConception);
-    await expect(window.locator('.logs-pane')).toContainText('Sep 28');
-    await expect(window.locator('.logs-pane')).not.toContainText('Sep 29');
-    await expect(window.locator('.modal.logs-modal')).toHaveCount(0);
+    await expect(pane).toContainText('Second note');
+    await expect(pane).not.toContainText('First note');
+    await expect(note).toHaveCount(0);
   } finally {
     await booted.cleanup();
     await rm(secondConception, { recursive: true, force: true });
@@ -455,7 +437,7 @@ test('Settings gives focus back however it was opened and closed', async () => {
     }
 
     // From the menu: back to whatever had the focus.
-    for (const label of ACTIVITY_LABELS) {
+    for (const label of ['Resources', 'Diagnostics']) {
       await navButton(window, label).click();
       await sendMenu(app, 'open-settings');
       await expect(settings).toBeVisible();
@@ -772,7 +754,7 @@ test('with no conception open the top bar is absent and every other button is di
     await expect(window.locator('.status-bar')).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Projects', exact: true })).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
-    await expect(window.locator('.rail-item')).toHaveCount(6);
+    await expect(window.locator('.rail-item')).toHaveCount(5);
     for (const label of [...BAR_LABELS, 'Terminal']) {
       await expect(navButton(window, label)).toBeDisabled();
     }

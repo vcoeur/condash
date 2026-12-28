@@ -11,18 +11,18 @@ description: How the Electron build is wired — the three processes, the IPC co
 
 A thin layer above the conception convention. It reads the live `<conception>/projects/`, `knowledge/`, `resources/`, `.agents/skills/`, and `.condash/settings.json` tree and presents it through one app shell:
 
-- Navigation buttons placed **next to what they open**: Projects first in the top bar (`main.tsx`), Terminal first in the terminal strip (`terminal-pane/column.tsx`, left column only, outside the wrapping tab list), and a **right bar** (`src/renderer/activity-rail.tsx`, the `.rail` classes) with one toggle per working surface: Code, Knowledge, Resources, Skills, Logs, Diagnostics. Settings opens a window, so its icon button sits in the top bar between Search and the theme button. The bar shrinks, then scrolls, above a tall terminal, so its tooltip is portalled. Clicking an active toggle hides its pane; selecting a working pane preserves independent Projects visibility. Menu/search operations show rather than toggle. Hidden choices persist, including empty and terminal-only layouts.
+- Navigation buttons placed **next to what they open**: Projects first in the top bar (`main.tsx`), Terminal first in the terminal strip (`terminal-pane/column.tsx`, left column only, outside the wrapping tab list), and a **right bar** (`src/renderer/activity-rail.tsx`, the `.rail` classes) with one toggle per working surface: Code, Knowledge, Resources, Skills, Diagnostics. Settings opens a window, so its icon button sits in the top bar between Search and the theme button. The bar shrinks, then scrolls, above a tall terminal, so its tooltip is portalled. Clicking an active toggle hides its pane; selecting a working pane preserves independent Projects visibility. Menu/search operations show rather than toggle. Hidden choices persist, including empty and terminal-only layouts.
 - A **fixed Projects band** — old `leftView` keys are removed on read; item-level Deliverables stay on the open project.
-- A **working surface** between Projects and the right bar — Code / Knowledge / Resources / Skills / Logs / Diagnostics, mutually exclusive and persisted in global `layout`. `WORKING_SURFACES` (`src/shared/types/layout.ts`) is the one list the type, the schema and the migrator read; any other value maps to Code before parsing, so an older condash reading a newer file still starts. Both raw settings inputs are shape-migrated before scope partition; an already-owned global layout wins conflicting leaves.
+- A **working surface** between Projects and the right bar — Code / Knowledge / Resources / Skills / Diagnostics, mutually exclusive and persisted in global `layout`. `WORKING_SURFACES` (`src/shared/types/layout.ts`) is the one list the type, the schema and the migrator read; any other value maps to Code before parsing, so an older condash reading a newer file still starts. Both raw settings inputs are shape-migrated before scope partition; an already-owned global layout wins conflicting leaves.
 - **Open projects**, shown in the same right side in front of the working pane. `hooks/use-project-tabs.ts` keeps up to four tabs in memory (a fifth replaces the one seen longest ago, and tabs never reorder); `layout.working` stays the pane behind, and opening a project while the right side is hidden shows it again. `right-side-line.tsx` is the line at the top: the pane's title, or a way back named after it, then the tabs. Each open project has its own mounted view, hidden while another shows, so its scroll position survives. Such a view must not take the focus by itself, and its listeners on `document` (its menus) do nothing while it is hidden. The step fields are kept outside the view, so a half-typed or failed text also survives the loss of the tab. Opening one goes through `changeRightSide` (`hooks/use-modals.ts`), like any other change of the right side.
 - A **bottom band** for the terminal; xterm tabs remain mounted while hidden.
-- Of those, **Logs and Diagnostics** have no native View route. `main.tsx` mounts them keyed by conception and unmounts them for the length of a conception change. The windows are hidden for as long, and close when the new conception is shown. Every change of the right side (bar, View menu, Search) goes through `changeRightSide` in `hooks/use-modals.ts`, which refuses while `withConceptionChange` runs. Logs consumes Search activation once and discards all viewer/list state on switch. Diagnostics vitals polling stops when the pane is hidden; the recording, which main owns, goes on.
+- Of those, **Diagnostics** has no native View route. `main.tsx` mounts it keyed by conception and unmounts it for the length of a conception change. The windows are hidden for as long, and close when the new conception is shown. Every change of the right side (bar, View menu, Search) goes through `changeRightSide` in `hooks/use-modals.ts`, which refuses while `withConceptionChange` runs. Its vitals polling stops when the pane is hidden; the recording, which main owns, goes on.
 
-The dialogs these panes open (the log viewer, its delete confirmation) are ordinary `<Modal>`s: `useDialogFocus` in `modal-helpers.ts` takes focus, keeps Tab inside, gives focus back to the opener, and accepts Escape only for the topmost visible dialog, because same-document `stopPropagation()` cannot enforce ordering. Focus starts on Close unless the caller names something else with `firstFocus`, as the log viewer does with its text. A `ConfirmModal` has no Enter handler: Enter presses the focused button, so it cancels by default, and confirms only where the caller sets `firstFocus="confirm"` (quit, force-stop, initialise from template). A key typed in a terminal shown beside a window goes to the shell, Escape included. An open viewer masks the terminal as a document does, without writing its saved visibility or height; the pane alone, or an open project, does not. When the mask lifts, the terminal leaves the focus where the closing dialog put it; when nothing got it back, the terminal takes it from `body`.
+The windows are ordinary `<Modal>`s: `useDialogFocus` in `modal-helpers.ts` takes focus, keeps Tab inside, gives focus back to the opener, and accepts Escape only for the topmost visible dialog, because same-document `stopPropagation()` cannot enforce ordering. Focus starts on Close unless the caller names something else with `firstFocus`, as Search does with its field. A `ConfirmModal` has no Enter handler: Enter presses the focused button, so it cancels by default, and confirms only where the caller sets `firstFocus="confirm"` (quit, force-stop, initialise from template). A key typed in a terminal shown beside a window goes to the shell, Escape included. An open window masks the terminal, without writing its saved visibility or height; a pane, or an open project, does not. When the mask lifts, the terminal leaves the focus where the closing dialog put it; when nothing got it back, the terminal takes it from `body`.
 
-Conception-transition ownership spans main switch/picker IPC and renderer path commit, excluding working-pane changes and overlapping switches until the roots agree. If switching fails after main commits its root, the renderer reconciles that root before releasing ownership. Logs disposal guards deletion continuations and refresh entry points against new disk reads. Focus traversal uses browser `tabIndex`/visibility/disabled state, including native `<summary>` controls, rather than a hand-maintained list of control tags.
+Conception-transition ownership spans main switch/picker IPC and renderer path commit, excluding working-pane changes and overlapping switches until the roots agree. If switching fails after main commits its root, the renderer reconciles that root before releasing ownership. Focus traversal uses browser `tabIndex`/visibility/disabled state, including native `<summary>` controls, rather than a hand-maintained list of control tags.
 
-Search is a global modal (`Ctrl+Shift+F` / `Ctrl+K`), not a pane. The user can *navigate* and *edit Markdown in place*; code is not edited inside condash, and running dev servers are supervised through embedded ptys (with optional disk capture under `.condash/logs/`).
+Search is a global modal (`Ctrl+Shift+F` / `Ctrl+K`), not a pane. The user can *navigate* and *edit Markdown in place*; code is not edited inside condash, and running dev servers are supervised through embedded ptys.
 
 condash reads **[agedum](../reference/skill.md#the-harness-launcher-agedum) sources only** — `<conception>/.agents/skills/` and `~/.config/agents/skills/`. It never reads the compiled harness views (`~/.claude/`, `<conception>/.claude/`, …), and the Skills pane is read-only in both scopes.
 
@@ -115,15 +115,12 @@ Two spawns per parent repo were removed outright alongside it: `buildEntry` reus
 2. If the entry has a `force_stop:` configured, run it (shell). Failures are swallowed — the SIGKILL fallback covers them.
 3. Wait 500 ms.
 4. If the leader is still alive, SIGKILL the process group.
-5. Wait up to 500 ms for node-pty to report the exit, which writes the footer of the log. The report can come 200 ms after the end, when a program left behind keeps the terminal open. On Windows it comes about 1 s after the end, so the log gets no footer.
-6. Remove the tab. The interface, and a new run of the same repo, wait for nothing more.
-7. Close the log, then forget the session.
+5. Wait up to 500 ms for node-pty to report the exit. Its thread can abort the whole process when it has an exit to report and the app is already ending, so a quit must not come first. The report can come 200 ms after the end, when a program left behind keeps the terminal open, and about 1 s after it on Windows.
+6. Remove the session, and so its tab.
 
-The sequence runs once per session, and every later request waits for it. A quit often stops a session that its closed window is already stopping: the session stays in the map until its log is closed, so that the quit finds it and does not end the app in the middle of the write.
+The sequence runs once per session, and every later request waits for it: a quit often stops a session that its closed window is already stopping.
 
-`killAll` waits ~1 s for these sequences, then up to ~1.5 s for the logs, which it closes itself for a stop that is not over (a slow `force_stop:`), so quit can't drop the transcript tail; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
-
-The orphan-seal sweep (run at boot and on every conception pick) covers `.condash/logs/`; it skips any log whose header `sid` is still tracked in the live session map, so a quiet live tab is never stamped with a bogus recovery footer.
+`killAll` waits ~1 s for these sequences; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
 
 ### 5. One run per repo (code side)
 
@@ -147,10 +144,10 @@ A burst of `unknown` events collapses to a single backstop **beside** retained t
 
 The Code panel's data has two refresh axes; conflating them caused the v2.7-era F5-disruption regression and the v2.10.0 stale-worktree regression. They live in `src/main/repo-watchers.ts` (push) and `src/renderer/repo-events.ts` + `src/renderer/repos-store.ts` (apply):
 
-- **Scalar push** — `dirty` count and `upstream` status changes flow as `repo-dirty` / `repo-upstream` events. Per-repo chokidar watches the worktree root + most `.git/*` paths; debounce 500 ms; renderer applies path-shaped `setRepos` writes that touch one cell each. Open dropdowns and popovers stay alive. The worktree-root watcher ignores **everything git ignores**: its `ignored` option is a per-root function built from the repo's gitignore rules (`src/main/gitignore-matcher.ts`). The rule sources are concatenated in **ascending git precedence** — the user's `core.excludesFile`, then `.git/info/exclude`, then the root `.gitignore` — because the `ignore` npm package (pure JS, backs the matching) is last-match-wins, so the highest-precedence source must get the final word. Concatenating the other way inverts negations: a global `*.log` that the repo re-includes with `!server.log` must stay watched (git tracks it), which only holds when `.gitignore` is last. Over the gitignore rules sits a hardcoded floor: `.git`, `.condash`, `node_modules` are always ignored (file or dir), while the build-output floor — `dist`/`build` (word-matched: `dist-electron`/`build-out` yes, but `distribution`/`builder.ts` no) and `target` — is ignored **only for directory segments**, so an ordinary FILE named `dist`, `build.rs`, or `target` stays watched (the old `dist[^/]*`/`build[^/]*` prefix regexes wrongly suppressed those files and the whole `src/distribution/` tree). An event on a gitignored path can never change `git status --porcelain`, so ignoring them kills two waste sources: condash's own `.condash/` state dir (session logs flushing every few seconds → a perpetual self-triggered recompute loop) and descent into gitignored trees (`.venv/`, `__pycache__/`, measured ~11–12k inotify dirs machine-wide). Because `ignored` is a *function*, chokidar also refuses to descend into ignored directories — that is what shrinks the watch set, and it relies on `entry.stats.isDirectory()` to match dir-only patterns (`foo/`) and the build-output floor. A `.gitignore` edit both recomputes (it can change git status) and rebuilds that root's matcher; nested `<subdir>/.gitignore` files and live `.git/info/exclude` edits are not tracked (rare; the floor bounds the damage). A chokidar `error` (inotify exhaustion — EMFILE/ENOSPC) is surfaced to the renderer as an actionable toast (`src/main/watcher-status.ts`) and triggers one guarded re-arm of the watcher set, rather than leaving coverage silently partial on stderr.
+- **Scalar push** — `dirty` count and `upstream` status changes flow as `repo-dirty` / `repo-upstream` events. Per-repo chokidar watches the worktree root + most `.git/*` paths; debounce 500 ms; renderer applies path-shaped `setRepos` writes that touch one cell each. Open dropdowns and popovers stay alive. The worktree-root watcher ignores **everything git ignores**: its `ignored` option is a per-root function built from the repo's gitignore rules (`src/main/gitignore-matcher.ts`). The rule sources are concatenated in **ascending git precedence** — the user's `core.excludesFile`, then `.git/info/exclude`, then the root `.gitignore` — because the `ignore` npm package (pure JS, backs the matching) is last-match-wins, so the highest-precedence source must get the final word. Concatenating the other way inverts negations: a global `*.log` that the repo re-includes with `!server.log` must stay watched (git tracks it), which only holds when `.gitignore` is last. Over the gitignore rules sits a hardcoded floor: `.git`, `.condash`, `node_modules` are always ignored (file or dir), while the build-output floor — `dist`/`build` (word-matched: `dist-electron`/`build-out` yes, but `distribution`/`builder.ts` no) and `target` — is ignored **only for directory segments**, so an ordinary FILE named `dist`, `build.rs`, or `target` stays watched (the old `dist[^/]*`/`build[^/]*` prefix regexes wrongly suppressed those files and the whole `src/distribution/` tree). An event on a gitignored path can never change `git status --porcelain`, so ignoring them kills two waste sources: condash's own `.condash/` state dir (perf records written every few seconds → a perpetual self-triggered recompute loop) and descent into gitignored trees (`.venv/`, `__pycache__/`, measured ~11–12k inotify dirs machine-wide). Because `ignored` is a *function*, chokidar also refuses to descend into ignored directories — that is what shrinks the watch set, and it relies on `entry.stats.isDirectory()` to match dir-only patterns (`foo/`) and the build-output floor. A `.gitignore` edit both recomputes (it can change git status) and rebuilds that root's matcher; nested `<subdir>/.gitignore` files and live `.git/info/exclude` edits are not tracked (rare; the floor bounds the damage). A chokidar `error` (inotify exhaustion — EMFILE/ENOSPC) is surfaced to the renderer as an actionable toast (`src/main/watcher-status.ts`) and triggers one guarded re-arm of the watcher set, rather than leaving coverage silently partial on stderr.
 - **Set membership** — worktree add/remove and primary checkout branch switch flow as `repo-worktrees-changed { repoPath }`. A second per-primary watcher on `.git/HEAD` + `.git/worktrees/` fires this; debounce 250 ms; renderer responds with `listReposForPrimary` (per-primary partial reload) merged via `reconcile({ key: 'path' })`. Open popovers still survive thanks to the `path`-keyed reconcile contract. The handler re-syncs the FS-watch set **incrementally for that primary only**: every full sync attributes each watch target to its top-level primary, and a structural event replaces just that primary's slice (its path, worktrees, submodule children) with the fresh entries' targets — one `.git/HEAD` flip used to drag a whole-registry git fan-out behind it. `git worktree remove` of the *last* worktree unlinks `.git/worktrees/` itself, killing the inotify watch beneath chokidar; the structural handler detects `unlinkDir` on that path and immediately rebuilds the watcher (close + `mkdirSync` + fresh `chokidar.watch`) so the next add isn't silently missed.
 
-F5 / View → Refresh fans out across the existing domain reloaders (`reloadAll` in `src/renderer/hooks/use-conception.ts`): it drops the git-status TTL cache, requests projects, knowledge, resources, the active Skills scope, agents and Logs list refresh, and calls `reloadRepos()`. Agents use `createResource`; Logs pushes a deferred refresh signal. Those two routes are kicked synchronously rather than awaited alongside store reloads. Tree-store reloads are gated on the pane's activation latch (`createTreeStore`): a never-opened pane holds no data, so reloading it is pure churn; its first open fetches instead.
+F5 / View → Refresh fans out across the existing domain reloaders (`reloadAll` in `src/renderer/hooks/use-conception.ts`): it drops the git-status TTL cache, requests projects, knowledge, resources, the active Skills scope and agents, and calls `reloadRepos()`. Agents use `createResource`: that route is kicked synchronously rather than awaited alongside store reloads. Tree-store reloads are gated on the pane's activation latch (`createTreeStore`): a never-opened pane holds no data, so reloading it is pure churn; its first open fetches instead.
 
 ### 6b. Renderer read ownership: a reply paints only while it still owns the store
 
@@ -165,7 +162,7 @@ These owners fix the five reproduced stale-state races (held tree reply losing a
 
 ### 7. IPC contract
 
-`CondashApi` in `src/shared/api.ts` is the *whole* IPC surface. The preload (`src/preload/index.ts`) implements every verb as a one-line `ipcRenderer.invoke`; the main process registers one handler per verb. `src/main/index.ts:registerIpc` is a thin dispatcher that calls each per-domain module under `src/main/ipc/` — all ten, in registration order: `bootstrap.ts`, `projects.ts`, `agents.ts`, `trees.ts`, `repos.ts`, `terminal.ts`, `logs.ts`, `auto-sync.ts`, `settings.ts`, `system.ts`. No string-mux'd actions, no implicit channels. Every main → renderer *push* (the tree + repo watchers, `termData`/`termExit`/`termSessions`, the `watcher-status` toast, and the menu) funnels through the shared `safeSend` helper (`src/main/safe-send.ts`), which delivers only to a live frame and returns whether the payload landed.
+`CondashApi` in `src/shared/api.ts` is the *whole* IPC surface. The preload (`src/preload/index.ts`) implements every verb as a one-line `ipcRenderer.invoke`; the main process registers one handler per verb. `src/main/index.ts:registerIpc` is a thin dispatcher that calls each per-domain module under `src/main/ipc/` — all nine, in registration order: `bootstrap.ts`, `projects.ts`, `agents.ts`, `trees.ts`, `repos.ts`, `terminal.ts`, `auto-sync.ts`, `settings.ts`, `system.ts`. No string-mux'd actions, no implicit channels. Every main → renderer *push* (the tree + repo watchers, `termData`/`termExit`/`termSessions`, the `watcher-status` toast, and the menu) funnels through the shared `safeSend` helper (`src/main/safe-send.ts`), which delivers only to a live frame and returns whether the payload landed.
 
 **`listProjects` projection.** `listProjects` returns the same `Project[]` shape as `getProject`, but with the potentially large `timeline[]` **emptied** on every row (`toListProjection` in `ipc/projects.ts`) — the array grows with a project's age, and multiplied across hundreds of resident projects + every reload's structured-clone it was a real long-session cost (review G1). The single timeline datum the card needs — the most recent entry's date — is precomputed at parse time as `Project.lastActivity` (kept on the row). The **open project** is the only surface that renders the full `timeline[]`, and it lazy-fetches the full project via `getProject` (a parse-cache hit, so effectively free) when it opens. The tree-events single-card patch strips the timeline the same way so the resident list stays uniformly timeline-free.
 
@@ -183,11 +180,11 @@ The renderer CSP (`src/renderer/index.html`) therefore carries `'wasm-unsafe-eva
 
 ### 10. Modal shell + sizing tiers + the terminal-aware backdrop
 
-Every simple centered modal renders through one `<Modal>` shell (`src/renderer/modal.tsx`). The shell owns the backdrop, the centered panel, the `.modal-head` bar (title / path / `headExtra` action slot / close button), the dialog ARIA wiring, and — installed once, for free — the two behaviours that were previously opt-in per file: Esc-to-close (`useModalEscHandler`) and drag-out-safe backdrop dismissal (`createBackdropClose`, which ignores a `click` synthesised by a drag that began inside the panel). A modal passes its width-tier as `class`, optional `headExtra` action buttons, or a `headLeading` slot for a non-title lead (the search input, the logs mono title). Confirmations all go through the single `ConfirmModal` (the quit prompt included — there is no per-case confirm component). Two surfaces keep their own backdrop/Esc handling because their Esc contract is non-trivial and would break under the shell's unconditional Esc: the **note** modal (dirty-guard + in-modal back-stack, `modal-router.ts`) and the **settings** modal (unsaved-edits Esc gate). On the state side, the mutually-exclusive menu/keyboard overlays (search, settings, new-project, about, shortcuts, help) are one `activeModal` discriminated-union signal in `hooks/use-modals.ts` — the "only one open at a time" invariant lives there, exposed as the same per-modal boolean accessors so call sites are unchanged; the payload-carrying, router-coupled surfaces (note `modal`, the pdf/html/image viewers) keep their own signals, and so does the quit question, which opens over the window on screen.
+Every simple centered modal renders through one `<Modal>` shell (`src/renderer/modal.tsx`). The shell owns the backdrop, the centered panel, the `.modal-head` bar (title / path / `headExtra` action slot / close button), the dialog ARIA wiring, and — installed once, for free — the two behaviours that were previously opt-in per file: Esc-to-close (`useModalEscHandler`) and drag-out-safe backdrop dismissal (`createBackdropClose`, which ignores a `click` synthesised by a drag that began inside the panel). A modal passes its width-tier as `class`, optional `headExtra` action buttons, or a `headLeading` slot for a non-title lead (the search input). Confirmations all go through the single `ConfirmModal` (the quit prompt included — there is no per-case confirm component). Two surfaces keep their own backdrop/Esc handling because their Esc contract is non-trivial and would break under the shell's unconditional Esc: the **note** modal (dirty-guard + in-modal back-stack, `modal-router.ts`) and the **settings** modal (unsaved-edits Esc gate). On the state side, the mutually-exclusive menu/keyboard overlays (search, settings, new-project, about, shortcuts, help) are one `activeModal` discriminated-union signal in `hooks/use-modals.ts` — the "only one open at a time" invariant lives there, exposed as the same per-modal boolean accessors so call sites are unchanged; the payload-carrying, router-coupled surfaces (note `modal`, the pdf/html/image viewers) keep their own signals, and so does the quit question, which opens over the window on screen.
 
 Every modal shares the `.modal` / `.modal-backdrop` chrome in `src/renderer/modal-base.css` and maps its width onto one of three tokens — `--modal-w-sm` (dialogs), `--modal-w-md` (forms/tools), `--modal-w-lg` (content viewers) — declared once in that file. Two cascade rules make this work:
 
-- The base size **defaults** live in `:where(.modal) { width; max-height }`, **not** `.modal { … }`. Each per-modal stylesheet (`note-modal.css`, `logs-pane.css`, …) is imported by its own component, so it is bundled *before* `modal-base.css`; a plain `.modal { width }` at equal specificity would win by source order and pin every popup to one width. `:where()` has zero specificity, so each `.<name>-modal { width: var(--modal-w-*) }` (one class) always wins regardless of bundle order. Set per-modal sizes with a single-class selector and never add `width` back to bare `.modal`.
+- The base size **defaults** live in `:where(.modal) { width; max-height }`, **not** `.modal { … }`. Each per-modal stylesheet (`note-modal.css`, `search-modal.css`, …) is imported by its own component, so it is bundled *before* `modal-base.css`; a plain `.modal { width }` at equal specificity would win by source order and pin every popup to one width. `:where()` has zero specificity, so each `.<name>-modal { width: var(--modal-w-*) }` (one class) always wins regardless of bundle order. Set per-modal sizes with a single-class selector and never add `width` back to bare `.modal`.
 - The backdrop stops at the top of the terminal pane instead of covering the whole window: `.modal-backdrop` uses `bottom: var(--terminal-pane-height, 0px)`, and `TerminalPane` (`src/renderer/terminal-pane.tsx`) publishes its own rendered height to that custom property from a `ResizeObserver` (covering open/close, resize-drag, split, window-resize uniformly). The terminal stays visible and usable while any popup — Settings included — is open.
 
 ### 11. CSS design system: type scale, tokens, primitives { #css-design-system }
@@ -196,7 +193,7 @@ The renderer is plain CSS files + CSS custom properties (no preprocessor; Vite t
 
 - **One type scale, in px.** Every text `font-size` reaches for a `--text-*` token (`--text-3xs` 10px … `--text-3xl` 24px); there is **no** rem ladder and **no** half-pixel size. The full ladder + role guide is the comment on the token block in `styles.css`. The only exemption is a genuine icon glyph sized in px (a caret/arrow/`+`), which is not text — those keep a raw px value and carry a one-line "icon glyph, not text" comment so the intent is explicit. Adding a new text size means picking the nearest existing step, not inventing a literal; add a step to `styles.css` only when no step is close.
 - **No spacing scale.** A `--space-1..8` / `--pad` ladder used to be documented but had zero consuming call-sites, so it was removed. Spacing (padding / gap / margin) is intentionally raw px. The tokenised scales are **type** (`--text-*`), **radius** (`--radius-*`, incl. `--radius-pill`) and the **modal width tiers**. If a spacing scale is reintroduced, migrate the existing literals onto it in the same change so it can never drift back to documentation-only.
-- **Each theme is one scoped block; dark/light is one attribute.** Themes are declared in the registry at `src/shared/themes.ts` (`id`, `label`, `kind`, swatch) and painted by a matching `[data-theme='<id>']` token block in `styles.css`. `use-theme.ts` resolves the stored choice — including `system`, against the OS preference — in JS and stamps **two** attributes on `<html>`: `data-theme` (the preset id, which selects the palette) and `data-theme-kind` (`dark` or `light`). Rules that only care whether the surface is dark — highlight.js in `code-theme.css`, the app pills, the settings modal — key on `data-theme-kind`, so a new dark preset needs no new selectors and nothing is kept in lock-step by hand. The `warm-gallery` (`dark`) preset keeps its colours in the private `--dark-*` set on `:root` and remaps onto them; a new preset declares its final tokens directly. The single `@media (prefers-color-scheme: dark) :root:not([data-theme])` arm is a **pre-hydration fallback only** — it paints the first frame before the bootstrap IPC lands and never matches afterwards. Never re-type a theme's hex literals outside its own block.
+- **Each theme is one scoped block; dark/light is one attribute.** Themes are declared in the registry at `src/shared/themes.ts` (`id`, `label`, `kind`, swatch) and painted by a matching `[data-theme='<id>']` token block in `styles.css`. `use-theme.ts` resolves the stored choice — including `system`, against the OS preference — in JS and stamps **two** attributes on `<html>`: `data-theme` (the preset id, which selects the palette) and `data-theme-kind` (`dark` or `light`). Rules that only care whether the surface is dark — the app pills, the settings modal, the default code colours in `code-theme.css` — key on `data-theme-kind`, so a new dark preset needs no new selectors and nothing is kept in lock-step by hand. The `warm-gallery` (`dark`) preset keeps its colours in the private `--dark-*` set on `:root` and remaps onto them; a new preset declares its final tokens directly, with its `--code-*` colours (highlighted code and HTML notes) and, if it wants, its `--term-*` ones (terminal; without them xterm keeps its own). `tests/theme-contrast.test.ts` holds every preset to 4.5 for text and 3 for status colours, and fails on a block that forgets a token. The single `@media (prefers-color-scheme: dark) :root:not([data-theme])` arm is a **pre-hydration fallback only** — it paints the first frame before the bootstrap IPC lands and never matches afterwards. Never re-type a theme's hex literals outside its own block.
 - **Semantic + preview tokens are defined, never faked via fallbacks.** `--danger` (→ `--warn`) and `--text-dim` (→ `--text-faint`) are real aliases onto the palette, and the Settings terminal-preview sample palette is a defined `--preview-*` set (a fixed Tokyo-Night sample, deliberately theme-independent). Reference tokens directly; do **not** write `var(--made-up-token, #literal)` — an undefined token with a hardcoded fallback silently diverges from the palette.
 - **Shared shape primitives.** `primitives.css` holds `.section-header` (the uppercase label · count · rule bar) and `.pill` (the rounded-chip geometry shared by `app-pill`, `repo-status-badge`, `tree-special-badge`, `search-source-pill`, …). The pill base is applied via a grouped selector so existing badges inherit the geometry with no markup change; a new badge should add the `pill` class and keep only its colour/padding/font on its own class. Restyle "all pills" or "all section headers" from the one base, not per-pane.
 - **Action framework.** Buttons are a single vocabulary in `actions.css`, rendered by the `<Button>` / `<IconButton>` / `<ActionBar>` wrappers in `actions.tsx` so call-sites name the **role**, not the chrome. Roles: `.btn--primary` (the one committing action — filled accent, adaptive `--bg-elevated` text), `.btn--default` (neutral / cancel), `.btn--ghost` (chromeless text action), `.btn--danger` (quiet destructive), with `.btn--sm` / `.btn--icon` (`--btn-size` / `--btn-icon`) modifiers and `.btn--active` for a pressed toggle. A `data-tone` attribute keys colour off the **verb** — `open`/`add` → accent, `work`/`run` → `--col-running`, `stop`/`danger` → `--warn` — so a verb reads the same in every pane (on an icon it colours the hover; on a primary it recolours the fill for a destructive commit). `.action-bar` is the footer commit/cancel row (cancel left, primary right; `--split` pushes a lone destructive far-left). `.seg` / `.seg-item` (`--sm`) is the segmented toggle. A new action picks a role + tone; it does not mint a per-pane button class. The 32 px modal-head icon button (`.modal-button`, modal-base.css) is the head-bar sibling of `.btn--icon`: its own layout idiom, but it carries the same `data-tone` hover cues, so an "open external" in a modal head reads accent like the same verb in a pane row. **Icon vocabulary:** one close glyph (`IconClose` in `icons.tsx`) backs every modal close — shell, settings, note — and the project tabs, and one disclosure caret (`<Caret expanded>` + `ChevronIcon`, rotated by `.caret-icon` in primitives.css) backs every collapsible header / row / tree folder. Don't hand-render a `×` or a `▸`/`▾`; reach for these. The dropdown-trigger caret (`ChevronDownIcon`) is deliberately distinct from the disclosure caret — a menu trigger is not a twisty.
@@ -211,7 +208,7 @@ The sub-file vocabulary is fixed so a reader can predict the layout:
 - **`icons.tsx`** — pane-specific SVG glyphs (only genuinely local ones; shared glyphs live in `src/renderer/icons.tsx`).
 - **One presentational `.tsx` per sub-component**, named for what it renders (`day-session-grid.tsx`, `session-card.tsx`, `badges.tsx`).
 
-Existing `-parts/` dirs: `panes/projects-parts/`, `panes/code-parts/`, `panes/logs-parts/`, `settings-modal-parts/`, `note-modal-parts/`, `project-preview-parts/`. A sub-component that *is* a modal renders through the shared `<Modal>` shell (invariant 10) — it does not hand-roll a backdrop/header. `settings-modal.tsx` is the one pane still over the threshold with a richer split owed (its Esc/save contract keeps it off the shared shell); decompose it further when next substantially touched.
+Existing `-parts/` dirs: `panes/projects-parts/`, `panes/code-parts/`, `settings-modal-parts/`, `note-modal-parts/`, `project-preview-parts/`. A sub-component that *is* a modal renders through the shared `<Modal>` shell (invariant 10) — it does not hand-roll a backdrop/header. `settings-modal.tsx` is the one pane still over the threshold with a richer split owed (its Esc/save contract keeps it off the shared shell); decompose it further when next substantially touched.
 
 ### 13. Terminal WebGL contexts are pooled { #webgl-pool }
 
@@ -219,7 +216,7 @@ xterm's `WebglAddon` holds one GPU context per terminal, and condash eagerly mou
 
 ### 14. Hidden terminal tabs parse off the main thread { #terminal-worker }
 
-Even with the WebGL pool, every open "my terms" tab used to run xterm's ANSI parser and scrollback bookkeeping on the renderer main thread whenever the pty produced output, including tabs that were not visible. With many long-running agent tabs this main-thread work bled into the rest of the UI (tab switching, Projects/Code panes). `terminal-pane/controller.ts` now keeps only the active tab(s) as real DOM Terminals; every other tab's output is fed to a headless `@xterm/headless` Terminal running in a dedicated Web Worker (`src/renderer/terminal-worker.ts`). When a hidden tab becomes active, the worker serializes its buffer (`@xterm/addon-serialize`) and the controller hydrates a fresh DOM Terminal from that snapshot. When an active tab becomes hidden, the DOM Terminal is serialized, its state is seeded into a new worker Terminal, and the DOM Terminal is disposed. Logging and auto-close-on-exit are unaffected because they live in the main process or in the controller's own bookkeeping.
+Even with the WebGL pool, every open "my terms" tab used to run xterm's ANSI parser and scrollback bookkeeping on the renderer main thread whenever the pty produced output, including tabs that were not visible. With many long-running agent tabs this main-thread work bled into the rest of the UI (tab switching, Projects/Code panes). `terminal-pane/controller.ts` now keeps only the active tab(s) as real DOM Terminals; every other tab's output is fed to a headless `@xterm/headless` Terminal running in a dedicated Web Worker (`src/renderer/terminal-worker.ts`). When a hidden tab becomes active, the worker serializes its buffer (`@xterm/addon-serialize`) and the controller hydrates a fresh DOM Terminal from that snapshot. When an active tab becomes hidden, the DOM Terminal is serialized, its state is seeded into a new worker Terminal, and the DOM Terminal is disposed. Auto-close-on-exit is unaffected because it lives in the controller's own bookkeeping.
 
 **Hydrate at the pty's geometry, not at xterm's default.** A hidden tab used to be rebuilt as `new Terminal()` with no `cols`/`rows` — xterm's **80×24** constructor default — and the snapshot was written into that grid *before* any fit. For a **live full-screen TUI** (Claude Code, opencode, any Ink or ncurses app) that is fatal by construction: the snapshot holds an alternate-screen frame drawn for the pty's real width, writing it at 80 columns wraps every row, and the alternate buffer **never reflows on resize** — `Buffer._isReflowEnabled` returns `_hasScrollback`, which `BufferSet` sets to `false` for the alt buffer — so the later fit stretches the grid without ever un-wrapping the frame. No fit could repair it; only a fresh repaint from the program could. This was long recorded as an *inherent* `SerializeAddon` limitation, which sent five rounds of work into tuning the repaint nudge; the serialization was never the problem, the **replay geometry** was. So the promote path now reads the pty's own winsize from main (`termGeometry` → `terminalGeometry` in `src/main/terminals.ts`; main owns the pty and is the only holder of this — the renderer writes geometry via `termResize` and is never told it) and constructs the replacement Terminal at that size before replaying. Resolving it from main rather than from the demote-time size also covers the gap that **nothing resizes a hidden tab**: the worker protocol has no resize message, and the renderer only refits the ≤ 2 visible terminals, so a window or pane resize while a tab is hidden leaves both the worker Terminal and the pty on the old geometry. The same geometry is passed on the reload/restore path (`reconcile` → `termAttach`), where the raw pty tail has exactly the same problem and no repaint nudge ever fires (there is no previous active id to switch away from), and on the **Code pane's inline runner** (`code-runs.tsx`), which replays the same raw tail into its own Terminal and offers no Refresh affordance at all — an alternate-screen `run:` command (bacon, cargo-watch, an agent) is affected there exactly as a "my terms" tab is.
 
@@ -299,7 +296,7 @@ The Linux launcher (`build/after-pack.cjs`) does treat the AppImage differently,
 
 The four Markdown sources (projects incl. notes, knowledge, resources, skills) are held in an **in-memory index** in the main process (`src/main/search/index-cache.ts`): each file's content, lowercased content, region map, and title are precomputed once at conception-open, so a query runs only the per-term `indexOf` + scoring over RAM strings — no per-keystroke re-walk / re-read / re-lowercase. The index is built fire-and-forget (never blocks boot; queries fall back to an on-disk scan until it resolves) and kept incrementally fresh by the chokidar watcher (`src/main/watcher.ts` → `applyIndexFsEvent`): an add/change re-prepares one file, an unlink drops it, and an `unlinkDir` drops every indexed entry under the removed directory by prefix. Events that arrive while a build is still in flight are buffered and replayed in arrival order once the build completes (dropped if a newer build supersedes), and concurrent events for the same file apply in arrival order via a per-path chain — so neither the boot/rebuild window nor a rapid edit burst can leave the index stale. ~16 MB resident at conception scale (each prepared file retains raw + lowercased content, so the figure scales with corpus bytes).
 
-**Logs are deliberately *not* indexed.** They're ~9/10 of the corpus bytes (tens of MB) and rarely searched, so caching them would cost ~100 MB+ for little gain. They stay on-disk-scanned, and only when `logs` is in scope. The renderer's default **All** filter forwards the four indexed Markdown scopes (`ALL_SCOPES` in `src/renderer/search-modal.tsx`), **not** "everything" — so a default query, like any scoped Markdown query, is served entirely from RAM in single-digit-to-tens of milliseconds; the log disk-scan runs only when the user picks the **Logs** filter. (History: search re-walked the *whole* tree on every query through v4.31.0; at a few hundred Markdown files that was a handful of ms, but a conception with thousands of files + large logs pushed per-query cost past 1 s — the index landed in v4.32.0. Through v4.32.0 the default All query still paid the ~1 s log disk-scan because it forwarded *no* scope; narrowing the default to the indexed sources closed that gap.)
+A query without a scope covers the four sources. Search re-walked the *whole* tree on every query through v4.31.0; the index landed in v4.32.0.
 
 ## Terminal performance recording { #terminal-performance-recording }
 
@@ -310,20 +307,7 @@ The four Markdown sources (projects incl. notes, knowledge, resources, skills) a
 When enabled, condash appends one JSON record per sampling window (2.5 s — the same tick that drives
 the per-tab memory meter; recording adds no timer of its own). Each record carries event-loop delay
 percentiles for the main process and, per session, bytes and chunks read off the pty, time spent in
-the OSC transcript scan, time spent in the disk logger's ANSI parse, grid-render time, the disk
-log's flush cost with its compose / encode breakdown, coalesced IPC batches, backpressure pauses, and
-the un-acked in-flight high-water mark.
-
-**Cost and elapsed are different fields, and only one of them is a cost.** `syncFlushMs` is the time
-a flush actually held the main thread — its synchronous stretches, summed — and is the field to weigh
-against `loop.max`. It contains `gridRenderMs` (which still covers `GridBodyRenderer.render()` and
-nothing else), `composeMs` (the file-text join) and `encodeMs` (the bookkeeping's second UTF-8
-encode of the same text). `flushMs` and `writeMs` are **elapsed** across the xterm drain and five
-libuv round trips, so they absorb whatever else the event loop is doing: the same 1 MB write measures
-2 ms on an idle loop and 209 ms behind an unrelated 26 ms-per-turn block, which is roughly the
-production median grid render. Use them for "how far behind the buffer did the log fall", never as
-main-thread cost, and never subtract them from `loop.max` — a session's flush elapsed can be
-dominated by a *different* session's work.
+the OSC transcript scan, coalesced IPC batches, backpressure pauses, and the un-acked in-flight high-water mark.
 
 Two blocks beyond the terminal byte path ride the same record:
 
@@ -387,83 +371,14 @@ read as 0.
 ### Reproducing load deliberately
 
 To reproduce load deliberately rather than waiting for it, `scripts/perf-load.mjs` drives N tabs at a
-controlled byte rate and reports the counters back — including an A/B of disk logging on versus off,
-which isolates the cost of the logger's duplicate ANSI parse on the main thread.
+controlled byte rate and reports the counters back.
 
-`--profile` selects the **shape** of that load, which matters more than the rate. The disk logger
-renders its grid body out of a headless xterm holding at most **5050 rows** and flushes every **5 s**,
-reusing the previous flush's frozen prefix — so the figure that decides what a run can measure is
-*new rows per flush against 5050*:
+The load is worst-case saturation: one 10 924-character line per chunk, 64 chunks/s, about 683 KB/s
+per tab at the default `--rate 512k`. Each chunk forks four processes, so the default 8 tabs create
+about 2000 processes per second. Absolute figures are upper bounds, not a portrait of a typical tab.
 
-| `--profile` | Default rate | Rows per 5 s flush | Regime |
-|---|---|---|---|
-| `flood` (default) | `512k` | ~17 600 | **3.5× full buffer turnover** — worst-case saturation |
-| `realistic` | `16k` | ~806 | **16 % of the buffer**, 84 % retained and reusable |
-
-`flood` is unchanged and stays the right tool for stressing the byte path, but it emits one
-10 924-character line per chunk, which wraps at 200 columns to 55 rows. At 64 chunks/s that replaces
-the whole buffer three and a half times per flush, so nothing is ever retained — which makes any
-optimisation that depends on retained rows invisible to it *by construction*. Measured 2026-07-23,
-the v4.97.1 incremental grid render scores exactly zero improvement under `flood` and 1.4–1.6× under
-`realistic`.
-
-`realistic` emits 80–119-character lines (one grid row each) in bursts separated by idle gaps, from a
-fixed seed so both arms of an `--ab` run see byte-identical input. Its default rate is deliberately
-**not** the flood's: short lines at 512k would land ~25 795 rows per flush — 5.1× turnover, deeper
-into saturation than the flood itself. It also forks about 100× less — the lines are literals and
-`printf` is a shell builtin, so only the per-burst `sleep` forks, against the flood's ~2000 process
-creations/second — which is why absolute constants read off `flood` are upper bounds rather than
-measurements of the byte path alone.
-
-Every rows-per-flush figure above is keyed to the rate you **request**, which is what the harness
-computes and prints. The flood's post-base64 output is about a third higher (699 200 B/s at `512k`),
-and the same arithmetic against *that* gives 34 401 rows and 6.8× — a different quantity, and one
-the reference page quoted in place of the other until 2026-07-23.
-
-#### Reading the ms-per-render figure
-
-A grid render costs O(retained buffer size), so a render taken while the buffer is still filling is
-not the same measurement as one taken after it is full. The profiles fill at very different speeds —
-about 1.4 s for `flood`, about 31 s for `realistic` at 16k — so averaging across that boundary is a
-systematic bias, and it runs in favour of whichever profile saturates first.
-
-The harness therefore drops every pre-saturation window and reports **`gridRenderMsPerRenderSteady`**
-as the headline, alongside the sample count it rests on. Below three post-saturation windows or four
-renders it refuses to report one at all and says so loudly, rather than publishing a mean of two
-samples. The unfiltered whole-run mean is kept beside it as `gridRenderMsPerRenderAllWindows`, named
-for what it is. A `realistic` run therefore needs to outlast ~31 s by several flushes: 60 s is the
-practical minimum, 120 s gives a comfortable series.
-
-Measured 2026-07-23 on one tab, matched pairs at 60 s and 120 s:
-
-| Profile | Steady ms/render | Whole-run ms/render | Delivered vs nominal |
-|---|---|---|---|
-| `flood` @ `512k` | 53.5 / 54.0 | 49.1 / 51.7 | 84 % |
-| `realistic` @ `16k` | 11.7 / 10.8 | 8.7 / 9.6 | 99 % / 100 % |
-
-That is **4.6–5.0× at steady state**, where the unfiltered means would have read 5.7× and 5.4×.
-
-**The ratio is not decomposed here, and should not be.** The two profiles differ in at least four
-ways at once — rate (32×), rows per line (55×), fork rate (114×), and steady versus bursty output —
-and a control run cannot vary them independently, because `floodCommand` derives its chunk size from
-the rate, tying line width to turnover. The observed ratio is the combined effect of all of them.
-
-#### What `realistic` does and does not represent
-
-It is a **floor** on the grid renderer's cost for a **non-cooperating** tab, not a portrait of a
-typical one:
-
-- Neither profile emits anything but printable ASCII and newlines — no alternate screen, no `RIS`,
-  no `\r` progress bars, no `CSI L`. So `GridBodyRenderer.invalidate()` and the marker-anomaly path
-  are never exercised and the frozen prefix is never dropped mid-run. Real tabs run TUIs and spinners
-  that do exactly that, and pay more than this.
-- `SessionLogger.flushNow` writes the **transcript** body whenever the session has one, and falls
-  back to the grid only otherwise. Cooperating agent tabs emit their transcript in-band over OSC and
-  so never reach `GridBodyRenderer` at all. The grid path serves non-cooperating tabs, and that is
-  the population these figures describe.
-
-The per-tab byte rate the harness prints is a **nominal ceiling** — after base64 expansion for the
-flood, before delivery — not a measurement of what reached the app. Emitting output takes wall-clock
+The per-tab byte rate the harness prints is a **nominal ceiling** — after base64 expansion,
+before delivery — not a measurement of what reached the app. Emitting output takes wall-clock
 the fixed `sleep` never subtracts, so the loop always runs slower than its own arithmetic: a flood
 run printing 682.8 KB/s delivered 566 KB/s, which is the documented fork overhead. The summary
 reports what actually arrived as a percentage of that ceiling and warns outside 70–105 %, so a
@@ -471,7 +386,7 @@ one-liner that silently failed to run cannot exit 0 behind a plausible-looking s
 
 The harness runs against a **throwaway user-data dir and conception** under `/tmp`, and asserts that
 isolation in the main process before applying any load — so it never touches your real
-`settings.json`, never floods your conception's log store, and never shares a perf JSONL with a
+`settings.json` and never shares a perf JSONL with a
 running instance. It also refuses to start a run larger than 12 tabs, or one whose estimated working
 set exceeds available memory, unless `--force` is given — per-tab caps are per tab, and the
 documented field failure is whole-machine pressure, which they do not prevent.
@@ -481,7 +396,7 @@ harness that measures other software turns an unverified assumption into plausib
 rather than a crash, so each one has already caught a real defect: the isolation check caught
 `--user-data-dir` being silently overridden by the dev-mode `userData` redirect; the renderer check
 caught the app booting against a Vite dev server nobody had started, which left a dead renderer and a
-run that exited 0 with numbers off by up to 9×; and the GC-record count caught `--trace-gc` output
+run that exited 0 with plausible numbers; and the GC-record count caught `--trace-gc` output
 going to **stdout** while only stderr was captured, so `gc.log` had never held a single GC record.
 Requires a current `npm run build` — both the main bundle and the renderer bundle.
 
@@ -493,8 +408,8 @@ line never had — a CPU trace of the **renderer main thread** under the flood �
 `setSamplingInterval` / `start` … `stop`) around the flood window and writing a `.cpuprofile` beside
 `perf.jsonl`. It is a flag, not a sibling script, on purpose: the one property the harness exists to
 guarantee is isolation, so the renderer trace reuses the same sandbox, launch env, runtime assertions,
-memory guard and tab ceiling literally in place rather than re-deriving them. Opt-in and incompatible
-with `--ab` (a profile is a single trace); `--profiler-interval` sets the sampling interval in
+memory guard and tab ceiling literally in place rather than re-deriving them. Opt-in;
+`--profiler-interval` sets the sampling interval in
 microseconds (default 250, finer than V8's 1000 so the OSC/clone/parse split resolves).
 
 The trace is **asserted real** before it is trusted — a profile with no samples, or one whose samples
@@ -552,10 +467,9 @@ The renderer bundle ships in the asar at `dist/`. The dev server (`vite`) listen
 
 ## What's deliberately *not* an invariant
 
-- **Log search index.** The Markdown sources are indexed in RAM ([above](#search-index)), but logs stay scanned on disk — and only when the **Logs** filter is selected (the default All query is index-only) — because they're the bulk of the bytes and rarely searched.
 - **Worker isolation.** Mutations and parses run on the main-process event loop. The largest file is a project README (kilobytes); the parse is microseconds.
 - **Authentication / authorisation.** condash is local-only: there is no user model, no account, no identity. Collaboration is git's job — each collaborator on their own checkout of one shared remote.
-- **Cross-process diagnostic logging.** Main and renderer write to their own console streams; there is no aggregator and no *diagnostic* log file. condash does write other files under `.condash/` — terminal-session transcripts (`terminal-logger.ts`, opt-in under `terminal.logging.enabled`) and perf counters (`perf-log.ts` → `.condash/perf/YYYY-MM-DD.jsonl`, opt-in under `terminal.perf.enabled`) — but those record the *child processes*, not condash's own diagnostics. A main-process stack trace still only exists on stderr.
+- **Cross-process diagnostic logging.** Main and renderer write to their own console streams; there is no aggregator and no *diagnostic* log file. condash does write perf counters under `.condash/` (`perf-log.ts` → `.condash/perf/YYYY-MM-DD.jsonl`, opt-in under `terminal.perf.enabled`), but those are figures, not messages. A main-process stack trace still only exists on stderr.
 
 ## See also
 

@@ -60,21 +60,6 @@ async function seed(root: string): Promise<void> {
   };
   for (const [name, text] of Object.entries(files)) await writeFile(join(project, name), text);
   await writeFile(join(project, 'notes', 'paper.pdf'), pdfOfEightPages());
-  const started = new Date();
-  const logs = join(
-    root,
-    '.condash',
-    'logs',
-    String(started.getFullYear()),
-    String(started.getMonth() + 1).padStart(2, '0'),
-    String(started.getDate()).padStart(2, '0'),
-  );
-  await mkdir(logs, { recursive: true });
-  const meta = { sid: 't-long', side: 'my', cmd: 'long', kind: 'transcript', started };
-  await writeFile(
-    join(logs, '091203-t-long.txt'),
-    `# condash: ${JSON.stringify(meta)}\n${PARAGRAPHS.join('\n')}\n`,
-  );
 }
 
 /** Its shell is a `cat`, which shows each key it receives: `^E`, `^[`. */
@@ -83,7 +68,7 @@ async function boot(layout = { terminal: false }): Promise<BootedApp> {
     prepare: seed,
     globalConfig: {
       layout,
-      terminal: { shell: '/bin/cat', memory: { enabled: false }, logging: { retentionDays: 0 } },
+      terminal: { shell: '/bin/cat', memory: { enabled: false } },
     },
   });
   const { window } = booted;
@@ -240,18 +225,6 @@ const WINDOWS: Record<string, WindowCase> = {
     first: '.settings-search',
     open: async ({ window }) => {
       const opener = window.locator('.status-bar').getByRole('button', { name: 'Settings' });
-      await opener.press('Enter');
-      return opener;
-    },
-  },
-  'session log': {
-    dialog: '.logs-modal',
-    name: 'Session log',
-    first: '.logs-transcript',
-    scrolls: '.logs-transcript',
-    open: async ({ window }) => {
-      await window.locator('.rail').getByRole('button', { name: 'Logs', exact: true }).click();
-      const opener = window.locator('.logs-session-card').first();
       await opener.press('Enter');
       return opener;
     },
@@ -965,12 +938,6 @@ const BESIDE_THE_TERMINAL: Record<string, (booted: BootedApp) => Promise<Locator
     await expect(note.locator('.modal-dirty')).toBeVisible();
     return note;
   },
-  'a session log': async (booted) => {
-    await WINDOWS['session log'].open(booted);
-    const viewer = booted.window.locator('.logs-modal');
-    await expect(viewer.locator('.logs-line').first()).toBeVisible();
-    return viewer;
-  },
   Search: async (booted) => {
     await WINDOWS.Search.open(booted);
     const search = booted.window.locator('.search-modal');
@@ -1003,7 +970,7 @@ for (const [title, open] of Object.entries(BESIDE_THE_TERMINAL)) {
       const state = (): Promise<string> =>
         panel.evaluate((element) => {
           const copy = element.cloneNode(true) as Element;
-          copy.querySelector('.logs-transcript, .cm-editor')?.remove();
+          copy.querySelector('.cm-editor')?.remove();
           return copy.innerHTML;
         });
       const before = await state();
@@ -1314,7 +1281,6 @@ for (const [title, first] of [
   ['a note being edited', '.cm-content'],
   ['an answered HTML note', '.html-note-frame'],
   ['an answered MDX note', '.mdx-body'],
-  ['a session log', '.logs-transcript'],
 ]) {
   test(`hiding the terminal beside ${title} gives the focus to the window`, async () => {
     const booted = await boot({ terminal: true });

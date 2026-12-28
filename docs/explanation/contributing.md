@@ -99,7 +99,7 @@ make test-changed  # the Playwright spec files changed since origin/main (after 
 - **knip** (`make deadcode`) — the dead-code / over-export guard, configured in `knip.json`. It fails the build on dead source files, dead / unlisted / unresolved dependencies, and duplicate exports (the grade that keeps re-added back-compat aliases and orphaned modules out). The pre-existing unused-export / unused-type backlog is graded `warn`: reported for a future sweep, but non-failing. The intentionally-tracked-but-unimported `electron-updater` dependency is allowlisted in `knip.json`. This check is part of the CI fast lane, so it runs on every PR.
 - **Playwright** (`make test`) — `tests/*.spec.ts`. Drives the real Electron app. Slower, more authoritative. While working, run only the related files (`npm run test -- <spec>`, after a build); the pre-push gate runs the ones the branch changes, and the full suite runs on the pull request. The Playwright fixture launches Electron with `CONDASH_FORCE_PROD=1` so the renderer loads the real `dist/` build, not the Vite dev server.
 
-  Media flags belong in `bootApp({ electronArgs: [...] })` at process launch, including restarts; `beforeFirstWindow` gates app readiness, not Chromium startup. Navigation tests with deliberately historic logs use test-owned global `terminal.logging.retentionDays: 0`; they do not change the production janitor or its default retention.
+  Media flags belong in `bootApp({ electronArgs: [...] })` at process launch, including restarts; `beforeFirstWindow` gates app readiness, not Chromium startup.
 
 For a feature that touches the dashboard's behaviour, prefer Playwright. The e2e suite seeds a temporary conception tree, exercises the feature, and asserts on real DOM + real file writes.
 

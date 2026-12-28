@@ -11,7 +11,7 @@
  *      smuggle extra YAML keys into the README).
  *
  * Handlers are private; we capture them off a mocked `ipcMain.handle` and
- * call them directly, exactly like logs.test.ts. The mock `readSettings`
+ * call them directly, exactly like system.test.ts. The mock `readSettings`
  * points at a tmp conception so createProjectCore can write for real.
  */
 import { mkdtempSync, rmSync } from 'node:fs';

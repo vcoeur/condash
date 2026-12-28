@@ -1,22 +1,47 @@
-/* highlight.js code-fence theme — wraps the GitHub light + dark
- * palettes from highlight.js/styles/{github,github-dark}.css and
- * gates them on the active condash theme so dark mode no longer
- * shows the light theme's near-black tokens on a dark surface
- * (which renders as unreadable mud — see screenshot in
- * 2026-05-03-condash-md-code-fence-colors).
+/* Colours of highlighted code (highlight.js), read from the --code-* variables.
+ * The defaults are the GitHub light and dark palettes, chosen by the kind of the
+ * active theme. `:where` gives them no weight, so a theme that has code colours of
+ * its own sets the same variables in its block of styles.css and wins.
  *
- * Light is the default. Dark wins when either the OS prefers dark
- * AND the user has not forced light, or when the user has explicitly
- * set [data-theme-kind='dark']. Mirrors the same gating used elsewhere
- * in styles.css so all chrome adapts together.
- *
- * Background on `.hljs` itself is *not* set here — `.md-rendered pre`
- * already paints with `var(--bg-subtle)` so the code block blends
- * with the surrounding modal surface. */
+ * The background of `.hljs` is not set here: the block that holds
+ * the code paints it. A PDF export sets no kind, so it takes the light palette. */
 
-/* Default — GitHub light palette. */
+:where(:root) {
+  --code-text: #24292e;
+  --code-keyword: #d73a49;
+  --code-name: #6f42c1;
+  --code-value: #005cc5;
+  --code-string: #032f62;
+  --code-symbol: #e36209;
+  --code-comment: #6a737d;
+  --code-tag: #22863a;
+  --code-section: #005cc5;
+  --code-bullet: #735c0f;
+  --code-added: #22863a;
+  --code-added-bg: #f0fff4;
+  --code-removed: #b31d28;
+  --code-removed-bg: #ffeef0;
+}
+
+:where([data-theme-kind='dark']) {
+  --code-text: #c9d1d9;
+  --code-keyword: #ff7b72;
+  --code-name: #d2a8ff;
+  --code-value: #79c0ff;
+  --code-string: #a5d6ff;
+  --code-symbol: #ffa657;
+  --code-comment: #8b949e;
+  --code-tag: #7ee787;
+  --code-section: #5390f0;
+  --code-bullet: #f2cc60;
+  --code-added: #aff5b4;
+  --code-added-bg: #033a16;
+  --code-removed: #ffdcd7;
+  --code-removed-bg: #67060c;
+}
+
 .hljs {
-  color: #24292e;
+  color: var(--code-text);
 }
 .hljs-doctag,
 .hljs-keyword,
@@ -25,13 +50,13 @@
 .hljs-template-variable,
 .hljs-type,
 .hljs-variable.language_ {
-  color: #d73a49;
+  color: var(--code-keyword);
 }
 .hljs-title,
 .hljs-title.class_,
 .hljs-title.class_.inherited__,
 .hljs-title.function_ {
-  color: #6f42c1;
+  color: var(--code-name);
 }
 .hljs-attr,
 .hljs-attribute,
@@ -43,137 +68,51 @@
 .hljs-selector-attr,
 .hljs-selector-class,
 .hljs-selector-id {
-  color: #005cc5;
+  color: var(--code-value);
 }
 .hljs-regexp,
 .hljs-string,
 .hljs-meta .hljs-string {
-  color: #032f62;
+  color: var(--code-string);
 }
 .hljs-built_in,
 .hljs-symbol {
-  color: #e36209;
+  color: var(--code-symbol);
 }
 .hljs-comment,
 .hljs-code,
 .hljs-formula {
-  color: #6a737d;
+  color: var(--code-comment);
 }
 .hljs-name,
 .hljs-quote,
 .hljs-selector-tag,
 .hljs-selector-pseudo {
-  color: #22863a;
+  color: var(--code-tag);
 }
 .hljs-subst {
-  color: #24292e;
+  color: var(--code-text);
 }
 .hljs-section {
-  color: #005cc5;
+  color: var(--code-section);
   font-weight: bold;
 }
 .hljs-bullet {
-  color: #735c0f;
+  color: var(--code-bullet);
 }
 .hljs-emphasis {
-  color: #24292e;
+  color: var(--code-text);
   font-style: italic;
 }
 .hljs-strong {
-  color: #24292e;
+  color: var(--code-text);
   font-weight: bold;
 }
 .hljs-addition {
-  color: #22863a;
-  background-color: #f0fff4;
+  color: var(--code-added);
+  background-color: var(--code-added-bg);
 }
 .hljs-deletion {
-  color: #b31d28;
-  background-color: #ffeef0;
-}
-
-/* Dark — GitHub Dark palette. ONE arm: `use-theme.ts` resolves the active
- * preset in JS and stamps `data-theme-kind`, so every dark theme (warm-gallery,
- * console, and whatever comes next) matches without its own selector. This
- * replaced a hand-synced pair of arms — a `[data-theme='dark']` block plus a
- * `@media (prefers-color-scheme: dark)` twin — which also meant these colours
- * never applied under `theme: 'system'`. There is no OS-preference fallback
- * because code fences only paint inside user-opened modals, long after the
- * renderer has hydrated; the note-PDF export (which pins `data-theme="light"`
- * and sets no kind) therefore gets the light arm, as it wants. */
-[data-theme-kind='dark'] .hljs {
-  color: #c9d1d9;
-}
-[data-theme-kind='dark'] .hljs-doctag,
-[data-theme-kind='dark'] .hljs-keyword,
-[data-theme-kind='dark'] .hljs-meta .hljs-keyword,
-[data-theme-kind='dark'] .hljs-template-tag,
-[data-theme-kind='dark'] .hljs-template-variable,
-[data-theme-kind='dark'] .hljs-type,
-[data-theme-kind='dark'] .hljs-variable.language_ {
-  color: #ff7b72;
-}
-[data-theme-kind='dark'] .hljs-title,
-[data-theme-kind='dark'] .hljs-title.class_,
-[data-theme-kind='dark'] .hljs-title.class_.inherited__,
-[data-theme-kind='dark'] .hljs-title.function_ {
-  color: #d2a8ff;
-}
-[data-theme-kind='dark'] .hljs-attr,
-[data-theme-kind='dark'] .hljs-attribute,
-[data-theme-kind='dark'] .hljs-literal,
-[data-theme-kind='dark'] .hljs-meta,
-[data-theme-kind='dark'] .hljs-number,
-[data-theme-kind='dark'] .hljs-operator,
-[data-theme-kind='dark'] .hljs-variable,
-[data-theme-kind='dark'] .hljs-selector-attr,
-[data-theme-kind='dark'] .hljs-selector-class,
-[data-theme-kind='dark'] .hljs-selector-id {
-  color: #79c0ff;
-}
-[data-theme-kind='dark'] .hljs-regexp,
-[data-theme-kind='dark'] .hljs-string,
-[data-theme-kind='dark'] .hljs-meta .hljs-string {
-  color: #a5d6ff;
-}
-[data-theme-kind='dark'] .hljs-built_in,
-[data-theme-kind='dark'] .hljs-symbol {
-  color: #ffa657;
-}
-[data-theme-kind='dark'] .hljs-comment,
-[data-theme-kind='dark'] .hljs-code,
-[data-theme-kind='dark'] .hljs-formula {
-  color: #8b949e;
-}
-[data-theme-kind='dark'] .hljs-name,
-[data-theme-kind='dark'] .hljs-quote,
-[data-theme-kind='dark'] .hljs-selector-tag,
-[data-theme-kind='dark'] .hljs-selector-pseudo {
-  color: #7ee787;
-}
-[data-theme-kind='dark'] .hljs-subst {
-  color: #c9d1d9;
-}
-[data-theme-kind='dark'] .hljs-section {
-  color: #1f6feb;
-  font-weight: bold;
-}
-[data-theme-kind='dark'] .hljs-bullet {
-  color: #f2cc60;
-}
-[data-theme-kind='dark'] .hljs-emphasis {
-  color: #c9d1d9;
-  font-style: italic;
-}
-[data-theme-kind='dark'] .hljs-strong {
-  color: #c9d1d9;
-  font-weight: bold;
-}
-[data-theme-kind='dark'] .hljs-addition {
-  color: #aff5b4;
-  background-color: #033a16;
-}
-[data-theme-kind='dark'] .hljs-deletion {
-  color: #ffdcd7;
-  background-color: #67060c;
+  color: var(--code-removed);
+  background-color: var(--code-removed-bg);
 }

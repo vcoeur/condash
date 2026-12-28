@@ -161,7 +161,7 @@ function UiFontsPreview(props: {
         </div>
       </div>
       <div class="settings-fonts-preview-terminal" style={style('terminal')}>
-        $ condash sync run — terminal &amp; logs
+        $ condash sync run — terminal
       </div>
     </div>
   );

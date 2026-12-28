@@ -472,45 +472,36 @@ test('a relative path follows the folder of the terminal, then its linked projec
   }
 });
 
-test('a project name opens its project over the log viewer, which closes', async () => {
+test('a project name opens its project over a pane, and nothing over an open window', async () => {
   test.setTimeout(120_000);
-  const fixture = await bootTargets(async (root) => {
-    // Of today: the app deletes old logs when it starts.
-    const now = new Date();
-    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
-    const dir = join(root, '.condash', 'logs', ...day.map((part) => String(part).padStart(2, '0')));
-    await mkdir(dir, { recursive: true });
-    const header = { sid: 'fixture', cmd: 'fixture', started: now.toISOString() };
-    await writeFile(
-      join(dir, '100000-fixture.txt'),
-      `# condash: ${JSON.stringify(header)}\n\nBody\n`,
-    );
-  });
+  const fixture = await bootTargets((root) =>
+    writeFile(join(root, 'knowledge', 'probe.md'), '# Open note\n'),
+  );
   const { window, app } = fixture.booted;
-  const viewer = window.locator('.logs-modal');
-  const prompt = window.getByRole('alertdialog', { name: 'Delete session log' });
+  const note = window.locator('.note-modal');
   try {
     const { id } = await printLines(fixture, [`Project: ${PROJECT}`]);
-    for (const dialog of ['viewer', 'delete confirmation']) {
-      await window.locator('.rail').getByRole('button', { name: 'Logs', exact: true }).click();
-      await window.locator('.logs-session-card').first().click();
-      await expect(viewer).toBeVisible();
-      if (dialog === 'delete confirmation') {
-        await viewer.getByRole('button', { name: 'Delete this session' }).click();
-        await expect(prompt).toBeVisible();
-      }
-      // The user can show the terminal again over the dialog.
-      await sendMenu(app, 'toggle-terminal');
-      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
-      await ready(window, id, PROJECT);
-      // From another row: xterm ignores a pointer that returns to the same cell.
-      await hoverLabel(window, id, 'Synthetic');
-      await clickLabel(window, id, PROJECT);
-      await expect(openTab(window), dialog).toHaveText('Example');
-      await expect(viewer).toHaveCount(0);
-      await expect(prompt).toHaveCount(0);
-      await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
-    }
+    await window.locator('.rail').getByRole('button', { name: 'Knowledge', exact: true }).click();
+    await window.locator('.knowledge-card', { hasText: 'Open note' }).click();
+    await expect(note).toBeVisible();
+    // The user can show the terminal again over the window.
+    await sendMenu(app, 'toggle-terminal');
+    await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
+    await ready(window, id, PROJECT);
+    // From another row: xterm ignores a pointer that returns to the same cell.
+    await hoverLabel(window, id, 'Synthetic');
+    await clickLabel(window, id, PROJECT);
+    await window.waitForTimeout(500);
+    await expect(note).toBeVisible();
+    await expect(openTab(window)).toHaveCount(0);
+
+    await note.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(note).toHaveCount(0);
+    await ready(window, id, PROJECT);
+    await hoverLabel(window, id, 'Synthetic');
+    await clickLabel(window, id, PROJECT);
+    await expect(openTab(window)).toHaveText('Example');
+    await expect(window.locator('.terminal-pane.closed')).toHaveCount(0);
   } finally {
     await fixture.booted.cleanup();
   }

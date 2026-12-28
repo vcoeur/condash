@@ -1,8 +1,8 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { bootApp, closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 type Probe = {
   calls: Record<string, unknown[][]>;
@@ -65,31 +65,11 @@ async function switchConception(app: ElectronApplication, path: string): Promise
   );
 }
 
-async function seedLogs(root: string, label: string): Promise<string> {
-  const now = new Date();
-  const day = [
-    String(now.getFullYear()),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ];
-  const dir = join(root, '.condash', 'logs', ...day);
-  await mkdir(dir, { recursive: true });
-  const file = join(dir, `091203-t-${label}.txt`);
-  const content =
-    '# condash: ' +
-    JSON.stringify({
-      sid: `t-${label}`,
-      side: 'my',
-      cmd: label,
-      started: now.toISOString(),
-      kind: 'transcript',
-    }) +
-    `\n${label} searchable transcript\n`;
-  await writeFile(file, content);
-  const older = join(root, '.condash', 'logs', '2024', '01', '02');
-  await mkdir(older, { recursive: true });
-  await writeFile(join(older, `091203-t-older-${label}.txt`), content);
-  return file;
+const seedNote = (root: string): Promise<void> =>
+  writeFile(join(root, 'knowledge', 'probe.md'), '# Focus probe\n\nsearchable text\n');
+
+function noteCard(page: Page): Locator {
+  return page.locator('.knowledge-card', { hasText: 'Focus probe' });
 }
 
 async function secondTree(): Promise<string> {
@@ -101,15 +81,7 @@ async function secondTree(): Promise<string> {
     join(root, 'projects', '2026-10', '2026-10-02-second', 'README.md'),
     '# Second\n\n**Status**: now\n**Kind**: project\n',
   );
-  await seedLogs(root, 'second-tree');
   return root;
-}
-
-/** A bar button, activated from script: an open dialog covers the bar itself. */
-async function activate(page: Page, name: string): Promise<void> {
-  await page
-    .getByRole('button', { name, exact: true })
-    .evaluate((button: HTMLButtonElement) => button.click());
 }
 
 function railButton(page: Page, name: string): Locator {
@@ -189,12 +161,12 @@ function recordedFocusMove(page: Page): Promise<RepaintSeams['focusMove']> {
   return page.evaluate(() => (window as unknown as RepaintSeams).focusMove);
 }
 
-/** Open the log viewer from its card with the keyboard. */
-async function openViewerFromCard(page: Page): Promise<void> {
-  await railButton(page, 'Logs').click();
-  await page.locator('.logs-session-card').first().focus();
+/** Open a note from its card with the keyboard. */
+async function openNoteFromCard(page: Page): Promise<void> {
+  await railButton(page, 'Knowledge').click();
+  await noteCard(page).focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.logs-modal')).toBeVisible();
+  await expect(page.locator('.note-modal')).toBeVisible();
   await expect(page.locator('.terminal-pane')).toHaveClass(/closed/);
 }
 
@@ -204,7 +176,7 @@ test('every right-bar button shows its pane next to Projects and hides it again'
   try {
     const band = (await window.locator('.top-band').boundingBox())!;
     for (const [label, content] of [
-      ['Logs', '.logs-pane'],
+      ['Resources', '.resources-pane'],
       ['Diagnostics', '.perf-view'],
     ]) {
       const button = railButton(window, label);
@@ -230,16 +202,11 @@ test('every right-bar button shows its pane next to Projects and hides it again'
   }
 });
 
-test('dialogs of a pane take focus, keep Tab inside, close child first and give focus back', async () => {
+test('a window and its prompt take focus, keep Tab inside, close child first and give focus back', async () => {
   test.setTimeout(90_000);
   const booted = await bootApp({
-    prepare: async (root) => {
-      await seedLogs(root, 'keyboard');
-    },
-    globalConfig: {
-      layout: { terminal: true },
-      terminal: { logging: { retentionDays: 0 } },
-    },
+    prepare: seedNote,
+    globalConfig: { layout: { terminal: true } },
   });
   const { window } = booted;
   try {
@@ -253,24 +220,24 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
     };
 
     const confirm = window.getByRole('alertdialog');
-    await railButton(window, 'Logs').click();
-    const session = window.locator('.logs-session-card').first();
-    await session.focus();
-    await window.keyboard.press('Enter');
-    const viewer = window.locator('.logs-modal');
-    await expect(viewer).toBeVisible();
+    await openNoteFromCard(window);
+    const note = window.locator('.note-modal');
     await expect(terminal).toHaveClass(/closed/);
-    await tabStaysInside(viewer);
-    await window.getByRole('button', { name: 'Delete this session', exact: true }).click();
+    await tabStaysInside(note);
+    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await note.locator('.cm-content').click();
+    await window.keyboard.type('unsaved');
+    await window.keyboard.press('Escape');
     await tabStaysInside(confirm);
     await window.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
-    await expect(viewer).toBeVisible();
-    const logsSettle = await repaintsStarted(window);
+    await expect(note).toBeVisible();
     await window.keyboard.press('Escape');
-    await expect(viewer).toHaveCount(0);
-    await settleFocus(window, logsSettle);
-    await expect(session).toBeFocused();
+    const closeSettle = await repaintsStarted(window);
+    await confirm.getByRole('button', { name: 'Discard changes' }).press('Enter');
+    await expect(note).toHaveCount(0);
+    await settleFocus(window, closeSettle);
+    await expect(noteCard(window)).toBeFocused();
   } finally {
     await booted.cleanup();
   }
@@ -278,27 +245,25 @@ test('dialogs of a pane take focus, keep Tab inside, close child first and give 
 
 test('focus moved while the terminal repaints after a dialog close stays where it went', async () => {
   const booted = await bootApp({
-    prepare: async (root) => {
-      await seedLogs(root, 'focus');
-    },
+    prepare: seedNote,
     globalConfig: { layout: { terminal: true } },
   });
   const { window } = booted;
   try {
     await startTerminal(booted);
-    await openViewerFromCard(window);
-    const refresh = window.locator('.logs-pane').getByRole('button', { name: 'Refresh' });
-    await moveFocusDuringNextNudge(refresh);
+    await openNoteFromCard(window);
+    const barButton = railButton(window, 'Diagnostics');
+    await moveFocusDuringNextNudge(barButton);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
+    await expect(window.locator('.note-modal')).toHaveCount(0);
     await settleFocus(window, closeSettle);
     expect(await recordedFocusMove(window)).toEqual({
-      from: expect.stringContaining('logs-session-card'),
+      from: expect.stringContaining('knowledge-card'),
       landed: true,
       repaintPending: true,
     });
-    await expect(refresh).toBeFocused();
+    await expect(barButton).toBeFocused();
   } finally {
     await booted.cleanup();
   }
@@ -306,19 +271,17 @@ test('focus moved while the terminal repaints after a dialog close stays where i
 
 test('a terminal tab clicked after a dialog close focuses the terminal', async () => {
   const booted = await bootApp({
-    prepare: async (root) => {
-      await seedLogs(root, 'focus');
-    },
+    prepare: seedNote,
     globalConfig: { layout: { terminal: true } },
   });
   const { window } = booted;
   try {
     await startTerminal(booted);
-    await openViewerFromCard(window);
+    await openNoteFromCard(window);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
     await settleFocus(window, closeSettle);
-    await expect(window.locator('.logs-session-card').first()).toBeFocused();
+    await expect(noteCard(window)).toBeFocused();
     await window.locator('.terminal-tab[data-sid]').click();
     await expect(window.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
   } finally {
@@ -349,7 +312,7 @@ test('a session opened after focus moved during a dialog close repaint focuses i
     await sendMenu(app, 'open-settings');
     await expect(window.locator('.settings-modal')).toBeVisible();
     await expect(window.locator('.terminal-pane')).toHaveClass(/closed/);
-    const barButton = railButton(window, 'Logs');
+    const barButton = railButton(window, 'Diagnostics');
     await moveFocusDuringNextNudge(barButton);
     const closeSettle = await repaintsStarted(window);
     await window.keyboard.press('Escape');
@@ -447,174 +410,54 @@ for (const { name, command, dialog, opener } of [
   });
 }
 
-test('the panes stay whole at the smallest working-pane width', async () => {
-  const booted = await bootApp({
-    prepare: async (root) => {
-      await seedLogs(root, 'a-command-with-a-rather-long-name');
-    },
-    globalConfig: {
-      layout: { projectsSplit: 0.9 },
-      terminal: { logging: { retentionDays: 0 } },
-    },
-  });
+test('Diagnostics stays whole at the smallest working-pane width', async () => {
+  const booted = await bootApp({ globalConfig: { layout: { projectsSplit: 0.9 } } });
   const { window } = booted;
   try {
     await mkdir('tests/screenshots-out/utility-panes', { recursive: true });
     await window.setViewportSize({ width: 1000, height: 900 });
-    for (const [label, content] of [
-      ['Logs', '.logs-session-card'],
-      ['Diagnostics', '.perf-vital'],
-    ]) {
-      await railButton(window, label).click();
-      await expect(window.locator(content).first()).toBeVisible();
-      if (label === 'Logs') await window.locator('.logs-month-header').click();
-      const pane = window.locator('.pane-working');
-      expect((await window.locator('.right-side').boundingBox())!.width).toBe(200);
-      await window.screenshot({
-        path: `tests/screenshots-out/utility-panes/narrow-${label.toLowerCase()}.png`,
-      });
-      // Whatever sticks out must sit in something that scrolls sideways or
-      // shows an ellipsis.
-      const cutOff = await pane.evaluate((root) => {
-        const right = root.getBoundingClientRect().right;
-        const handled = (element: Element): boolean => {
-          for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
-            const style = getComputedStyle(at);
-            if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
-              if (at.getBoundingClientRect().right <= right + 1) return true;
-            }
-            if (style.textOverflow === 'ellipsis' && at !== element) return true;
+    await railButton(window, 'Diagnostics').click();
+    await expect(window.locator('.perf-vital').first()).toBeVisible();
+    const pane = window.locator('.pane-working');
+    expect((await window.locator('.right-side').boundingBox())!.width).toBe(200);
+    await window.screenshot({
+      path: 'tests/screenshots-out/utility-panes/narrow-diagnostics.png',
+    });
+    // Whatever sticks out must sit in something that scrolls sideways or
+    // shows an ellipsis.
+    const cutOff = await pane.evaluate((root) => {
+      const right = root.getBoundingClientRect().right;
+      const handled = (element: Element): boolean => {
+        for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
+          const style = getComputedStyle(at);
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+            if (at.getBoundingClientRect().right <= right + 1) return true;
           }
-          return false;
-        };
-        return [...root.querySelectorAll('*')]
-          .filter((element) => {
-            const box = element.getBoundingClientRect();
-            return box.width > 0 && box.right > right + 1 && !handled(element);
-          })
-          .map((element) => `${element.tagName}.${element.getAttribute('class')}`);
-      });
-      expect(cutOff, label).toEqual([]);
-    }
+          if (style.textOverflow === 'ellipsis' && at !== element) return true;
+        }
+        return false;
+      };
+      return [...root.querySelectorAll('*')]
+        .filter((element) => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && box.right > right + 1 && !handled(element);
+        })
+        .map((element) => `${element.tagName}.${element.getAttribute('class')}`);
+    });
+    expect(cutOff).toEqual([]);
   } finally {
     await booted.cleanup();
   }
 });
 
-test('Logs keeps lazy archives and child-first viewer deletion, consumes search once and drops delayed old-tree results', async () => {
+test('a search answered after a conception switch shows nothing', async () => {
   const second = await secondTree();
-  let firstLog = '';
-  const booted = await bootApp({
-    globalConfig: { terminal: { logging: { retentionDays: 0 } } },
-    prepare: async (root) => {
-      firstLog = await seedLogs(root, 'first-tree');
-    },
-  });
+  const booted = await bootApp({ prepare: seedNote });
   const { window, app } = booted;
   try {
-    await probeIpc(app, ['logsListSessions', 'logsReadSession']);
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
-    await expect(window.locator('.logs-session-card')).toHaveCount(1);
-    expect(await calls(app, 'logsListSessions')).toHaveLength(1);
-    await expect(window.locator('.logs-month-header')).toHaveCount(1);
-    await window.screenshot({ path: 'tests/screenshots-out/utility-panes/logs-archive.png' });
-    await window.locator('.logs-month-header').click();
-    await expect(window.locator('.logs-session-card')).toHaveCount(2);
-    expect(await calls(app, 'logsListSessions')).toHaveLength(2);
-    await window.locator('.logs-session-card').first().click();
-    await expect(window.locator('.logs-line')).toContainText(['first-tree searchable transcript']);
-    await window.locator('.logs-search').fill('searchable');
-    await expect(window.locator('.logs-hit-count')).toContainText('1 / 1');
-    await window.getByRole('button', { name: 'Delete this session', exact: true }).click();
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.confirm-modal')).toHaveCount(0);
-    await expect(window.locator('.logs-modal')).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
-    await expect(window.locator('.logs-pane')).toBeVisible();
-    await sendMenu(app, 'search');
-    await window.locator('.search-modal-input').fill('searchable');
-    await window.getByRole('radio', { name: 'Logs' }).click();
-    await window.locator('.search-row').first().click();
-    await expect(window.locator('.logs-modal')).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
-    // Shown, not toggled: the pane that was open is still there.
-    await expect(railButton(window, 'Logs')).toHaveAttribute('aria-pressed', 'true');
-    await railButton(window, 'Logs').click();
-    await railButton(window, 'Logs').click();
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
-    await expect(window.locator('.logs-session-card')).toHaveCount(1);
-    await probeIpc(
-      app,
-      ['logsDeleteSession', 'logsListDays', 'logsListSessions'],
-      ['logsDeleteSession'],
-    );
-    await window.locator('.logs-session-card').first().click();
-    await window.getByRole('button', { name: 'Delete this session', exact: true }).click();
-    await window.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect
-      .poll(async () =>
-        app.evaluate(() =>
-          Boolean(
-            (globalThis as unknown as { ipcProbe: Probe }).ipcProbe.release.logsDeleteSession,
-          ),
-        ),
-      )
-      .toBe(true);
-    expect(await calls(app, 'logsDeleteSession')).toHaveLength(1);
-    await activate(window, 'Logs');
-    await expect(window.locator('.logs-pane')).toHaveCount(0);
-    await release(app, 'logsDeleteSession');
-    await window.evaluate(() => window.condash.getConceptionPath());
-    expect(await calls(app, 'logsListDays')).toHaveLength(0);
-    expect(await calls(app, 'logsListSessions')).toHaveLength(0);
-    // The deletion probe above already wraps `logsDeleteSession`; wrap the
-    // read alone for this second held-response stage.
-    await probeIpc(app, ['logsReadSession'], ['logsReadSession']);
-    await window.getByRole('button', { name: 'Logs', exact: true }).click();
-    await expect(window.locator('.logs-month-header')).toHaveCount(1);
-    await window.locator('.logs-month-header').click();
-    await expect(window.locator('.logs-session-card')).toHaveCount(1);
-    await window.locator('.logs-session-card').first().click();
-    await expect(window.locator('.logs-modal')).toBeVisible();
-    await expect.poll(async () => (await calls(app, 'logsReadSession')).length).toBe(1);
-    await switchConception(app, second);
-    await expect(window.locator('.status-bar-path')).toHaveText(second);
-    await expect
-      .poll(async () => window.evaluate(() => window.condash.getConceptionPath()))
-      .toBe(second);
-    await release(app, 'logsReadSession');
-    await expect(window.locator('.logs-pane')).toContainText('second-tree');
-    await expect(window.locator('.logs-pane')).not.toContainText('first-tree');
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
-    expect(await calls(app, 'logsReadSession')).toHaveLength(1);
-    expect(
-      await window.evaluate(
-        (path) =>
-          window.condash.logsReadSession(path).then(
-            () => 'allowed',
-            () => 'rejected',
-          ),
-        firstLog,
-      ),
-    ).toBe('rejected');
-    const link = join(second, '.condash', 'logs', 'linked.txt');
-    await symlink(firstLog, link);
-    expect(
-      await window.evaluate(
-        (path) =>
-          window.condash.logsReadSession(path).then(
-            () => 'allowed',
-            () => 'rejected',
-          ),
-        link,
-      ),
-    ).toBe('rejected');
     await probeIpc(app, ['search'], ['search']);
     await sendMenu(app, 'search');
     await window.locator('.search-modal-input').fill('searchable');
-    await window.getByRole('radio', { name: 'Logs' }).click();
     await expect
       .poll(async () =>
         app.evaluate(() =>
@@ -622,10 +465,10 @@ test('Logs keeps lazy archives and child-first viewer deletion, consumes search 
         ),
       )
       .toBe(true);
-    await switchConception(app, booted.conceptionDir);
-    await expect(window.locator('.status-bar-path')).toHaveText(booted.conceptionDir);
+    await switchConception(app, second);
+    await expect(window.locator('.status-bar-path')).toHaveText(second);
     await release(app, 'search');
-    await expect(window.locator('.search-modal, .logs-modal')).toHaveCount(0);
+    await expect(window.locator('.search-modal')).toHaveCount(0);
   } finally {
     await booted.cleanup();
     await rm(second, { recursive: true, force: true });
@@ -720,17 +563,65 @@ test('settings and files of the removed Automations pane boot on Code and stay o
       'aria-pressed',
       'true',
     );
-    await railButton(booted.window, 'Logs').click();
+    await railButton(booted.window, 'Diagnostics').click();
     const settingsFile = join(booted.userDataDir, 'condash', 'settings.json');
     await expect
       .poll(async () => JSON.parse(await readFile(settingsFile, 'utf8')).layout.working)
-      .toBe('logs');
+      .toBe('diagnostics');
     expect(JSON.parse(await readFile(settingsFile, 'utf8')).cardMinWidth).toEqual({
       knowledge: 310,
     });
     expect(
       await readFile(join(booted.conceptionDir, 'tasks', 'fixture', 'prompt.md'), 'utf8'),
     ).toBe(prompt);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('settings of the removed Logs pane boot on Code, and its old recordings are left alone', async () => {
+  // Older than its `retentionDays`, and with no end: once trimmed and completed.
+  const day = join('.condash', 'logs', '2024', '01', '02');
+  const recording = '# condash: {"sid":"t-old","cmd":"old"}\nold output\n';
+  const booted = await bootApp({
+    prepare: async (root) => {
+      await mkdir(join(root, day), { recursive: true });
+      await writeFile(join(root, day, '091203-t-old.txt'), recording);
+    },
+    globalConfig: {
+      layout: { projects: true, working: 'logs', terminal: true, projectsSplit: 0.43 },
+      cardMinWidth: { logs: 300, knowledge: 310 },
+      terminal: {
+        shell: '/bin/bash',
+        logging: { enabled: true, retentionDays: 1, maxDirMb: 1, scrollback: 5000 },
+      },
+    },
+  });
+  const { window } = booted;
+  const recordings = async () => {
+    const root = join(booted.conceptionDir, '.condash', 'logs');
+    const file = join(booted.conceptionDir, day, '091203-t-old.txt');
+    return {
+      names: (await readdir(root, { recursive: true })).sort(),
+      text: await readFile(file, 'utf8'),
+      changed: (await stat(file)).mtimeMs,
+    };
+  };
+  try {
+    const before = await recordings();
+    expect(before.text).toBe(recording);
+    await expect(railButton(window, 'Code (Ctrl+Shift+C)')).toHaveAttribute('aria-pressed', 'true');
+    await startTerminal(booted);
+    await railButton(window, 'Diagnostics').click();
+    const settingsFile = join(booted.userDataDir, 'condash', 'settings.json');
+    const saved = async () => JSON.parse(await readFile(settingsFile, 'utf8'));
+    await expect.poll(async () => (await saved()).layout.working).toBe('diagnostics');
+    expect((await saved()).cardMinWidth).toEqual({ knowledge: 310 });
+    expect((await saved()).terminal).toEqual({ shell: '/bin/bash' });
+    expect(await recordings()).toEqual(before);
+    // Nor when the terminal and the app end.
+    await closeApp(booted.app);
+    expect(await recordings()).toEqual(before);
   } finally {
     await booted.cleanup();
   }

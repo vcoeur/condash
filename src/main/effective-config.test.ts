@@ -289,7 +289,7 @@ describe('getEffectiveConceptionConfig — B4 mtime+size read memo', () => {
     mkdirSync(join(tmp, CONDASH_DIR));
     writeFileSync(condashSettingsPath(tmp), JSON.stringify({ workspace_path: '/x' }));
     const first = await getEffectiveConceptionConfig(tmp, global);
-    writeFileSync(global, JSON.stringify({ theme: 'light', cardMinWidth: { logs: 240 } }));
+    writeFileSync(global, JSON.stringify({ theme: 'light', cardMinWidth: { code: 240 } }));
     const second = await getEffectiveConceptionConfig(tmp, global);
     expect(second).not.toBe(first);
     expect(second.theme).toBe('light');

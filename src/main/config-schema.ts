@@ -7,7 +7,6 @@ import type {
   AutoSyncSettings,
   LayoutState,
   Theme,
-  TerminalLoggingPrefs,
   TerminalMemoryPrefs,
   TerminalPerfPrefs,
   TerminalPrefs,
@@ -75,7 +74,7 @@ export { migrateRawSettings };
  *     slots (`open_with`, `main_ide`, `pdf_viewer`). These read like
  *     shell/dotfile config and stay snake.
  *   - **camelCase** for app/UI preference keys — everything else
- *     (`cardMinWidth`, `leftView`, `treeExpansion`, `retentionDays`,
+ *     (`cardMinWidth`, `leftView`, `treeExpansion`,
  *     `newProjectActions`, …).
  *
  * A new key must match one of the two casings (the test guard rejects any
@@ -267,16 +266,6 @@ const xtermSettings = z
   } satisfies Record<keyof TerminalXtermPrefs, z.ZodTypeAny>)
   .strict();
 
-const terminalLoggingSettings = z
-  .object({
-    enabled: z.boolean().optional(),
-    retentionDays: z.number().int().min(0).optional(),
-    maxDirMb: z.number().int().min(0).optional(),
-    scrollback: z.number().int().min(100).optional(),
-    markerIntervalSec: z.number().int().min(0).optional(),
-  } satisfies Record<keyof TerminalLoggingPrefs, z.ZodTypeAny>)
-  .strict();
-
 /** Per-tab memory-scope limits. Sizes are opaque systemd size strings
  *  ("6G", "512M", "infinity") — systemd validates them at spawn time, so the
  *  schema only enforces "string". */
@@ -369,7 +358,6 @@ const terminalSettings = z
     move_tab_left_shortcut: z.string().optional(),
     move_tab_right_shortcut: z.string().optional(),
     xterm: xtermSettings.optional(),
-    logging: terminalLoggingSettings.optional(),
     projectActions: z.array(actionTemplateSchema).optional(),
     newProjectActions: z.array(actionTemplateSchema).optional(),
     memory: terminalMemorySettings.optional(),
@@ -397,14 +385,13 @@ export const layoutSchema = z
 // One entry per card grid. The `satisfies Record<keyof CardMinWidthPrefs, …>`
 // makes this list exhaustive at compile time: adding a pane to CardMinWidthPrefs
 // without adding it here is a tsc error, not a silent `Unrecognized key` at save
-// time. This is the guard that was missing when logs/deliverables shipped.
+// time. This is the guard that was missing when deliverables shipped.
 const cardMinWidthSchema = z
   .object({
     code: z.number().int().positive().optional(),
     knowledge: z.number().int().positive().optional(),
     resources: z.number().int().positive().optional(),
     skills: z.number().int().positive().optional(),
-    logs: z.number().int().positive().optional(),
     deliverables: z.number().int().positive().optional(),
   } satisfies Record<keyof CardMinWidthPrefs, z.ZodTypeAny>)
   .strict();
@@ -511,7 +498,7 @@ const globalOnlyFields = {
     .strict()
     .optional(),
   pdf_viewer: z.array(z.string()).optional(),
-  /** Terminal preferences (device/input, `xterm`, on-disk `logging`, and the
+  /** Terminal preferences (device/input, `xterm`, and the
    *  project-workflow action templates). Per-machine — one whole global key. */
   terminal: terminalSettings.optional(),
   /** GUI-driven periodic committer. Per-machine — describes how this machine

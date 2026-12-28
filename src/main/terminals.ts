@@ -32,7 +32,6 @@ import { deriveDeath, isAbnormal } from './term-death';
 import { perfLog } from './perf-log';
 import { spawnEnv, spawnPtyEnv } from './shell-env';
 import { safeSend } from './safe-send';
-import { SessionLogger } from './terminal-logger';
 import { cleanTerminalText } from './terminal-clean-text';
 import { OscTranscriptExtractor } from './osc-transcript';
 import { readFileTranscript, sidecarTranscriptPath } from './file-transcript';
@@ -41,14 +40,6 @@ import { SCAN_WINDOW_CHARS, suggestProjectForText } from './tab-mentions';
 import { mentionNeedles, mentionNeedlesVersion } from './tab-mentions-source';
 import { resolveTerminalDocument } from './terminal-document';
 import { findTerminalLinks } from './terminal-links';
-
-/** The end of a session, shared by every request to stop it. */
-interface SessionStop {
-  /** The program has ended and the tab is gone: all that the interface waits for. */
-  tabGone: Promise<void>;
-  /** The log is closed too, and the session forgotten: a quit waits for this. */
-  logClosed: Promise<void>;
-}
 
 interface Session {
   id: string;
@@ -129,12 +120,11 @@ interface Session {
   /** Set the moment condash begins terminating this session — a Stop, a tab
    * close, or app quit. The pipeline ends in SIGKILL, which `deriveDeath` would
    * otherwise be free to read as an external kill and, on a tab resting near
-   * `MemoryHigh`, blame on memory pressure. */
-  stop?: SessionStop;
-  /** Closed for the interface, and kept only until its log is written. */
-  isTabGone?: boolean;
-  /** Called once the exit is in the log, for a stop that waits for it. */
-  onExitLogged?: () => void;
+   * `MemoryHigh`, blame on memory pressure. Shared by every request to stop: a
+   * quit stops a session that its closed window is already stopping. */
+  stop?: Promise<void>;
+  /** Called once node-pty has reported the exit, for a stop that waits for it. */
+  onExitReported?: () => void;
   /** Wall-clock ms of the sample that produced `memBytes` — the other half of
    * the growth-rate calculation. */
   memSampledAt?: number;
@@ -149,17 +139,10 @@ interface Session {
    * user saw an unexplained slowdown with nothing to attribute it to. */
   memThrottled?: boolean;
   /** Per-session 'destroyed' listener handle on `webContents` — kept on the
-   * session so `removeTab` can remove it (otherwise long-lived renderers
+   * session so `removeSession` can remove it (otherwise long-lived renderers
    * accumulate one stale closure per spawned-and-closed session). */
   onWebContentsDestroyed?: () => void;
-  /** Per-session disk logger — renders pty output to a plain-text
-   * `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` (since v2.27.0; stdin is
-   * deliberately not captured — the pty echoes it back through stdout).
-   * Null when the spawn happened without an active conception (no place
-   * to write). */
-  logger: SessionLogger | null;
-  /** Always-on in-band transcript capture (OSC 7373), independent of the disk
-   * logger and of on-disk logging being enabled. An alternate-screen agent TUI
+  /** In-band transcript capture (OSC 7373). An alternate-screen agent TUI
    * (claude / opencode) leaves its conversation only in this protocol, never in
    * the terminal grid — so {@link tabRecentText} reads this when present
    * instead of the repaint-noise raw `buffer`. Stays empty for programs that
@@ -174,7 +157,7 @@ interface Session {
    * (no place to write). */
   transcriptFile?: string;
   /** Pty → renderer micro-batch + backpressure state (review findings T1/T2).
-   * The raw `onData` chunk is still fed to the buffer / transcript / logger
+   * The raw `onData` chunk is still fed to the buffer / transcript
    * synchronously; only the `termData` send is routed through here, so it
    * coalesces bursts and pauses the pty when the renderer falls behind. */
   flow: TerminalFlow;
@@ -189,12 +172,6 @@ const MAX_BUFFER = 64_000;
  *  ≤ MAX_BUFFER chars via `recentTail`, so observable output is unchanged. */
 const BUFFER_SLACK = 16_000;
 const sessions = new Map<string, Session>();
-
-/** The session `id`, unless its tab is gone. */
-function openSession(id: string): Session | undefined {
-  const session = sessions.get(id);
-  return session?.isTabGone ? undefined : session;
-}
 
 /**
  * Append `data` to a rolling-tail buffer, reslicing to the last MAX_BUFFER
@@ -228,8 +205,7 @@ function appendBuffer(session: Session, data: string): void {
 }
 
 function snapshot(): TermSession[] {
-  const open = [...sessions.values()].filter((s) => !s.isTabGone);
-  return open.map((s) => ({
+  return [...sessions.values()].map((s) => ({
     id: s.id,
     side: s.side,
     repo: s.repo,
@@ -536,8 +512,7 @@ export function startMemorySampling(intervalMs = 2500): void {
  *  addressing, so the rolling raw buffer is just frame noise that reads as
  *  "only a control sequence". Falls back to the cleaned raw buffer (ANSI
  *  stripped, `\r` overwrites resolved) for plain shells and non-emitters.
- *  Both sources are in-memory, so this works whether or not on-disk terminal
- *  logging is enabled. Fully synchronous main-thread work. */
+ *  Fully synchronous main-thread work. */
 export function tabRecentText(sid: string, maxChars: number): string {
   const s = sessions.get(sid);
   if (!s || s.exited !== undefined) return '';
@@ -561,7 +536,7 @@ export function attachTerminal(
   id: string,
   sender: WebContents,
 ): { output: string; exited?: number; epoch: number } | null {
-  const s = openSession(id);
+  const s = sessions.get(id);
   if (!s) return null;
   // The page may already show this session, and then replays nothing: send it
   // the pending batch. A terminal that does replay skips it by its epoch.
@@ -623,14 +598,6 @@ export function resetFlowsForWebContents(wc: WebContents): void {
   }
 }
 
-/** Sids of every tracked session — live ptys, exited-but-still-open rows, and
- * closed tabs whose log is still being written. The orphan-log seal skips these
- * so a quiet live tab (or one mid-close) is never stamped with a bogus recovery
- * footer (E4). */
-export function trackedSessionIds(): Set<string> {
-  return new Set(sessions.keys());
-}
-
 /** Move a session between the "my" and "code" sides. Used by the Code pane's
  * pop-out button to surface a running dev server in the bottom pane. */
 export function setSessionSide(id: string, side: TermSide): void {
@@ -641,9 +608,8 @@ export function setSessionSide(id: string, side: TermSide): void {
 }
 
 /** Generate an opaque session id. The 8-hex-char random suffix is
- * filename-safe (used in the log writer's path) and unique across
- * restarts / windows — the previous monotonic counter collided with
- * filenames after a crash + restart in the same second. */
+ * filename-safe (it names the tab's sidecar transcript) and unique across
+ * restarts / windows. */
 function makeId(): string {
   return `t-${randomBytes(4).toString('hex')}`;
 }
@@ -719,7 +685,7 @@ export async function spawnTerminal(
     const stale = [...sessions.values()].filter(
       (s) => s.side === 'code' && s.repo === request.repo,
     );
-    await Promise.all(stale.map((s) => stopSession(s).tabGone));
+    await Promise.all(stale.map(stopSession));
   }
 
   const cols = request.cols ?? 80;
@@ -754,8 +720,7 @@ export async function spawnTerminal(
   // Contain the tab in its own memory-limited systemd scope (Linux + systemd +
   // cgroup v2) so a runaway agent is OOM-killed alone instead of pressuring the
   // whole machine into a global OOM. No-op elsewhere. Conception override wins
-  // over the per-machine default; both may be unset (→ enabled defaults). The
-  // logger keeps recording the *real* program/argv, not the wrapper.
+  // over the per-machine default; both may be unset (→ enabled defaults).
   const memPrefs = config.terminal?.memory ?? settings.terminal?.memory;
   const spawnTarget = wrapWithMemoryScope(program, argv, memPrefs, id);
   const ptyProcess = pty.spawn(spawnTarget.program, spawnTarget.argv, {
@@ -766,19 +731,6 @@ export async function spawnTerminal(
     env: childEnv,
   });
 
-  const logger = conceptionPath
-    ? new SessionLogger(
-        conceptionPath,
-        {
-          sid: id,
-          side: request.side,
-          repo: request.repo,
-          cwd,
-          spawn: { cmd: program, argv },
-        },
-        config.terminal?.logging,
-      )
-    : null;
   // `flow` closes over `session`, so declare the binding first and fill it in
   // once the object exists. The `send` / `getPty` closures read `session` live:
   // attachTerminal reassigns `webContents` on renderer reload and onExit nulls
@@ -813,7 +765,6 @@ export async function spawnTerminal(
     rows,
     forceStop,
     buffer: '',
-    logger,
     transcript: new OscTranscriptExtractor(),
     transcriptFile,
     memScoped: spawnTarget.program === 'systemd-run',
@@ -829,13 +780,9 @@ export async function spawnTerminal(
     } catch {
       /* pty may already be gone */
     }
-    if (logger) {
-      void logger.close();
-    }
     throw new Error('Terminal spawn failed: target WebContents was destroyed');
   }
   sessions.set(id, session);
-  logger?.spawn();
 
   // Resolve the cgroup path while the pid is alive, but only once the child has
   // actually MIGRATED into its scope. Both halves are load-bearing:
@@ -877,34 +824,15 @@ export async function spawnTerminal(
   ptyProcess.onData((data) => {
     session.bytesSeen += data.length;
     appendBuffer(session, data);
-    // Time the OSC scan and the logger's parse SEPARATELY, not as one span:
-    // they are the two competing candidates for what dominates the main thread,
-    // and the whole point of measuring is to tell them apart. Both are gated on
-    // recording being on, so a normal run pays one boolean check per chunk.
+    // Capture any in-band transcript — `tabRecentText` reads it. The raw `data`
+    // still drives the buffer and the renderer. Timed only while recording is
+    // on, so a normal run pays one boolean check per chunk.
     const timing = perfLog.isEnabled();
     const started = timing ? process.hrtime.bigint() : 0n;
-    // Capture any in-band transcript regardless of disk logging —
-    // `tabRecentText` reads it. Scan the OSC out **once** here: when a
-    // disk logger is present, hand it the stripped `clean` text and the decoded
-    // `frames` so it need not re-scan the same bytes (it replays the frames into
-    // its own transcript extractor). The raw `data` still drives the grid buffer
-    // and the renderer. When there's no logger, the plain scan suffices.
-    if (session.logger) {
-      const { clean, frames } = session.transcript.feedCapturingFrames(data);
-      const afterScan = timing ? process.hrtime.bigint() : 0n;
-      session.logger.output(data, { clean, frames });
-      if (timing) {
-        perfLog.recordChunk(id, data.length, afterScan - started);
-        perfLog.recordLogParse(id, process.hrtime.bigint() - afterScan);
-      }
-    } else {
-      session.transcript.feed(data);
-      if (timing) perfLog.recordChunk(id, data.length, process.hrtime.bigint() - started);
-    }
-    // Batch the renderer send only — the buffer / transcript / logger above
-    // still see every raw chunk, so on-disk output stays byte-identical. The
-    // flow controller coalesces and feeds the in-flight counter that gates
-    // pty.pause()/resume().
+    session.transcript.feed(data);
+    if (timing) perfLog.recordChunk(id, data.length, process.hrtime.bigint() - started);
+    // Batch the renderer send only. The flow controller coalesces and feeds the
+    // in-flight counter that gates pty.pause()/resume().
     session.flow.enqueue(data);
   });
   ptyProcess.onExit(({ exitCode, signal }) => {
@@ -921,7 +849,7 @@ export async function spawnTerminal(
     // Tier 2 exists for when it doesn't, and is deliberately weaker: the last
     // two periodic samples span a window that CLOSES UP TO ONE SAMPLING INTERVAL
     // BEFORE the death, so it cannot contain the `oom_kill` the kernel writes at
-    // the moment of death. Those counters ride along for the log footer, but
+    // the moment of death. Those counters ride along as evidence, but
     // `bracketsDeath: false` stops them promoting an OOM verdict — a confident
     // wrong attribution is worse than an honest "killed — SIGKILL".
     const exitEvents =
@@ -941,20 +869,10 @@ export async function spawnTerminal(
     session.exited = exitCode;
     session.death = death;
     session.pty = null;
-    session.logger?.exit(exitCode, death);
-    session.onExitLogged?.();
-    // Dispose the logger's headless xterm as soon as the pty is gone. An
-    // abnormally-exited row is now kept on screen until the user dismisses it,
-    // so without this each dead row would pin a full headless Terminal plus its
-    // 5000-line scrollback for the app's lifetime — a crash-looping run or a
-    // repeatedly-OOMing agent leaks one per death. `exit()` above has already
-    // written the footer and `close()` is idempotent (it memoizes its pass), so
-    // `closeLog` closing again later is a no-op.
-    //
+    session.onExitReported?.();
     // The rolling `buffer` is deliberately NOT cleared: it is capped at 64 KB,
     // and it is what a reloaded renderer replays into a dead row — clearing it
     // would blank the very output the row is being kept on screen to show.
-    void session.logger?.close();
     // Deliver any batched-but-unsent output before the exit notification so the
     // renderer never sees termExit ahead of the tab's final bytes; this also
     // clears the coalescing timer so nothing fires after the pty is gone.
@@ -983,7 +901,6 @@ export async function spawnTerminal(
 export function writeTerminal(id: string, data: string): void {
   const session = sessions.get(id);
   if (!session?.pty) return;
-  session.logger?.input(data);
   session.pty.write(data);
 }
 
@@ -1073,7 +990,7 @@ const FORCE_STOP_TIMEOUT_MS = 3000;
 
 /** node-pty reports an exit up to 200 ms after it, when a program left behind keeps the
  * terminal open, and later still while a window that closes blocks the main process.
- * On Windows it takes about 1 s, longer than this: the log gets no footer there. */
+ * On Windows it takes about 1 s. */
 const EXIT_REPORT_TIMEOUT_MS = 500;
 
 async function runForceStop(command: string): Promise<void> {
@@ -1116,8 +1033,9 @@ async function runForceStop(command: string): Promise<void> {
 
 /** Terminate a session's process tree via the parity-batch-7 pipeline:
  * SIGTERM the process group → run force_stop: → SIGKILL fallback after a
- * 500 ms grace if the leader is still alive. Resolves once the exit is in the
- * log, or after EXIT_REPORT_TIMEOUT_MS without it. */
+ * 500 ms grace if the leader is still alive. Resolves once node-pty has
+ * reported the exit, or after EXIT_REPORT_TIMEOUT_MS: its thread can abort the whole
+ * process when it has an exit to report and the app is already ending. */
 async function endProcessTree(session: Session): Promise<void> {
   const p = session.pty;
   killTree(p, 'SIGTERM');
@@ -1141,15 +1059,15 @@ async function endProcessTree(session: Session): Promise<void> {
   }
 
   if (session.pty) {
-    const exitLogged = new Promise<void>((resolve) => (session.onExitLogged = resolve));
-    await bounded(exitLogged, EXIT_REPORT_TIMEOUT_MS);
+    const exitReported = new Promise<void>((resolve) => (session.onExitReported = resolve));
+    await bounded(exitReported, EXIT_REPORT_TIMEOUT_MS);
   }
 }
 
-/** Take the session out of the interface. Its log can take longer to close. */
-function removeTab(session: Session): void {
+/** Forget the session, and so take its tab out of the interface. */
+function removeSession(session: Session): void {
   // Deliver any batched-but-unsent output and clear the coalescing timer so
-  // nothing fires after the tab is gone. onExit usually already flushed;
+  // nothing fires after the entry is dropped. onExit usually already flushed;
   // this covers a Stop while the pty was still emitting.
   session.flow.flush();
   if (session.onWebContentsDestroyed && !session.webContents.isDestroyed()) {
@@ -1168,30 +1086,19 @@ function removeTab(session: Session): void {
       /* leftover sidecar is harmless */
     }
   }
-  session.isTabGone = true;
+  sessions.delete(session.id);
   broadcastSessions();
 }
 
-/** Close the log, which `onExit` may already be doing, then forget the session: until
- * then a quit must find it, or it would end the app in the middle of the write. */
-async function closeLog(session: Session): Promise<void> {
-  await session.logger?.close();
-  sessions.delete(session.id);
-}
-
 /** Stop a session, once however many ask. */
-function stopSession(session: Session): SessionStop {
-  if (!session.stop) {
-    const tabGone = endProcessTree(session).then(() => removeTab(session));
-    session.stop = { tabGone, logClosed: tabGone.then(() => closeLog(session)) };
-  }
+function stopSession(session: Session): Promise<void> {
+  session.stop ??= endProcessTree(session).then(() => removeSession(session));
   return session.stop;
 }
 
-/** Stop a session. Resolves once its log is closed; its tab goes before that. */
 export async function closeSession(id: string): Promise<void> {
   const session = sessions.get(id);
-  if (session) await stopSession(session).logClosed;
+  if (session) await stopSession(session);
 }
 
 /**
@@ -1216,7 +1123,7 @@ export async function restartSession(
   conceptionPath: string | null,
   id: string,
 ): Promise<{ id: string; cwd: string }> {
-  const session = openSession(id);
+  const session = sessions.get(id);
   if (!session) throw new Error(`No terminal session '${id}'`);
   if (session.exited === undefined) throw new Error(`Session '${id}' is still running`);
   if (restarting.has(id)) throw new Error(`Session '${id}' is already restarting`);
@@ -1235,7 +1142,7 @@ export async function restartSession(
     // Caveat for a code-side repo session: spawnTerminal's one-run-per-repo
     // sweep has already stopped this row by the time we get here, so the
     // evidence-preserving property holds only for `my`-side tabs.
-    await stopSession(session).tabGone;
+    await stopSession(session);
     return spawned;
   } finally {
     restarting.delete(id);
@@ -1273,16 +1180,10 @@ async function bounded(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 /** Stop every session (or every session attached to `forWebContents`), joining the
- * stops under way. The returned promise resolves once the logs are closed, so a quit
- * handler that awaits killAll gets the last output and the exit footer on disk. Each
- * phase is time-bounded so the app can still quit if a force_stop or a filesystem
- * write hangs. */
+ * stops under way. Time-bounded, so the app can still quit if a force_stop hangs. */
 export async function killAll(forWebContents?: WebContents): Promise<void> {
   const targets = [...sessions.values()].filter(
     (s) => !forWebContents || s.webContents === forWebContents,
   );
-  await bounded(Promise.allSettled(targets.map((s) => stopSession(s).logClosed)), 1000);
-  // A stop that takes longer (a slow force_stop) has not closed its log yet: save at
-  // least the output. The other logs are closed, or closing: they share one close.
-  await bounded(Promise.allSettled(targets.map((s) => s.logger?.close())), 1500);
+  await bounded(Promise.allSettled(targets.map(stopSession)), 1000);
 }

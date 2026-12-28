@@ -68,15 +68,6 @@ describe('PerfLog', () => {
     // Every mutator must be a safe no-op, so hot paths can call unconditionally
     // rather than branching at each site.
     log.recordChunk('a', 1000, 5000n);
-    log.recordLogParse('a', 5000n);
-    log.recordGridRender('a', 5000n);
-    log.recordFlush('a', {
-      totalNs: 5000n,
-      syncNs: 4000n,
-      composeNs: 1n,
-      encodeNs: 1n,
-      writeNs: 1n,
-    });
     log.recordBatch('a', 10);
     log.recordPause('a');
     log.recordWatchdog('a');
@@ -170,93 +161,6 @@ describe('PerfLog', () => {
     const session = log.takeRecord()?.sessions['sid-1'];
     expect(session?.pauses).toBe(2);
     expect(session?.watchdogs).toBe(1);
-  });
-
-  it('separates logger parse time from grid render time', () => {
-    // These are different costs with different scaling — parse is O(bytes),
-    // grid render is O(scrollback) and independent of new bytes. Collapsing them
-    // would hide which one dominates.
-    const { log } = recording();
-    log.recordChunk('sid-1', 1, 0n);
-    log.recordLogParse('sid-1', 2_000_000n);
-    log.recordGridRender('sid-1', 8_000_000n);
-    const session = log.takeRecord()?.sessions['sid-1'];
-    expect(session?.logParseMs).toBe(2);
-    expect(session?.gridRenderMs).toBe(8);
-    expect(session?.gridRenders).toBe(1);
-  });
-
-  it('measures the whole flush, not just the grid render', () => {
-    // `gridRenderMs` brackets GridBodyRenderer.render() alone, but the compose
-    // join, the write and the bookkeeping's re-encode are all O(retained size)
-    // and were outside every span — so the headline per-flush cost was
-    // understated and the parts an optimisation would remove could not be
-    // scored at all. `flushMs` is the superset; the sub-spans attribute inside
-    // it.
-    const { log } = recording();
-    log.recordGridRender('sid-1', 8_000_000n);
-    log.recordFlush('sid-1', {
-      totalNs: 30_000_000n,
-      syncNs: 19_000_000n,
-      composeNs: 6_000_000n,
-      encodeNs: 4_000_000n,
-      writeNs: 9_000_000n,
-    });
-    const session = log.takeRecord()?.sessions['sid-1'];
-    expect(session).toMatchObject({
-      gridRenderMs: 8,
-      syncFlushMs: 19,
-      flushMs: 30,
-      flushes: 1,
-      composeMs: 6,
-      encodeMs: 4,
-      writeMs: 9,
-    });
-    // A flush-only session still gets its bytes/chunks keys, zero-valued.
-    expect(session?.bytes).toBe(0);
-  });
-
-  it('sums flush sub-spans across the window', () => {
-    const { log } = recording();
-    for (let i = 0; i < 3; i++) {
-      log.recordFlush('sid-1', {
-        totalNs: 10_000_000n,
-        syncNs: 4_000_000n,
-        composeNs: 1_000_000n,
-        encodeNs: 2_000_000n,
-        writeNs: 3_000_000n,
-      });
-    }
-    expect(log.takeRecord()?.sessions['sid-1']).toMatchObject({
-      flushes: 3,
-      flushMs: 30,
-      syncFlushMs: 12,
-      composeMs: 3,
-      encodeMs: 6,
-      writeMs: 9,
-    });
-  });
-
-  it('separates the flush cost from the flush elapsed', () => {
-    // Elapsed spans five libuv round trips, so it absorbs whatever else the loop
-    // is doing — measured at 100× the cost under an unrelated 26 ms per-turn
-    // block. Reading it as cost would let one session's render inflate another's
-    // flush, and make "share of the stall explained by measured work" ≈ 100 % by
-    // construction. `syncFlushMs` is the number that answers that question.
-    const { log } = recording();
-    log.recordFlush('sid-1', {
-      totalNs: 200_000_000n,
-      syncNs: 3_000_000n,
-      composeNs: 1_000_000n,
-      encodeNs: 500_000n,
-      writeNs: 195_000_000n,
-    });
-    const session = log.takeRecord()?.sessions['sid-1'];
-    expect(session?.syncFlushMs).toBe(3);
-    expect(session?.flushMs).toBe(200);
-    // The cost is a small fraction of the elapsed — the whole point of keeping
-    // both.
-    expect(session!.syncFlushMs!).toBeLessThan(session!.flushMs! / 10);
   });
 
   it('does not treat an idle renderer report as activity', () => {

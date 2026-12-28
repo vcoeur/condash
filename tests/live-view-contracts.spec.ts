@@ -18,7 +18,6 @@ const noteText = (count = 120, hits = count) =>
   ).join('\n');
 const projectDir = (root: string) => join(root, 'projects', '2026-04', '2026-04-26-sample');
 const resourcePath = (root: string) => join(root, 'resources', 'probe.md');
-let logPath = '';
 async function seed(root: string): Promise<void> {
   await writeFile(join(root, 'knowledge', 'probe.md'), noteText());
   await mkdir(join(projectDir(root), 'notes'), { recursive: true });
@@ -32,29 +31,6 @@ async function seed(root: string): Promise<void> {
   await writeFile(
     join(root, '.agents', 'skills', 'probe', 'SKILL.md'),
     '# Skill probe\n\ninitial skill\n',
-  );
-  const now = new Date();
-  const day = [
-    String(now.getFullYear()),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ];
-  const dir = join(root, '.condash', 'logs', ...day);
-  await mkdir(dir, { recursive: true });
-  logPath = join(dir, '091203-t-live.txt');
-  await writeFile(
-    logPath,
-    '# condash: ' +
-      JSON.stringify({
-        sid: 't-live',
-        side: 'my',
-        started: now.toISOString(),
-        cmd: 'local fixture',
-        kind: 'transcript',
-      }) +
-      '\n' +
-      Array.from({ length: 200 }, (_, index) => `needle transcript ${index}`).join('\n') +
-      '\n# condash: {"finished":"2026-10-08T12:00:00Z","exitCode":0}\n',
   );
 }
 async function boot() {
@@ -743,46 +719,6 @@ test('Notes reject held Reload after root departure and late navigation replies'
   }
 });
 
-test('Logs Reload retains current query/ordinal changes, failures and zero-hit shorter-content clamp', async () => {
-  const fixture = await boot();
-  try {
-    const { app, window } = fixture;
-    await openSearch(app, window);
-    await window.getByRole('radio', { name: 'Logs', exact: true }).click();
-    await window.locator('.search-row').first().click();
-    await expect(window.locator('.logs-transcript')).toBeVisible();
-    await failNext(app, 'logsReadSession');
-    await window
-      .locator('.logs-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
-    await expect(window.locator('.logs-modal .modal-error')).toContainText(
-      'local injected failure',
-    );
-    await expect(window.locator('.logs-transcript')).toContainText('needle transcript');
-    const gate = await holdFirstCalls(app, 'logsReadSession', 1);
-    await window
-      .locator('.logs-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
-    await expect.poll(gate.count).toBe(1);
-    await window.locator('.logs-search').fill('transcript');
-    await window.getByRole('button', { name: 'Next match', exact: true }).click();
-    await window.locator('.logs-transcript').evaluate((element) => {
-      element.scrollTop = 500;
-    });
-    await gate.releaseWithValue(0, { meta: null, text: 'short body with zero matches' });
-    await expect(window.locator('.logs-search')).toHaveValue('transcript');
-    await expect(window.locator('.logs-hit-count')).toHaveText('0');
-    await expect(window.locator('.logs-transcript')).toContainText('short body');
-    await expect
-      .poll(() => window.locator('.logs-transcript').evaluate((element) => element.scrollTop))
-      .toBe(0);
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
 test('Note Reload preserves real preview scroll/find and clamps active matches without centering', async ({}, testInfo) => {
   const fixture = await boot();
   try {
@@ -997,72 +933,6 @@ test('Skills expose explicit Reload and only exact watched paths show changed-on
       .getByRole('button', { name: 'Reload', exact: true })
       .click();
     await expect(window.locator('.note-modal .md-rendered')).toContainText('updated skill');
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-test('Logs stay snapshots until Reload and preserve mounted scroll/find with same-line-count fewer hits', async ({}, testInfo) => {
-  const fixture = await boot();
-  try {
-    const { app, window } = fixture;
-    await openSearch(app, window, 'needle');
-    await window.getByRole('radio', { name: 'Logs', exact: true }).click();
-    await window.locator('.search-row').first().click();
-    await expect(window.locator('.logs-transcript')).toContainText('needle transcript');
-    await window.locator('.logs-search').fill('needle');
-    await expect(window.locator('.logs-hit-count')).toHaveText('1 / 200');
-    await window.getByRole('button', { name: 'Next match', exact: true }).click();
-    await window.locator('.logs-transcript').evaluate((element) => {
-      element.scrollTop = 900;
-      (element as HTMLElement).dataset.ownerProbe = 'mounted';
-    });
-    const scroll = await window
-      .locator('.logs-transcript')
-      .evaluate((element) => element.scrollTop);
-    expect(scroll).toBeGreaterThan(0);
-    const gate = await holdFirstCalls(app, 'logsReadSession', 1);
-    await writeFile(
-      logPath,
-      Array.from(
-        { length: 200 },
-        (_, index) => `${index === 0 ? 'needle' : 'plain'} replacement ${index}`,
-      ).join('\n'),
-    );
-    await batch(app, window, [{ kind: 'unknown' }]);
-    expect(await gate.count()).toBe(0);
-    await expect(window.locator('.logs-hit-count')).toHaveText('2 / 200');
-    await window
-      .locator('.logs-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
-    await expect.poll(gate.count).toBe(1);
-    await expect(window.locator('.logs-transcript')).toHaveAttribute('data-owner-probe', 'mounted');
-    await window.locator('.logs-transcript').evaluate((element) => {
-      element.scrollTop = 1100;
-    });
-    await gate.releaseWithOriginal(0);
-    await expect(window.locator('.logs-hit-count')).toHaveText('1 / 1');
-    await expect(window.locator('.logs-search')).toHaveValue('needle');
-    await expect
-      .poll(() => window.locator('.logs-transcript').evaluate((element) => element.scrollTop))
-      .toBe(1100);
-    await expect(window.locator('.logs-transcript')).toHaveAttribute('data-owner-probe', 'mounted');
-    await window
-      .locator('.logs-modal')
-      .screenshot({ path: testInfo.outputPath('logs-reload-preserved.png') });
-    await gate.uninstall();
-    const closed = await holdFirstCalls(app, 'logsReadSession', 1);
-    await window
-      .locator('.logs-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
-    await expect.poll(closed.count).toBe(1);
-    await window.locator('.logs-modal').getByRole('button', { name: 'Close', exact: true }).click();
-    await closed.releaseWithOriginal(0);
-    await batch(app, window, [{ kind: 'unknown' }]);
-    expect(await closed.count()).toBe(1);
-    await expect(window.locator('.logs-modal')).toHaveCount(0);
   } finally {
     await fixture.cleanup();
   }

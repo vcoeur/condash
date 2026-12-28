@@ -428,13 +428,13 @@ describe('mergeRawConfig — rebasing a staged draft onto a file that moved', ()
 
   it('recurses so sibling sub-keys of one top-level block both survive', () => {
     // The reachable in-modal case: the Perf checkbox writes terminal.perf
-    // straight to disk while a staged edit sits in terminal.logging. A
+    // straight to disk while a staged edit sits in terminal.memory. A
     // top-level-key merge would drop one of them.
-    const base = { terminal: { logging: { enabled: false }, perf: { enabled: false } } };
-    const ours = { terminal: { logging: { enabled: true }, perf: { enabled: false } } };
-    const theirs = { terminal: { logging: { enabled: false }, perf: { enabled: true } } };
+    const base = { terminal: { memory: { enabled: false }, perf: { enabled: false } } };
+    const ours = { terminal: { memory: { enabled: true }, perf: { enabled: false } } };
+    const theirs = { terminal: { memory: { enabled: false }, perf: { enabled: true } } };
     expect(mergeRawConfig(base, ours, theirs)).toEqual({
-      terminal: { logging: { enabled: true }, perf: { enabled: true } },
+      terminal: { memory: { enabled: true }, perf: { enabled: true } },
     });
   });
 

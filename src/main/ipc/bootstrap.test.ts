@@ -145,14 +145,14 @@ describe('bootstrap IPC', () => {
     const layoutOf = (boot: unknown) => (boot as { layout: { working: string } }).layout.working;
     const older = { ...richSettings, layout: { ...richSettings.layout, working: 'code' } };
 
-    /** Queue a write of the `logs` pane that waits for `release`. */
+    /** Queue a write of the `resources` pane that waits for `release`. */
     async function holdWrite() {
       const { updateSettings } = await import('../settings');
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
       const written = updateSettings(async (cur) => {
         await held;
-        return { ...cur, layout: { ...richSettings.layout, working: 'logs' } };
+        return { ...cur, layout: { ...richSettings.layout, working: 'resources' } };
       });
       return { release, written };
     }
@@ -170,7 +170,7 @@ describe('bootstrap IPC', () => {
         new Promise((resolve) => setTimeout(() => resolve('waiting'), 50)),
       ]);
       release();
-      expect(layoutOf(await boot)).toBe('logs');
+      expect(layoutOf(await boot)).toBe('resources');
       expect(first).toBe('waiting');
     });
 
@@ -185,7 +185,7 @@ describe('bootstrap IPC', () => {
       try {
         const written = handlers.setLayout(trustedEvent, {
           ...richSettings.layout,
-          working: 'logs',
+          working: 'resources',
         });
         const boot = handlers.bootstrap(trustedEvent);
         const first = await Promise.race([
@@ -194,7 +194,7 @@ describe('bootstrap IPC', () => {
         ]);
         load();
         await written;
-        expect(layoutOf(await boot)).toBe('logs');
+        expect(layoutOf(await boot)).toBe('resources');
         expect(first).toBe('waiting');
       } finally {
         vi.doUnmock('../config-schema');
@@ -265,7 +265,7 @@ describe('bootstrap IPC', () => {
     expect(boot.selectedBranches).toEqual(['feat-1', 'feat-2']);
     // cardMinWidth is fully resolved (every pane present, missing keys defaulted).
     expect(Object.keys(boot.cardMinWidth as object).sort()).toEqual(
-      ['code', 'deliverables', 'knowledge', 'logs', 'resources', 'skills'].sort(),
+      ['code', 'deliverables', 'knowledge', 'resources', 'skills'].sort(),
     );
   });
 });

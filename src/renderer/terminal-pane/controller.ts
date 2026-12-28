@@ -881,8 +881,8 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (transitioning.has(id)) {
       transitionBuffers.buffer(id, data, epoch);
     } else if (xterms.has(id)) {
-      // The visible tab's ANSI parse — the renderer's counterpart of main's
-      // `logParseMs`, and the largest named cost in the renderer CDP trace.
+      // The visible tab's ANSI parse, the largest named cost in the renderer CDP
+      // trace.
       // Timed through the write callback: `term.write` only *queues* the parse,
       // so bracketing the call measured the enqueue and reported ~0. When bytes
       // are already parked they must go through the buffer first to keep order;

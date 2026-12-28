@@ -2,9 +2,7 @@
 // per-file hit, and the capped result envelope returned by the `search` IPC.
 
 /** The four indexed markdown scopes — what an "all" search forwards to the
- * backend. Logs are deliberately excluded: they're unindexed and disk-scanned,
- * so keeping "all" on the in-memory index path is what makes the default query
- * fast; the logs scan runs only when `logs` is explicitly in scope. Shared by
+ * backend. Shared by
  * the renderer's All pill (`search-modal.tsx`) and the CLI's `--scope all`. */
 export const ALL_SCOPES: readonly string[] = ['projects', 'knowledge', 'resources', 'skills'];
 
@@ -48,7 +46,7 @@ export interface SearchHit {
   title: string;
   /** Where the file lives. Drives the result-grouping in the search UI and
    * the per-source facet pills in the search modal. */
-  source: 'project' | 'knowledge' | 'resources' | 'skills' | 'logs';
+  source: 'project' | 'knowledge' | 'resources' | 'skills';
   /** Relevance score — higher is better. */
   score: number;
   /** Total occurrence count across all query terms. */

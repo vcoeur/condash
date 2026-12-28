@@ -108,7 +108,7 @@ describe('deriveDeath', () => {
     });
     expect(death.kind).toBe('failed');
     expect(death.label).toBe('exited — code 2');
-    // The evidence still rides along for the log footer.
+    // The evidence still rides along.
     expect(death.oomKillDelta).toBe(1);
   });
 
@@ -125,9 +125,8 @@ describe('deriveDeath', () => {
     // The kill pipeline ends in SIGKILL, and a tab resting near MemoryHigh has
     // `high` ticking under ordinary reclaim — verified live: a throttled tab
     // climbed 222 → 1055 on that counter while merely sitting there. Without
-    // this guard, quitting the app with such a tab open writes a phantom
-    // "killed — out of memory" into the log footer, corrupting the very
-    // longitudinal record the verdicts exist to produce.
+    // this guard, quitting the app with such a tab open reports a phantom
+    // "killed — out of memory".
     const death = deriveDeath({
       exitCode: 0,
       signal: 9,
@@ -192,7 +191,7 @@ describe('deriveDeath', () => {
     });
     expect(death.kind).toBe('killed');
     expect(death.label).toBe('killed — SIGKILL');
-    // Evidence preserved for the footer even though it did not promote a verdict.
+    // Evidence preserved even though it did not promote a verdict.
     expect(death.oomKillDelta).toBe(1);
   });
 

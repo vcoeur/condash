@@ -145,7 +145,7 @@ async function replaceWatchedConception(
   // `.claude/CLAUDE.md` (both surfaced in the Skills pane as the pinned
   // callout), and the canonical per-conception config at
   // `.condash/settings.json` — that single file only, never the rest of
-  // `.condash/` (its `logs/` would flood events).
+  // `.condash/` (its per-host state would flood events).
   const agentsRoot = toPosix(join(conceptionPath, 'AGENTS.md'));
   const claudeDot = toPosix(join(conceptionPath, '.claude', 'CLAUDE.md'));
   const configCandidates = conceptionConfigCandidates(conceptionPath);
@@ -179,7 +179,7 @@ async function replaceWatchedConception(
       join(conceptionPath, skills),
       // Canonical per-conception config plus the two legacy names — the single
       // `conceptionConfigCandidates` list. The canonical file only, never the
-      // whole `.condash/` dir (logs flood).
+      // whole `.condash/` dir.
       ...configCandidates,
       // Conception-level AGENTS.md is the pinned Skills-pane callout
       // post-reframe; legacy CLAUDE.md (root and `.claude/`) still

@@ -413,13 +413,13 @@ describe('migrateRawSettings — layout re-map to the rail navigation', () => {
     }
   });
 
-  it.each(['automations', 'retired', 'from-a-newer-version', 7])(
+  it.each(['automations', 'logs', 'retired', 'from-a-newer-version', 7])(
     'maps the unknown surface %s to Code without changing feature preferences and is idempotent',
     (working) => {
       const original = {
         layout: { projects: true, working, terminal: false, projectsSplit: 0.45 },
-        cardMinWidth: { deliverables: 400, logs: 420 },
-        terminal: { logging: { enabled: true }, perf: { enabled: true } },
+        cardMinWidth: { deliverables: 400, code: 420 },
+        terminal: { memory: { enabled: true }, perf: { enabled: true } },
         treeExpansion: { knowledge: ['topics'] },
       };
       const expected = { ...original, layout: { ...original.layout, working: 'code' } };
@@ -456,45 +456,34 @@ describe('migrateRawSettings — layout re-map to the rail navigation', () => {
   });
 });
 
-describe('migrateRawSettings — dropped terminal.logging fields', () => {
-  it('strips a stale `maxFileMb` left over from pre-v2.23.0 settings', () => {
-    const migrated = migrateRawSettings({
-      terminal: { logging: { retentionDays: 28, maxDirMb: 10000, maxFileMb: 5 } },
-    }) as { terminal: { logging: Record<string, unknown> } };
-    expect(migrated.terminal.logging).toEqual({ retentionDays: 28, maxDirMb: 10000 });
-    expect('maxFileMb' in migrated.terminal.logging).toBe(false);
-  });
-
-  it('strips a stale `ansiPolicy` left over from pre-v2.23.0 settings', () => {
-    const migrated = migrateRawSettings({
-      terminal: { logging: { ansiPolicy: 'stripped' } },
-    }) as { terminal: { logging: Record<string, unknown> } };
-    expect(migrated.terminal.logging).toEqual({});
-  });
-
-  it('lets `validateAndCanonicaliseGlobalSettings` re-serialise a legacy maxFileMb body', () => {
-    // Without the migration this would throw `terminal.logging.maxFileMb —
-    // Unrecognised key` and block every Settings-modal save on machines
-    // upgraded from v2.22 or earlier. `terminal` is a global-only key now.
+describe('migrateRawSettings — the removed recording of terminals', () => {
+  it.each([
+    ['every setting', { enabled: true, retentionDays: 28, maxDirMb: 10000, scrollback: 10000 }],
+    ['its later settings', { enabled: false, markerIntervalSec: 30 }],
+    ['settings that were already retired', { maxFileMb: 5, ansiPolicy: 'stripped' }],
+    ['an empty block', {}],
+    ['a value of another type', true],
+    ['null', null],
+  ])('drops `terminal.logging` with %s and keeps the rest', (_name, logging) => {
     const json = JSON.stringify({
-      terminal: { logging: { retentionDays: 28, maxDirMb: 10000, maxFileMb: 5 } },
+      theme: 'dark',
+      terminal: { shell: '/bin/zsh', logging, perf: { enabled: true } },
     });
+    expect(JSON.parse(validateAndCanonicaliseGlobalSettings(json))).toEqual({
+      theme: 'dark',
+      terminal: { shell: '/bin/zsh', perf: { enabled: true } },
+    });
+  });
+
+  it('accepts the empty `terminal` left behind', () => {
+    const json = JSON.stringify({ terminal: { logging: { enabled: true } } });
     const canon = validateAndCanonicaliseGlobalSettings(json);
-    const parsed = JSON.parse(canon);
-    expect(parsed.terminal.logging).toEqual({ retentionDays: 28, maxDirMb: 10000 });
+    expect(JSON.parse(canon).terminal ?? {}).toEqual({});
+    expect(globalSettingsSchema.safeParse({ terminal: {} }).success).toBe(true);
   });
+});
 
-  it('round-trips `terminal.logging.markerIntervalSec` through the global canonicaliser', () => {
-    // Guards the strict-schema trap: a new terminal.logging key not added to
-    // `terminalLoggingSettings` would throw `Unrecognized key` on every save.
-    // `terminal` is global-only now, so the conception canonicaliser rejects it.
-    const json = JSON.stringify({ terminal: { logging: { markerIntervalSec: 30 } } });
-    expect(JSON.parse(validateAndCanonicaliseGlobalSettings(json)).terminal.logging).toEqual({
-      markerIntervalSec: 30,
-    });
-    expect(() => validateAndCanonicaliseConceptionConfig(json)).toThrow(/terminal/);
-  });
-
+describe('terminalSettings — every key the Settings window writes', () => {
   it('round-trips `terminal.autoRefreshOnTabSwitch` through the global canonicaliser', () => {
     // Same strict-schema guard as above: the boolean toggle must be a known key
     // in `terminalSettings` or the Settings save would throw `Unrecognized key`.
@@ -567,9 +556,9 @@ describe('migrateRawSettings — launchers replaced by agents', () => {
 
 describe('configSchema cardMinWidth — every card grid is accepted', () => {
   // The reported bug: the Card-density UI grew from five panes to eight
-  // (logs / deliverables among them), but the schema's key list stayed at
-  // five. Saving a Log/Deliverable width on the conception tab threw
-  // `condash.json: cardMinWidth — Unrecognized key: "logs"`. Drive every
+  // (deliverables among them), but the schema's key list stayed at
+  // five. Saving a Deliverable width on the conception tab threw
+  // `condash.json: cardMinWidth — Unrecognized key: "deliverables"`. Drive every
   // canonical key through the schema so a future pane can't drift again.
   it('accepts every key in DEFAULT_CARD_MIN_WIDTH', () => {
     // `cardMinWidth` is a global-only key now.
@@ -590,31 +579,31 @@ describe('configSchema cardMinWidth — every card grid is accepted', () => {
   });
 
   it('rejects a non-positive cardMinWidth value', () => {
-    expect(globalSettingsSchema.safeParse({ cardMinWidth: { logs: 0 } }).success).toBe(false);
-    expect(globalSettingsSchema.safeParse({ cardMinWidth: { logs: -10 } }).success).toBe(false);
+    expect(globalSettingsSchema.safeParse({ cardMinWidth: { code: 0 } }).success).toBe(false);
+    expect(globalSettingsSchema.safeParse({ cardMinWidth: { code: -10 } }).success).toBe(false);
   });
 
   it('is a global-only key — the conception schema rejects it', () => {
-    expect(configSchema.safeParse({ cardMinWidth: { logs: 500 } }).success).toBe(false);
+    expect(configSchema.safeParse({ cardMinWidth: { code: 500 } }).success).toBe(false);
   });
 
-  it('lets a global save round-trip a `logs` card width (the reported failure)', () => {
-    // Reproduces the screenshot: editing the Log-cards min-width canonicalises
+  it('lets a global save round-trip a `deliverables` card width (the reported failure)', () => {
+    // Reproduces the screenshot: editing the Deliverable-cards min-width canonicalises
     // the global settings.json. Before the fix this threw
-    // `settings.json: cardMinWidth — Unrecognized key: "logs"`.
-    const json = JSON.stringify({ cardMinWidth: { logs: 500, deliverables: 380 } });
+    // `settings.json: cardMinWidth — Unrecognized key: "deliverables"`.
+    const json = JSON.stringify({ cardMinWidth: { code: 500, deliverables: 380 } });
     const canon = validateAndCanonicaliseGlobalSettings(json);
     const parsed = JSON.parse(canon);
-    expect(parsed.cardMinWidth).toEqual({ logs: 500, deliverables: 380 });
+    expect(parsed.cardMinWidth).toEqual({ code: 500, deliverables: 380 });
   });
 
-  it.each(['projects', 'tasks'])(
+  it.each(['projects', 'tasks', 'logs'])(
     'drops the retired `%s` width and keeps everything else',
     (key) => {
-      const json = JSON.stringify({ theme: 'dark', cardMinWidth: { [key]: 500, logs: 480 } });
+      const json = JSON.stringify({ theme: 'dark', cardMinWidth: { [key]: 500, code: 480 } });
       expect(JSON.parse(validateAndCanonicaliseGlobalSettings(json))).toEqual({
         theme: 'dark',
-        cardMinWidth: { logs: 480 },
+        cardMinWidth: { code: 480 },
       });
     },
   );
@@ -699,7 +688,6 @@ describe('every settings key the IPC layer can write survives the canonicaliser'
       shortcut: 'Ctrl+T',
       screenshot_dir: '/home/me/Pictures',
       xterm: { font_size: 13, cursor_blink: true },
-      logging: { enabled: true, retentionDays: 14, maxDirMb: 500, scrollback: 10000 },
     },
     // Settings → Auto-commit — every field
     autoSync: {

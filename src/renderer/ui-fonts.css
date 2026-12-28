@@ -74,15 +74,11 @@
   font-size: calc(var(--text-sm) * var(--ui-size-code));
 }
 
-/* ---- Terminal & logs ---- */
+/* ---- Terminal ---- */
 :root[data-ui-weight-terminal] .terminal-tab-label,
-:root[data-ui-weight-terminal] .terminal-tab-rename,
-:root[data-ui-weight-terminal] .logs-modal-title {
+:root[data-ui-weight-terminal] .terminal-tab-rename {
   font-weight: var(--ui-weight-terminal);
 }
 :root[data-ui-size-terminal] .terminal-tab-rename {
   font-size: calc(var(--text-2xs) * var(--ui-size-terminal));
-}
-:root[data-ui-size-terminal] .logs-modal-title {
-  font-size: calc(var(--text-xs) * var(--ui-size-terminal));
 }

@@ -33,7 +33,7 @@ One binary, one launcher: the `condash` entry on PATH inspects its argv. With no
 CLI nouns (Daily):
 
 ```
-init   projects   knowledge   search   repos   applications   worktrees   audit   sync   logs   skills   mdx   notes   config   help
+init   projects   knowledge   search   repos   applications   worktrees   audit   sync   skills   mdx   notes   config   help
 ```
 
 Maintenance — hidden from the top-level help's Daily list, fully functional:
@@ -209,7 +209,7 @@ Cross-tree full-text search.
 condash search "session cookie" --scope all
 ```
 
-`--scope` accepts `all`, `projects`, `knowledge`, `resources`, `skills`, `logs`. Defaults to `all`, which forwards the four indexed markdown scopes (projects, knowledge, resources, skills) — terminal-session logs are disk-scanned and only searched under the explicit `--scope logs`. `--limit <n>` caps the hit count.
+`--scope` accepts `all`, `projects`, `knowledge`, `resources`, `skills`. Defaults to `all`, which is the four of them. `--limit <n>` caps the hit count.
 
 ### `repos`
 
@@ -357,33 +357,6 @@ WantedBy=timers.target
 ```
 
 **The GUI does have one** — an opt-in auto-commit engine that runs `sync run` on a timer while a conception is open (**Settings → Auto-commit**, off by default). It's the same sweep with the same safety; it just needs the app running. Use the timer above when you want commits to happen headless too. See [`autoSync`](config.md#auto-commit) in the config reference.
-
-### `logs`
-
-Navigate the per-conception terminal-session logs that the GUI writes under `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt` (a `# condash:` JSON header line, the rendered xterm buffer, and — once the pty exits — a `# condash:` footer line). The noun is **read-only**: it never deletes a log (deletion stays a Logs-surface affordance). Logging is opt-in (`terminal.logging.enabled`), so the tree is empty until you turn it on.
-
-| Verb | What it does |
-|---|---|
-| `days [--month YYYY-MM] [--year YYYY]` | List days that hold sessions (newest first) with session count + size. The default verb — bare `condash logs` runs it |
-| `list [<day>] [filters]` | List sessions, newest spawn-time first |
-| `read <sid\|day/sid\|path> [selector]` | Output a session transcript |
-| `tail [--sid s,s] [--repo n] [--lines n] [--all]` | Last lines (default 20) of the active tabs |
-
-`list` filters: `--since <when>` / `--until <when>` (by spawn time), `--modified-since <when>` (by file mtime — catches a long-running session that spawned earlier but is still being written), `--repo <name>`, `--active` (only sessions with no footer — still running), `--sid <prefix>`, `--limit <n>`. A `<when>` is an ISO date (`2026-05-30`) or datetime (`2026-05-30T14:00`), a relative span (`30m`, `2h`, `3d`, `1w` — ago from now), or `today` / `yesterday`.
-
-Every `list` row and `read` result carries a **`kind`**: `transcript` (the in-band OSC agent transcript — append-only, so a `--from-byte` cursor advanced to `nextByte` is reliable and lands on a message boundary) or `grid` (the rendered xterm buffer — a plain shell's scrollback or an alternate-screen TUI's frame). A grid body is appended too, but only up to its **frozen watermark**: the trailing live-tail region — the viewport, up to ~10 KB — is truncated and rewritten on every flush. A cursor at or below the watermark is stable. A cursor inside the live tail is **not**: because the tail is rewritten, a later read can both repeat rows it has already returned and, when the tail shrinks (a `clear`, a smaller TUI frame), **skip rows entirely** — the cursor sits past content that no longer exists at that offset, and `rotated` is only reported when the cursor is past EOF, which a rewrite-in-place does not trigger. Nothing exposes the watermark, so treat any `grid` cursor as approximate and re-read the tail if you need it exactly. The writer stamps `kind` in the header; logs written before the field fall back to a first-line heuristic.
-
-`read` selectors are mutually exclusive: `--head <n>`, `--tail <n>`, `--lines <a-b>` (inclusive 1-based; also `a-` to end, or `a` for one line), `--from-byte <n>` (raw bytes from offset `n` to EOF — the stateless "what changed since I last looked" cursor; the JSON `nextByte` is the offset to store for next time, and `rotated: true` flags a janitor-trimmed file), `--meta` (only the parsed header/footer). `--with-meta` keeps the `# condash:` lines in the body. `--redact` masks obvious secret shapes (provider API keys, bearer tokens, JWTs, secret-named assignments, PEM private keys) in the emitted body — do the masking once here rather than in every consumer that ships a slice off-machine. A bare `<sid>` is prefix-matched across days, newest first — an ambiguous prefix exits 6.
-
-`tail` is the "what's live right now" glance: it prints the last lines of every **active** session (no footer). `--all` includes ended sessions; `--sid` / `--repo` narrow the set; `--redact` masks secrets as on `read`.
-
-```
-condash logs list --since today --active
-condash logs read t-a1b2c3d4 --tail 40
-condash logs read t-a1b2 --from-byte 31044 --json    # delta since the stored cursor
-condash logs read t-a1b2 --from-byte 31044 --redact  # … with secrets masked
-condash logs tail --repo condash
-```
 
 ### `skills`
 

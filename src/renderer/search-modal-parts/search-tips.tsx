@@ -19,10 +19,6 @@ export function SearchTips() {
         </li>
         <li>Click a project header to open its popup; click a file to open it directly.</li>
         <li>
-          Terminal logs aren't in the default results — pick the <strong>Logs</strong> filter to
-          search transcripts.
-        </li>
-        <li>
           Hits are ranked: title &gt; meta &gt; headings &gt; body, with a bonus when terms appear
           close together.
         </li>

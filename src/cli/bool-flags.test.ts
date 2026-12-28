@@ -19,7 +19,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BOOL_FLAGS, parseArgs, takeUniversalFlags } from './parser';
-import { runLogs } from './commands/logs';
+import { runDirty } from './commands/dirty';
 import {
   captureStdout,
   jsonCtx,
@@ -105,9 +105,6 @@ describe('argv-level boolean-flag smoke tests (real parseArgs per noun)', () => 
     },
     { argv: ['audit', '--include', 'lfs', '--json'], boolFlags: ['json'] },
     { argv: ['dirty', 'list', '--ndjson'], boolFlags: ['ndjson'] },
-    { argv: ['logs', 'list', '--active', '--repo', 'condash'], boolFlags: ['active'] },
-    { argv: ['logs', 'read', 't-abc', '--meta', '--redact'], boolFlags: ['meta', 'redact'] },
-    { argv: ['logs', 'tail', '--all'], boolFlags: ['all'] },
     {
       argv: ['skills', 'install', '--dry-run', '--force', '--diff', '--prune'],
       boolFlags: ['dry-run', 'force', 'diff', 'prune'],
@@ -126,17 +123,17 @@ describe('argv-level boolean-flag smoke tests (real parseArgs per noun)', () => 
     });
   }
 
-  it('round-trips real argv through dispatch (logs list --active)', async () => {
+  it('round-trips real argv through dispatch (dirty list --json)', async () => {
     // The class of bug this suite guards against only bites when the REAL
     // parser feeds a command — command tests inject pre-parsed bags. Wire
     // one cheap end-to-end path: argv → parseArgs → takeUniversalFlags →
-    // runLogs against an empty conception.
+    // runDirty against an empty conception.
     const conception = await makeTmpConception();
     try {
-      const parsed = parseArgs(['logs', 'list', '--active', '--json']);
+      const parsed = parseArgs(['dirty', 'list', '--json']);
       takeUniversalFlags(parsed);
       const { stdout, threw } = await captureStdout(() =>
-        runLogs(parsed.verb, parsed, jsonCtx(), conception),
+        runDirty(parsed.verb, parsed, jsonCtx(), conception),
       );
       expect(threw).toBeUndefined();
       expect(parseJsonEnvelope(stdout).ok).toBe(true);

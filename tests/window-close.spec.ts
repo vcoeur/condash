@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import electronPath from 'electron';
 import { spawn } from 'node:child_process';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
@@ -69,6 +69,15 @@ async function expectReloaded(page: Page, loads: () => Promise<number>): Promise
   await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
 }
 
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Start a terminal whose program outlives the app, unless the app waits to kill it:
  *  it ignores the hang-up of its terminal and the first signal of a stop. Resolves to
  *  whether its program still runs. */
@@ -81,14 +90,7 @@ async function startTerminal({ window: page, userDataDir }: BootedApp): Promise<
   const readPid = (): Promise<number> => readFile(pidFile, 'utf8').then(Number, () => Number.NaN);
   await expect.poll(readPid).toBeGreaterThan(0);
   const pid = await readPid();
-  return () => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  return () => isAlive(pid);
 }
 
 /** Long enough for what must not happen. */
@@ -155,34 +157,47 @@ test(
   }),
 );
 
-for (const [program, command] of [
-  ['ends at the first signal', 'exec sleep 600'],
+for (const [program, command, names] of [
+  ['ends at the first signal', 'echo "main=$$."; exec sleep 600', ['main']],
   // It keeps the terminal open, so that the end is told late.
-  ['leaves another one behind', "setsid sleep 5 & trap '' HUP TERM; exec sleep 60"],
-]) {
+  [
+    'leaves another one behind',
+    `setsid sh -c 'echo "detached=$$."; exec sleep 60' &
+     trap '' HUP TERM; echo "main=$$."; exec sleep 60`,
+    ['main', 'detached'],
+  ],
+] as const) {
   for (const way of ['close', 'quit'] as const) {
     test(
-      `after a ${way}, the log has the last output and the end of a program that ${program}`,
+      `a ${way} ends the app and its terminal, whose program ${program}`,
       withFixture(async (fixture) => {
-        const { window: page, conceptionDir } = fixture;
+        const { window: page } = fixture;
         const { hasExited } = watchExit(fixture);
-        // Computed: the log starts with the command itself.
         const { id } = await page.evaluate(
           (line) => window.condash.termSpawn({ side: 'my', command: line }),
-          `echo last-$((40 + 2)); ${command}`,
+          command,
         );
-        const output = () =>
-          page.evaluate(async (sid) => (await window.condash.termAttach(sid))?.output, id);
-        await expect.poll(output).toContain('last-42');
-        await leaveBy(fixture, way);
-        await expect.poll(hasExited).toBe(true);
-        const root = join(conceptionDir, '.condash', 'logs');
-        const files = await readdir(root, { recursive: true });
-        const logs = files.filter((name) => name.endsWith('.txt'));
-        expect(logs).toHaveLength(1);
-        const log = await readFile(join(root, logs[0]), 'utf8');
-        expect(log).toContain('last-42');
-        expect(log).toContain('# condash: {"finished":');
+        const readPids = async (): Promise<Record<string, number>> => {
+          const output = await page.evaluate(
+            async (sid) => (await window.condash.termAttach(sid))?.output,
+            id,
+          );
+          const lines = [...(output ?? '').matchAll(/(main|detached)=(\d+)\./g)];
+          return Object.fromEntries(lines.map(([, name, pid]) => [name, Number(pid)]));
+        };
+        await expect
+          .poll(async () => Object.keys(await readPids()).sort())
+          .toEqual([...names].sort());
+        const pids = await readPids();
+        try {
+          expect(Object.values(pids).every(isAlive)).toBe(true);
+          await leaveBy(fixture, way);
+          await expect.poll(hasExited).toBe(true);
+          const left = Object.keys(pids).filter((name) => isAlive(pids[name]));
+          expect(left).toEqual(names.filter((name) => name === 'detached'));
+        } finally {
+          if (pids.detached && isAlive(pids.detached)) process.kill(pids.detached, 'SIGKILL');
+        }
       }),
     );
   }

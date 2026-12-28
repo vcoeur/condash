@@ -4,7 +4,6 @@ import type {
   CardMinWidthPrefs,
   Platform,
   AppScopeMemoryPrefs,
-  TerminalLoggingPrefs,
   TerminalMemoryPrefs,
   TerminalPrefs,
   TerminalXtermPrefs,
@@ -816,22 +815,8 @@ export function SettingsModal(props: {
   const updateColor = (key: ColorEntry['key'], value: string): void =>
     void updateXterm({ colors: { [key]: value || undefined } as never });
 
-  const updateLogging = (patch: Partial<TerminalLoggingPrefs>): Promise<void> =>
-    patchTerminal((p) => {
-      const logging = (p.logging ?? {}) as TerminalLoggingPrefs;
-      const merged: TerminalLoggingPrefs = { ...logging };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined) {
-          delete (merged as Record<string, unknown>)[k];
-        } else {
-          (merged as Record<string, unknown>)[k] = v;
-        }
-      }
-      return { ...p, logging: merged };
-    });
-
-  // Per-tab memory caps. Mirrors updateLogging: shallow-merge into
-  // `terminal.memory`, pruning undefined keys so the config stays minimal.
+  // Per-tab memory caps. Shallow-merge into `terminal.memory`,
+  // pruning undefined keys so the config stays minimal.
   const updateMemory = (patch: Partial<TerminalMemoryPrefs>): Promise<void> =>
     patchTerminal((p) => {
       const memory = (p.memory ?? {}) as TerminalMemoryPrefs;
@@ -1085,7 +1070,6 @@ export function SettingsModal(props: {
                   moveNewProjectAction={moveNewProjectActionField}
                   updateXterm={updateXterm}
                   updateColor={updateColor}
-                  updateLogging={updateLogging}
                   updateMemory={updateMemory}
                   updateAppScopeMemory={updateAppScopeMemory}
                   perfRecording={perfRecording}

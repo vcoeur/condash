@@ -117,8 +117,8 @@ async function commitSave(page: Page): Promise<void> {
 }
 
 /** Expand a collapsible terminal subgroup so its fields become interactable.
- *  "Behaviour & shortcuts" ships open; Font / Cursor & buffer / Colours /
- *  Logging start collapsed. */
+ *  "Behaviour & shortcuts" ships open; the others start
+ *  collapsed. */
 async function expandSubgroup(modal: Locator, title: string): Promise<void> {
   const summary = modal.locator('summary.settings-subgroup-summary', { hasText: title }).first();
   if ((await summary.count()) === 0) return;
@@ -331,7 +331,7 @@ test('settings modal: representative fields render and round-trip to the right f
     {
       const density: { label: string; key: string; value: number }[] = [
         { label: 'Code cards', key: 'cardMinWidth.code', value: 360 },
-        { label: 'Log cards', key: 'cardMinWidth.logs', value: 480 },
+        { label: 'Deliverable cards', key: 'cardMinWidth.deliverables', value: 480 },
       ];
       // The Projects pane is always one column, so it has no width to set.
       await expect(
@@ -472,37 +472,23 @@ test('settings modal: representative fields render and round-trip to the right f
       }
     }
 
-    // Terminal · Logging (collapsed — expand first).
-    await expandSubgroup(modal, 'Logging');
+    // Terminal · Performance recording (collapsed — expand first).
+    await expandSubgroup(modal, 'Performance recording');
     {
       const enabled = modal
         .locator('#settings-section-terminal label.settings-checkbox', {
-          hasText: 'Record terminal sessions to disk',
+          hasText: 'Record main-process performance counters',
         })
         .first()
         .locator('input[type="checkbox"]');
       await auditCheckbox({
         scope: 'global',
-        section: 'Terminal · Logging',
-        field: 'Record sessions (check)',
-        expectedKey: 'terminal.logging.enabled',
+        section: 'Terminal · Performance recording',
+        field: 'Record counters (check)',
+        expectedKey: 'terminal.perf.enabled',
         filePath: settingsPath,
         checkbox: enabled,
         value: true,
-      });
-      const retention = modal
-        .locator('#settings-section-terminal label', { hasText: 'Retention (days)' })
-        .first()
-        .locator('input[type="number"]')
-        .first();
-      await auditNumber({
-        scope: 'global',
-        section: 'Terminal · Logging',
-        field: 'Retention (days)',
-        expectedKey: 'terminal.logging.retentionDays',
-        filePath: settingsPath,
-        input: retention,
-        value: 30,
       });
     }
 

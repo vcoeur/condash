@@ -34,3 +34,14 @@
   --wf-code-comment: #8b949e;
   --wf-code-tag: #7ee787;
 }
+
+/* The two first themes have the palettes above; every other one brings its own. */
+[data-theme]:not([data-theme='light'], [data-theme='dark']) .html-note-tokens {
+  --wf-code-keyword: var(--code-keyword);
+  --wf-code-name: var(--code-name);
+  --wf-code-value: var(--code-value);
+  --wf-code-string: var(--code-string);
+  --wf-code-symbol: var(--code-symbol);
+  --wf-code-comment: var(--code-comment);
+  --wf-code-tag: var(--code-tag);
+}
