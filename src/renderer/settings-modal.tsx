@@ -55,6 +55,7 @@ import { SyncSection } from './settings-modal-parts/sections-sync';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { ActionBar, Button } from './actions';
 import { IconClose } from './icons';
+import { errorMessage } from './error-message';
 import { DialogPanel } from './modal';
 import { useModalEscHandler } from './modal-helpers';
 import './settings-modal.css';
@@ -113,7 +114,7 @@ export function SettingsModal(props: {
   /** The button that opens Settings: takes the focus on close when the opener cannot. */
   settingsButton: () => HTMLElement | undefined;
   onOpenConception: (path: string) => void;
-  /** A change of conception asks about unsaved edits first. */
+  /** What takes Settings away asks about unsaved edits first. */
   guardWindow: GuardWindow;
   onClose: () => void;
 }) {
@@ -208,6 +209,11 @@ export function SettingsModal(props: {
     window.condash.getGlobalSettingsRaw(),
   );
 
+  /** The text of each file as far as it is known: a resource that failed throws when
+   *  it is read, and Settings must still close. */
+  const conceptionText = (): string | undefined => (content.error ? '' : content());
+  const globalText = (): string | undefined => (globalContent.error ? '' : globalContent());
+
   // Used to pick OS-appropriate placeholder text for path / shell fields.
   const [appInfo] = createResource(
     () => true,
@@ -223,7 +229,7 @@ export function SettingsModal(props: {
   let landingScheduled = false;
   createEffect(() => {
     if (landingScheduled || landingSection === undefined) return;
-    if (content() === undefined || globalContent() === undefined || appInfo() === undefined) {
+    if (conceptionText() === undefined || globalText() === undefined || appInfo() === undefined) {
       return;
     }
     landingScheduled = true;
@@ -248,6 +254,7 @@ export function SettingsModal(props: {
     () => (pendingLeave() ? keepEditingButton : searchInput),
   );
   props.guardWindow({
+    place: 'overlay',
     element: () => searchInput,
     hasUnsaved: isDirty,
     question: {
@@ -277,14 +284,14 @@ export function SettingsModal(props: {
   // `parsed` / `globalParsed` overlay the active tree draft so every section,
   // pip, and bound input reads the draft-aware view.
 
-  const diskConception = createMemo<RawConfig>(() => parseRawConfig(content() ?? ''));
-  const diskGlobal = createMemo<RawConfig>(() => parseRawConfig(globalContent() ?? ''));
+  const diskConception = createMemo<RawConfig>(() => parseRawConfig(conceptionText() ?? ''));
+  const diskGlobal = createMemo<RawConfig>(() => parseRawConfig(globalText() ?? ''));
 
   const parsed = createMemo<RawConfig>(() => conceptionDraft() ?? diskConception());
   const globalParsed = createMemo<RawConfig>(() => globalDraft() ?? diskGlobal());
 
-  const parseError = createMemo<string | null>(() => parseErrorOf(content() ?? ''));
-  const globalParseError = createMemo<string | null>(() => parseErrorOf(globalContent() ?? ''));
+  const parseError = createMemo<string | null>(() => parseErrorOf(conceptionText() ?? ''));
+  const globalParseError = createMemo<string | null>(() => parseErrorOf(globalText() ?? ''));
 
   // --- Stage (draft-tree mutators) -----------------------------------
 
@@ -520,8 +527,8 @@ export function SettingsModal(props: {
         tasks.push(
           writeTreeDraft(
             gd,
-            globalContent() ?? '',
-            globalContent() ?? '',
+            globalText() ?? '',
+            globalText() ?? '',
             () => window.condash.getGlobalSettingsRaw(),
             (text, next) => window.condash.writeGlobalSettings(text, next),
             (written) => {
@@ -547,7 +554,7 @@ export function SettingsModal(props: {
       const cd = structuredClone(conceptionDraft());
       if (cd) {
         const readFrom = configurationPath();
-        const expectedConception = readFrom === writePath ? (content() ?? '') : '';
+        const expectedConception = readFrom === writePath ? (conceptionText() ?? '') : '';
         tasks.push(
           writeTreeDraft(
             cd,
@@ -555,7 +562,7 @@ export function SettingsModal(props: {
             // to, which on an unmigrated conception is a legacy file elsewhere —
             // so the merge baseline is that text even when the CAS expectation
             // for the (not-yet-existing) canonical path is the empty string.
-            content() ?? '',
+            conceptionText() ?? '',
             expectedConception,
             () => window.condash.readNote(writePath),
             (text, next) => window.condash.writeNote(writePath, text, next),
@@ -881,6 +888,18 @@ export function SettingsModal(props: {
           </Show>
         </div>
 
+        <Show when={content.error}>
+          <div class="modal-error" role="alert">
+            Cannot read .condash/settings.json — {errorMessage(content.error)}. Its settings show as
+            empty here, and changes to them cannot be saved.
+          </div>
+        </Show>
+        <Show when={globalContent.error}>
+          <div class="modal-error" role="alert">
+            Cannot read settings.json — {errorMessage(globalContent.error)}. Its settings show as
+            empty here, and changes to them cannot be saved.
+          </div>
+        </Show>
         <Show when={parseError()}>
           <div class="modal-error">
             .condash/settings.json failed to parse — {parseError()}. Edit it externally to repair.

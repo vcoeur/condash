@@ -4,13 +4,13 @@ import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
 import type { Section } from '../settings-modal-parts/data';
 import { delayFocusRestores } from '../modal-helpers';
-import { createWindowGuards, type WindowGuards } from './window-guards';
+import type { UseToast } from './use-toast';
+import { createWindowGuards, type WindowGuards, type WindowPlace } from './window-guards';
 
 /**
  * Single "which singleton overlay is open" model. The menu- / keyboard-opened
  * overlays that are mutually exclusive and carry no router state — search,
- * settings, new-project, about, quit-confirm, shortcuts, and the bundled help
- * doc — are one discriminated union behind a single signal, so the
+ * settings, new-project, about, shortcuts, and the bundled help doc — are one discriminated union behind a single signal, so the
  * "only one of these is open at a time" invariant lives in one place instead
  * of being implicit across a bag of booleans. `null` = none open.
  *
@@ -18,28 +18,34 @@ import { createWindowGuards, type WindowGuards } from './window-guards';
  * pdf/html/image file viewers, the prompt, and the init/force-stop confirms)
  * keep their own signals: they hold state and the modal-router's back-stack
  * reads and writes them independently, so collapsing them into this union
- * would entangle the router.
+ * would entangle the router. The quit question has its own too: it opens over the
+ * window on screen, which is still there when it is cancelled.
  */
 export type ActiveModal =
   | { kind: 'search' }
   | { kind: 'settings' }
   | { kind: 'newProject' }
   | { kind: 'about' }
-  | { kind: 'quitConfirm' }
   | { kind: 'shortcuts' }
   | { kind: 'help'; doc: HelpDoc }
   | null;
 
-/** What the open HTML note answers for: the reader's answers that are not in its file. */
-export interface HtmlNoteGuard {
-  hasUnsavedAnswers: () => boolean;
-  /** Take the note away now, or once the reader has saved or discarded the answers. */
-  leaveThen: (leave: () => void) => void;
+export interface UseModalsDeps {
+  flashToast: UseToast['flashToast'];
 }
 
-export interface UseModals extends WindowGuards {
+/**
+ * The setters of `modal`, `mdxPath`, `htmlNotePath` and `activeModal` are the only way
+ * to open those windows: the one they replace first asks about its unsaved text, so
+ * what they set may come later or never. Null closes at once: the window that closes
+ * itself has asked.
+ */
+export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
+  /** Ask the windows of these places, then run `leave`: for an opener that does more
+   *  than set what is open. */
+  leavePlacesThen: (places: readonly WindowPlace[], leave: () => void) => void;
   modal: () => ModalState;
-  setModal: Setter<ModalState>;
+  setModal: (next: ModalState) => void;
   pdfPath: () => string | null;
   setPdfPath: Setter<string | null>;
   htmlPath: () => string | null;
@@ -47,13 +53,9 @@ export interface UseModals extends WindowGuards {
   imagePath: () => string | null;
   setImagePath: Setter<string | null>;
   mdxPath: () => string | null;
-  setMdxPath: Setter<string | null>;
+  setMdxPath: (path: string | null) => void;
   htmlNotePath: () => string | null;
-  /** The only way to open, replace or close an HTML note: the note on screen
-   *  first asks about unsaved answers, so the path may change later or never. */
   setHtmlNotePath: (path: string | null) => void;
-  setHtmlNoteGuard: Setter<HtmlNoteGuard | null>;
-  hasUnsavedAnswers: () => boolean;
   /** The single active-overlay signal backing the boolean accessors below. */
   activeModal: () => ActiveModal;
   setActiveModal: (next: ActiveModal) => void;
@@ -74,9 +76,8 @@ export interface UseModals extends WindowGuards {
    *  open — the note/doc viewers (note, pdf, html, image, mdx, HTML note) and the
    *  full-screen singleton overlays (search, settings, new-project, about,
    *  shortcuts, help), or a dialog a working pane opened. A pane or a project
-   *  alone never counts. Excludes the transient confirm dialogs: the
-   *  quit-confirm here, plus force-stop / init-confirm / prompt, which live in
-   *  their own signals and are intentionally not counted. Drives the
+   *  alone never counts. Excludes the transient confirm dialogs: quit,
+   *  force-stop, init-confirm and prompt are intentionally not counted. Drives the
    *  terminal-pane auto-collapse (App effect → `setTerminalAutoCollapsed`). */
   heightModalOpen: () => boolean;
   /** The same without the dialogs of a working pane, which close with the pane
@@ -101,8 +102,6 @@ export interface UseModals extends WindowGuards {
   setQuitConfirmOpen: (open: boolean) => void;
   shortcutsOpen: () => boolean;
   setShortcutsOpen: (next: boolean | ((cur: boolean) => boolean)) => void;
-  noteDirty: () => boolean;
-  setNoteDirty: Setter<boolean>;
   initConfirmState: () => { path: string; missing: string[] } | null;
   setInitConfirmState: Setter<{ path: string; missing: string[] } | null>;
   forceStopState: () => RepoEntry | null;
@@ -120,24 +119,15 @@ export interface UseModals extends WindowGuards {
  *  don't carry a dozen individual setters. The singleton overlays share one
  *  `activeModal` discriminated union (see ActiveModal); the boolean accessors
  *  are thin derived views over it so existing call sites stay unchanged. */
-export function useModals(): UseModals {
-  const [modal, setModal] = createSignal<ModalState>(null);
+export function useModals(deps: UseModalsDeps): UseModals {
+  const [modal, applyModal] = createSignal<ModalState>(null);
   const [pdfPath, setPdfPath] = createSignal<string | null>(null);
   const [htmlPath, setHtmlPath] = createSignal<string | null>(null);
   const [imagePath, setImagePath] = createSignal<string | null>(null);
-  const [mdxPath, setMdxPath] = createSignal<string | null>(null);
+  const [mdxPath, applyMdxPath] = createSignal<string | null>(null);
   const [htmlNotePath, applyHtmlNotePath] = createSignal<string | null>(null);
-  const [htmlNoteGuard, setHtmlNoteGuard] = createSignal<HtmlNoteGuard | null>(null);
-  const setHtmlNotePath = (path: string | null): void => {
-    if (path === htmlNotePath()) return;
-    const change = (): void => {
-      applyHtmlNotePath(path);
-    };
-    const guard = htmlNoteGuard();
-    if (guard) guard.leaveThen(change);
-    else change();
-  };
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
+  const [quitConfirmOpen, applyQuitConfirmOpen] = createSignal(false);
   const [paneDialogOpen, setPaneDialogOpen] = createSignal(false);
   const [conceptionChanging, setConceptionChanging] = createSignal(false);
   const withConceptionChange = async (change: () => Promise<void>): Promise<boolean> => {
@@ -153,19 +143,45 @@ export function useModals(): UseModals {
       settle();
     }
   };
-  const windowGuards = createWindowGuards();
+  const { hasUnsavedIn, ...windowGuards } = createWindowGuards();
   const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave) => {
     if (!conceptionChanging()) windowGuards.leaveWindowsThen(leave, reportFailedSave);
   };
+  const leavePlacesThen: UseModals['leavePlacesThen'] = (places, leave) => {
+    // The windows are hidden, and come back with their text if nothing changes.
+    if (conceptionChanging() && places.some(hasUnsavedIn)) return;
+    windowGuards.leaveWindowsThen(
+      leave,
+      (name) => deps.flashToast(`Not closed: could not save ${name}.`, 'error'),
+      places,
+    );
+  };
+  const setModal = (next: ModalState): void => {
+    const current = modal();
+    if (!next) applyModal(null);
+    else if (current?.path === next.path && current.readWith === next.readWith) {
+      // The same file: showing it again would drop what is typed.
+      if (!hasUnsavedIn('markdown')) applyModal(next);
+    } else leavePlacesThen(['markdown'], () => applyModal(next));
+  };
+  const setMdxPath = (path: string | null): void => {
+    if (path === null || path === mdxPath()) applyMdxPath(path);
+    else leavePlacesThen(['mdx'], () => applyMdxPath(path));
+  };
+  const setHtmlNotePath = (path: string | null): void => {
+    if (path === null || path === htmlNotePath()) applyHtmlNotePath(path);
+    else leavePlacesThen(['htmlNote'], () => applyHtmlNotePath(path));
+  };
   const closeWindows = (): void =>
     batch(() => {
-      setModal(null);
+      applyModal(null);
       setPdfPath(null);
       setHtmlPath(null);
       setImagePath(null);
-      setMdxPath(null);
+      applyMdxPath(null);
       applyHtmlNotePath(null);
       applyActiveModal(null);
+      applyQuitConfirmOpen(false);
       setInitConfirmState(null);
       setForceStopState(null);
     });
@@ -173,9 +189,20 @@ export function useModals(): UseModals {
     if (!conceptionChanging()) change();
   };
   const setActiveModal = (next: ActiveModal): void => {
-    if (!conceptionChanging()) applyActiveModal(next);
+    if (conceptionChanging()) return;
+    const change = (): void => {
+      batch(() => {
+        // The question would cover the window that opens.
+        applyQuitConfirmOpen(false);
+        applyActiveModal(next);
+      });
+    };
+    if (next === null || next.kind === activeModal()?.kind) change();
+    else leavePlacesThen(['overlay'], change);
   };
-  const [noteDirty, setNoteDirty] = createSignal(false);
+  const setQuitConfirmOpen = (open: boolean): void => {
+    if (!conceptionChanging()) applyQuitConfirmOpen(open);
+  };
   const [initConfirmState, setInitConfirmState] = createSignal<{
     path: string;
     missing: string[];
@@ -200,23 +227,17 @@ export function useModals(): UseModals {
   };
 
   // Any content/utility modal that should reclaim the terminal band. The
-  // payload-carrying doc viewers plus every singleton overlay except the
-  // quit-confirm; the force-stop / init-confirm / prompt dialogs keep their
-  // own signals and are deliberately excluded.
-  const windowModalOpen = (): boolean => {
-    if (
-      modal() !== null ||
-      pdfPath() !== null ||
-      htmlPath() !== null ||
-      imagePath() !== null ||
-      mdxPath() !== null ||
-      htmlNotePath() !== null
-    ) {
-      return true;
-    }
-    const active = activeModal();
-    return active !== null && active.kind !== 'quitConfirm';
-  };
+  // payload-carrying doc viewers plus every singleton overlay; the quit /
+  // force-stop / init-confirm / prompt dialogs keep their own signals and are
+  // deliberately excluded.
+  const windowModalOpen = (): boolean =>
+    modal() !== null ||
+    pdfPath() !== null ||
+    htmlPath() !== null ||
+    imagePath() !== null ||
+    mdxPath() !== null ||
+    htmlNotePath() !== null ||
+    activeModal() !== null;
   const heightModalOpen = (): boolean => windowModalOpen() || paneDialogOpen();
 
   const helpDoc = (): HelpDoc | null => {
@@ -241,8 +262,6 @@ export function useModals(): UseModals {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
-    setHtmlNoteGuard,
-    hasUnsavedAnswers: () => htmlNoteGuard()?.hasUnsavedAnswers() ?? false,
     activeModal,
     setActiveModal,
     changeRightSide,
@@ -250,6 +269,7 @@ export function useModals(): UseModals {
     conceptionChanging,
     ...windowGuards,
     leaveWindowsThen,
+    leavePlacesThen,
     closeWindows,
     setPaneDialogOpen,
     heightModalOpen,
@@ -266,13 +286,11 @@ export function useModals(): UseModals {
     setNewProjectOpen: (open) => setOpen('newProject', open),
     aboutOpen: () => isOpen('about'),
     setAboutOpen: (open) => setOpen('about', open),
-    quitConfirmOpen: () => isOpen('quitConfirm'),
-    setQuitConfirmOpen: (open) => setOpen('quitConfirm', open),
+    quitConfirmOpen,
+    setQuitConfirmOpen,
     shortcutsOpen: () => isOpen('shortcuts'),
     setShortcutsOpen: (next) =>
       setOpen('shortcuts', typeof next === 'function' ? next(isOpen('shortcuts')) : next),
-    noteDirty,
-    setNoteDirty,
     initConfirmState,
     setInitConfirmState,
     forceStopState,

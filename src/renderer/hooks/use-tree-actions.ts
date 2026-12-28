@@ -15,15 +15,17 @@ export interface UseTreeActionsDeps {
   skillsStore: ReturnType<typeof createTreeStore<SkillNode>>;
   expandTreeDir: (key: TreeRoot, sourceDirRelPath: string) => void;
   openPrompt: (init: Omit<PromptModalState, 'resolve'>) => Promise<string | null>;
-  setModal: Setter<ModalState>;
+  setModal: (next: ModalState) => void;
   setPdfPath: Setter<string | null>;
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
-  setMdxPath: Setter<string | null>;
+  setMdxPath: (path: string | null) => void;
   setHtmlNotePath: (path: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
   bridge: TerminalBridge;
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
+  /** Take note of a creation under way, which a change of conception waits for. */
+  trackCreation: <T>(creation: Promise<T>) => Promise<T>;
 }
 
 export interface UseTreeActions {
@@ -64,8 +66,9 @@ export interface UseTreeActions {
 export function useTreeActions(deps: UseTreeActionsDeps): UseTreeActions {
   const treeMutations: TreeViewMutationApi = {
     createMd: (root, dirRelPath, filename) =>
-      window.condash.treeCreateMd(root, dirRelPath, filename),
-    mkdir: (root, dirRelPath, name) => window.condash.treeMkdir(root, dirRelPath, name),
+      deps.trackCreation(window.condash.treeCreateMd(root, dirRelPath, filename)),
+    mkdir: (root, dirRelPath, name) =>
+      deps.trackCreation(window.condash.treeMkdir(root, dirRelPath, name)),
     importFile: (root, dirRelPath) => window.condash.treeImportFile(root, dirRelPath),
   };
 

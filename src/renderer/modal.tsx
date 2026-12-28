@@ -44,6 +44,8 @@ export interface ModalProps {
    *  the first field of a form. Defaults to Close, which loses nothing when Enter
    *  presses it. */
   firstFocus?: () => HTMLElement | undefined;
+  /** Takes the focus on close when the opener cannot; see `DialogFocusOptions`. */
+  fallback?: () => HTMLElement | undefined;
   /** What the window shows, when `path` does not tell; see `DialogFocusOptions`. */
   shows?: string;
   /** Modal body. */
@@ -153,6 +155,7 @@ export function Modal(props: ModalProps): JSX.Element {
         role={props.role}
         ariaLabel={props.ariaLabel ?? props.title}
         firstFocus={() => props.firstFocus?.() ?? closeButton}
+        fallback={() => props.fallback?.()}
         shows={() => props.shows ?? props.path}
       >
         <header class="modal-head" classList={props.headClass ? { [props.headClass]: true } : {}}>

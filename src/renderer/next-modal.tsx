@@ -39,6 +39,7 @@ export function NextModal(props: {
   let pressing = false;
 
   props.guardWindow({
+    place: 'next',
     element: () => choices,
     hasUnsaved: () =>
       choice() !== firstChoice ||

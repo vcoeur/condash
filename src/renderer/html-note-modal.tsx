@@ -16,7 +16,6 @@ import { parseAnswerText } from '@shared/html-note/answer-text';
 import type { NoteAnswer } from '@shared/html-note/questions';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
-import type { HtmlNoteGuard } from './hooks/use-modals';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import {
   dismissLostAnswers,
@@ -57,8 +56,6 @@ interface LoadedNote {
  *  later one for the same thing. */
 interface LeaveRequest {
   leave: () => void;
-  /** The note may stay after all, so its answers are not dropped before it leaves. */
-  mayStay?: boolean;
   reportFailedSave?: ReportFailedSave;
 }
 
@@ -79,12 +76,8 @@ export function HtmlNoteModal(props: {
   onOpenHtml: (path: string) => void;
   onOpenMdx: (path: string) => void;
   onOpenHtmlNote: (path: string) => void;
-  /** Takes what whoever replaces or closes the note must go through; null at the end. */
-  registerGuard: (guard: HtmlNoteGuard | null) => void;
-  /** A change of conception asks about unsaved answers first. */
+  /** What takes the note away asks about unsaved answers first. */
   guardWindow: GuardWindow;
-  /** The note is about to ask about unsaved answers, and must be seen. */
-  onAsk: () => void;
 }) {
   let body: HTMLDivElement | undefined;
   let frame!: HTMLDivElement;
@@ -318,26 +311,16 @@ export function HtmlNoteModal(props: {
       return exportNoteHtml(opened, title());
     });
 
-  /** Do something that takes this note away, after asking about unsaved answers. */
-  const leaveThen = (leave: () => void): void => {
-    if (!isAnythingUnsaved(answers())) {
-      leave();
-      return;
-    }
-    // While pasted answers are being saved, their dialog closes by itself.
-    if (!busy()) setPasting(false);
-    setPendingLeave({ leave });
-    props.onAsk();
+  const requestClose = (): void => {
+    if (isAnythingUnsaved(answers())) setPendingLeave({ leave: props.onClose });
+    else props.onClose();
   };
-  onMount(() =>
-    props.registerGuard({ hasUnsavedAnswers: () => isAnythingUnsaved(answers()), leaveThen }),
-  );
-  onCleanup(() => props.registerGuard(null));
   props.guardWindow({
+    place: 'htmlNote',
     element: () => body,
     hasUnsaved: () => isAnythingUnsaved(answers()),
     question: {
-      ask: (leave, reportFailedSave) => setPendingLeave({ leave, mayStay: true, reportFailedSave }),
+      ask: (leave, reportFailedSave) => setPendingLeave({ leave, reportFailedSave }),
       isAsking: () => pendingLeave() !== null,
     },
   });
@@ -371,8 +354,6 @@ export function HtmlNoteModal(props: {
     const request = pendingLeave();
     batch(() => {
       setPendingLeave(null);
-      // Leaving goes through the guard again, which must find nothing to ask about.
-      if (!request?.mayStay) setAnswers({ ...noAnswers, saved: answers().saved });
       request?.leave();
     });
   };
@@ -408,12 +389,11 @@ export function HtmlNoteModal(props: {
         onPdf: (path) => void openLinkedFile(path, props.onOpenPdf),
         onOtherFile: (path) => void openLinkedFile(path, openOtherFile),
         // These open in place of this note.
-        onMarkdown: (path) =>
-          void openLinkedFile(path, () => leaveThen(() => props.onOpenMarkdown(path))),
-        onMdx: (path) => void openLinkedFile(path, () => leaveThen(() => props.onOpenMdx(path))),
+        onMarkdown: (path) => void openLinkedFile(path, props.onOpenMarkdown),
+        onMdx: (path) => void openLinkedFile(path, props.onOpenMdx),
         onHtmlNote: (path, fragment) => {
           if (path === props.path) scrollToFragment(fragment);
-          else void openLinkedFile(path, () => leaveThen(() => props.onOpenHtmlNote(path)));
+          else void openLinkedFile(path, props.onOpenHtmlNote);
         },
       },
     );
@@ -509,7 +489,7 @@ export function HtmlNoteModal(props: {
       ariaLabel={`${kind()}: ${title()}`}
       title={title()}
       path={props.path}
-      onClose={() => leaveThen(props.onClose)}
+      onClose={requestClose}
       firstFocus={() => (mode() === 'source' ? sourceView : frame)}
       headExtra={
         <>

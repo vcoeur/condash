@@ -211,7 +211,7 @@ test('the note on disk decides, before the check and after it', async () => {
   }
 });
 
-test('leaving the note from search closes the dialog, and asks about the other answers', async () => {
+test('leaving the note from search asks about the pasted answers, then about the others', async () => {
   const { booted, modal, dialog, answerTo, check } = await openNote();
   const { app, window } = booted;
   const openPlain = async () => {
@@ -220,18 +220,27 @@ test('leaving the note from search closes the dialog, and asks about the other a
     // Not a real click, since the dialog lies over the search window and has its keys.
     await window.locator('.search-row', { hasText: 'Plain' }).first().dispatchEvent('click');
   };
+  const discardPasted = async () => {
+    const question = window.getByRole('alertdialog', { name: 'Close with unsaved changes?' });
+    await question.getByRole('button', { name: 'Discard changes' }).click();
+  };
   try {
     await answerTo('who').fill('typed');
     await check(sent({ why: 'pasted' }));
     await expect(dialog.locator('li')).toHaveCount(1);
     await openPlain();
-    await expect(dialog).toHaveCount(0);
+    await discardPasted();
     await modal.locator('.modal-confirm').getByRole('button', { name: 'Cancel' }).click();
     await expect(answerTo('who')).toHaveValue('typed');
+    await expect(dialog.locator('li')).toHaveCount(1);
 
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await window.keyboard.press('Escape');
+    await expect(window.locator('.search-modal')).toHaveCount(0);
     await answerTo('who').fill('');
     await check(sent({ why: 'pasted' }));
     await openPlain();
+    await discardPasted();
     await expect(modal.locator('.modal-title')).toHaveText('Plain');
     await expect(dialog).toHaveCount(0);
     // A note without questions takes no answers.

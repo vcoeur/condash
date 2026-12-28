@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import type { ProjectCreateInput, ProjectCreateResult } from '@shared/types';
 import { slugify, isValidSlugTail } from '@shared/slug';
 import { Modal } from './modal';
@@ -26,7 +26,8 @@ const SEVERITIES: readonly Severity[] = ['low', 'medium', 'high'];
  */
 export function NewProjectModal(props: {
   conceptionPath: string | null;
-  onCreated: (result: ProjectCreateResult) => void;
+  /** @param isOpen Whether the window is still there: another may have its place. */
+  onCreated: (result: ProjectCreateResult, isOpen: boolean) => void;
   onClose: () => void;
   guardWindow: GuardWindow;
 }) {
@@ -43,7 +44,11 @@ export function NewProjectModal(props: {
   let titleRef: HTMLInputElement | undefined;
   let slugRef: HTMLInputElement | undefined;
 
+  let isOpen = true;
+  onCleanup(() => (isOpen = false));
+
   props.guardWindow({
+    place: 'overlay',
     element: () => titleRef,
     hasUnsaved: () => [title(), slugOverride(), severityImpact()].some((text) => text?.trim()),
   });
@@ -106,7 +111,7 @@ export function NewProjectModal(props: {
     try {
       const result = await window.condash.createProject(input);
       // Another conception may be open by now, where this project cannot show.
-      if (props.conceptionPath === conception) props.onCreated(result);
+      if (props.conceptionPath === conception) props.onCreated(result, isOpen);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

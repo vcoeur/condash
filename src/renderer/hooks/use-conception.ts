@@ -2,8 +2,13 @@ import { batch } from 'solid-js';
 import type { OpenedConception, SkillNode } from '@shared/types';
 import type { createTreeStore } from '../tree-store';
 import { closeMenus } from '../dropdown-menu';
-import { focusedField, isFocusRestorePending, placeLostFocus } from '../modal-helpers';
-import type { WindowGuards } from './window-guards';
+import {
+  focusedField,
+  isFocusOnTerminalStrip,
+  isFocusRestorePending,
+  placeLostFocus,
+} from '../modal-helpers';
+import type { ReportFailedSave, WindowGuards } from './window-guards';
 
 export interface UseConceptionDeps {
   conceptionPath: () => string | null;
@@ -13,8 +18,8 @@ export interface UseConceptionDeps {
   leaveWindowsThen: WindowGuards['leaveWindowsThen'];
   closeWindows: () => void;
   closeProjects: () => void;
-  /** Leave the step being edited, which saves it. */
-  saveOpenStep: () => Promise<void>;
+  /** Leave the step being edited, which saves it, and wait for the notes being created. */
+  finishWrites: () => Promise<void>;
   departProjects: () => void;
   knowledgeStore: { reload: () => Promise<void> };
   resourcesStore: { reload: () => Promise<void> };
@@ -50,9 +55,7 @@ export interface UseConception {
   handlePick: () => Promise<void>;
   openRecent: (path: string) => Promise<void>;
   runInit: (path: string) => Promise<void>;
-  /** The quit confirmation (a ConfirmModal) already surfaces the noteDirty
-   *  warning inline, so by the time the user clicks Quit they've accepted
-   *  both stakes. No second confirm. */
+  /** Quit, once every window with unsaved text has been asked about it. */
   handleConfirmQuit: () => void;
 }
 
@@ -109,23 +112,22 @@ export function useConception(deps: UseConceptionDeps): UseConception {
       deps.setConceptionPath(path);
     });
 
-  /** Every change of conception starts here, before main hears of it. */
+  /** Every change of conception starts here, before main hears of it, and so does quitting. */
   const leaveThen = async (
     change: (focused: HTMLElement | null) => Promise<unknown>,
+    reportFailedSave: ReportFailedSave = (name) =>
+      deps.flashToast(`Conception not changed: could not save ${name}.`, 'error'),
   ): Promise<void> => {
     // They are drawn outside the workspace, which is inert during the change.
     closeMenus();
     // A step that is saved drops the focus.
     const focused = focusedField() ?? (document.activeElement as HTMLElement | null);
-    await deps.saveOpenStep();
-    deps.leaveWindowsThen(
-      () => {
-        // One may have been opened while the step was saved.
-        closeMenus();
-        void change(focused);
-      },
-      (name) => deps.flashToast(`Conception not changed: could not save ${name}.`, 'error'),
-    );
+    await deps.finishWrites();
+    deps.leaveWindowsThen(() => {
+      // One may have been opened while the step was saved.
+      closeMenus();
+      void change(focused);
+    }, reportFailedSave);
   };
 
   /** @param focused What had the focus before the change, and has it again after. */
@@ -163,7 +165,8 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     } finally {
       const isLost = (): boolean =>
         document.activeElement === document.body && !isFocusRestorePending();
-      if (focused && focused !== document.body && isLost()) {
+      // `Tab` pressed meanwhile stops there: nothing else on the page takes the focus.
+      if (focused && focused !== document.body && (isLost() || isFocusOnTerminalStrip())) {
         focused.focus({ preventScroll: true });
         if (isLost()) placeLostFocus();
       }
@@ -211,9 +214,11 @@ export function useConception(deps: UseConceptionDeps): UseConception {
 
   const handlePick = (): Promise<void> => leaveThen(pickConception);
 
-  const handleConfirmQuit = (): void => {
-    void window.condash.quitApp();
-  };
+  const handleConfirmQuit = (): void =>
+    void leaveThen(
+      () => window.condash.quitApp(),
+      (name) => deps.flashToast(`Not quitting: could not save ${name}.`, 'error'),
+    );
 
   return { reloadAll, handleRefresh, handlePick, openRecent, runInit, handleConfirmQuit };
 }

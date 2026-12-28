@@ -90,6 +90,8 @@ export interface UseProjectTabs {
   /** Leave the step field that has the focus, which saves its text, and wait for
    *  every save under way. */
   saveOpenStep: () => Promise<void>;
+  /** The field that `saveOpenStep` last left, while it is still there. */
+  leftStepField: () => HTMLElement | undefined;
   openTab: (path: string) => void;
   closeTab: (path: string) => void;
   /** Close every tab and drop every step field: the conception changed. */
@@ -103,6 +105,7 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
   const [tabs, setTabs] = createSignal(NO_PROJECT_TABS);
   const listed = new Set<string>();
   const stepEdits = new Map<string, StepEditing>();
+  let leftField: HTMLElement | null = null;
 
   createEffect(() => {
     const present = new Set(deps.projects().map((project) => project.path));
@@ -123,9 +126,11 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
     hasUnsavedStep: () => [...stepEdits.values()].some((editing) => editing.hasUnsavedText()),
     saveOpenStep: async () => {
       const focused = document.activeElement as HTMLElement | null;
-      if (focused?.matches('.preview-steps .step-edit-input')) focused.blur();
+      leftField = focused?.matches('.preview-steps .step-edit-input') ? focused : null;
+      leftField?.blur();
       await Promise.all([...stepEdits.values()].map((editing) => editing.saved()));
     },
+    leftStepField: () => (leftField?.isConnected ? leftField : undefined),
     openTab: (path) => setTabs((state) => openTab(state, path)),
     closeTab: (path) => {
       stepEdits.delete(path);

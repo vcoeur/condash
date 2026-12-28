@@ -73,6 +73,8 @@ export function SearchModal(props: {
   onClose: () => void;
   onOpenProject: (projectPath: string) => void;
   onOpenFile: (path: string, projectPath?: string, projectTitle?: string) => void;
+  /** Run `open` once the window that the file replaces may go. Search stays till then. */
+  leaveForFile: (path: string, open: () => void) => void;
   /** Optional — when provided, log hits are surfaced as their own row
    * type that, on click, opens the Logs pane and selects that session. */
   onOpenLog?: (logPath: string) => void;
@@ -304,7 +306,9 @@ export function SearchModal(props: {
     props.onOpenProject(path);
     props.onClose();
   };
-  const openFileAndClose = (path: string, projectPath?: string, projectTitle?: string): void => {
+  const openFileAndClose = (path: string, projectPath?: string, projectTitle?: string): void =>
+    props.leaveForFile(path, () => openFileNow(path, projectPath, projectTitle));
+  const openFileNow = (path: string, projectPath?: string, projectTitle?: string): void => {
     // A result is a new place: closing it must not lead back to where Search was opened.
     (document.activeElement as HTMLElement | null)?.blur();
     // Unless it is on screen as a card, which the window then finds as its opener.

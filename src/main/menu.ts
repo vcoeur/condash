@@ -72,6 +72,8 @@ export function buildMenu(
           type: 'checkbox' as const,
           checked: path === recents.current,
           click: () => {
+            // The system moves the tick on a click, and the switch may not happen.
+            buildMenu(lastLayout, lastRecents);
             sendToMain(EVENT_CHANNELS.menuOpenRecent, path);
           },
         })),

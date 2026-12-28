@@ -11,8 +11,13 @@ import {
  *  @param name What it belongs to, as the user knows it. */
 export type ReportFailedSave = (name: string) => void;
 
-/** What a window with unsaved text answers for when the conception is about to change. */
+/** Where one window takes the place of the last: two never show there at once. */
+export type WindowPlace = 'markdown' | 'mdx' | 'htmlNote' | 'next' | 'overlay';
+
+/** What a window with unsaved text answers for before something takes it away. */
 export interface WindowGuard {
+  /** Without one, no other window can replace it. */
+  place?: WindowPlace;
   /** Any element of the window. A text typed outside of the windows has none. */
   element?: () => Element | undefined;
   hasUnsaved: () => boolean;
@@ -32,8 +37,16 @@ export type GuardWindow = (guard: WindowGuard) => void;
 export interface WindowGuards {
   guardWindow: GuardWindow;
   /** Ask each window with unsaved text in turn, the top one first, then run `leave`.
-   *  One refusal drops the request, and so does a question already on screen. */
-  leaveWindowsThen: (leave: () => void, reportFailedSave: ReportFailedSave) => void;
+   *  One refusal drops the request, and so does a question already on screen. What
+   *  `leave` calls does not ask the same windows again.
+   *  @param places Ask only the windows shown there; all of them by default. */
+  leaveWindowsThen: (
+    leave: () => void,
+    reportFailedSave: ReportFailedSave,
+    places?: readonly WindowPlace[],
+  ) => void;
+  /** Whether a window shown there has unsaved text. */
+  hasUnsavedIn: (place: WindowPlace) => boolean;
   /** True while a window that has no question of its own must be asked about. */
   isAskingForWindow: () => boolean;
   answerForWindow: (mayLeave: boolean) => void;
@@ -55,6 +68,9 @@ export function createWindowGuards(): WindowGuards {
   const guards = new Set<WindowGuard>();
   const [asked, setAsked] = createSignal<{ guard: WindowGuard; leave: () => void } | null>(null);
 
+  /** The windows that said yes, while what they agreed to is carried out. */
+  let agreed: ReadonlySet<WindowGuard> = new Set();
+
   const guardWindow: GuardWindow = (guard) => {
     guards.add(guard);
     onCleanup(() => {
@@ -63,15 +79,33 @@ export function createWindowGuards(): WindowGuards {
     });
   };
 
-  const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave) => {
+  const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave, places) => {
     if (asked()) return;
-    const answered = new Set<WindowGuard>();
+    const answered = new Set(agreed);
+    const nextToAsk = (): WindowGuard | undefined =>
+      topmost(
+        [...guards].filter(
+          (guard) =>
+            (!places || (guard.place && places.includes(guard.place))) &&
+            !answered.has(guard) &&
+            guard.hasUnsaved(),
+        ),
+      );
+    const leaveAgreed = (): void => {
+      const before = agreed;
+      agreed = answered;
+      try {
+        leave();
+      } finally {
+        agreed = before;
+      }
+    };
     const askNext = (): void =>
       batch(() => {
-        const guard = topmost([...guards].filter((it) => !answered.has(it) && it.hasUnsaved()));
+        const guard = nextToAsk();
         if (!guard) {
           setAsked(null);
-          leave();
+          leaveAgreed();
           return;
         }
         const goOn = (): void => {
@@ -81,7 +115,10 @@ export function createWindowGuards(): WindowGuards {
         setAsked({ guard, leave: goOn });
         guard.question?.ask(goOn, reportFailedSave);
       });
-    askNext();
+    // Not in one update when no question closes with it: an opener may count on what
+    // it opens being there at once.
+    if (nextToAsk()) askNext();
+    else leaveAgreed();
   };
 
   // Shows the asking window alone (`modal-base.css`), before its question takes the focus.
@@ -98,6 +135,8 @@ export function createWindowGuards(): WindowGuards {
   return {
     guardWindow,
     leaveWindowsThen,
+    hasUnsavedIn: (place) =>
+      [...guards].some((guard) => guard.place === place && guard.hasUnsaved()),
     isAskingForWindow: () => asked() !== null && !asked()!.guard.question,
     answerForWindow: (mayLeave) => {
       if (mayLeave) asked()?.leave();

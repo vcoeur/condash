@@ -109,6 +109,19 @@ A window with more to close first — a question, a find bar — does it in the 
 
 Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gate gone, modal open, pending answer intact) fails on the pre-fix build and passes after (PR [#477](https://github.com/vcoeur/condash/pull/477), v4.100.0). Stacked-shell e2e in `tests/mdx-svg-block.spec.ts` (Esc closes only the lightbox) for v4.113.0 (PR [#531](https://github.com/vcoeur/condash/pull/531)). `tests/window-focus.spec.ts` covers one Esc per layer and the keys typed in the terminal beside each window.
 
+## A window with unsaved text is asked before anything takes it away
+
+`leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) is the one way to ask, for a switch of conception (next section), for quitting, and for a window that takes the place of another.
+
+- Some windows share a place, where only one shows: `overlay` (Search, Settings, New project, About, Shortcuts, Help), `markdown`, `mdx`, `htmlNote` (with its Paste answers dialog) and `next` ("Waits for"). A guard names its `place`, and only the windows of the places given are asked.
+- The setters of `useModals` do it themselves, so what they set may come later or never. Null closes at once: a window that closes itself has asked.
+- An opener that does more than set a path, such as a step in the back-stack or closing the note with the link, puts all of it in `leavePlacesThen`. What runs there does not ask the same windows again. Search stays open until the file it opens may come.
+- The file already open is not replaced: it comes to the top, and a note with unsaved text is left as it is.
+- Viewers of PDF, HTML and images, and the confirmations, open over the others and ask nothing. The quit question has a signal of its own for that reason: cancelled, it costs nothing. Confirmed, it asks every window.
+- While the conception changes, nothing opens in the place of a hidden window with unsaved text, which may come back.
+
+Closing the app with the button of its window, and **View → Reload window**, do not go through the page, and do not ask. `tests/window-replacement.spec.ts` has one test for each pair.
+
 ## A change of conception asks every window first, and closes them last
 
 Every way to switch (File → Open…, Open Recent, the list in Settings, the button of the empty screen) goes through `useConception`, never straight to `openConception`: main would then serve one tree while the app shows another. Before main hears of it, `leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) asks each window with unsaved text, the top one first.
@@ -119,12 +132,13 @@ Every way to switch (File → Open…, Open Recent, the list in Settings, the bu
 - The window that asks carries `data-asking`, and `modal-base.css` hides those drawn over it. They come back with the next answer.
 - A save that fails stops the switch. The window calls `reportFailedSave`, which names it in a toast drawn over the windows: its own error may be under another window.
 - Main keeps the conception of the session (`setOpenConception`, `src/main/open-conception.ts`). It is set at the start, from `CONDASH_CONCEPTION_PATH` or else `settings.json`, and in a switch, nowhere else. `readSettings` lays it over `lastConceptionPath`, so every handler, a page reloaded and a switch that failed are on the same conception. An edit of the file counts at the next start. When the variable is set, it follows a switch, for the terminals and other processes started later.
-- A page can be reloaded while a switch is under way. `bootstrap` calls `startPage` before it reads the conception: a switch that the page before asked for and that has not started (folder picker open, folder being checked) is given up, so the text typed in the new page is safe; one that has started is waited for, and the new page starts on its conception. Switches run one after the other (`switchFrom`).
+- A page can be reloaded while a switch is under way. `bootstrap` calls `startPage` before it reads the conception: a switch that the page before asked for and that has not started (folder picker open, folder being checked) is given up, so the text typed in the new page is safe; one that has started is waited for, and the new page starts on its conception. Switches run one after the other (`switchFrom`). A switch can also end before the first load of its own page does: the path that `bootstrap` then brings is ignored.
 - Whether a path is the conception already open is asked of main (`isConceptionOpen`), which compares real folders: the path asked, the path in use, and the folder it led to when it was opened. That folder is remembered: after a link was changed, no path tells where it led before. If all are the same folder, the trees are only read again: no question, no window closed. A symbolic link that now leads to another folder is a switch, and that conception is then opened under its real path.
 - `openConception` and `pickConceptionPath` answer whether it is another conception (`isAnother`). Only then do the windows, the project tabs and the step fields close. The renderer does not compare paths for it: a folder that took the place of a link is another conception under the same path. The watcher and the search index start again for the same reason.
 - Menus are drawn outside `.workspace`, so `closeMenus` (`dropdown-menu.ts`) closes them when the change starts.
-- While the change runs, folder picker included, all windows are hidden and `.workspace` is `inert`: nothing can be typed in them, nor in the open project or a pane. The terminal is outside of it and stays usable. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
-- A step text being edited in a project is saved first, as when its field is left. A new step not added yet is asked about.
+- While the change runs, folder picker included, all windows are hidden, and `.workspace` and the status bar are `inert`: nothing can be typed in them, nor in the open project or a pane. The terminal is outside of them and stays usable. `Tab` can only reach the buttons of its strip, so a focus found there at the end goes back to where it was. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
+- A step text being edited in a project is saved first, as when its field is left. If that fails, the text is asked about, and Cancel gives the focus back to its field. A new step not added yet is asked about.
+- Notes and folders being created are waited for (`trackCreation` in `main.tsx`): a new note opens in the conception it was asked in, and closes with it.
 
 `tests/conception-switch-unsaved.spec.ts` compares the files of both conceptions after each answer.
 
@@ -161,7 +175,7 @@ Four things follow for code around a note:
 
 - An event seen outside the shadow root has the host as its `target`. The app's shortcuts read `event.composedPath()[0]`, or typing `?` in an answer would open the shortcuts sheet. Link clicks are listened to inside the root.
 - `data-*` attributes survive cleaning, so an attribute found on note content proves nothing. The app keeps its state about an element in a map or on elements it created. Mermaid is the exception: the shared engine keeps `data-processed` and `data-mermaid-source` on the note's own `<pre>`, so `forgetMermaidState` (`open-note.ts`) removes them before the first drawing.
-- Every way to open, replace or close a note ends in `setHtmlNotePath` (`hooks/use-modals.ts`), which asks the open note's guard first: with unsaved answers, the change waits for Save or Discard, and Cancel drops it. An opener needs no check of its own, and must not count on the path having changed when the call returns. Before it asks, the note comes above the other documents, and the PDF, HTML and image viewers close, so that the question is seen.
+- Every way to open or replace a note ends in `setHtmlNotePath` (`hooks/use-modals.ts`), which asks the open note first: with unsaved answers, the change waits for Save or Discard, and Cancel drops it. An opener needs no check of its own, and must not count on the path having changed when the call returns. While the note asks, the windows drawn over it are hidden.
 - The full-screen drawing is a second `Modal`, portalled to `document.body`, with a copy of the note's styles in its own shadow root.
 
 `tests/html-note-isolation.spec.ts` opens every file of the hostile folder in the app.

@@ -6,6 +6,7 @@ import type { ModalState } from './modal-types';
 function makeHost() {
   let modal: ModalState = null;
   let pdfPath: string | null = null;
+  let mayLeave = true;
   const deps: ModalRouterDeps = {
     modal: () => modal,
     setModal: (next) => {
@@ -14,11 +15,15 @@ function makeHost() {
     setPdfPath: (next) => {
       pdfPath = next;
     },
+    leaveModalThen: (leave) => {
+      if (mayLeave) leave();
+    },
   };
   return {
     deps,
     modal: () => modal,
     pdfPath: () => pdfPath,
+    refuseToLeave: () => (mayLeave = false),
   };
 }
 
@@ -38,6 +43,28 @@ describe('createModalRouter', () => {
     router.navigateInModal(state('/a.md', 'A'));
     router.navigateInModal(state('/b.md', 'B'));
     expect(host.modal()).toEqual({ path: '/b.md', title: 'B', backLabel: 'A' });
+  });
+
+  it('leaves no trace when the modal on screen refuses to go', () => {
+    const host = makeHost();
+    const router = createModalRouter(host.deps);
+    router.navigateInModal(state('/a.md', 'A'));
+    host.refuseToLeave();
+    router.navigateInModal(state('/b.md', 'B'));
+    expect(host.modal()?.path).toBe('/a.md');
+    router.handleModalBack();
+    expect(host.modal()).toBeNull();
+  });
+
+  it('adds no step back for the file already open', () => {
+    const host = makeHost();
+    const router = createModalRouter(host.deps);
+    router.navigateInModal(state('/a.md', 'A'));
+    router.navigateInModal(state('/b.md', 'B'));
+    router.navigateInModal(state('/b.md', 'B again'));
+    expect(host.modal()).toEqual({ path: '/b.md', title: 'B again', backLabel: 'A' });
+    router.handleModalBack();
+    expect(host.modal()?.path).toBe('/a.md');
   });
 
   it('falls back to the path basename for an untitled previous modal', () => {

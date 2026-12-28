@@ -78,11 +78,7 @@ export function NoteModal(props: {
    * back-button click routes here instead of straight to onClose, so the
    * user steps back through the chain instead of dismissing the whole stack. */
   onBack?: () => void;
-  /** Notify the host whenever the editor's dirty flag flips. The host needs
-   * this to gate global "are you sure you want to quit?" prompts on a real
-   * unsaved-changes signal instead of guessing. */
-  onDirtyChange?: (dirty: boolean) => void;
-  /** A change of conception asks about unsaved edits first. */
+  /** What takes the note away asks about unsaved edits first. */
   guardWindow: GuardWindow;
   /** Resolved dark/light flag for the active app theme. Drives the
    *  CodeMirror theme compartment so the cursor/selection/gutter colours
@@ -156,6 +152,7 @@ export function NoteModal(props: {
     setPendingDirtyAction({ verb, run });
   };
   props.guardWindow({
+    place: 'markdown',
     element: () => bodyRef,
     hasUnsaved: dirty,
     question: {
@@ -189,20 +186,6 @@ export function NoteModal(props: {
   };
   onCleanup(() => {
     if (exportedAtTimer !== null) clearTimeout(exportedAtTimer);
-  });
-
-  // Mirror the dirty flag out to the host. createEffect, not a wrapped
-  // setDirty: covers every flip including the resets fired below on path
-  // change, so the host's "unsaved" view never lags the modal's.
-  createEffect(() => {
-    props.onDirtyChange?.(dirty());
-  });
-  // On unmount, force the host's mirror back to false. Without this, closing
-  // a dirty modal via the × button or backdrop confirm leaves the host
-  // believing an unsaved note still exists, producing a phantom
-  // "Unsaved note edits will be lost" prompt at next Quit.
-  onCleanup(() => {
-    props.onDirtyChange?.(false);
   });
 
   // Switching to a different file (back/forward, in-modal navigation) must
@@ -732,6 +715,8 @@ export function NoteModal(props: {
 
   const handleBackClick = () => {
     guardDirty('leave', () => {
+      // The note that comes back takes the place of this one, which has asked.
+      setDirty(false);
       if (props.onBack) props.onBack();
       else props.onClose();
     });
@@ -741,7 +726,8 @@ export function NoteModal(props: {
     <div
       class="modal-backdrop"
       onClick={(event) => {
-        if (event.target === event.currentTarget) handleBackdropClose();
+        // The first click of a double click may have closed a message drawn there.
+        if (event.target === event.currentTarget && event.detail < 2) handleBackdropClose();
       }}
     >
       <DialogPanel

@@ -16,12 +16,15 @@ export interface ModalRouterDeps {
   setModal: (next: ModalState) => void;
   /** Set the PDF preview path (closing it = setting null). */
   setPdfPath: (next: string | null) => void;
+  /** Run `leave` once the modal on screen may go: at once, after a question, or never. */
+  leaveModalThen: (leave: () => void) => void;
 }
 
 export interface ModalRouter {
   /** Push the current modal onto the stack and open `next` in its place,
    *  filling in `next.backLabel` from the previous modal so the chain
-   *  unwinds with sensible labels. If no modal is open, just open `next`. */
+   *  unwinds with sensible labels. If no modal is open, just open `next`; the file
+   *  already open only comes to the top. */
   navigateInModal: (next: NonNullable<ModalState>) => void;
   /** Pop one entry off the in-modal history. If empty, fall through to the
    *  close path so the back button still works for a document opened directly
@@ -41,11 +44,15 @@ export function createModalRouter(deps: ModalRouterDeps): ModalRouter {
 
   const navigateInModal = (next: NonNullable<ModalState>) => {
     const cur = deps.modal();
-    if (cur) {
-      setModalStack((s) => [...s, cur]);
-      deps.setModal({ ...next, backLabel: next.backLabel ?? modalLabel(cur) });
-    } else {
+    if (!cur) {
       deps.setModal(next);
+    } else if (cur.path === next.path) {
+      deps.setModal({ ...next, backLabel: cur.backLabel });
+    } else {
+      deps.leaveModalThen(() => {
+        setModalStack((s) => [...s, cur]);
+        deps.setModal({ ...next, backLabel: next.backLabel ?? modalLabel(cur) });
+      });
     }
   };
 

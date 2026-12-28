@@ -6,6 +6,7 @@ export type ToastState = { msg: string; kind: ToastKind } | null;
 export interface UseToast {
   toast: () => ToastState;
   flashToast: (msg: string, kind?: ToastKind) => void;
+  dismissToast: () => void;
 }
 
 /** Transient toast banner. Tracks the active dismiss timer so a fast
@@ -25,5 +26,5 @@ export function useToast(): UseToast {
   onCleanup(() => {
     if (toastTimer !== null) clearTimeout(toastTimer);
   });
-  return { toast, flashToast };
+  return { toast, flashToast, dismissToast: () => setToast(null) };
 }

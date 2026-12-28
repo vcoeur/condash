@@ -17,6 +17,7 @@ import {
   type JSX,
 } from 'solid-js';
 import { Portal } from 'solid-js/web';
+import { isHtmlNote } from '@shared/file-category';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { NoteModal } from './note-modal';
 import { PdfModal } from './pdf-modal';
@@ -46,6 +47,8 @@ import type { UseUiFonts } from './hooks/use-ui-fonts';
 import type { UseConception } from './hooks/use-conception';
 import type { UseRepoActions } from './hooks/use-repo-actions';
 import type { UseToast } from './hooks/use-toast';
+import type { UseProjectTabs } from './hooks/use-project-tabs';
+import type { WindowPlace } from './hooks/window-guards';
 import type { UsePromptModal } from './hooks/use-prompt-modal';
 
 /** Props for {@link ModalHost} — the full set of state accessors, setters, and
@@ -67,7 +70,6 @@ export interface ModalHostProps {
   // --- Note modal ---
   modal: UseModals['modal'];
   setModal: UseModals['setModal'];
-  setNoteDirty: UseModals['setNoteDirty'];
   isDark: UseTheme['isDark'];
   // --- Help / about / shortcuts ---
   helpDoc: UseModals['helpDoc'];
@@ -90,11 +92,11 @@ export interface ModalHostProps {
   setMdxPath: UseModals['setMdxPath'];
   htmlNotePath: UseModals['htmlNotePath'];
   setHtmlNotePath: UseModals['setHtmlNotePath'];
-  setHtmlNoteGuard: UseModals['setHtmlNoteGuard'];
   guardWindow: UseModals['guardWindow'];
   isAskingForWindow: UseModals['isAskingForWindow'];
   answerForWindow: UseModals['answerForWindow'];
-  hasUnsavedAnswers: UseModals['hasUnsavedAnswers'];
+  leavePlacesThen: UseModals['leavePlacesThen'];
+  leftStepField: UseProjectTabs['leftStepField'];
   // --- Search modal ---
   searchModalOpen: UseModals['searchModalOpen'];
   setSearchModalOpen: UseModals['setSearchModalOpen'];
@@ -131,7 +133,6 @@ export interface ModalHostProps {
   // --- Quit confirm ---
   quitConfirmOpen: UseModals['quitConfirmOpen'];
   setQuitConfirmOpen: UseModals['setQuitConfirmOpen'];
-  noteDirty: UseModals['noteDirty'];
   handleConfirmQuit: UseConception['handleConfirmQuit'];
   // --- Force-stop confirm ---
   forceStopState: UseModals['forceStopState'];
@@ -143,6 +144,7 @@ export interface ModalHostProps {
   runInit: UseConception['runInit'];
   // --- Toast ---
   toast: UseToast['toast'];
+  dismissToast: UseToast['dismissToast'];
 }
 
 /** The windows that show a document, and open one another through its links. */
@@ -162,7 +164,6 @@ export function ModalHost(props: ModalHostProps) {
     router,
     modal,
     setModal,
-    setNoteDirty,
     isDark,
     helpDoc,
     setHelpDoc,
@@ -182,8 +183,7 @@ export function ModalHost(props: ModalHostProps) {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
-    setHtmlNoteGuard,
-    hasUnsavedAnswers,
+    leavePlacesThen,
     searchModalOpen,
     setSearchModalOpen,
     showSessionLog,
@@ -207,7 +207,6 @@ export function ModalHost(props: ModalHostProps) {
     flashToast,
     quitConfirmOpen,
     setQuitConfirmOpen,
-    noteDirty,
     handleConfirmQuit,
     forceStopState,
     setForceStopState,
@@ -216,6 +215,7 @@ export function ModalHost(props: ModalHostProps) {
     setInitConfirmState,
     runInit,
     toast,
+    dismissToast,
   } = props;
 
   // Consume the one-shot "open Settings at this section" request as soon as
@@ -240,22 +240,20 @@ export function ModalHost(props: ModalHostProps) {
   createComputed(() => htmlNotePath() && bringToTop('htmlNote'));
   // The path may be the one already open, under the window with the link.
   const openMdx = (path: string): void => {
-    bringToTop('mdx');
-    setMdxPath(path);
+    if (path === mdxPath()) bringToTop('mdx');
+    else setMdxPath(path);
   };
   const openHtmlNote = (path: string): void => {
-    bringToTop('htmlNote');
-    setHtmlNotePath(path);
+    if (path === htmlNotePath()) bringToTop('htmlNote');
+    else setHtmlNotePath(path);
+  };
+  /** The place where another file goes when this one opens. */
+  const placesTakenBy = (path: string): WindowPlace[] => {
+    if (isHtmlNote(path)) return path === htmlNotePath() ? [] : ['htmlNote'];
+    return path === modal()?.path ? [] : ['markdown'];
   };
   // Moving a window that is already open to the top opens nothing.
   createEffect(on(documentOrder, focusTopWindow, { defer: true }));
-  /** Its question must not stay under a window opened over the note. */
-  const uncoverHtmlNote = (): void => {
-    bringToTop('htmlNote');
-    setPdfPath(null);
-    setHtmlPath(null);
-    setImagePath(null);
-  };
 
   const documentWindows: Record<DocumentKind, () => JSX.Element> = {
     markdown: () => (
@@ -275,7 +273,6 @@ export function ModalHost(props: ModalHostProps) {
           onOpenMdx={openMdx}
           onOpenHtmlNote={openHtmlNote}
           onOpenHelp={(doc) => setHelpDoc(doc)}
-          onDirtyChange={setNoteDirty}
           dark={isDark()}
         />
       </Show>
@@ -307,23 +304,25 @@ export function ModalHost(props: ModalHostProps) {
           onReveal={(p) => void window.condash.showInFolder(p)}
           // In one update: the other window must find the focus on the link.
           onOpenMarkdown={(path) =>
-            batch(() => {
-              setHtmlNotePath(null);
-              router.navigateInModal({ path, readOnly: true });
-            })
+            leavePlacesThen(['htmlNote', ...placesTakenBy(path)], () =>
+              batch(() => {
+                setHtmlNotePath(null);
+                router.navigateInModal({ path, readOnly: true });
+              }),
+            )
           }
           onOpenImage={(path) => setImagePath(path)}
           onOpenHtml={(path) => setHtmlPath(path)}
           onOpenPdf={(path) => setPdfPath(path)}
           onOpenMdx={(path) =>
-            batch(() => {
-              setHtmlNotePath(null);
-              openMdx(path);
-            })
+            leavePlacesThen(path === mdxPath() ? ['htmlNote'] : ['htmlNote', 'mdx'], () =>
+              batch(() => {
+                setHtmlNotePath(null);
+                openMdx(path);
+              }),
+            )
           }
           onOpenHtmlNote={openHtmlNote}
-          registerGuard={setHtmlNoteGuard}
-          onAsk={uncoverHtmlNote}
         />
       </Show>
     ),
@@ -406,6 +405,7 @@ export function ModalHost(props: ModalHostProps) {
             }
             handleOpenKnowledgeFile(path);
           }}
+          leaveForFile={(path, open) => leavePlacesThen(placesTakenBy(path), open)}
           onOpenLog={(path) => {
             setSearchModalOpen(false);
             showSessionLog(path);
@@ -438,37 +438,11 @@ export function ModalHost(props: ModalHostProps) {
           guardWindow={props.guardWindow}
           conceptionPath={conceptionPath()}
           onClose={() => setNewProjectOpen(false)}
-          onCreated={(result) => {
+          onCreated={(result, isOpen) => {
             // Its tab opens now and fills in once the list has it.
             void reloadProjects();
-            openProject(result.readme);
+            if (isOpen) openProject(result.readme);
             flashToast(`Created ${result.relPath}`, 'success');
-          }}
-        />
-      </Show>
-
-      <Show when={quitConfirmOpen()}>
-        <ConfirmModal
-          title="Quit Condash?"
-          body={() => (
-            <>
-              <p class="confirm-message">Any running terminal sessions will be terminated.</p>
-              <Show when={noteDirty()}>
-                <p class="confirm-warn">Unsaved note edits will also be lost.</p>
-              </Show>
-              <Show when={hasUnsavedAnswers()}>
-                <p class="confirm-warn">Unsaved answers in the open note will also be lost.</p>
-              </Show>
-            </>
-          )}
-          confirmLabel="Quit"
-          cancelLabel="Cancel"
-          destructive
-          firstFocus="confirm"
-          onCancel={() => setQuitConfirmOpen(false)}
-          onConfirm={() => {
-            setQuitConfirmOpen(false);
-            handleConfirmQuit();
           }}
         />
       </Show>
@@ -513,12 +487,32 @@ export function ModalHost(props: ModalHostProps) {
         )}
       </Show>
 
+      <Show when={quitConfirmOpen()}>
+        {/* Portalled, to be over the dialogs that are. */}
+        <Portal mount={document.body}>
+          <ConfirmModal
+            title="Quit Condash?"
+            body="Any running terminal sessions will be terminated."
+            confirmLabel="Quit"
+            cancelLabel="Cancel"
+            destructive
+            firstFocus="confirm"
+            onCancel={() => setQuitConfirmOpen(false)}
+            onConfirm={() => {
+              setQuitConfirmOpen(false);
+              handleConfirmQuit();
+            }}
+          />
+        </Portal>
+      </Show>
+
       <Show when={props.isAskingForWindow()}>
         {/* Portalled, to be over the dialogs that are. */}
         <Portal mount={document.body}>
           <DiscardEditsModal
             verb="close"
             backdropClass="unsaved-text-question"
+            fallback={props.leftStepField}
             onCancel={() => props.answerForWindow(false)}
             onConfirm={() => props.answerForWindow(true)}
           />
@@ -532,6 +526,9 @@ export function ModalHost(props: ModalHostProps) {
             data-kind={t().kind}
             role={t().kind === 'error' ? 'alert' : 'status'}
             aria-live={t().kind === 'error' ? 'assertive' : 'polite'}
+            // The press must not take the focus from where the user types.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={dismissToast}
           >
             {t().msg}
           </div>
