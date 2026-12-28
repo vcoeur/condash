@@ -25,7 +25,19 @@ After the first launch, **File → Open…** (shortcut `Ctrl+O`) reopens the sam
 
 Once you have opened more than one tree, **File → Open Recent** carries a live submenu of the trees you've used, each labelled `<basename> — <parent path>` so two trees with the same directory name stay distinguishable. The currently open one is check-marked. A **Clear menu** entry at the bottom empties the list.
 
-The same list is surfaced inside the app as the **Recent conceptions** section at the top of the Settings modal. It's backed by `recentConceptionPaths` in the per-machine `settings.json` — the app maintains it for you; it has no editable form fields.
+The same list is surfaced inside the app as the **Recent conceptions** section at the top of the Settings modal. It's backed by `recentConceptionPaths` in the per-machine `settings.json` — the app maintains it for you; it has no editable form fields. Click a path there to switch to it.
+
+### What happens to open windows
+
+Each way of switching works the same. If a window holds text you have not saved, condash asks about it first, one window at a time, with the question that window asks when you close it. A form that has no such question, such as **New project** or **Waits for**, asks **Close with unsaved changes?**.
+
+- **Cancel**, **Keep editing** or `Esc`: nothing changes, and every text is still there, even in a window where you had already answered *Discard*.
+- **Discard**: the text is dropped once the other conception is open.
+- **Save**, where it is offered: the text is saved in the conception you are leaving, then condash switches. If the save fails, you stay: a message names what could not be saved, and its window says why.
+
+Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were. Until the change is over, only the terminal takes what you type.
+
+Choosing the conception that is already open in **Open Recent** only reads it again: condash asks nothing and closes nothing, even if the path is another way to the same folder, such as a symbolic link. If a link now leads to another folder, it is a switch like any other.
 
 ## Option 3 — edit `settings.json` by hand
 
@@ -36,6 +48,8 @@ Change the saved path without re-launching the picker by editing `${XDG_CONFIG_H
   "lastConceptionPath": "/home/you/another-tree"
 }
 ```
+
+Quit condash first. If you edit the path while condash runs, condash uses the new one for part of its work before its window shows it. To correct this, choose the conception you want in **Open Recent**.
 
 Delete the file to force the folder picker on the next launch.
 

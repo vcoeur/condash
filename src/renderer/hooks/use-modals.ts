@@ -1,9 +1,10 @@
-import { createSignal, type Setter } from 'solid-js';
+import { batch, createSignal, type Setter } from 'solid-js';
 import type { RepoEntry, LogsOpenRequest } from '@shared/types';
 import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
 import type { Section } from '../settings-modal-parts/data';
 import { delayFocusRestores } from '../modal-helpers';
+import { createWindowGuards, type WindowGuards } from './window-guards';
 
 /**
  * Single "which singleton overlay is open" model. The menu- / keyboard-opened
@@ -36,7 +37,7 @@ export interface HtmlNoteGuard {
   leaveThen: (leave: () => void) => void;
 }
 
-export interface UseModals {
+export interface UseModals extends WindowGuards {
   modal: () => ModalState;
   setModal: Setter<ModalState>;
   pdfPath: () => string | null;
@@ -58,11 +59,15 @@ export interface UseModals {
   setActiveModal: (next: ActiveModal) => void;
   /** Show another pane or project; ignored while the conception changes. */
   changeRightSide: (change: () => void) => void;
-  /** Own departure, main IPC and renderer commit as one conception transition. */
+  /** Own departure, main IPC and renderer commit as one conception transition. The
+   *  windows are hidden and the workspace is inert meanwhile, and they come back as
+   *  they were if nothing changes. */
   withConceptionChange: (change: () => Promise<void>) => Promise<boolean>;
   /** True until the new conception is committed: main already serves the next
    *  tree while the renderer still names the old one. */
   conceptionChanging: () => boolean;
+  /** Close every window without asking, as the new conception is committed. */
+  closeWindows: () => void;
   /** A working pane reports its own dialogs here (the log viewer). */
   setPaneDialogOpen: Setter<boolean>;
   /** True while a modal that should take over the terminal's vertical space is
@@ -141,7 +146,6 @@ export function useModals(): UseModals {
     let settle!: () => void;
     delayFocusRestores(new Promise((resolve) => (settle = resolve)));
     try {
-      applyActiveModal(null);
       await change();
       return true;
     } finally {
@@ -149,6 +153,22 @@ export function useModals(): UseModals {
       settle();
     }
   };
+  const windowGuards = createWindowGuards();
+  const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave) => {
+    if (!conceptionChanging()) windowGuards.leaveWindowsThen(leave, reportFailedSave);
+  };
+  const closeWindows = (): void =>
+    batch(() => {
+      setModal(null);
+      setPdfPath(null);
+      setHtmlPath(null);
+      setImagePath(null);
+      setMdxPath(null);
+      applyHtmlNotePath(null);
+      applyActiveModal(null);
+      setInitConfirmState(null);
+      setForceStopState(null);
+    });
   const changeRightSide = (change: () => void): void => {
     if (!conceptionChanging()) change();
   };
@@ -228,6 +248,9 @@ export function useModals(): UseModals {
     changeRightSide,
     withConceptionChange,
     conceptionChanging,
+    ...windowGuards,
+    leaveWindowsThen,
+    closeWindows,
     setPaneDialogOpen,
     heightModalOpen,
     windowModalOpen,

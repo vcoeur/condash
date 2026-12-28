@@ -118,6 +118,11 @@ function App() {
     changeRightSide,
     withConceptionChange,
     conceptionChanging,
+    guardWindow,
+    leaveWindowsThen,
+    isAskingForWindow,
+    answerForWindow,
+    closeWindows,
     setPaneDialogOpen,
     modal,
     setModal,
@@ -259,6 +264,7 @@ function App() {
 
   // --- Right side: a pane, or a project in front of it --------------------
   const projectTabs = useProjectTabs({ projects, conceptionPath });
+  guardWindow({ hasUnsaved: projectTabs.hasUnsavedStep });
   const paneOnScreen = (): WorkingSurface | 'none' =>
     projectTabs.shown() ? 'none' : layout().working;
   // A project or a pane can leave the screen with the focus inside it: by a menu
@@ -555,7 +561,7 @@ function App() {
     handleToggleStar,
   } = projectActions;
 
-  const nextChange = useNextChange({ mutate, flashToast });
+  const nextChange = useNextChange({ mutate, conceptionPath, flashToast });
 
   // Open a deliverable by kind: wikilinks navigate within condash; file/URL
   // links route through the type-aware opener (PDF/HTML modal, browser, …).
@@ -681,6 +687,15 @@ function App() {
   // --- Conception lifecycle (pick / refresh / init / quit) --------------
   const { handleRefresh, handlePick, openRecent, runInit, handleConfirmQuit } = useConception({
     withConceptionChange,
+    conceptionChanging,
+    leaveWindowsThen,
+    closeWindows: () => {
+      router.closeChildModal(closeWindows);
+      nextChange.closeNextWindow();
+      promptState()?.resolve(null);
+      setPromptState(null);
+    },
+    saveOpenStep: projectTabs.saveOpenStep,
     departProjects: projectsStore.depart,
     conceptionPath,
     setConceptionPath,
@@ -732,7 +747,7 @@ function App() {
   const handlesEnabled = (): boolean => !!conceptionPath();
 
   return (
-    <div class="app">
+    <div class="app" classList={{ 'conception-changing': conceptionChanging() }}>
       <Show when={conceptionPath()}>
         <header class="status-bar">
           <button
@@ -803,7 +818,9 @@ function App() {
         </header>
       </Show>
 
-      <div class="workspace">
+      {/* Nothing is typed in what is about to go. The terminal is outside: it belongs
+          to no conception. */}
+      <div class="workspace" inert={conceptionChanging()}>
         <div class="workspace-center">
           <Show
             when={conceptionPath()}
@@ -1185,6 +1202,9 @@ function App() {
         htmlNotePath={htmlNotePath}
         setHtmlNotePath={setHtmlNotePath}
         setHtmlNoteGuard={setHtmlNoteGuard}
+        guardWindow={guardWindow}
+        isAskingForWindow={isAskingForWindow}
+        answerForWindow={answerForWindow}
         hasUnsavedAnswers={hasUnsavedAnswers}
         searchModalOpen={searchModalOpen}
         setSearchModalOpen={setSearchModalOpen}
@@ -1194,6 +1214,7 @@ function App() {
         settingsSection={settingsSection}
         setSettingsSection={setSettingsSection}
         conceptionPath={conceptionPath}
+        openConception={openRecent}
         theme={theme}
         handleThemeChange={handleThemeChange}
         previewTheme={previewTheme}

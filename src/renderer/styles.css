@@ -632,6 +632,9 @@ button:hover:where(:not(.btn--primary, .empty-cta)) {
 
 .toast {
   position: fixed;
+  /* Over the windows, whose errors it may report, without taking their clicks. */
+  z-index: 110;
+  pointer-events: none;
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);

@@ -63,6 +63,14 @@ export function isKeyOfOpenMenu(event: KeyboardEvent): boolean {
   return [...menus].some((takesKey) => takesKey(event));
 }
 
+/** What closes each open menu. */
+const closersOfOpenMenus = new Set<() => void>();
+
+/** Close every open menu, as when an entry is chosen. */
+export function closeMenus(): void {
+  for (const close of [...closersOfOpenMenus]) close();
+}
+
 const [openMenuCount, setOpenMenuCount] = createSignal(0);
 
 /** Whether a menu is open anywhere. Reactive. */
@@ -119,7 +127,11 @@ export function createDropdownMenu(options: CreateDropdownMenuOptions = {}): Dro
   createEffect(() => {
     if (!openSig()) return;
     setOpenMenuCount((count) => count + 1);
-    onCleanup(() => setOpenMenuCount((count) => count - 1));
+    closersOfOpenMenus.add(closeMenu);
+    onCleanup(() => {
+      setOpenMenuCount((count) => count - 1);
+      closersOfOpenMenus.delete(closeMenu);
+    });
   });
 
   const positionMenu = (): void => {

@@ -28,6 +28,7 @@ export interface NextChange {
 
 export function useNextChange(deps: {
   mutate: ProjectsStore['mutate'];
+  conceptionPath: () => string | null;
   flashToast: UseToast['flashToast'];
 }): NextChange {
   const [nextWindow, setNextWindow] = createSignal<NextWindow | null>(null);
@@ -48,6 +49,7 @@ export function useNextChange(deps: {
   const chooseNext: NextChange['chooseNext'] = async (project, choice) => {
     const seen = nextFieldsOf(project);
     const { path } = project;
+    const conception = deps.conceptionPath();
     if (choice === 'user' || choice === 'blocked' || hasNextDetails(seen)) {
       setNextWindow({ project, seen, choice, changedTo: null });
       return;
@@ -56,6 +58,7 @@ export function useNextChange(deps: {
     const fields: NextFields = { next: choice, nextReason: null, nextBlockedBy: [] };
     show(path, fields);
     const result = await saveNext(path, fields, seen);
+    if (deps.conceptionPath() !== conception) return;
     if (result.outcome === 'refused') {
       show(path, seen);
       deps.flashToast(`Change failed: ${result.message}`, 'error');

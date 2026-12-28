@@ -17,6 +17,7 @@ import type { NoteAnswer } from '@shared/html-note/questions';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
 import type { HtmlNoteGuard } from './hooks/use-modals';
+import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import {
   dismissLostAnswers,
   editAnswer,
@@ -56,6 +57,9 @@ interface LoadedNote {
  *  later one for the same thing. */
 interface LeaveRequest {
   leave: () => void;
+  /** The note may stay after all, so its answers are not dropped before it leaves. */
+  mayStay?: boolean;
+  reportFailedSave?: ReportFailedSave;
 }
 
 /**
@@ -77,6 +81,8 @@ export function HtmlNoteModal(props: {
   onOpenHtmlNote: (path: string) => void;
   /** Takes what whoever replaces or closes the note must go through; null at the end. */
   registerGuard: (guard: HtmlNoteGuard | null) => void;
+  /** A change of conception asks about unsaved answers first. */
+  guardWindow: GuardWindow;
   /** The note is about to ask about unsaved answers, and must be seen. */
   onAsk: () => void;
 }) {
@@ -327,6 +333,14 @@ export function HtmlNoteModal(props: {
     props.registerGuard({ hasUnsavedAnswers: () => isAnythingUnsaved(answers()), leaveThen }),
   );
   onCleanup(() => props.registerGuard(null));
+  props.guardWindow({
+    element: () => body,
+    hasUnsaved: () => isAnythingUnsaved(answers()),
+    question: {
+      ask: (leave, reportFailedSave) => setPendingLeave({ leave, mayStay: true, reportFailedSave }),
+      isAsking: () => pendingLeave() !== null,
+    },
+  });
   const closeMootQuestion = (): void => {
     if (!isAnythingUnsaved(answers())) setPendingLeave(null);
   };
@@ -343,8 +357,10 @@ export function HtmlNoteModal(props: {
     batch(() => {
       if (isSaved) closeMootQuestion();
       if (!isStillAsked) return;
-      if (!isSaved) setPendingLeave(null);
-      else if (!isAnythingUnsaved(answers())) request?.leave();
+      if (!isSaved) {
+        setPendingLeave(null);
+        request?.reportFailedSave?.(`“${title()}”`);
+      } else if (!isAnythingUnsaved(answers())) request?.leave();
     });
   };
   const dismissLost = (): void => {
@@ -356,7 +372,7 @@ export function HtmlNoteModal(props: {
     batch(() => {
       setPendingLeave(null);
       // Leaving goes through the guard again, which must find nothing to ask about.
-      setAnswers({ ...noAnswers, saved: answers().saved });
+      if (!request?.mayStay) setAnswers({ ...noAnswers, saved: answers().saved });
       request?.leave();
     });
   };
@@ -684,7 +700,11 @@ export function HtmlNoteModal(props: {
         {(diagram) => <DiagramLightbox diagram={diagram()} onClose={closeLightbox} />}
       </Show>
       <Show when={isPasting()}>
-        <AnswersPasteDialog onCheck={checkPastedText} onClose={() => setPasting(false)} />
+        <AnswersPasteDialog
+          onCheck={checkPastedText}
+          onClose={() => setPasting(false)}
+          guardWindow={props.guardWindow}
+        />
       </Show>
     </Modal>
   );

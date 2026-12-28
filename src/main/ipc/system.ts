@@ -14,6 +14,7 @@ import { resolveConceptionConfigPath } from '../effective-config';
 import { assertInitTargetAllowed, detectConceptionState, initConception } from '../conception-init';
 import { htmlToPdf } from '../export-pdf';
 import { locatePath, requirePathUnder, requirePathUnderWorkspace } from '../path-bounds';
+import { isConceptionOpen, pathToOpen, rememberOpenConception } from '../open-conception';
 import { setWatchedConception } from '../watcher';
 import { setMentionConception, syncPerfLogging } from '../terminals';
 import { disposeRepoWatchers } from '../repo-watchers';
@@ -252,6 +253,7 @@ export function registerSystemIpc(opts: {
       lastConceptionPath: picked,
       recentConceptionPaths: prependRecent(cur.recentConceptionPaths, picked),
     }));
+    await rememberOpenConception(picked);
     // Tear down repo watchers from the previous conception before re-pointing
     // them; otherwise stale `repo-events` carry paths the renderer no longer
     // tracks until the next listRepos reconciles.
@@ -268,18 +270,26 @@ export function registerSystemIpc(opts: {
     fireRecentsChange();
   }
 
-  ipcMain.handle('pickConceptionPath', async (event) => {
+  ipcMain.handle('pickConceptionPath', async (event, shown: string | null) => {
     requireMainWindowSender(event);
+    if (shown !== null) requireNonEmptyString('pickConceptionPath', shown);
     const result = await dialog.showOpenDialog({
       title: 'Choose conception directory',
       properties: ['openDirectory'],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
 
-    const picked = toPosix(result.filePaths[0]);
+    const picked = await pathToOpen(toPosix(result.filePaths[0]), shown);
     lastPickedConceptionPath = picked;
     await switchConception(picked);
     return picked;
+  });
+
+  ipcMain.handle('isConceptionOpen', (event, path: string, shown: string | null) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('isConceptionOpen', path);
+    if (shown !== null) requireNonEmptyString('isConceptionOpen', shown);
+    return isConceptionOpen(path, shown);
   });
 
   /**
@@ -289,9 +299,10 @@ export function registerSystemIpc(opts: {
    * watchers, broadcasts. Returns the path so the renderer can re-render
    * against the new conception without a second `getConceptionPath` round-trip.
    */
-  ipcMain.handle('openConception', async (event, path: string) => {
+  ipcMain.handle('openConception', async (event, path: string, shown: string | null) => {
     requireMainWindowSender(event);
     requireNonEmptyString('openConception', path);
+    if (shown !== null) requireNonEmptyString('openConception', shown);
     // `lastConceptionPath` is the trust root every bounded handler measures
     // against, so this handler must not accept an arbitrary directory from
     // the renderer (a compromised renderer pointing it at `/` would unbound
@@ -313,7 +324,7 @@ export function registerSystemIpc(opts: {
     if (!state.pathExists || (!state.hasProjects && !state.hasConfiguration)) {
       throw new Error('openConception: path does not look like a conception');
     }
-    const picked = toPosix(real);
+    const picked = await pathToOpen(toPosix(real), shown);
     await switchConception(picked);
     return picked;
   });

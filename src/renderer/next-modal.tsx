@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-j
 import type { NextFields, Project } from '@shared/types';
 import { ActionBar, Button, IconButton } from './actions';
 import type { NextChange, NextWindow } from './hooks/use-next-change';
+import type { GuardWindow } from './hooks/window-guards';
 import { IconClose } from './icons';
 import { Modal } from './modal';
 import {
@@ -19,6 +20,7 @@ export function NextModal(props: {
   projects: () => readonly Project[];
   onSave: NextChange['saveNext'];
   onClose: () => void;
+  guardWindow: GuardWindow;
 }) {
   // One window per request: it never changes while the window is open.
   const { project, seen, choice: firstChoice } = props.request;
@@ -35,6 +37,15 @@ export function NextModal(props: {
   let blockerField: HTMLInputElement | undefined;
   let saving = false;
   let pressing = false;
+
+  props.guardWindow({
+    element: () => choices,
+    hasUnsaved: () =>
+      choice() !== firstChoice ||
+      reason() !== (seen.nextReason ?? '') ||
+      blockers() !== seen.nextBlockedBy ||
+      query().trim() !== '',
+  });
 
   const bySlug = createMemo(() => new Map(props.projects().map((other) => [other.slug, other])));
   const candidates = createMemo(() =>

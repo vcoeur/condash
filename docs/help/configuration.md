@@ -119,7 +119,8 @@ The application menu shows up to 5 recently-opened conception paths
 (newest first) under **File → Open Recent**. Picking an entry switches
 the active conception immediately (no folder dialog) and promotes the
 path to the head of the list. The Settings modal's **Recent conception
-paths** section lets you remove individual entries or clear all.
+paths** section lets you switch too, remove individual entries or clear
+all. A window with unsaved text asks about it before the switch.
 
 ## CLI
 

@@ -1,4 +1,5 @@
 import {
+  batch,
   createEffect,
   createMemo,
   createResource,
@@ -11,6 +12,7 @@ import {
 import { Modal, UnsavedQuestion } from './modal';
 import { ownsKey } from './modal-helpers';
 import { Button } from './actions';
+import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
@@ -56,6 +58,8 @@ export function MdxModal(props: {
   onOpenPdf: (path: string) => void;
   onOpenMdx: (path: string) => void;
   onOpenHtmlNote: (path: string) => void;
+  /** A change of conception asks about unsaved answers first. */
+  guardWindow: GuardWindow;
 }) {
   const [mode, setMode] = createSignal<MdxMode>('rendered');
   const [issuesOpen, setIssuesOpen] = createSignal(false);
@@ -142,7 +146,7 @@ export function MdxModal(props: {
   /** Write every pending form's answers into the note in one pass, then update
    *  the in-memory source so the rendered document reflects what was saved.
    *  Resolves false when nothing was written, so the close gate can hold. */
-  const saveAll = async (): Promise<boolean> => {
+  const writeAnswers = async (): Promise<boolean> => {
     const current = source();
     const pending = pendingSaves();
     if (current == null || pending.length === 0) return true;
@@ -167,6 +171,13 @@ export function MdxModal(props: {
     setSavedAt(Date.now());
     scheduleSavedAtClear();
     return true;
+  };
+  /** The last save, which may be under way. */
+  let lastSave: Promise<unknown> = Promise.resolve();
+  const saveAll = (): Promise<boolean> => {
+    const save = writeAnswers();
+    lastSave = save;
+    return save;
   };
 
   // Export the rendered document as a PDF through the same IPC the note
@@ -209,35 +220,59 @@ export function MdxModal(props: {
     }
   };
 
-  /** Pending close request, held while the unsaved-answers gate is up. */
-  const [pendingClose, setPendingClose] = createSignal(false);
+  /** What closes the document, held while the unsaved-answers gate is up. An object
+   *  of its own for each request, to tell it from a later one. */
+  const [pendingLeave, setPendingLeave] = createSignal<{
+    leave: () => void;
+    reportFailedSave?: ReportFailedSave;
+  } | null>(null);
   const requestClose = (): void => {
     if (!dirty()) {
       props.onClose();
       return;
     }
-    setPendingClose(true);
+    setPendingLeave({ leave: props.onClose });
   };
-  const saveAndClose = async (): Promise<void> => {
+  const closeQuestionAndLeave = (): void => {
+    const request = pendingLeave();
+    batch(() => {
+      setPendingLeave(null);
+      request?.leave();
+    });
+  };
+  const saveAndLeave = async (): Promise<void> => {
+    const request = pendingLeave();
+    // Ctrl+S may have started one: its result is what this one starts from.
+    while (saving()) await lastSave;
+    if (pendingLeave() !== request) return;
+    const answered = drafts();
     const saved = await saveAll();
-    setPendingClose(false);
+    // The reader may have cancelled during the write.
+    if (pendingLeave() !== request) return;
     // A failed write keeps the document open with its answers intact, so the
     // error banner is readable and the reader can retry.
-    if (saved) props.onClose();
+    if (!saved) {
+      setPendingLeave(null);
+      request?.reportFailedSave?.(`“${title()}”`);
+      // An answer typed during the write is not in the file: the question stays.
+    } else if (drafts() === answered) closeQuestionAndLeave();
   };
-  const discardAndClose = (): void => {
-    setDrafts({});
-    setPendingClose(false);
-    props.onClose();
-  };
+  props.guardWindow({
+    element: () => bodyRef,
+    hasUnsaved: dirty,
+    question: {
+      ask: (leave, reportFailedSave) => setPendingLeave({ leave, reportFailedSave }),
+      isAsking: () => pendingLeave() !== null,
+    },
+  });
 
   const handleKeydown = (event: KeyboardEvent): void => {
     if (!ownsKey(event, bodyRef)) return;
-    if (pendingClose() && event.key === 'Escape') {
+    if (pendingLeave() && event.key === 'Escape') {
       event.preventDefault();
       // The Modal shell hears Escape on `window` too, and would ask again.
       event.stopImmediatePropagation();
-      setPendingClose(false);
+      setPendingLeave(null);
       return;
     }
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
@@ -390,7 +425,7 @@ export function MdxModal(props: {
         </>
       }
     >
-      <Show when={pendingClose()}>
+      <Show when={pendingLeave()}>
         <UnsavedQuestion
           ariaLabel="Unsaved answers"
           message={
@@ -398,13 +433,17 @@ export function MdxModal(props: {
               ? '1 form has answers you have not saved to the note.'
               : `${pendingSaves().length} forms have answers you have not saved to the note.`
           }
-          onCancel={() => setPendingClose(false)}
+          onCancel={() => setPendingLeave(null)}
           cancelTitle="Stay in the document"
         >
-          <Button variant="default" onClick={() => void saveAndClose()} title="Save and close">
+          <Button variant="default" onClick={() => void saveAndLeave()} title="Save and close">
             Save
           </Button>
-          <Button variant="default" onClick={discardAndClose} title="Discard the answers and close">
+          <Button
+            variant="default"
+            onClick={closeQuestionAndLeave}
+            title="Discard the answers and close"
+          >
             Discard
           </Button>
         </UnsavedQuestion>

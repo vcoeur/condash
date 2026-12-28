@@ -2,6 +2,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { NoteAnswer, NoteQuestion } from '@shared/html-note/questions';
 import { ActionBar, Button } from '../actions';
+import type { GuardWindow } from '../hooks/window-guards';
 import { Modal } from '../modal';
 import { isSameAnswer, type PastedAnswer } from './answers';
 
@@ -23,13 +24,17 @@ export type CheckedPaste = AcceptedPaste | { ok: false; problem: string };
 export function AnswersPasteDialog(props: {
   onCheck: (text: string) => Promise<CheckedPaste>;
   onClose: () => void;
+  guardWindow: GuardWindow;
 }) {
+  let dialogBody!: HTMLDivElement;
   let textarea: HTMLTextAreaElement | undefined;
   let review: HTMLParagraphElement | undefined;
   const [text, setText] = createSignal('');
   const [accepted, setAccepted] = createSignal<AcceptedPaste | null>(null);
   const [problem, setProblem] = createSignal<string | null>(null);
   const [work, setWork] = createSignal<'check' | 'save' | null>(null);
+
+  props.guardWindow({ element: () => dialogBody, hasUnsaved: () => text().trim() !== '' });
 
   const check = async (): Promise<void> => {
     setWork('check');
@@ -78,7 +83,7 @@ export function AnswersPasteDialog(props: {
         onClose={close}
         firstFocus={() => textarea}
       >
-        <div class="html-note-paste-body">
+        <div class="html-note-paste-body" ref={dialogBody}>
           <Show
             when={accepted()}
             fallback={

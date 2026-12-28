@@ -134,14 +134,20 @@ export interface CondashApi {
    * an empty array for an unknown app or a lookup that can't run. */
   listOpenPullRequests(app: string): Promise<OpenPullRequest[]>;
   openInEditor(path: string): Promise<void>;
-  pickConceptionPath(): Promise<string | null>;
+  /** `shown` is the conception on screen, as for `openConception`. */
+  pickConceptionPath(shown: string | null): Promise<string | null>;
   getConceptionPath(): Promise<string | null>;
   /** Switch the active conception to one of the recents. Promotes the path
    * to the head of `recentConceptionPaths`, swaps the FS watchers, and
    * fires the same broadcast `pickConceptionPath`'s success branch does.
    * Returns the path so the renderer can re-render against it without a
-   * second `getConceptionPath` round-trip. */
-  openConception(path: string): Promise<string>;
+   * second `getConceptionPath` round-trip. For the conception already open,
+   * it is `shown`, the path the renderer shows, whatever the spelling of `path`. */
+  openConception(path: string, shown: string | null): Promise<string>;
+  /** Whether `path` leads to the conception already open, however it is
+   * spelled: through a symbolic link, with a trailing slash. False when `shown`,
+   * the path the renderer shows, is not the conception that main uses. */
+  isConceptionOpen(path: string, shown: string | null): Promise<boolean>;
   /** Path to the conception's editable config file (`condash.json`,
    * falling back to legacy `configuration.json`). Returns `null` when no
    * conception is active. */

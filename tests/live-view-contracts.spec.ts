@@ -714,9 +714,10 @@ test('Notes reject held Reload after root departure and late navigation replies'
     await expect.poll(gate.count).toBe(1);
     await switchRoot(app, window, root);
     await gate.releaseWithValue(0, '# Forbidden old-root reply\n');
-    await expect(window.locator('.note-modal')).not.toContainText('Forbidden old-root reply');
-    await window.locator('.note-modal').getByRole('button', { name: 'Close', exact: true }).click();
     await gate.uninstall();
+    // The window closed with its conception: the late reply must not bring it back.
+    await expect(window.locator('.note-modal')).toHaveCount(0);
+    await expect(window.locator('body')).not.toContainText('Forbidden old-root reply');
     await switchRoot(app, window, conceptionDir);
     await openNote(app, window);
     await window.locator('.note-modal').getByRole('button', { name: 'Close', exact: true }).click();

@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, Show } from 'solid-js';
 import { slugify } from '@shared/slug';
 import { Modal } from './modal';
 import { ActionBar, Button } from './actions';
+import type { GuardWindow } from './hooks/window-guards';
 import './prompt-modal.css';
 
 export interface PromptModalState {
@@ -21,7 +22,11 @@ export interface PromptModalState {
  * Lightweight in-app text-input prompt. Replaces window.prompt(), which
  * Electron renderers no-op silently (returns null with no UI shown).
  */
-export function PromptModal(props: { state: PromptModalState | null; onClose: () => void }) {
+export function PromptModal(props: {
+  state: PromptModalState | null;
+  onClose: () => void;
+  guardWindow: GuardWindow;
+}) {
   const [value, setValue] = createSignal('');
   let inputRef: HTMLInputElement | undefined;
 
@@ -30,6 +35,11 @@ export function PromptModal(props: { state: PromptModalState | null; onClose: ()
     const s = props.state;
     if (!s) return;
     setValue(s.initialValue ?? '');
+  });
+
+  props.guardWindow({
+    element: () => inputRef,
+    hasUnsaved: () => !!props.state && value() !== (props.state.initialValue ?? ''),
   });
 
   const confirm = (): void => {

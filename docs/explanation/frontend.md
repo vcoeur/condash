@@ -109,6 +109,22 @@ A window with more to close first — a question, a find bar — does it in the 
 
 Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gate gone, modal open, pending answer intact) fails on the pre-fix build and passes after (PR [#477](https://github.com/vcoeur/condash/pull/477), v4.100.0). Stacked-shell e2e in `tests/mdx-svg-block.spec.ts` (Esc closes only the lightbox) for v4.113.0 (PR [#531](https://github.com/vcoeur/condash/pull/531)). `tests/window-focus.spec.ts` covers one Esc per layer and the keys typed in the terminal beside each window.
 
+## A change of conception asks every window first, and closes them last
+
+Every way to switch (File → Open…, Open Recent, the list in Settings, the button of the empty screen) goes through `useConception`, never straight to `openConception`: main would then serve one tree while the app shows another. Before main hears of it, `leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) asks each window with unsaved text, the top one first.
+
+- A window whose text can be lost calls `guardWindow` with what tells that it has unsaved text. It can bring its own question, as the note, MDX, HTML note and Settings do; otherwise the host asks with the words of the note.
+- "Discard" only lets the request go on. It clears nothing, because the next window may still answer no, and the folder picker may be cancelled.
+- A question is asked in the update that sets it, and closes in the update that runs `leave`. `delayFocusRestores` must be called before the closing question gives the focus back.
+- The window that asks carries `data-asking`, and `modal-base.css` hides those drawn over it. They come back with the next answer.
+- A save that fails stops the switch. The window calls `reportFailedSave`, which names it in a toast drawn over the windows: its own error may be under another window.
+- Whether a path is the conception already open is asked of main (`isConceptionOpen`, `src/main/open-conception.ts`), which compares real folders: the path asked, the path on screen (sent by the renderer), `lastConceptionPath` as the settings file has it now, and the folder that main was last set up for. The first three are read at each call, because the file can be edited while the app runs. Only the last is remembered: after a link was changed, no path tells where it led before. If all four are the same folder, the trees are only read again: no question, no window closed. A symbolic link that now leads to another folder is a switch, and that conception is then opened under its real path, so that the renderer sees a change. When they differ, the switch is made even to the path on screen, and every window closes: some may show files of the other conception.
+- Menus are drawn outside `.workspace`, so `closeMenus` (`dropdown-menu.ts`) closes them when the change starts.
+- While the change runs, folder picker included, all windows are hidden and `.workspace` is `inert`: nothing can be typed in them, nor in the open project or a pane. The terminal is outside of it and stays usable. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
+- A step text being edited in a project is saved first, as when its field is left. A new step not added yet is asked about.
+
+`tests/conception-switch-unsaved.spec.ts` compares the files of both conceptions after each answer.
+
 ## Only a **markdown image token** gets a local `src` — a raw `<img>` in an author's HTML is dropped silently
 
 An image in a note or `.mdx` block resolves against the note's directory **only when markdown-it parses it as an `image` token**. The rewrite lives in exactly one renderer rule, which resolves a relative `src` to `condash-file:///<abs>` (`src/renderer/markdown.ts:70-84`: `md.renderer.rules.image = …  if (isRelativeAssetPath(src)) token.attrs[srcIdx][1] = relativeToCondashFile(baseDir, src)`).
