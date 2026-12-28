@@ -166,6 +166,64 @@ test(
   }),
 );
 
+/** The document on top is this one, and takes what is typed. */
+async function isOnTop(page: Page, kind: string): Promise<void> {
+  await expect(page.locator('[aria-modal="true"]').last()).toHaveClass(
+    new RegExp(`(^| )${kind}( |$)`),
+  );
+  await expect(page.locator(`.${kind} :focus, .${kind}:focus`)).not.toHaveCount(0);
+}
+
+test(
+  'an edited Markdown note under another one comes to the top when it is chosen in Search',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const typed = await SURFACES['a Markdown note'](fixture);
+    await choose(fixture, 'Heron');
+    await isOnTop(page, 'html-note-modal');
+    await choose(fixture, 'Curlew');
+    await isOnTop(page, 'note-modal');
+    await expect(page.locator('.search-modal')).toHaveCount(0);
+    await expect(typed.question).toHaveCount(0);
+    await expect(windows(page)).toHaveCount(2);
+    await typed.isTyped();
+    // Its text is where it was typed, and can be typed further.
+    await typed.field.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' and more');
+    await expect(typed.field).toContainText('typed text and more');
+  }),
+);
+
+test(
+  'an HTML note with an answer comes to the top when it is chosen in Search',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const typed = await SURFACES['an HTML note'](fixture);
+    await choose(fixture, 'Curlew');
+    await isOnTop(page, 'note-modal');
+    await choose(fixture, 'Heron');
+    await isOnTop(page, 'html-note-modal');
+    await expect(windows(page)).toHaveCount(2);
+    await typed.isTyped();
+  }),
+);
+
+test(
+  'a link of an MDX note to the note being edited under it brings that one to the top',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const typed = await SURFACES['a Markdown note'](fixture);
+    await choose(fixture, 'Heron');
+    await page.locator('.html-note-modal').getByRole('link', { name: 'to Magpie' }).click();
+    await isOnTop(page, 'mdx-modal');
+    await page.locator('.mdx-modal').getByRole('link', { name: 'to Curlew' }).click();
+    await isOnTop(page, 'note-modal');
+    await expect(windows(page)).toHaveCount(2);
+    await typed.isTyped();
+  }),
+);
+
 for (const choice of ['cancel', 'discard', 'save'] as const) {
   test(
     `an MDX note with an answer asks before a link to another one: ${choice}`,
@@ -397,6 +455,86 @@ for (const [name, { channel, ask, path }] of Object.entries(CREATIONS)) {
   );
 }
 
+const quitAnyway = (page: Page): Locator =>
+  page.getByRole('alertdialog', { name: 'Quit without waiting?' });
+
+/** Start a note whose creation does not end. */
+async function startCreation({ app, window: page }: BootedApp) {
+  const { channel, ask } = CREATIONS['a note of a pane'];
+  const gate = await holdFirstCalls(app, channel, 1);
+  await ask(page);
+  await page.locator('.prompt-input').fill('typed-name');
+  await page.keyboard.press('Enter');
+  await expect.poll(gate.count).toBe(1);
+  return gate;
+}
+
+test(
+  'quitting while a note is being created asks whether to wait, and can quit anyway',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const quits = await countQuits(fixture);
+    await startCreation(fixture);
+    await confirmQuit(fixture);
+    await expect(quitAnyway(page)).toContainText('a note or a folder is still being created');
+    expect(await quits()).toBe(0);
+    await quitAnyway(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(quitAnyway(page)).toHaveCount(0);
+
+    // Text typed meanwhile is still asked about.
+    const typed = await SURFACES.Settings(fixture);
+    await confirmQuit(fixture);
+    await quitAnyway(page).getByRole('button', { name: 'Quit anyway' }).click();
+    await answer(typed, typed.cancel);
+    await expect(typed.field).toBeFocused();
+    await typed.isTyped();
+    expect(await quits()).toBe(0);
+
+    await confirmQuit(fixture);
+    await quitAnyway(page).getByRole('button', { name: 'Quit anyway' }).click();
+    await answer(typed, typed.discard);
+    await expect.poll(quits).toBe(1);
+  }),
+);
+
+for (const isCancelled of [false, true]) {
+  test(
+    `a creation that ends after Quit ${isCancelled ? 'was cancelled does not quit' : 'was asked quits'}`,
+    withFixture(async (fixture) => {
+      const { window: page } = fixture;
+      const quits = await countQuits(fixture);
+      const gate = await startCreation(fixture);
+      await confirmQuit(fixture);
+      await expect(quitAnyway(page)).toBeVisible();
+      if (isCancelled) await page.keyboard.press('Escape');
+      await gate.releaseWithOriginal(0);
+      await expect(quitAnyway(page)).toHaveCount(0);
+      await expect(title(page, 'note-modal')).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await quits()).toBe(isCancelled ? 0 : 1);
+    }),
+  );
+}
+
+test(
+  'a switch that waits for a note being created says so for as long as it waits',
+  withFixture(async (fixture) => {
+    const { window: page, conceptionDir, second, switchTo } = fixture;
+    const gate = await startCreation(fixture);
+    await switchTo(second);
+    const toast = page.locator('.toast');
+    const message = 'Conception not changed yet: a note or a folder is still being created.';
+    await expect(toast).toHaveText(message);
+    // Longer than a message that goes by itself.
+    await page.waitForTimeout(4500);
+    await expect(toast).toHaveText(message);
+    await expect(conception(page)).toHaveText(conceptionDir);
+    await gate.releaseWithOriginal(0);
+    await expect(conception(page)).toHaveText(second);
+    await expect(toast).toHaveCount(0);
+  }),
+);
+
 test(
   'File → Open Recent: the tick stays on the conception that is open',
   withFixture(async (fixture) => {
@@ -590,7 +728,9 @@ for (const file of ['conception', 'global'] as const) {
         if (!isGlobal) {
           // Refused, and said: the file is not written over.
           await question.getByRole('button', { name: 'Save and close' }).click();
-          await expect(settings.locator('.modal-error', { hasText: 'EACCES' })).toHaveCount(2);
+          await expect(settings.locator('.modal-error').last()).toHaveText(
+            'Changes to .condash/settings.json are not saved. Read again first.',
+          );
           await page.keyboard.press('Escape');
         }
         await question.getByRole('button', { name: 'Discard and close' }).click();

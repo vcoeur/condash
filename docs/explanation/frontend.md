@@ -89,7 +89,7 @@ Fix the *class*: derive list memos from the **narrowest** input, via an intermed
 
 Fixed in PR [#289](https://github.com/vcoeur/condash/pull/289), v4.19.4.
 
-**A list edited in place needs keys of its own.** In Settings, an edit replaces the edited item, and a save replaces them all, so a `<For>` over the items rebuilds the row while the browser is leaving its field: the next key and the click are lost. `<Index>` keeps the row, but not with its item when it moves. `EditableRows` (`src/renderer/settings-modal-parts/editable-rows.tsx`) keys each row and finds its item again after each edit: the same object, else the same content, else the same place. The text being typed in a row is kept under that key too (`bindText` in `settings-modal.tsx`), never under the position of the row: the browser sends no `change` for a text that ends as it began, so a draft can outlive the edit, and the row that took the position was saved with it. A draft is staged when its field is left, dropped when its text is again what is saved, and dropped with its row. Covered by `tests/settings-rows-focus.spec.ts`.
+**A list edited in place needs keys of its own.** In Settings, an edit replaces the edited item, and a save replaces them all, so a `<For>` over the items rebuilds the row while the browser is leaving its field: the next key and the click are lost. `<Index>` keeps the row, but not with its item when it moves. `EditableRows` (`src/renderer/settings-modal-parts/editable-rows.tsx`) keys each row and finds its item again after each edit: the same object, else the same content, else the same place. The text being typed in a row is kept under that key too (`bindText` in `settings-modal.tsx`), never under the position of the row: the browser sends no `change` for a text that ends as it began, so a draft can outlive the edit, and the row that took the position was saved with it. Every field in which the user types goes through `bindText`: one that stages its value only on `change` looks saved while it is being typed in, and its text is lost without a question. A number or a memory size goes through `NumberField` or `MemorySizeField` (`fields/bound.tsx`). A text with a problem is not staged: it stays in its field, unsaved, and holds back every Save. A draft is staged when its field is left, dropped when its text is again what is saved, and dropped with its row. Covered by `tests/settings-rows-focus.spec.ts`.
 
 ## A bespoke Esc branch over the shared `Modal` shell needs `stopImmediatePropagation` (v4.100.0)
 
@@ -116,11 +116,13 @@ Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gat
 - Some windows share a place, where only one shows: `overlay` (Search, Settings, New project, About, Shortcuts, Help), `markdown`, `mdx`, `htmlNote` (with its Paste answers dialog) and `next` ("Waits for"). A guard names its `place`, and only the windows of the places given are asked.
 - The setters of `useModals` do it themselves, so what they set may come later or never. Null closes at once: a window that closes itself has asked.
 - An opener that does more than set a path, such as a step in the back-stack or closing the note with the link, puts all of it in `leavePlacesThen`. What runs there does not ask the same windows again. Search stays open until the file it opens may come.
-- The file already open is not replaced: it comes to the top, and a note with unsaved text is left as it is.
+- The file already open is not replaced: it comes to the top, and a note with unsaved text is left as it is. The setters keep that order (`documentOrder` in `use-modals.ts`), so an opener has nothing to do for it.
 - Viewers of PDF, HTML and images, and the confirmations, open over the others and ask nothing. The quit question has a signal of its own for that reason: cancelled, it costs nothing. Confirmed, it asks every window.
 - While the conception changes, nothing opens in the place of a hidden window with unsaved text, which may come back.
 
 Closing the app with the button of its window, and **View → Reload window**, do not go through the page, and do not ask. `tests/window-replacement.spec.ts` has one test for each pair.
+
+**Settings never writes a file that it could not read** (refused, or broken JSON). The draft of that file starts from nothing, so a merge would take its lists for the whole lists and drop what is in the file. Save writes the other file and says that this one must be read again first. **Read again** drops what was changed for it, and its label says so. Covered, with the fields, by `tests/settings-unsaved-fields.spec.ts`.
 
 ## A change of conception asks every window first, and closes them last
 
@@ -138,7 +140,7 @@ Every way to switch (File → Open…, Open Recent, the list in Settings, the bu
 - Menus are drawn outside `.workspace`, so `closeMenus` (`dropdown-menu.ts`) closes them when the change starts.
 - While the change runs, folder picker included, all windows are hidden, and `.workspace` and the status bar are `inert`: nothing can be typed in them, nor in the open project or a pane. The terminal is outside of them and stays usable. `Tab` can only reach the buttons of its strip, so a focus found there at the end goes back to where it was. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
 - A step text being edited in a project is saved first, as when its field is left. If that fails, the text is asked about, and Cancel gives the focus back to its field. A new step not added yet is asked about.
-- Notes and folders being created are waited for (`trackCreation` in `main.tsx`): a new note opens in the conception it was asked in, and closes with it.
+- Notes and folders being created are waited for (`trackCreation` in `main.tsx`): a new note opens in the conception it was asked in, and closes with it. After 1.5 s a message says what is waited for. A switch goes on waiting, because the note would open in the other conception. Quitting asks **Quit without waiting?** instead (`askToQuitAnyway`), and quits by itself if the creation ends first.
 
 `tests/conception-switch-unsaved.spec.ts` compares the files of both conceptions after each answer.
 

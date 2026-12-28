@@ -189,6 +189,35 @@ describe('a window that takes the place of another', () => {
     edited.dispose();
   });
 
+  it('brings the document already open to the top, unsaved text or not', () => {
+    const { modals, dispose } = openModals(
+      { hasUnsaved: () => true, place: 'markdown' },
+      { hasUnsaved: () => true, place: 'htmlNote' },
+    );
+    modals.setModal({ path: '/a.md' });
+    modals.answerForWindow(true);
+    modals.setHtmlNotePath('/b.note.html');
+    modals.answerForWindow(true);
+    expect(modals.documentOrder().at(-1)).toBe('htmlNote');
+    modals.setModal({ path: '/a.md', readOnly: true });
+    expect(modals.documentOrder().at(-1)).toBe('markdown');
+    modals.setHtmlNotePath('/b.note.html');
+    expect(modals.documentOrder().at(-1)).toBe('htmlNote');
+    expect(modals.isAskingForWindow()).toBe(false);
+    dispose();
+  });
+
+  it('leaves the order as it is while the window on top is asked about', () => {
+    const note = askingWindow(true, 'markdown');
+    const { modals, dispose } = openModals(note.guard);
+    modals.setMdxPath('/b.mdx');
+    modals.setModal({ path: '/a.md' });
+    expect(modals.documentOrder().at(-1)).toBe('mdx');
+    note.agree();
+    expect(modals.documentOrder().at(-1)).toBe('markdown');
+    dispose();
+  });
+
   it('asks each window once for an opener that sets several', () => {
     const note = askingWindow(true, 'htmlNote');
     const mdx = askingWindow(true, 'mdx');

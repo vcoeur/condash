@@ -18,6 +18,7 @@ import { DEFAULT_CARD_MIN_WIDTH, DEFAULT_UI_FONT_CATEGORY } from '@shared/types'
 import {
   addActionTemplate,
   type BindTextFn,
+  type FindProblem,
   buildSavePayload,
   type ColorEntry,
   moveActionTemplate,
@@ -35,6 +36,7 @@ import {
   removeActionTemplate,
   stableEqual,
   TERMINAL_STRING_FIELDS,
+  type TextField,
 } from './settings-modal-parts/data';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { SearchProvider } from './settings-modal-parts/fields';
@@ -78,6 +80,25 @@ import './settings-modal.css';
  */
 
 const SCOPE_ORDER: SettingsScope[] = ['global', 'conception'];
+
+/** The text typed in a field and not staged yet. */
+interface TextDraft {
+  text: string;
+  field: TextField;
+  /** What is wrong with it: it is not staged until it is corrected. */
+  problem?: string;
+}
+
+/** What the text of a field on the page belongs to. */
+interface BoundField {
+  target: SettingsTab;
+  persisted: () => string | undefined;
+  save: (value: string) => Promise<void>;
+}
+
+function labelOf(field: TextField): string {
+  return field.labels?.[0]?.querySelector('span')?.textContent ?? 'A setting';
+}
 
 export function SettingsModal(props: {
   conceptionPath: string;
@@ -144,10 +165,11 @@ export function SettingsModal(props: {
   //   least one mutation that hasn't reached disk. Cleared by Save or Discard.
   // - **Text drafts** (textDrafts): per-input-id ephemeral string for
   //   mid-typing UX. Commits to its tree draft when the field is left, via the
-  //   saver registered by `bindText`. Cleared on flush.
+  //   saver registered by `bindText`. Cleared on flush. One with a problem stays
+  //   until the user corrects or discards it, and holds back every Save.
   const [globalDraft, setGlobalDraft] = createSignal<RawConfig | null>(null);
   const [conceptionDraft, setConceptionDraft] = createSignal<RawConfig | null>(null);
-  const [textDrafts, setTextDrafts] = createSignal<Record<string, string>>({});
+  const [textDrafts, setTextDrafts] = createSignal<Record<string, TextDraft>>({});
   /** What closes Settings, held while it asks about unsaved edits. An object of its own
    *  for each request, to tell it from a later one. */
   const [pendingLeave, setPendingLeave] = createSignal<{
@@ -198,21 +220,35 @@ export function SettingsModal(props: {
   const isDirty = (): boolean =>
     globalDraft() !== null || conceptionDraft() !== null || Object.keys(textDrafts()).length > 0;
 
-  const [content, { mutate: mutateContent }] = createResource(
+  // Refetched with a text, when the file was read again after a failure.
+  const [content, { mutate: mutateContent, refetch: resetContent }] = createResource<
+    string,
+    string
+  >(
     () => configurationPath(),
-    (path) => window.condash.readNote(path),
+    (path, { refetching }) =>
+      typeof refetching === 'string' ? refetching : window.condash.readNote(path),
   );
 
   // Raw text of `settings.json`. Empty string means the file doesn't exist yet
   // on this machine — the modal still renders, the first save creates it.
-  const [globalContent, { mutate: mutateGlobalContent }] = createResource(() =>
-    window.condash.getGlobalSettingsRaw(),
-  );
+  const [globalContent, { mutate: mutateGlobalContent, refetch: resetGlobalContent }] =
+    createResource<string>((_source, { refetching }) =>
+      typeof refetching === 'string' ? refetching : window.condash.getGlobalSettingsRaw(),
+    );
 
   /** The text of each file as far as it is known: a resource that failed throws when
    *  it is read, and Settings must still close. */
   const conceptionText = (): string | undefined => (content.error ? '' : content());
   const globalText = (): string | undefined => (globalContent.error ? '' : globalContent());
+
+  /** Why a file could not be read, broken JSON included. Its draft then starts from
+   *  nothing, so it is never written nor merged: it would replace every list there. */
+  const readErrorOf = (target: SettingsTab): string | null => {
+    const error: unknown = target === 'global' ? globalContent.error : content.error;
+    if (error) return errorMessage(error);
+    return parseErrorOf((target === 'global' ? globalText() : conceptionText()) ?? '');
+  };
 
   // Used to pick OS-appropriate placeholder text for path / shell fields.
   const [appInfo] = createResource(
@@ -290,9 +326,6 @@ export function SettingsModal(props: {
   const parsed = createMemo<RawConfig>(() => conceptionDraft() ?? diskConception());
   const globalParsed = createMemo<RawConfig>(() => globalDraft() ?? diskGlobal());
 
-  const parseError = createMemo<string | null>(() => parseErrorOf(conceptionText() ?? ''));
-  const globalParseError = createMemo<string | null>(() => parseErrorOf(globalText() ?? ''));
-
   // --- Stage (draft-tree mutators) -----------------------------------
 
   /** Mutate the tree draft for `target`, lazily seeding from disk on first
@@ -354,8 +387,7 @@ export function SettingsModal(props: {
 
   // --- Draft-buffered text input -------------------------------------
 
-  /** What stages the text of each field on the page. */
-  const draftSavers = new Map<string, (value: string) => Promise<void>>();
+  const boundFields = new Map<string, BoundField>();
 
   const dropTextDraft = (id: string): void => {
     setTextDrafts((drafts) => {
@@ -368,45 +400,101 @@ export function SettingsModal(props: {
   /** Stage the text typed in a field, unless the field has left the page. */
   const stageTextDraft = (id: string): void => {
     const typed = textDrafts()[id];
-    if (typed === undefined) return;
+    if (!typed || typed.problem) return;
     // At once: between the two, the field would show its old value and lose the caret.
     batch(() => {
       dropTextDraft(id);
-      void draftSavers.get(id)?.(typed);
+      void boundFields.get(id)?.save(typed.text);
     });
   };
 
+  /** Whether a text typed in a field belongs to this file. */
+  const isTextOf = (id: string, target: SettingsTab): boolean =>
+    boundFields.get(id)?.target === target;
+
+  const hasChangesTo = (target: SettingsTab): boolean =>
+    (target === 'global' ? globalDraft() : conceptionDraft()) !== null ||
+    Object.keys(textDrafts()).some((id) => isTextOf(id, target));
+
+  /** Drop what is staged and typed for one file. */
+  const dropChangesTo = (target: SettingsTab): void => {
+    const typed = Object.entries(textDrafts()).filter(([id]) => isTextOf(id, target));
+    batch(() => {
+      if (target === 'global') setGlobalDraft(null);
+      else setConceptionDraft(null);
+      typed.forEach(([id]) => dropTextDraft(id));
+    });
+    // A text that is no number never was the value of its field, which still shows it.
+    typed.forEach(([id, { field }]) => (field.value = boundFields.get(id)?.persisted() ?? ''));
+  };
+
+  /** Read a file again that could not be read. Drops the changes made to it meanwhile, if
+   *  the button said so when it was pressed. */
+  const readAgain = async (target: SettingsTab): Promise<void> => {
+    const mayDrop = hasChangesTo(target);
+    try {
+      const text = await (target === 'global'
+        ? window.condash.getGlobalSettingsRaw()
+        : window.condash.readNote(configurationPath()));
+      if (!readErrorOf(target) || (hasChangesTo(target) && !mayDrop)) return;
+      const parseError = parseErrorOf(text);
+      if (parseError) throw new Error(parseError);
+      setError(null);
+      dropChangesTo(target);
+      void (target === 'global' ? resetGlobalContent(text) : resetContent(text));
+    } catch (err) {
+      setError(`Still cannot read ${SCOPE_FILE[target]} — ${errorMessage(err)}.`);
+    }
+  };
+
   /**
-   * Bind a text input. On every keystroke the value lives in `textDrafts`; when the
-   * field is left it is staged into the tree draft. Nothing reaches disk until Save
-   * is clicked.
+   * Bind the text inputs of one file. On every keystroke the value lives in
+   * `textDrafts`; when the field is left it is staged into the tree draft. Nothing
+   * reaches disk until Save is clicked.
    *
    * @param id Names the field for as long as it is on the page. In a list, it is made
    *   of the key of the row, never of its position, which another row may take.
    * @param persisted The staged or saved value.
    * @param save Stages a value.
+   * @param findProblem Finds what is wrong with the text, which is then not staged.
    */
-  const bindText: BindTextFn = (id, persisted, save) => {
-    draftSavers.set(id, save);
-    onCleanup(() => {
-      draftSavers.delete(id);
-      // A field that is only updated is bound again by then.
-      queueMicrotask(() => {
-        if (!draftSavers.has(id)) dropTextDraft(id);
+  const bindTextOf = (target: SettingsTab): BindTextFn => {
+    const bind = (
+      id: string,
+      persisted: () => string | undefined,
+      save: (value: string) => Promise<void>,
+      findProblem?: FindProblem,
+    ): ReturnType<BindTextFn> => {
+      boundFields.set(id, { target, persisted, save });
+      onCleanup(() => {
+        boundFields.delete(id);
+        // A field that is only updated is bound again by then.
+        queueMicrotask(() => {
+          if (!boundFields.has(id)) dropTextDraft(id);
+        });
       });
-    });
-    return {
-      value: textDrafts()[id] ?? persisted() ?? '',
-      onInput: (e) => {
-        const typed = e.currentTarget.value;
-        if (typed === (persisted() ?? '')) dropTextDraft(id);
-        else setTextDrafts((drafts) => ({ ...drafts, [id]: typed }));
-      },
-      onChange: () => stageTextDraft(id),
-      // The browser sends no `change` for a text that ends as it began.
-      onBlur: () => stageTextDraft(id),
+      const value = (): string => textDrafts()[id]?.text ?? persisted() ?? '';
+      return {
+        value: value(),
+        onInput: ({ currentTarget: field }) => {
+          const problem = findProblem?.(field);
+          if (!problem && field.value === (persisted() ?? '')) {
+            dropTextDraft(id);
+            return;
+          }
+          // A text that is no number reads as empty, and binding that would erase it.
+          const text = field.validity.badInput ? value() : field.value;
+          setTextDrafts((drafts) => ({ ...drafts, [id]: { text, field, problem } }));
+        },
+        onChange: () => stageTextDraft(id),
+        // The browser sends no `change` for a text that ends as it began.
+        onBlur: () => stageTextDraft(id),
+      };
     };
+    return Object.assign(bind, { problemOf: (id: string) => textDrafts()[id]?.problem });
   };
+  const bindGlobalText = bindTextOf('global');
+  const bindConceptionText = bindTextOf('conception');
 
   /** Stage what is typed in a field that was not left. First step of any flush. */
   const drainTextDrafts = (): void => {
@@ -512,17 +600,22 @@ export function SettingsModal(props: {
    *  CAS guard. */
   const writeDrafts = async (): Promise<boolean> => {
     drainTextDrafts();
+    const [wrong] = Object.values(textDrafts());
+    if (wrong) {
+      setError(`Nothing saved yet. ${labelOf(wrong.field)}: ${wrong.problem}`);
+      return false;
+    }
+    setError(null);
     if (!globalDraft() && !conceptionDraft()) {
       setSavedAt(Date.now());
       scheduleSavedAtClear();
       return true;
     }
-    setError(null);
     setPending(true);
     try {
       const tasks: Promise<unknown>[] = [];
       // Copies: some edits change the rows of a draft in place.
-      const gd = structuredClone(globalDraft());
+      const gd = readErrorOf('global') ? null : structuredClone(globalDraft());
       if (gd) {
         tasks.push(
           writeTreeDraft(
@@ -551,7 +644,7 @@ export function SettingsModal(props: {
           ),
         );
       }
-      const cd = structuredClone(conceptionDraft());
+      const cd = readErrorOf('conception') ? null : structuredClone(conceptionDraft());
       if (cd) {
         const readFrom = configurationPath();
         const expectedConception = readFrom === writePath ? (conceptionText() ?? '') : '';
@@ -575,6 +668,11 @@ export function SettingsModal(props: {
         );
       }
       await Promise.all(tasks);
+      const unread = SCOPE_ORDER.filter((target) => readErrorOf(target) && hasChangesTo(target));
+      if (unread.length > 0) {
+        const files = unread.map((target) => SCOPE_FILE[target]).join(' and ');
+        throw new Error(`Changes to ${files} are not saved. Read again first.`);
+      }
       if (!gd) setVoiceSavedRevision((revision) => revision + 1);
       setSavedAt(Date.now());
       scheduleSavedAtClear();
@@ -589,9 +687,7 @@ export function SettingsModal(props: {
 
   /** Drop every staged change. The next render falls back to disk content. */
   const discardDrafts = (): void => {
-    setGlobalDraft(null);
-    setConceptionDraft(null);
-    setTextDrafts({});
+    SCOPE_ORDER.forEach(dropChangesTo);
     setError(null);
   };
 
@@ -888,28 +984,19 @@ export function SettingsModal(props: {
           </Show>
         </div>
 
-        <Show when={content.error}>
-          <div class="modal-error" role="alert">
-            Cannot read .condash/settings.json — {errorMessage(content.error)}. Its settings show as
-            empty here, and changes to them cannot be saved.
-          </div>
-        </Show>
-        <Show when={globalContent.error}>
-          <div class="modal-error" role="alert">
-            Cannot read settings.json — {errorMessage(globalContent.error)}. Its settings show as
-            empty here, and changes to them cannot be saved.
-          </div>
-        </Show>
-        <Show when={parseError()}>
-          <div class="modal-error">
-            .condash/settings.json failed to parse — {parseError()}. Edit it externally to repair.
-          </div>
-        </Show>
-        <Show when={globalParseError()}>
-          <div class="modal-error">
-            settings.json failed to parse — {globalParseError()}. Edit it externally to repair.
-          </div>
-        </Show>
+        <For each={SCOPE_ORDER}>
+          {(target) => (
+            <Show when={readErrorOf(target)}>
+              <div class="modal-error" role="alert">
+                Cannot read {SCOPE_FILE[target]} — {readErrorOf(target)}. Its settings show as empty
+                here, and changes to them cannot be saved.{' '}
+                <Button size="sm" onClick={() => void readAgain(target)}>
+                  {hasChangesTo(target) ? 'Drop the changes and read again' : 'Read again'}
+                </Button>
+              </div>
+            </Show>
+          )}
+        </For>
         <Show when={error()}>
           <div class="modal-error">{error()}</div>
         </Show>
@@ -990,6 +1077,7 @@ export function SettingsModal(props: {
               <RecentConceptionsSection onOpen={props.onOpenConception} />
 
               <AppearanceSection
+                bindText={bindGlobalText}
                 theme={globalTheme}
                 previewTheme={props.onPreviewTheme}
                 setTheme={setGlobalTheme}
@@ -1000,7 +1088,7 @@ export function SettingsModal(props: {
               />
 
               <TerminalSection
-                bindText={bindText}
+                bindText={bindGlobalText}
                 prefs={terminalPrefs}
                 xterm={xtermPrefs}
                 setString={setTerminalString}
@@ -1025,27 +1113,40 @@ export function SettingsModal(props: {
                 platform={platform}
               />
 
-              <AgentsSection parsed={globalParsed} bindText={bindText} patch={patchSettings} />
+              <AgentsSection
+                parsed={globalParsed}
+                bindText={bindGlobalText}
+                patch={patchSettings}
+              />
 
-              <OpenWithSection parsed={globalParsed} bindText={bindText} patch={patchSettings} />
+              <OpenWithSection
+                parsed={globalParsed}
+                bindText={bindGlobalText}
+                patch={patchSettings}
+              />
 
               <VoiceSection
+                bindText={bindGlobalText}
                 parsed={globalParsed}
                 patch={patchSettings}
                 active={section() === 'voice'}
                 savedRevision={voiceSavedRevision()}
               />
 
-              <SyncSection parsed={globalParsed} patch={patchSettings} />
+              <SyncSection bindText={bindGlobalText} parsed={globalParsed} patch={patchSettings} />
 
               <WorkspaceSection
-                bindText={bindText}
+                bindText={bindConceptionText}
                 parsed={parsed}
                 patch={patchConfig}
                 platform={platform}
               />
 
-              <RepositoriesSection parsed={parsed} bindText={bindText} patch={patchConfig} />
+              <RepositoriesSection
+                parsed={parsed}
+                bindText={bindConceptionText}
+                patch={patchConfig}
+              />
             </SearchProvider>
           </div>
         </div>

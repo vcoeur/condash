@@ -1,10 +1,11 @@
 import { createEffect, Show, type JSX } from 'solid-js';
 import type { VoiceKeyStatus, VoicePrefs } from '@shared/types';
-import { type RawConfig } from './data';
+import type { BindTextFn, RawConfig } from './data';
 import { SectionShell } from './section-shell';
 import { createVoiceKeyStatus } from './voice-key-status';
 
 interface VoiceSectionProps {
+  bindText: BindTextFn;
   parsed: () => RawConfig;
   patch: (mutator: (config: RawConfig) => void) => Promise<void>;
   active: boolean;
@@ -124,8 +125,11 @@ export function VoiceSection(props: VoiceSectionProps): JSX.Element {
               <textarea
                 rows={4}
                 placeholder={'condash\nknoten\nvcoeur'}
-                value={biasLines().join('\n')}
-                onChange={(e) => void updateBias(e.currentTarget.value)}
+                {...props.bindText(
+                  'global.voice.contextBias',
+                  () => biasLines().join('\n'),
+                  updateBias,
+                )}
               />
               <small class="settings-field-hint">
                 One phrase per line. App handles/names/aliases are added automatically: an empty
@@ -141,8 +145,11 @@ export function VoiceSection(props: VoiceSectionProps): JSX.Element {
               <input
                 type="text"
                 placeholder="Ctrl+Shift+Space"
-                value={voice().pptShortcut ?? ''}
-                onChange={(e) => void update({ pptShortcut: e.currentTarget.value.trim() })}
+                {...props.bindText(
+                  'global.voice.pptShortcut',
+                  () => voice().pptShortcut,
+                  (shortcut) => update({ pptShortcut: shortcut.trim() }),
+                )}
               />
               <small class="settings-field-hint">
                 Hold to record, release to insert. Default Ctrl+Shift+Space; empty disables the
@@ -195,10 +202,11 @@ export function VoiceSection(props: VoiceSectionProps): JSX.Element {
                 type="password"
                 autocomplete="off"
                 placeholder="sk-or-…"
-                value={voice().openrouterApiKey ?? ''}
-                onChange={(e) =>
-                  void update({ openrouterApiKey: e.currentTarget.value.trim() || undefined })
-                }
+                {...props.bindText(
+                  'global.voice.openrouterApiKey',
+                  () => voice().openrouterApiKey,
+                  (key) => update({ openrouterApiKey: key.trim() || undefined }),
+                )}
               />
             </label>
           </div>

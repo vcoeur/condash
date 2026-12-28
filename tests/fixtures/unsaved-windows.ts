@@ -14,7 +14,7 @@ const HTML_NOTE =
   '<p><a href="curlew.md">to Curlew</a> <a href="magpie.mdx">to Magpie</a> <a href="snipe.mdx">to Snipe</a></p>';
 const MDX_NOTE =
   '---\ntitle: Magpie\nkind: review\n---\n\n' +
-  '<QuestionForm id="oq" questions={[{ id: "q1", title: "Why", mode: "freeform" }]} />\n\n[to Snipe](snipe.mdx)\n';
+  '<QuestionForm id="oq" questions={[{ id: "q1", title: "Why", mode: "freeform" }]} />\n\n[to Snipe](snipe.mdx) [to Curlew](curlew.md)\n';
 /** Notes to open in place of the others. */
 const OTHER_NOTES = {
   'dunlin.md': '# Dunlin\n\nDunlin text.\n',

@@ -20,6 +20,7 @@ import {
 } from '../data';
 import { Subgroup } from './primitives';
 import { ActionTemplateSection } from './action-template';
+import { MemorySizeField, NumberField } from './bound';
 import { ColorField, TerminalColorPreview } from './color';
 import { ShortcutCapture } from './shortcut';
 
@@ -194,47 +195,38 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Font size (px)</span>
-            <input
-              type="number"
-              min="6"
-              max="48"
-              value={props.xterm().font_size ?? ''}
+            <NumberField
+              id={`${idPrefix}.xterm.font_size`}
+              bindText={props.bindText}
+              value={() => props.xterm().font_size}
+              save={(font_size) => void props.updateXterm({ font_size })}
+              min={6}
+              max={48}
               placeholder="12"
-              onChange={(e) =>
-                void props.updateXterm({
-                  font_size: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
           </label>
           <label>
             <span>Line height</span>
-            <input
-              type="number"
-              step="0.05"
-              min="0.8"
-              max="2"
-              value={props.xterm().line_height ?? ''}
+            <NumberField
+              id={`${idPrefix}.xterm.line_height`}
+              bindText={props.bindText}
+              value={() => props.xterm().line_height}
+              save={(line_height) => void props.updateXterm({ line_height })}
+              step={0.05}
+              min={0.8}
+              max={2}
               placeholder="1.0"
-              onChange={(e) =>
-                void props.updateXterm({
-                  line_height: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
           </label>
           <label>
             <span>Letter spacing (px)</span>
-            <input
-              type="number"
-              step="0.5"
-              value={props.xterm().letter_spacing ?? ''}
+            <NumberField
+              id={`${idPrefix}.xterm.letter_spacing`}
+              bindText={props.bindText}
+              value={() => props.xterm().letter_spacing}
+              save={(letter_spacing) => void props.updateXterm({ letter_spacing })}
+              step={0.5}
               placeholder="0"
-              onChange={(e) =>
-                void props.updateXterm({
-                  letter_spacing: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
           </label>
           <label>
@@ -301,17 +293,14 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Scrollback (lines)</span>
-            <input
-              type="number"
-              min="0"
-              max="100000"
-              value={props.xterm().scrollback ?? ''}
+            <NumberField
+              id={`${idPrefix}.xterm.scrollback`}
+              bindText={props.bindText}
+              value={() => props.xterm().scrollback}
+              save={(scrollback) => void props.updateXterm({ scrollback })}
+              min={0}
+              max={100000}
               placeholder="5000"
-              onChange={(e) =>
-                void props.updateXterm({
-                  scrollback: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
           </label>
           <label class="settings-checkbox">
@@ -374,17 +363,14 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Retention (days)</span>
-            <input
-              type="number"
-              min="0"
-              max="3650"
-              value={logging().retentionDays ?? ''}
+            <NumberField
+              id={`${idPrefix}.logging.retentionDays`}
+              bindText={props.bindText}
+              value={() => logging().retentionDays}
+              save={(retentionDays) => void props.updateLogging({ retentionDays })}
+              min={0}
+              max={3650}
               placeholder="14"
-              onChange={(e) =>
-                void props.updateLogging({
-                  retentionDays: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
             <small class="settings-field-hint">
               Day-directories older than this are removed on next janitor run.
@@ -393,16 +379,13 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Max total size (MB)</span>
-            <input
-              type="number"
-              min="0"
-              value={logging().maxDirMb ?? ''}
+            <NumberField
+              id={`${idPrefix}.logging.maxDirMb`}
+              bindText={props.bindText}
+              value={() => logging().maxDirMb}
+              save={(maxDirMb) => void props.updateLogging({ maxDirMb })}
+              min={0}
               placeholder="500"
-              onChange={(e) =>
-                void props.updateLogging({
-                  maxDirMb: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
             <small class="settings-field-hint">
               When over this cap, the oldest day-directory is removed first.
@@ -410,16 +393,13 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Scrollback (lines)</span>
-            <input
-              type="number"
-              min="100"
-              value={logging().scrollback ?? ''}
+            <NumberField
+              id={`${idPrefix}.logging.scrollback`}
+              bindText={props.bindText}
+              value={() => logging().scrollback}
+              save={(scrollback) => void props.updateLogging({ scrollback })}
+              min={100}
               placeholder="5000"
-              onChange={(e) =>
-                void props.updateLogging({
-                  scrollback: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-                })
-              }
             />
             <small class="settings-field-hint">
               How many lines the headless xterm retains per session. Larger → bigger
@@ -428,18 +408,13 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Timestamp interval (seconds)</span>
-            <input
-              type="number"
-              min="0"
-              value={logging().markerIntervalSec ?? ''}
+            <NumberField
+              id={`${idPrefix}.logging.markerIntervalSec`}
+              bindText={props.bindText}
+              value={() => logging().markerIntervalSec}
+              save={(markerIntervalSec) => void props.updateLogging({ markerIntervalSec })}
+              min={0}
               placeholder="60"
-              onChange={(e) =>
-                void props.updateLogging({
-                  markerIntervalSec: e.currentTarget.value
-                    ? Number(e.currentTarget.value)
-                    : undefined,
-                })
-              }
             />
             <small class="settings-field-hint">
               How often a <code>&lt;!-- timestamp --&gt;</code> marker is written, but only when new
@@ -475,13 +450,12 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Per-tab soft limit (MemoryHigh)</span>
-            <input
-              type="text"
-              value={memory().high ?? ''}
+            <MemorySizeField
+              id={`${idPrefix}.memory.high`}
+              bindText={props.bindText}
+              value={() => memory().high}
+              save={(high) => void props.updateMemory({ high })}
               placeholder="6G"
-              onChange={(e) =>
-                void props.updateMemory({ high: e.currentTarget.value.trim() || undefined })
-              }
             />
             <small class="settings-field-hint">
               Past this the kernel throttles and reclaims the tab, buying time before the hard cap.
@@ -489,13 +463,12 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Per-tab hard cap (MemoryMax)</span>
-            <input
-              type="text"
-              value={memory().max ?? ''}
+            <MemorySizeField
+              id={`${idPrefix}.memory.max`}
+              bindText={props.bindText}
+              value={() => memory().max}
+              save={(max) => void props.updateMemory({ max })}
               placeholder="8G"
-              onChange={(e) =>
-                void props.updateMemory({ max: e.currentTarget.value.trim() || undefined })
-              }
             />
             <small class="settings-field-hint">
               A tab exceeding this trips its own cgroup OOM and dies alone.
@@ -503,13 +476,12 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>Per-tab swap cap (MemorySwapMax)</span>
-            <input
-              type="text"
-              value={memory().swapMax ?? ''}
+            <MemorySizeField
+              id={`${idPrefix}.memory.swapMax`}
+              bindText={props.bindText}
+              value={() => memory().swapMax}
+              save={(swapMax) => void props.updateMemory({ swapMax })}
               placeholder="2G"
-              onChange={(e) =>
-                void props.updateMemory({ swapMax: e.currentTarget.value.trim() || undefined })
-              }
             />
             <small class="settings-field-hint">
               Stops a capped tab from exhausting system swap instead.
@@ -529,13 +501,12 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>App-scope hard cap (MemoryMax)</span>
-            <input
-              type="text"
-              value={appScope().max ?? ''}
+            <MemorySizeField
+              id={`${idPrefix}.memory.appScope.max`}
+              bindText={props.bindText}
+              value={() => appScope().max}
+              save={(max) => void props.updateAppScopeMemory({ max })}
               placeholder="auto (RAM − 3G)"
-              onChange={(e) =>
-                void props.updateAppScopeMemory({ max: e.currentTarget.value.trim() || undefined })
-              }
             />
             <small class="settings-field-hint">
               Applied to condash’s app scope at startup. Default: physical RAM minus a reserve.
@@ -543,15 +514,12 @@ export function TerminalFields(props: {
           </label>
           <label>
             <span>App-scope swap cap (MemorySwapMax)</span>
-            <input
-              type="text"
-              value={appScope().swapMax ?? ''}
+            <MemorySizeField
+              id={`${idPrefix}.memory.appScope.swapMax`}
+              bindText={props.bindText}
+              value={() => appScope().swapMax}
+              save={(swapMax) => void props.updateAppScopeMemory({ swapMax })}
               placeholder="2G"
-              onChange={(e) =>
-                void props.updateAppScopeMemory({
-                  swapMax: e.currentTarget.value.trim() || undefined,
-                })
-              }
             />
             <small class="settings-field-hint">
               The lever that stops a runaway from thrashing all of system swap.

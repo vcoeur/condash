@@ -6,16 +6,7 @@
 // (signal accessor, setter, handler, or sub-controller object) passed straight
 // through from App, so the modals render exactly when and how they did inline.
 
-import {
-  batch,
-  createComputed,
-  createEffect,
-  createSignal,
-  For,
-  on,
-  Show,
-  type JSX,
-} from 'solid-js';
+import { batch, createEffect, For, on, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { isHtmlNote } from '@shared/file-category';
 import type { Deliverable, TreeEvent } from '@shared/types';
@@ -37,7 +28,7 @@ import { ShortcutsOverlay } from './shortcuts-overlay';
 import { focusTopWindow } from './modal-helpers';
 import type { ModalRouter } from './modal-router';
 import type { ProjectsStore } from './projects-store';
-import type { UseModals } from './hooks/use-modals';
+import type { DocumentKind, UseModals } from './hooks/use-modals';
 import type { UseProjectActions } from './hooks/use-project-actions';
 import type { NextChange } from './hooks/use-next-change';
 import type { UseTreeActions } from './hooks/use-tree-actions';
@@ -92,6 +83,7 @@ export interface ModalHostProps {
   setMdxPath: UseModals['setMdxPath'];
   htmlNotePath: UseModals['htmlNotePath'];
   setHtmlNotePath: UseModals['setHtmlNotePath'];
+  documentOrder: UseModals['documentOrder'];
   guardWindow: UseModals['guardWindow'];
   isAskingForWindow: UseModals['isAskingForWindow'];
   answerForWindow: UseModals['answerForWindow'];
@@ -134,6 +126,7 @@ export interface ModalHostProps {
   quitConfirmOpen: UseModals['quitConfirmOpen'];
   setQuitConfirmOpen: UseModals['setQuitConfirmOpen'];
   handleConfirmQuit: UseConception['handleConfirmQuit'];
+  quitAnyway: UseModals['quitAnyway'];
   // --- Force-stop confirm ---
   forceStopState: UseModals['forceStopState'];
   setForceStopState: UseModals['setForceStopState'];
@@ -146,9 +139,6 @@ export interface ModalHostProps {
   toast: UseToast['toast'];
   dismissToast: UseToast['dismissToast'];
 }
-
-/** The windows that show a document, and open one another through its links. */
-type DocumentKind = 'markdown' | 'mdx' | 'htmlNote';
 
 /** Render every modal / overlay / toast App composes. Each block is mounted
  *  on its own `Show` (or always-on for the prompt) exactly as it was inline in
@@ -183,6 +173,7 @@ export function ModalHost(props: ModalHostProps) {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    documentOrder,
     leavePlacesThen,
     searchModalOpen,
     setSearchModalOpen,
@@ -225,28 +216,6 @@ export function ModalHost(props: ModalHostProps) {
     if (settingsOpen()) setSettingsSection(null);
   });
 
-  const [documentOrder, setDocumentOrder] = createSignal<readonly DocumentKind[]>([
-    'markdown',
-    'mdx',
-    'htmlNote',
-  ]);
-  const bringToTop = (kind: DocumentKind): void => {
-    setDocumentOrder((order) => [...order.filter((other) => other !== kind), kind]);
-  };
-  // Some are opened from elsewhere. Computed before the window is drawn: moving
-  // it afterwards would take its focus away.
-  createComputed(() => modal() && bringToTop('markdown'));
-  createComputed(() => mdxPath() && bringToTop('mdx'));
-  createComputed(() => htmlNotePath() && bringToTop('htmlNote'));
-  // The path may be the one already open, under the window with the link.
-  const openMdx = (path: string): void => {
-    if (path === mdxPath()) bringToTop('mdx');
-    else setMdxPath(path);
-  };
-  const openHtmlNote = (path: string): void => {
-    if (path === htmlNotePath()) bringToTop('htmlNote');
-    else setHtmlNotePath(path);
-  };
   /** The place where another file goes when this one opens. */
   const placesTakenBy = (path: string): WindowPlace[] => {
     if (isHtmlNote(path)) return path === htmlNotePath() ? [] : ['htmlNote'];
@@ -270,8 +239,8 @@ export function ModalHost(props: ModalHostProps) {
           onOpenMarkdown={(path) => router.navigateInModal({ path })}
           onBack={router.handleModalBack}
           onOpenPdf={(path) => setPdfPath(path)}
-          onOpenMdx={openMdx}
-          onOpenHtmlNote={openHtmlNote}
+          onOpenMdx={setMdxPath}
+          onOpenHtmlNote={setHtmlNotePath}
           onOpenHelp={(doc) => setHelpDoc(doc)}
           dark={isDark()}
         />
@@ -288,8 +257,8 @@ export function ModalHost(props: ModalHostProps) {
           onWikilink={handleWikilink}
           onOpenMarkdown={(path) => setModal({ path, readOnly: true })}
           onOpenPdf={(path) => setPdfPath(path)}
-          onOpenMdx={openMdx}
-          onOpenHtmlNote={openHtmlNote}
+          onOpenMdx={setMdxPath}
+          onOpenHtmlNote={setHtmlNotePath}
         />
       </Show>
     ),
@@ -318,11 +287,11 @@ export function ModalHost(props: ModalHostProps) {
             leavePlacesThen(path === mdxPath() ? ['htmlNote'] : ['htmlNote', 'mdx'], () =>
               batch(() => {
                 setHtmlNotePath(null);
-                openMdx(path);
+                setMdxPath(path);
               }),
             )
           }
-          onOpenHtmlNote={openHtmlNote}
+          onOpenHtmlNote={setHtmlNotePath}
         />
       </Show>
     ),
@@ -504,6 +473,24 @@ export function ModalHost(props: ModalHostProps) {
             }}
           />
         </Portal>
+      </Show>
+
+      <Show when={props.quitAnyway()}>
+        {(question) => (
+          <Portal mount={document.body}>
+            <ConfirmModal
+              title="Quit without waiting?"
+              body={
+                `Not quitting yet: ${question().unfinished}. ` +
+                'Condash quits by itself once this is done. If you quit now, it may be lost.'
+              }
+              confirmLabel="Quit anyway"
+              destructive
+              onCancel={() => question().answer(false)}
+              onConfirm={() => question().answer(true)}
+            />
+          </Portal>
+        )}
       </Show>
 
       <Show when={props.isAskingForWindow()}>

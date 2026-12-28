@@ -6,4 +6,5 @@ export { SearchProvider, LabeledField } from './fields/primitives';
 export { ThemePicker } from './fields/theme';
 export { UiFontsFields } from './fields/ui-fonts';
 export { CardDensityFields } from './fields/card-density';
+export { NumberField } from './fields/bound';
 export { TerminalFields } from './fields/terminal';

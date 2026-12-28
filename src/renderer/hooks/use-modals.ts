@@ -30,6 +30,16 @@ export type ActiveModal =
   | { kind: 'help'; doc: HelpDoc }
   | null;
 
+/** The windows that show a document, each kind in a place of its own. */
+export type DocumentKind = 'markdown' | 'mdx' | 'htmlNote';
+
+/** Asked when the user quits while something is still being written. */
+export interface QuitAnyway {
+  /** What is not finished, as a clause: "a note is still being created". */
+  unfinished: string;
+  answer: (mayQuit: boolean) => void;
+}
+
 export interface UseModalsDeps {
   flashToast: UseToast['flashToast'];
 }
@@ -37,8 +47,8 @@ export interface UseModalsDeps {
 /**
  * The setters of `modal`, `mdxPath`, `htmlNotePath` and `activeModal` are the only way
  * to open those windows: the one they replace first asks about its unsaved text, so
- * what they set may come later or never. Null closes at once: the window that closes
- * itself has asked.
+ * what they set may come later or never. The document already open comes to the top.
+ * Null closes at once: the window that closes itself has asked.
  */
 export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   /** Ask the windows of these places, then run `leave`: for an opener that does more
@@ -56,6 +66,8 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   setMdxPath: (path: string | null) => void;
   htmlNotePath: () => string | null;
   setHtmlNotePath: (path: string | null) => void;
+  /** The documents from bottom to top: the last one opened is over the others. */
+  documentOrder: () => readonly DocumentKind[];
   /** The single active-overlay signal backing the boolean accessors below. */
   activeModal: () => ActiveModal;
   setActiveModal: (next: ActiveModal) => void;
@@ -100,6 +112,9 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   setAboutOpen: (open: boolean) => void;
   quitConfirmOpen: () => boolean;
   setQuitConfirmOpen: (open: boolean) => void;
+  quitAnyway: () => QuitAnyway | null;
+  /** Ask whether to quit before `writes` ends. Resolves to true as soon as it does. */
+  askToQuitAnyway: (writes: Promise<void>, unfinished: string) => Promise<boolean>;
   shortcutsOpen: () => boolean;
   setShortcutsOpen: (next: boolean | ((cur: boolean) => boolean)) => void;
   initConfirmState: () => { path: string; missing: string[] } | null;
@@ -128,6 +143,12 @@ export function useModals(deps: UseModalsDeps): UseModals {
   const [htmlNotePath, applyHtmlNotePath] = createSignal<string | null>(null);
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
   const [quitConfirmOpen, applyQuitConfirmOpen] = createSignal(false);
+  const [quitAnyway, setQuitAnyway] = createSignal<QuitAnyway | null>(null);
+  const [documentOrder, setDocumentOrder] = createSignal<readonly DocumentKind[]>([
+    'markdown',
+    'mdx',
+    'htmlNote',
+  ]);
   const [paneDialogOpen, setPaneDialogOpen] = createSignal(false);
   const [conceptionChanging, setConceptionChanging] = createSignal(false);
   const withConceptionChange = async (change: () => Promise<void>): Promise<boolean> => {
@@ -156,21 +177,33 @@ export function useModals(deps: UseModalsDeps): UseModals {
       places,
     );
   };
+  /** In one update: a window moved after it is drawn would lose its focus. */
+  const showOnTop = (kind: DocumentKind, show: () => void): void =>
+    batch(() => {
+      setDocumentOrder((order) => [...order.filter((other) => other !== kind), kind]);
+      show();
+    });
   const setModal = (next: ModalState): void => {
     const current = modal();
     if (!next) applyModal(null);
     else if (current?.path === next.path && current.readWith === next.readWith) {
-      // The same file: showing it again would drop what is typed.
-      if (!hasUnsavedIn('markdown')) applyModal(next);
-    } else leavePlacesThen(['markdown'], () => applyModal(next));
+      showOnTop('markdown', () => {
+        // The same file: showing it again would drop what is typed.
+        if (!hasUnsavedIn('markdown')) applyModal(next);
+      });
+    } else leavePlacesThen(['markdown'], () => showOnTop('markdown', () => applyModal(next)));
   };
   const setMdxPath = (path: string | null): void => {
-    if (path === null || path === mdxPath()) applyMdxPath(path);
-    else leavePlacesThen(['mdx'], () => applyMdxPath(path));
+    const show = (): void => showOnTop('mdx', () => applyMdxPath(path));
+    if (path === null) applyMdxPath(null);
+    else if (path === mdxPath()) show();
+    else leavePlacesThen(['mdx'], show);
   };
   const setHtmlNotePath = (path: string | null): void => {
-    if (path === null || path === htmlNotePath()) applyHtmlNotePath(path);
-    else leavePlacesThen(['htmlNote'], () => applyHtmlNotePath(path));
+    const show = (): void => showOnTop('htmlNote', () => applyHtmlNotePath(path));
+    if (path === null) applyHtmlNotePath(null);
+    else if (path === htmlNotePath()) show();
+    else leavePlacesThen(['htmlNote'], show);
   };
   const closeWindows = (): void =>
     batch(() => {
@@ -202,6 +235,18 @@ export function useModals(deps: UseModalsDeps): UseModals {
   };
   const setQuitConfirmOpen = (open: boolean): void => {
     if (!conceptionChanging()) applyQuitConfirmOpen(open);
+  };
+  const askToQuitAnyway: UseModals['askToQuitAnyway'] = async (writes, unfinished) => {
+    // Quit was asked twice: the question on screen answers for both.
+    if (quitAnyway()) return false;
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        setQuitAnyway({ unfinished, answer: resolve });
+        writes.then(() => resolve(true), reject);
+      });
+    } finally {
+      setQuitAnyway(null);
+    }
   };
   const [initConfirmState, setInitConfirmState] = createSignal<{
     path: string;
@@ -262,6 +307,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    documentOrder,
     activeModal,
     setActiveModal,
     changeRightSide,
@@ -288,6 +334,8 @@ export function useModals(deps: UseModalsDeps): UseModals {
     setAboutOpen: (open) => setOpen('about', open),
     quitConfirmOpen,
     setQuitConfirmOpen,
+    quitAnyway,
+    askToQuitAnyway,
     shortcutsOpen: () => isOpen('shortcuts'),
     setShortcutsOpen: (next) =>
       setOpen('shortcuts', typeof next === 'function' ? next(isOpen('shortcuts')) : next),

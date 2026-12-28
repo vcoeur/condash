@@ -3,6 +3,7 @@ import {
   addActionTemplate,
   buildSavePayload,
   compactRepos,
+  memorySizeProblem,
   mergeRawConfig,
   moveActionTemplate,
   patchActionTemplate,
@@ -492,5 +493,19 @@ describe('buildSavePayload — voice', () => {
     });
     expect(payload.voice).toEqual({ enabled: true, contextBias: ['condash', 'knoten'] });
     expect(globalSettingsSchema.safeParse(payload).success).toBe(true);
+  });
+});
+
+describe('memorySizeProblem', () => {
+  it('accepts what systemd does, and an empty field', () => {
+    for (const size of ['', '8G', ' 512M ', '1.5 G', '50%', 'infinity', '0', '8589934592']) {
+      expect(memorySizeProblem(size), size).toBeUndefined();
+    }
+  });
+
+  it('refuses a size that is half typed or that systemd cannot read', () => {
+    for (const size of ['8', '8.', '512', '8g', '8GB', 'lots', '-1G']) {
+      expect(memorySizeProblem(size), size).toContain('unit');
+    }
   });
 });

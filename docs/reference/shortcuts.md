@@ -34,7 +34,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | File | Settings | `Ctrl+,` / `Cmd+,` | Open the Settings modal. |
 | File | Search… | `Ctrl+Shift+F` / `Cmd+Shift+F` | Open the global search modal. |
 | File | New project… | `Ctrl+N` / `Cmd+N` | Open the new-project modal. |
-| File | Quit | (no accelerator) | Ask to confirm, then ask about each window with unsaved text. |
+| File | Quit | (no accelerator) | Ask to confirm, then ask about each window with unsaved text. If a note, a folder or a step is still being written, ask whether to quit without waiting. |
 | View ▸ Working pane | Show Code | `Ctrl+Shift+C` / `Cmd+Shift+C` | Show/select Code; selecting it again leaves it visible, unlike a click on its active right-bar button. |
 | View ▸ Working pane | Show Knowledge / Resources / Skills | — | Show/select that working pane without changing Projects visibility. At most one is checked; none is checked when the working pane is hidden. The choice is persisted. |
 | View | Show Terminal | (no accelerator) | Toggle the Terminal pane at the bottom. `` Ctrl+` `` does the same, as a [shortcut of the terminal pane](#embedded-terminal-pane-level). |

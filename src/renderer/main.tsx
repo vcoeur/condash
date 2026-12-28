@@ -92,7 +92,7 @@ function App() {
 
   // --- Toast first so every downstream hydration call can surface a
   //     failure to the user as soon as the IPC resolves ---
-  const { toast, flashToast, dismissToast } = useToast();
+  const { toast, flashToast, keepToast, dismissToast } = useToast();
 
   // --- Conception path (early so downstream stores can pick it up as a
   //     dep without circular hand-shakes) ---
@@ -145,6 +145,7 @@ function App() {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    documentOrder,
     heightModalOpen,
     windowModalOpen,
     helpDoc,
@@ -161,6 +162,8 @@ function App() {
     setAboutOpen,
     quitConfirmOpen,
     setQuitConfirmOpen,
+    quitAnyway,
+    askToQuitAnyway,
     shortcutsOpen,
     setShortcutsOpen,
     initConfirmState,
@@ -721,10 +724,13 @@ function App() {
       setPromptState(null);
     },
     closeProjects: projectTabs.closeAll,
-    finishWrites: async () => {
+    finishWrites: async (tell) => {
+      tell('a step is still being saved');
       await projectTabs.saveOpenStep();
+      tell('a note or a folder is still being created');
       await creations;
     },
+    askToQuitAnyway,
     departProjects: projectsStore.depart,
     conceptionPath,
     setConceptionPath,
@@ -738,6 +744,7 @@ function App() {
     reloadLogs: () => setLogsRefreshTick((n) => n + 1),
     setInitConfirmState,
     flashToast,
+    keepToast,
     onInitSuccess: handleTemplateInit,
   });
 
@@ -1230,6 +1237,7 @@ function App() {
         setMdxPath={setMdxPath}
         htmlNotePath={htmlNotePath}
         setHtmlNotePath={setHtmlNotePath}
+        documentOrder={documentOrder}
         leavePlacesThen={leavePlacesThen}
         leftStepField={projectTabs.leftStepField}
         guardWindow={guardWindow}
@@ -1260,6 +1268,7 @@ function App() {
         quitConfirmOpen={quitConfirmOpen}
         setQuitConfirmOpen={setQuitConfirmOpen}
         handleConfirmQuit={handleConfirmQuit}
+        quitAnyway={quitAnyway}
         forceStopState={forceStopState}
         setForceStopState={setForceStopState}
         runForceStop={runForceStop}
