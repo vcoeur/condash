@@ -9,7 +9,9 @@ export function parseJson(text: string, file?: string): unknown {
   try {
     return JSON.parse(text);
   } catch (err) {
+    // An editor hides it, so the place alone would show nothing wrong.
+    const mark = text.startsWith('\uFEFF') ? ' (the file starts with a byte order mark)' : '';
     const place = /\((line \d+ column \d+)\)$/.exec((err as Error).message)?.[1];
-    throw new Error(`${file ? `${file}: ` : ''}invalid JSON${place ? `, ${place}` : ''}`);
+    throw new Error(`${file ? `${file}: ` : ''}invalid JSON${place ? `, ${place}` : ''}${mark}`);
   }
 }

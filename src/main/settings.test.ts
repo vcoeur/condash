@@ -375,6 +375,7 @@ describe('a broken settings.json', () => {
       () => writeNote(settingsFile, good, '{"theme":"dark"}'),
     ]) {
       await fs.writeFile(settingsFile, good);
+      await readSettings();
       await write();
       await fs.writeFile(settingsFile, '{ oops');
       expect((await readSettings()).theme).toBe('dark');
@@ -401,6 +402,19 @@ describe('a broken settings.json', () => {
       await fs.writeFile(settingsFile, '{ oops');
       expect((await readSettings()).theme).toBe('system');
     }
+  });
+
+  it('gives the defaults when the file was deleted again, already missing for the last config', async () => {
+    const { readSettings } = await loadSettingsModule();
+    const { getEffectiveConceptionConfig } = await import('./effective-config');
+    const readConfig = () => getEffectiveConceptionConfig(join(tmp, 'tree'));
+    await readConfig();
+    await fs.writeFile(settingsFile, '{"theme":"dark"}');
+    expect((await readSettings()).theme).toBe('dark');
+    await fs.rm(settingsFile);
+    await readConfig();
+    await fs.writeFile(settingsFile, '{ oops');
+    expect((await readSettings()).theme).toBe('system');
   });
 
   it('is not replaced when it breaks while a save loads the schema', async () => {

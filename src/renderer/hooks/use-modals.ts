@@ -1,4 +1,5 @@
 import { batch, createSignal, type Setter } from 'solid-js';
+import type { LeaveAction } from '@shared/api';
 import type { RepoEntry, LogsOpenRequest } from '@shared/types';
 import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
@@ -33,11 +34,12 @@ export type ActiveModal =
 /** The windows that show a document, each kind in a place of its own. */
 export type DocumentKind = 'markdown' | 'mdx' | 'htmlNote';
 
-/** Asked when the user quits while something is still being written. */
-export interface QuitAnyway {
+/** Asked when the user leaves while something is still being written. */
+export interface LeaveAnyway {
+  action: LeaveAction;
   /** What is not finished, as a clause: "a note is still being created". */
   unfinished: string;
-  answer: (mayQuit: boolean) => void;
+  answer: (mayLeave: boolean) => void;
 }
 
 export interface UseModalsDeps {
@@ -112,9 +114,13 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   setAboutOpen: (open: boolean) => void;
   quitConfirmOpen: () => boolean;
   setQuitConfirmOpen: (open: boolean) => void;
-  quitAnyway: () => QuitAnyway | null;
-  /** Ask whether to quit before `writes` ends. Resolves to true as soon as it does. */
-  askToQuitAnyway: (writes: Promise<void>, unfinished: string) => Promise<boolean>;
+  leaveAnyway: () => LeaveAnyway | null;
+  /** Ask whether to leave before `writes` ends. Resolves to true as soon as it does. */
+  askToLeaveAnyway: (
+    action: LeaveAction,
+    writes: Promise<void>,
+    unfinished: string,
+  ) => Promise<boolean>;
   shortcutsOpen: () => boolean;
   setShortcutsOpen: (next: boolean | ((cur: boolean) => boolean)) => void;
   initConfirmState: () => { path: string; missing: string[] } | null;
@@ -143,7 +149,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
   const [htmlNotePath, applyHtmlNotePath] = createSignal<string | null>(null);
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
   const [quitConfirmOpen, applyQuitConfirmOpen] = createSignal(false);
-  const [quitAnyway, setQuitAnyway] = createSignal<QuitAnyway | null>(null);
+  const [leaveAnyway, setLeaveAnyway] = createSignal<LeaveAnyway | null>(null);
   const [documentOrder, setDocumentOrder] = createSignal<readonly DocumentKind[]>([
     'markdown',
     'mdx',
@@ -234,18 +240,18 @@ export function useModals(deps: UseModalsDeps): UseModals {
     else leavePlacesThen(['overlay'], change);
   };
   const setQuitConfirmOpen = (open: boolean): void => {
+    // Its answer would lead back to the question already on screen.
+    if (open && leaveAnyway()) return;
     if (!conceptionChanging()) applyQuitConfirmOpen(open);
   };
-  const askToQuitAnyway: UseModals['askToQuitAnyway'] = async (writes, unfinished) => {
-    // Quit was asked twice: the question on screen answers for both.
-    if (quitAnyway()) return false;
+  const askToLeaveAnyway: UseModals['askToLeaveAnyway'] = async (action, writes, unfinished) => {
     try {
       return await new Promise<boolean>((resolve, reject) => {
-        setQuitAnyway({ unfinished, answer: resolve });
+        setLeaveAnyway({ action, unfinished, answer: resolve });
         writes.then(() => resolve(true), reject);
       });
     } finally {
-      setQuitAnyway(null);
+      setLeaveAnyway(null);
     }
   };
   const [initConfirmState, setInitConfirmState] = createSignal<{
@@ -314,6 +320,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
     withConceptionChange,
     conceptionChanging,
     ...windowGuards,
+    isAsking: () => windowGuards.isAsking() || quitConfirmOpen() || leaveAnyway() !== null,
     leaveWindowsThen,
     leavePlacesThen,
     closeWindows,
@@ -334,8 +341,8 @@ export function useModals(deps: UseModalsDeps): UseModals {
     setAboutOpen: (open) => setOpen('about', open),
     quitConfirmOpen,
     setQuitConfirmOpen,
-    quitAnyway,
-    askToQuitAnyway,
+    leaveAnyway,
+    askToLeaveAnyway,
     shortcutsOpen: () => isOpen('shortcuts'),
     setShortcutsOpen: (next) =>
       setOpen('shortcuts', typeof next === 'function' ? next(isOpen('shortcuts')) : next),
