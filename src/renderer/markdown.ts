@@ -32,7 +32,11 @@ async function buildEngine(linksAddressesOnly: boolean): Promise<MarkdownEngine>
   const defaultImage = md.renderer.rules.image!;
   md.renderer.rules.image = (tokens, idx, options, env, slf) => {
     const token = tokens[idx];
-    const baseDir = (env as { baseDir?: string }).baseDir;
+    const { baseDir, withoutImageFiles } = env as RenderMarkdownOptions;
+    // The app is a `file:` page, so an absolute path would load without the scheme below.
+    if (withoutImageFiles && !/^data:/i.test(token.attrGet('src') ?? '')) {
+      return `<em>[image not shown: ${md.utils.escapeHtml(token.content)}]</em>`;
+    }
     if (baseDir) {
       const srcIdx = token.attrIndex('src');
       if (srcIdx >= 0 && token.attrs) {
@@ -97,6 +101,8 @@ export interface RenderMarkdownOptions {
    *  image srcs are rewritten to `condash-file://` so images outside the
    *  renderer's origin can load. Wikilinks/markdown links are unaffected. */
   baseDir?: string;
+  /** Name each image instead of loading it, unless the text holds it (`data:`). */
+  withoutImageFiles?: boolean;
   /** Leave file names such as `README.md` as text, for a file that leaves the app. */
   linksAddressesOnly?: boolean;
 }
@@ -108,7 +114,8 @@ export async function renderMarkdown(
   options: RenderMarkdownOptions = {},
 ): Promise<string> {
   const { md } = await getEngine(options.linksAddressesOnly);
-  return md.render(input, { baseDir: options.baseDir });
+  const { baseDir, withoutImageFiles } = options;
+  return md.render(input, { baseDir, withoutImageFiles });
 }
 
 // Above this size highlighting a single file is dropped to escaped plain text:

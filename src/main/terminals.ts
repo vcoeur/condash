@@ -11,6 +11,7 @@ import type {
   TermSession,
   TermSide,
   TermSpawnRequest,
+  TerminalDocument,
   TerminalLink,
   TerminalPrefs,
 } from '../shared/types';
@@ -248,7 +249,7 @@ export async function terminalDocument(
   uri: string,
   sender: WebContents,
   conceptionPath: string,
-): Promise<string> {
+): Promise<TerminalDocument> {
   const session = sessions.get(id);
   if (
     !session?.pty ||
@@ -258,9 +259,9 @@ export async function terminalDocument(
     throw new Error('Terminal is not active in this conception');
   }
   const cwd = await currentFolder(session, session.pty);
-  const real = await resolveTerminalDocument(uri, cwd, conceptionPath);
+  const document = await resolveTerminalDocument(uri, cwd, conceptionPath);
   if (sessions.get(id) !== session || !session.pty) throw new Error('Terminal has closed');
-  return real;
+  return document;
 }
 
 /**

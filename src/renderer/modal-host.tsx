@@ -16,6 +16,7 @@ import { HtmlModal } from './html-modal';
 import { HtmlNoteModal } from './html-note-modal';
 import { MdxModal } from './mdx-modal';
 import { ImageModal } from './image-modal';
+import { OutsideDocumentWindow } from './outside-document';
 import { HelpModal } from './help-modal';
 import { PromptModal } from './prompt-modal';
 import { SearchModal } from './search-modal';
@@ -83,6 +84,8 @@ export interface ModalHostProps {
   setMdxPath: UseModals['setMdxPath'];
   htmlNotePath: UseModals['htmlNotePath'];
   setHtmlNotePath: UseModals['setHtmlNotePath'];
+  outsideDocument: UseModals['outsideDocument'];
+  setOutsideDocument: UseModals['setOutsideDocument'];
   documentOrder: UseModals['documentOrder'];
   guardWindow: UseModals['guardWindow'];
   isAskingForWindow: UseModals['isAskingForWindow'];
@@ -173,6 +176,8 @@ export function ModalHost(props: ModalHostProps) {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    outsideDocument,
+    setOutsideDocument,
     documentOrder,
     leavePlacesThen,
     searchModalOpen,
@@ -299,6 +304,19 @@ export function ModalHost(props: ModalHostProps) {
 
   return (
     <>
+      {/* First, so under what opens later: it never opens over another window. */}
+      <Show when={outsideDocument()}>
+        {(document) => (
+          <OutsideDocumentWindow
+            document={document()}
+            dark={isDark()}
+            onClose={() => setOutsideDocument(null)}
+            onOpenInEditor={handleOpenInEditor}
+            flashToast={flashToast}
+          />
+        )}
+      </Show>
+
       {/* The backdrops share one z-index, so the last window here is on top: the
           documents in the order they were opened, then what opens over them. */}
       <For each={documentOrder()}>{(kind) => documentWindows[kind]()}</For>

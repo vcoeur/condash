@@ -1,0 +1,257 @@
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bootApp } from './fixtures/electron-app';
+
+/** A document outside the conception, clicked in a terminal (issue #690): it opens
+ *  read-only, says so, and gives the page access to nothing else. */
+
+const MENTION = 'Outside the conception, read-only.';
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/p7Q3LQAAAABJRU5ErkJggg==',
+  'base64',
+);
+const FORM =
+  '<QuestionForm id="choice" questions={[{ id: "next", title: "Next step", mode: "single", options: [{ id: "test", label: "Run checks" }] }, { id: "why", title: "Why", mode: "freeform" }]} />';
+/** Would hide the mention if it were drawn. */
+const COVER =
+  '<Columns><Column><HtmlBlock html={"<p class=\\"cover\\">Cover</p>"} css={".cover { position: fixed; inset: 0; background: red }"} /></Column></Columns>';
+const NOTE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Outside note</title></head><body>
+<p>Text of the outside note.</p>
+<fieldset class="question" name="colour"><legend>Colour</legend>
+<label><input type="radio" name="colour" value="red"> Red</label></fieldset>
+<fieldset class="question" name="why"><legend>Why</legend><textarea name="why"></textarea></fieldset>
+<p><a href="other.md">other file</a></p>
+</body></html>
+`;
+
+interface Fixture {
+  app: ElectronApplication;
+  window: Page;
+  conception: string;
+  outside: string;
+  /** Click the path of a file outside, as the terminal prints it.
+   *  @param beforePress Runs once the link is under the pointer. */
+  click: (name: string, beforePress?: () => Promise<void>) => Promise<void>;
+}
+
+async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): Promise<void> {
+  const outside = await realpath(await mkdtemp(join(tmpdir(), 'outside-')));
+  let conception = '';
+  const booted = await bootApp({
+    globalConfig: {
+      layout: { terminal: true },
+      terminal: { shell: '/bin/bash', memory: { enabled: false } },
+    },
+    prepare: async (root) => {
+      conception = await realpath(root);
+      await mkdir(join(root, 'resources'));
+      await writeFile(join(root, 'resources', 'inside.md'), '# Inside');
+    },
+  });
+  try {
+    await writeFile(join(outside, 'picture.png'), PIXEL);
+    await writeFile(join(outside, 'other.md'), '# Another file');
+    await writeFile(
+      join(outside, 'guide.md'),
+      [
+        '# Outside guide',
+        '![relative](picture.png)',
+        `![absolute](${join(outside, 'picture.png')})`,
+        `![embedded](data:image/png;base64,${PIXEL.toString('base64')})`,
+        '[other file](other.md)',
+        `[inside file](${join(conception, 'resources', 'inside.md')})`,
+        '[some folder](folder)',
+        '[[some-project]]',
+      ].join('\n\n'),
+    );
+    await writeFile(
+      join(outside, 'form.mdx'),
+      `# Outside form\n\n[other file](other.md)\n\n${COVER}\n\n${FORM}`,
+    );
+    await writeFile(join(outside, 'note.note.html'), NOTE);
+    await writeFile(join(outside, 'large.md'), 'x'.repeat(5 * 1024 * 1024 + 1));
+
+    const { app, window } = booted;
+    await window.setViewportSize({ width: 1400, height: 1000 });
+    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+    await app.evaluate(({ shell }) => {
+      const opened: string[] = [];
+      (globalThis as { openedPaths?: string[] }).openedPaths = opened;
+      shell.openPath = async (path) => {
+        opened.push(path);
+        return '';
+      };
+    });
+    const names = ['guide.md', 'form.mdx', 'note.note.html', 'large.md', 'gone.md'];
+    await writeFile(join(outside, 'gone.md'), '# Gone');
+    const list = join(outside, 'list.txt');
+    await writeFile(list, names.map((name) => `${join(outside, name)}\n`).join(''));
+    const { id } = await window.evaluate(
+      ({ cwd, list }) =>
+        window.condash.termSpawn({ side: 'my', cwd, command: `cat '${list}'; exec sleep 600` }),
+      { cwd: conception, list },
+    );
+    const click: Fixture['click'] = async (name, beforePress) => {
+      const text = join(outside, name);
+      await expect.poll(() => cellOf(window, id, text), { timeout: 20_000 }).not.toBeNull();
+      const { x, y } = (await cellOf(window, id, text))!;
+      await window.mouse.move(x, y);
+      await expect(window.locator('.xterm-screen.xterm-cursor-pointer')).toHaveCount(1);
+      await beforePress?.();
+      await window.mouse.down();
+      await window.mouse.up();
+    };
+    await run({ app, window, conception, outside, click });
+  } finally {
+    await booted.cleanup();
+    await rm(outside, { recursive: true, force: true });
+  }
+}
+
+function cellOf(window: Page, id: string, text: string) {
+  return window.evaluate(
+    ({ id, text }) => {
+      const term = window.__condashXterms?.get(id);
+      const screen = term?.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+      if (!term || !screen) return null;
+      for (let row = 0; row < term.rows; row++) {
+        const line = term.buffer.active.getLine(term.buffer.active.viewportY + row);
+        const column = line?.translateToString().indexOf(text) ?? -1;
+        if (column < 0) continue;
+        return {
+          x: screen.left + ((column + 1.5) / term.cols) * screen.width,
+          y: screen.top + ((row + 0.5) / term.rows) * screen.height,
+        };
+      }
+      return null;
+    },
+    { id, text },
+  );
+}
+
+const openedPaths = (app: ElectronApplication) =>
+  app.evaluate(() => (globalThis as { openedPaths?: string[] }).openedPaths);
+
+test('Markdown opens read-only, says so, and leads to no other file', async () => {
+  test.setTimeout(90_000);
+  await withOutsideDocuments(async ({ app, window, outside, click }) => {
+    const guide = join(outside, 'guide.md');
+    const before = await readFile(guide, 'utf8');
+    await click('guide.md');
+    const note = window.locator('.note-modal');
+    await expect(note).toContainText('Outside guide');
+    await expect(note.locator('.outside-banner')).toContainText(MENTION);
+    await window.screenshot({ path: test.info().outputPath('outside-markdown.png') });
+
+    for (const name of ['Switch to edit mode', 'Save', 'Reload'])
+      await expect(note.getByRole('button', { name, exact: true })).toHaveCount(0);
+    await window.keyboard.press('Control+e');
+    await window.keyboard.press('Control+s');
+    await expect(note.locator('.cm-host')).toHaveCount(0);
+
+    for (const name of ['other file', 'inside file', 'some folder', '[[some-project]]']) {
+      await note.getByRole('link', { name, exact: true }).click();
+      await expect(window.locator('.toast')).toContainText('outside the conception');
+      await window.locator('.toast').click();
+      await expect(note).toContainText('Outside guide');
+    }
+    expect(await openedPaths(app)).toEqual([]);
+    await expect(note.locator('img')).toHaveCount(1);
+    await expect(note.locator('img')).toHaveAttribute('src', /^data:/);
+    for (const name of ['relative', 'absolute'])
+      await expect(note).toContainText(`[image not shown: ${name}]`);
+
+    // The page knows the path, and main still gives it nothing for it.
+    const refusals = await window.evaluate(async (path) => {
+      const attempts = [
+        window.condash.readNote(path),
+        window.condash.writeNote(path, '', 'changed'),
+        window.condash.pdfToFileUrl(path),
+      ];
+      return (await Promise.allSettled(attempts)).map(({ status }) => status);
+    }, guide);
+    expect(refusals).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(await readFile(guide, 'utf8')).toBe(before);
+
+    await note.getByRole('button', { name: 'Open in external editor' }).click();
+    await expect.poll(() => openedPaths(app)).toEqual([guide]);
+    await window.keyboard.press('Escape');
+    await expect(note).toHaveCount(0);
+  });
+});
+
+test('visual notes open with their questions locked', async () => {
+  test.setTimeout(90_000);
+  await withOutsideDocuments(async ({ window, click }) => {
+    for (const { name, viewer } of [
+      { name: 'form.mdx', viewer: '.mdx-modal' },
+      { name: 'note.note.html', viewer: '.html-note-modal' },
+    ]) {
+      await test.step(name, async () => {
+        await click(name);
+        const modal = window.locator(viewer);
+        await expect(modal.locator('.outside-banner')).toContainText(MENTION);
+        await expect(modal.getByRole('radio')).toBeDisabled();
+        await expect(modal.getByRole('textbox')).toBeDisabled();
+        await window.screenshot({ path: test.info().outputPath(`${name}.png`) });
+        if (name === 'form.mdx') {
+          await expect(modal).toContainText('[custom-html not shown');
+          await expect(modal.locator('.cover')).toHaveCount(0);
+        }
+        for (const label of ['Save answers', 'Paste answers', 'Reveal in file manager'])
+          await expect(modal.getByRole('button', { name: label })).toHaveCount(0);
+        await modal.getByRole('link', { name: 'other file' }).click();
+        await expect(window.locator('.toast')).toContainText('outside the conception');
+        await window.locator('.toast').click();
+        await modal.getByRole('tab', { name: 'Source' }).click();
+        await expect(modal.locator('.outside-banner')).toContainText(MENTION);
+        await window.keyboard.press('Escape');
+        await expect(modal).toHaveCount(0);
+      });
+    }
+  });
+});
+
+test('a file that is gone or too large is refused in plain words', async () => {
+  test.setTimeout(90_000);
+  await withOutsideDocuments(async ({ window, outside, click }) => {
+    const toast = window.locator('.toast');
+    await click('large.md');
+    await expect(toast).toHaveText(
+      `Cannot open terminal document: The document is larger than 5 MB: ${join(outside, 'large.md')}`,
+    );
+    await toast.click();
+    await click('gone.md', () => rm(join(outside, 'gone.md')));
+    await expect(toast).toContainText('Cannot open terminal');
+    await expect(toast).not.toContainText('remote method');
+    await expect(window.locator('.outside-banner')).toHaveCount(0);
+  });
+});
+
+test('a change of conception closes it without a question', async () => {
+  test.setTimeout(90_000);
+  const other = await mkdtemp(join(tmpdir(), 'other-conception-'));
+  await mkdir(join(other, 'projects'));
+  await mkdir(join(other, 'knowledge'));
+  try {
+    await withOutsideDocuments(async ({ app, window, click }) => {
+      await click('form.mdx');
+      await expect(window.locator('.outside-banner')).toBeVisible();
+      await app.evaluate(
+        ({ BrowserWindow }, target) =>
+          BrowserWindow.getAllWindows()[0].webContents.send('menu-open-recent', target),
+        other,
+      );
+      await expect
+        .poll(() => window.evaluate(() => window.condash.getConceptionPath()))
+        .toBe(other);
+      await expect(window.locator('.outside-banner')).toHaveCount(0);
+      await expect(window.getByRole('alertdialog')).toHaveCount(0);
+    });
+  } finally {
+    await rm(other, { recursive: true, force: true });
+  }
+});

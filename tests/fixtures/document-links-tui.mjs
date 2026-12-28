@@ -6,7 +6,7 @@ function paint() {
     link('guide.md', 'Read the guide'),
     link('decision.mdx', 'Answer the form'),
     link('https://example.com', 'Visit the website'),
-    link('../outside.md', 'Outside document'),
+    link('../outside.md', 'Missing outside document'),
     link('escape.md', 'Symlink escape'),
     link('missing.md', 'Missing document'),
     link('invalid%xx.md', 'Malformed target'),

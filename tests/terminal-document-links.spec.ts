@@ -198,10 +198,17 @@ test('labelled OSC documents own one click, preserve gestures, and open native v
     await window.keyboard.up('Control');
     await expect.poll(async () => (await state(app)).external).toEqual(['https://example.com']);
 
-    for (const label of ['Outside document', 'Symlink escape', 'Missing document']) {
+    await reset(app);
+    await clickLabel(window, spawned.id, 'Symlink escape');
+    await expect(window.locator('.note-modal')).toContainText('Synthetic outside file');
+    await expect(window.locator('.outside-banner')).toBeVisible();
+    await window.keyboard.press('Escape');
+    await ready(window, spawned.id, 'Missing outside document');
+    for (const label of ['Missing outside document', 'Missing document']) {
       await reset(app);
       await clickLabel(window, spawned.id, label);
-      await expect(window.locator('.toast')).toContainText('Cannot open terminal document');
+      await expect(window.locator('.toast')).toContainText('Cannot open terminal document: path');
+      await expect(window.locator('.toast')).not.toContainText('remote method');
       expect((await state(app)).external).toEqual([]);
       await expect(window.locator('.note-modal, .mdx-modal')).toHaveCount(0);
     }

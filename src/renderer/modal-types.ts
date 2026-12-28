@@ -31,4 +31,6 @@ export type ModalState = {
    * user-scope skill / agent-config locations the global Skills scope lives
    * in); the default reads `readNote` (conception-bounded). */
   readWith?: 'note' | 'skill';
+  /** The text of a document outside the conception, which no IPC reads again. */
+  outsideText?: string;
 } | null;

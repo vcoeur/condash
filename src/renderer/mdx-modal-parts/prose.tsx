@@ -11,10 +11,15 @@ import type { MermaidData, RichTextData } from '@shared/plan-blocks/schemas';
 
 export function RichTextBlock(props: { data: RichTextData; baseDir: string }) {
   let bodyRef: HTMLDivElement | undefined;
-  const linksAddressesOnly = usePlanDoc()?.linksAddressesOnly;
+  const planDoc = usePlanDoc();
   const [html] = createResource(
     () => props.data.markdown,
-    (markdown) => renderMarkdown(markdown, { baseDir: props.baseDir, linksAddressesOnly }),
+    (markdown) =>
+      renderMarkdown(markdown, {
+        baseDir: props.baseDir,
+        linksAddressesOnly: planDoc?.linksAddressesOnly,
+        withoutImageFiles: planDoc?.isOutside,
+      }),
   );
   // Prose can carry ```mermaid fences of its own — render them in place.
   createEffect(() => {

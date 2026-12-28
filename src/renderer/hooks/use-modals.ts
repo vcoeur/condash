@@ -2,6 +2,7 @@ import { batch, createSignal, type Setter } from 'solid-js';
 import type { RepoEntry, LogsOpenRequest } from '@shared/types';
 import type { ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
+import type { OutsideDocument } from '../outside-document';
 import type { Section } from '../settings-modal-parts/data';
 import { delayFocusRestores } from '../modal-helpers';
 import type { UseToast } from './use-toast';
@@ -66,6 +67,9 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   setMdxPath: (path: string | null) => void;
   htmlNotePath: () => string | null;
   setHtmlNotePath: (path: string | null) => void;
+  /** A document outside the conception. It opens from a terminal, over no other window. */
+  outsideDocument: () => OutsideDocument | null;
+  setOutsideDocument: (document: OutsideDocument | null) => void;
   /** The documents from bottom to top: the last one opened is over the others. */
   documentOrder: () => readonly DocumentKind[];
   /** The single active-overlay signal backing the boolean accessors below. */
@@ -141,6 +145,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
   const [imagePath, setImagePath] = createSignal<string | null>(null);
   const [mdxPath, applyMdxPath] = createSignal<string | null>(null);
   const [htmlNotePath, applyHtmlNotePath] = createSignal<string | null>(null);
+  const [outsideDocument, setOutsideDocument] = createSignal<OutsideDocument | null>(null);
   const [activeModal, applyActiveModal] = createSignal<ActiveModal>(null);
   const [quitConfirmOpen, applyQuitConfirmOpen] = createSignal(false);
   const [quitAnyway, setQuitAnyway] = createSignal<QuitAnyway | null>(null);
@@ -213,6 +218,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
       setImagePath(null);
       applyMdxPath(null);
       applyHtmlNotePath(null);
+      setOutsideDocument(null);
       applyActiveModal(null);
       applyQuitConfirmOpen(false);
       setInitConfirmState(null);
@@ -282,6 +288,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
     imagePath() !== null ||
     mdxPath() !== null ||
     htmlNotePath() !== null ||
+    outsideDocument() !== null ||
     activeModal() !== null;
   const heightModalOpen = (): boolean => windowModalOpen() || paneDialogOpen();
 
@@ -307,6 +314,8 @@ export function useModals(deps: UseModalsDeps): UseModals {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
+    outsideDocument,
+    setOutsideDocument,
     documentOrder,
     activeModal,
     setActiveModal,

@@ -1,21 +1,58 @@
-import { stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTerminalDocument, terminalDocumentPath } from '../shared/terminal-document-uri';
-import { requirePathUnder } from './path-bounds';
+import type { TerminalDocument } from '../shared/types';
+import { locatePath, requirePathUnder } from './path-bounds';
 
-/** Use the terminal-owned cwd, then retain the native viewers' conception boundary. */
+const NOT_A_DOCUMENT = 'Terminal document link must resolve to a Markdown file or a visual note';
+
+/** Drawing a larger one would block the window. */
+export const MAX_OUTSIDE_DOCUMENT_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Resolve a link from the folder of its terminal. A document of the conception is
+ * read and written later, through the bounded note verbs. One outside of it is read
+ * here, once: its path opens nothing afterwards, so no access outlives the click.
+ */
 export async function resolveTerminalDocument(
   uri: string,
   cwd: string,
   conceptionPath: string,
-): Promise<string> {
+): Promise<TerminalDocument> {
   const pathname = terminalDocumentPath(uri);
   if (pathname === null) throw new Error('Not a local Markdown or visual note link');
   const nativePath = /^file:/i.test(uri) ? fileURLToPath(uri) : pathname;
-  const real = await requirePathUnder(resolve(cwd, nativePath), conceptionPath);
-  if (!isTerminalDocument(real) || !(await stat(real)).isFile()) {
-    throw new Error('Terminal document link must resolve to a Markdown file or a visual note');
+  const requested = resolve(cwd, nativePath);
+  if ((await locatePath(requested, conceptionPath)) === 'outside') {
+    return readOutsideDocument(requested);
   }
-  return real;
+  const real = await requirePathUnder(requested, conceptionPath);
+  if (!isTerminalDocument(real) || !(await stat(real)).isFile()) throw new Error(NOT_A_DOCUMENT);
+  return { path: real };
+}
+
+async function readOutsideDocument(requested: string): Promise<TerminalDocument> {
+  const path = await realpath(requested);
+  // Before opening: a device may act on being opened.
+  if (!isTerminalDocument(path) || !(await stat(path)).isFile()) throw new Error(NOT_A_DOCUMENT);
+  // What was checked may have been replaced: follow no link, wait for no pipe. Windows
+  // has neither flag.
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const file = await open(path, flags);
+  try {
+    if (!(await file.stat()).isFile()) throw new Error(NOT_A_DOCUMENT);
+    const chunks: Buffer[] = [];
+    // One byte over the limit tells, whatever size the file claims or grows to.
+    const stream = file.createReadStream({ end: MAX_OUTSIDE_DOCUMENT_BYTES, autoClose: false });
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    const content = Buffer.concat(chunks);
+    if (content.length > MAX_OUTSIDE_DOCUMENT_BYTES) {
+      throw new Error(`The document is larger than 5 MB: ${path}`);
+    }
+    return { path, outsideText: content.toString('utf8') };
+  } finally {
+    await file.close();
+  }
 }
