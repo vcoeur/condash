@@ -86,8 +86,8 @@ only.
   the answers change in the file; the rest stays as it was written. Closing the
   viewer, following a link out of the note, or opening another HTML note over it
   (from search, for example) asks first when an answer is not saved or has no
-  question any more. **File → Quit** asks too, once you have confirmed it;
-  closing the app with the button of its window does not. If the file has changed on disk in the meantime, nothing is written:
+  question any more. **File → Quit** asks too, once you have confirmed it, and so do
+  the close button of the condash window and **View → Reload window**. If the file has changed on disk in the meantime, nothing is written:
   **Reload and keep my answers** shows the new text with your answers in it, and lists
   those whose question is gone until you dismiss them. If a later version of the file
   asks the question again, the listed answer goes back into it, unless you have answered
