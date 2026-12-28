@@ -38,6 +38,15 @@ describe('working pane ownership', () => {
     expect(modals.heightModalOpen()).toBe(false);
   });
 
+  it('masks the terminal for a document outside the conception until the windows close', () => {
+    const modals = useModals({ flashToast: () => {} });
+    modals.setOutsideDocument({ path: '/elsewhere/guide.md', text: '' });
+    expect(modals.heightModalOpen()).toBe(true);
+    modals.closeWindows();
+    expect(modals.outsideDocument()).toBeNull();
+    expect(modals.heightModalOpen()).toBe(false);
+  });
+
   it('owns the switch operation until completion and excludes launches, pane changes and overlapping switches', async () => {
     const modals = useModals({ flashToast: () => {} });
     let finish!: () => void;

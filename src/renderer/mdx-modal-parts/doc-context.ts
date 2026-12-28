@@ -10,6 +10,9 @@ import { createContext, useContext } from 'solid-js';
 export interface PlanDocInfo {
   /** Absolute path of the `.mdx` being rendered. */
   notePath: string;
+  /** The document is outside the conception: it loads no file, and draws no HTML or
+   *  CSS of its own, which could cover the window that says so. */
+  isOutside?: boolean;
   /** See `RenderMarkdownOptions`. */
   linksAddressesOnly?: boolean;
 }

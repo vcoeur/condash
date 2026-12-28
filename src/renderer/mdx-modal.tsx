@@ -16,6 +16,7 @@ import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
+import { OutsideBanner } from './outside-banner';
 import type { PlanDocument, QuestionFormData } from '@shared/plan-blocks/schemas';
 import { BlockView, type AnswerBinding } from './mdx-modal-parts/containers';
 import { PlanDocContext } from './mdx-modal-parts/doc-context';
@@ -52,7 +53,9 @@ export function MdxModal(props: {
   path: string;
   onClose: () => void;
   onOpenInEditor: (path: string) => void;
-  onReveal: (path: string) => void;
+  /** The text of a document outside the conception: it is shown read-only. */
+  outsideText?: string;
+  onReveal?: (path: string) => void;
   onWikilink: (slug: string) => void;
   onOpenMarkdown: (path: string) => void;
   onOpenPdf: (path: string) => void;
@@ -64,13 +67,14 @@ export function MdxModal(props: {
   const [mode, setMode] = createSignal<MdxMode>('rendered');
   const [issuesOpen, setIssuesOpen] = createSignal(false);
   let bodyRef: HTMLDivElement | undefined;
+  const isOutside = (): boolean => props.outsideText !== undefined;
 
   const filename = (): string => props.path.split('/').pop() ?? props.path;
   const baseDir = (): string => props.path.replace(/\/[^/]*$/, '');
 
   const [source, { mutate: mutateSource }] = createResource(
     () => props.path,
-    (path) => window.condash.readNote(path),
+    (path) => props.outsideText ?? window.condash.readNote(path),
   );
   const [doc] = createResource(source, async (text): Promise<PlanDocument | null> => {
     if (text == null) return null;
@@ -381,7 +385,7 @@ export function MdxModal(props: {
           </Show>
           {/* One save for the whole document: every form's answers go in a
               single write. Shown only for notes that actually have a form. */}
-          <Show when={questionForms().length > 0}>
+          <Show when={questionForms().length > 0 && !isOutside()}>
             <Button
               variant="default"
               class="btn--modal-head"
@@ -407,14 +411,16 @@ export function MdxModal(props: {
               <IconPdf />
             </Button>
           </Show>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onReveal(props.path)}
-            title="Reveal in file manager"
-          >
-            ⤷
-          </Button>
+          <Show when={props.onReveal}>
+            <Button
+              variant="default"
+              class="btn--modal-head"
+              onClick={() => props.onReveal?.(props.path)}
+              title="Reveal in file manager"
+            >
+              ⤷
+            </Button>
+          </Show>
           <Button
             variant="default"
             class="btn--modal-head"
@@ -426,6 +432,9 @@ export function MdxModal(props: {
         </>
       }
     >
+      <Show when={isOutside()}>
+        <OutsideBanner />
+      </Show>
       <Show when={pendingLeave()}>
         <UnsavedQuestion
           ariaLabel="Unsaved answers"
@@ -501,10 +510,20 @@ export function MdxModal(props: {
                 get notePath() {
                   return props.path;
                 },
+                get isOutside() {
+                  return isOutside();
+                },
               }}
             >
               <For each={doc()?.blocks ?? []}>
-                {(block) => <BlockView block={block} baseDir={baseDir()} answers={answerBinding} />}
+                {(block) => (
+                  <BlockView
+                    block={block}
+                    baseDir={baseDir()}
+                    // Without it, the forms show their answers and take none.
+                    answers={isOutside() ? undefined : answerBinding}
+                  />
+                )}
               </For>
             </PlanDocContext.Provider>
           </div>

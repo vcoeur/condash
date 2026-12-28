@@ -1,5 +1,6 @@
 import { createEffect, createResource, Show } from 'solid-js';
-import { renderMarkdown, runMermaidIn } from '../markdown';
+import { DIAGRAM_NOT_DRAWN, renderMarkdown, runMermaidIn } from '../markdown';
+import { CodeBlock } from './code-blocks';
 import { usePlanDoc } from './doc-context';
 import type { MermaidData, RichTextData } from '@shared/plan-blocks/schemas';
 
@@ -11,10 +12,15 @@ import type { MermaidData, RichTextData } from '@shared/plan-blocks/schemas';
 
 export function RichTextBlock(props: { data: RichTextData; baseDir: string }) {
   let bodyRef: HTMLDivElement | undefined;
-  const linksAddressesOnly = usePlanDoc()?.linksAddressesOnly;
+  const planDoc = usePlanDoc();
   const [html] = createResource(
     () => props.data.markdown,
-    (markdown) => renderMarkdown(markdown, { baseDir: props.baseDir, linksAddressesOnly }),
+    (markdown) =>
+      renderMarkdown(markdown, {
+        baseDir: props.baseDir,
+        linksAddressesOnly: planDoc?.linksAddressesOnly,
+        isOutside: planDoc?.isOutside,
+      }),
   );
   // Prose can carry ```mermaid fences of its own — render them in place.
   createEffect(() => {
@@ -25,6 +31,14 @@ export function RichTextBlock(props: { data: RichTextData; baseDir: string }) {
 }
 
 export function MermaidBlock(props: { data: MermaidData }) {
+  if (usePlanDoc()?.isOutside) {
+    return (
+      <div class="plan-block">
+        <CodeBlock data={{ code: props.data.source, caption: props.data.caption }} />
+        <p class="plan-caption">{DIAGRAM_NOT_DRAWN}</p>
+      </div>
+    );
+  }
   let bodyRef: HTMLDivElement | undefined;
   createEffect(() => {
     void props.data.source;

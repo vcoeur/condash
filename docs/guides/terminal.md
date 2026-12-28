@@ -79,20 +79,28 @@ These two combos are intercepted by the xterm custom-key hook **before the bytes
 
 URLs in the buffer are clickable thanks to the web-links addon — clicking opens through the safe `openExternal` IPC verb (allowlists `http:`, `https:` and `mailto:`).
 
-**Labelled document links.** A program that emits OSC 8 hyperlinks (including OpenCode) can show a label such as **Read the guide** rather than a raw path. Single-click a local `.md`, `.mdx` or `.note.html` link to open condash's existing Markdown or interactive visual-note viewer. Relative targets resolve from that terminal's working directory (the live process cwd on Linux, the spawn directory on other platforms). The resolved file must remain inside the active conception, including after following symlinks; unsupported schemes and non-document files never enter this route. HTTP(S) links keep their browser behavior.
+**Labelled document links.** A program that emits OSC 8 hyperlinks (including OpenCode) can show a label such as **Read the guide** rather than a raw path. Single-click a local `.md`, `.mdx` or `.note.html` link to open condash's existing Markdown or interactive visual-note viewer. Relative targets resolve from that terminal's working directory (the live process cwd on Linux, the spawn directory on other platforms). Unsupported schemes and non-document files never enter this route. HTTP(S) links keep their browser behavior.
+
+**Documents outside the conception.** A document that is not in the active conception, symbolic links followed, opens too, read-only: its window says "Outside the conception, read-only" for as long as it is open.
+
+- condash reads the file once, when you click. To see a later version, close the window and click again.
+- Nothing can be edited, and the questions of a visual note are locked. For Markdown and MDX, **Open in editor** opens the file in your own editor. An HTML note has no such button: your system often opens HTML in a browser, which would run the scripts that condash leaves out.
+- Its links to other files and its wikilinks do not open. Web links and links inside the document do.
+- Images kept in other files are not shown, and exports leave them out too: a text such as "[image not shown: plan]" takes their place. Mermaid diagrams are not drawn, since they can use such images: their source is shown as code, in exports too, with the line "Diagram not drawn: this document is outside the conception." An `.mdx` document also shows the name of its wireframes, `<Diagram>` blocks, SVG drawings and custom HTML instead of drawing them; **Source** has their text.
+- A file larger than 2 MB is refused, and so is a link that leads to anything but a regular `.md`, `.mdx` or `.note.html` file.
 
 **Paths and project names in plain text.** What a program prints as ordinary text is underlined on hover and clickable too, but only when its target exists:
 
 | Printed text | A click opens |
 |---|---|
-| A `.md`, `.mdx` or `.note.html` file | The same viewer as the labelled links. The file must resolve inside the active conception. |
+| A `.md`, `.mdx` or `.note.html` file | The same viewer as the labelled links, read-only for a file outside the active conception. |
 | Any other file | The system default application |
 | A folder | The file manager |
 | The name of a project, such as `2026-01-02-example` | The project, in condash |
 
 - **Absolute and relative paths.** `/home/you/tree/resources/note.md`, `src/main.ts`, `./notes` and `../other` all work; a relative path needs at least one slash. It is looked up in the terminal's current folder, then in the projects linked to the tab (the one linked last first), then in the conception. The first place that has it wins. The current folder is that of the tab's own shell or program on Linux, and the folder the tab started in on other platforms.
 - **Punctuation.** Brackets, quotes and backticks around a path, and a final full stop, comma, colon or semicolon, are not part of the link, unless a file or folder with exactly that name exists.
-- **Bounds.** Files and folders open only inside the workspace roots: a click outside them is refused with a message.
+- **Bounds.** Files and folders open only inside the workspace roots: a click outside them is refused with a message. Documents have no such bound, but open read-only outside the conception.
 - **Which clicks open.** A left click opens at once, for every kind of link in this page, except a labelled web or mail link in a program that takes the mouse: there a plain click is left to the program, and Ctrl-click or Cmd/Meta-click opens the link. A double or triple click opens once. A right or middle click, and a press that drags, open nothing. A click never opens a path or a project name that is not on screen any more: when the program has printed over it, or added to it, the click opens nothing until the pointer moves to another line and back.
 - **Not detected.** A name with a space, `~/` paths, and paths followed by `:line:col`. A labelled link or a bare URL always wins over a path on the same cells.
 - **In a program that takes the mouse** (Claude Code, for example), a plain click opens the target and the program receives the click too. Ctrl-click or Cmd/Meta-click opens it without the program seeing the click. A document is the exception: even its plain click goes to condash only.

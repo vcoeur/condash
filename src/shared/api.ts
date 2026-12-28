@@ -39,6 +39,7 @@ import type {
   TermExitMessage,
   TermSession,
   TermSpawnRequest,
+  TerminalDocument,
   TerminalLink,
   TerminalPrefs,
   Theme,
@@ -374,8 +375,9 @@ export interface CondashApi {
    *  for (the alternate buffer never reflows, so replaying at any other size
    *  mangles a full-screen TUI irrecoverably). */
   termGeometry(id: string): Promise<{ cols: number; rows: number } | null>;
-  /** Resolve a local OSC 8 document against the owning terminal's cwd and conception. */
-  termResolveDocument(id: string, uri: string): Promise<string>;
+  /** Resolve the document of a clicked link from its live terminal's current folder.
+   *  One outside the conception comes with its text, since no other verb reads it. */
+  termResolveDocument(id: string, uri: string): Promise<TerminalDocument>;
   /** Find the existing files, folders and projects named in a terminal's plain
    *  text. Main looks relative paths up in the terminal's current folder, then in
    *  the projects of `linkedSlugs`, then in the conception. Read-only, with no
