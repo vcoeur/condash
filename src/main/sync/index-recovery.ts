@@ -183,7 +183,9 @@ function recoveryLines(bytes: Buffer): RawIndexLine[] {
     throw new Error('Unsupported recovery index encoding');
   const withoutCrLf = text.replace(/\r\n/g, '');
   if (withoutCrLf.includes('\r') || (text.includes('\r\n') && withoutCrLf.includes('\n')))
-    throw new Error('Unsupported mixed recovery index EOL');
+    throw new Error(
+      'Unsupported mixed recovery index EOL: a carriage return ends some lines but not all',
+    );
   const spans = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const bodies = spans.map((span) =>
     span.endsWith('\r\n') ? span.slice(0, -2) : span.endsWith('\n') ? span.slice(0, -1) : span,
@@ -851,7 +853,7 @@ async function boundedFile(
   }
 }
 
-/** Git records both as 100644; which one a file gets depends only on the umask, 022 or 002. */
+/** Git records both as 100644; which one a file gets depends only on the umask. */
 const OUTPUT_MODES = [0o644, 0o664];
 
 function octalMode(mode: string | bigint | number): string {
@@ -941,7 +943,11 @@ export async function validateRecoveryInput(
       actual.bytes &&
       (input.kind === 'output' || path.endsWith('/index.md') || path === 'index.md')
     )
-      recoveryLines(actual.bytes);
+      try {
+        recoveryLines(actual.bytes);
+      } catch (error) {
+        throw new Error(`${JSON.stringify(path)}: ${(error as Error).message}`);
+      }
   }
 }
 
@@ -2497,9 +2503,9 @@ export function assertRecoveryJournalPreconditions(
   options: Pick<RecoveryJournalOptions, 'root' | 'gitDir' | 'state' | 'lease' | 'lock'>,
 ): void {
   const umask = process.umask();
-  if (![0o022, 0o002].includes(umask))
+  if (!OUTPUT_MODES.includes(0o666 & ~umask))
     throw new Error(
-      `Recovery of ${JSON.stringify(options.root)} found the process umask ${octalMode(umask)}; expected 0022 or 0002, so that Git writes files with permissions 0644 or 0664`,
+      `Recovery of ${JSON.stringify(options.root)} found the process umask ${octalMode(umask)}; expected one that gives new files the permissions 0644 or 0664, such as 0022 or 0002`,
     );
   if (
     process.platform !== 'linux' ||
@@ -2542,7 +2548,7 @@ async function verifyRecoveryGitState(
  * `create` consumes the returned identities instead of observing twice.
  */
 export async function prepareRecoveryJournalBootstrap(
-  options: Pick<RecoveryJournalOptions, 'root' | 'gitDir' | 'state' | 'hooks'>,
+  options: Pick<RecoveryJournalOptions, 'root' | 'gitDir' | 'state' | 'lease' | 'hooks'>,
 ): Promise<RecoveryJournalBootstrap> {
   const anchors = [
     ...(await directoryChain(options.root)),
@@ -2550,7 +2556,7 @@ export async function prepareRecoveryJournalBootstrap(
   ];
   const rootIdentity = await checkedDirectory(options.root);
   const gitDirIdentity = await checkedDirectory(options.gitDir);
-  await assertRecoveryTokenParent(options.gitDir);
+  await assertRecoveryTokenParent(options.lease);
   await verifyRecoveryGitState(options.root, clone(options.state), options.hooks);
   return { anchors, rootIdentity, gitDirIdentity };
 }
@@ -3099,7 +3105,7 @@ export class RecoveryJournal {
       )
         throw new Error('Deferred generation drift before token acquisition');
       // A token created before this refusal would turn a resumable deferral into manual work.
-      await assertRecoveryTokenParent(options.gitDir);
+      await assertRecoveryTokenParent(arbitration.lease);
       lock = await acquireDeferredSyncLock(
         options.gitDir,
         arbitration.lease,

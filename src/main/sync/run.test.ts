@@ -21,7 +21,7 @@ import { RecoveryJournal, readRecoveryManifest } from './index-recovery';
 import { closeRecoveryFixtureParent, openRecoveryFixtureParent } from './recovery-test-env';
 
 // The guarded-orchestration describes below activate recovery journals, which
-// accept umask 022 and 002 only and give files a mode that follows it. Pin the
+// refuse most umasks and give files a mode that follows the current one. Pin the
 // umask, test-side, so that no result depends on the host (the tests about 002
 // set it themselves), and restore the ambient value on close — the forks
 // pool runs each test file in its own child process, so the pin stays scoped
@@ -435,7 +435,7 @@ git update-ref HEAD "$commit"
       process.umask(savedUmask);
     }
     expect(report.integrateError).toContain('refused before normalization');
-    expect(report.integrateError).toContain('process umask 0077; expected 0022 or 0002');
+    expect(report.integrateError).toContain('process umask 0077; expected one that gives');
     expect(report.commits).toEqual([]);
     expect(report.pushed).toBe(false);
     expect((await git(root, 'rev-parse', 'HEAD')).trim()).toBe(initial);
@@ -525,8 +525,10 @@ git update-ref HEAD "$commit"
     const all: Condition[] = ['umask', 'files', 'gitDir', 'autocrlf'];
     let savedHome: string | undefined;
     let savedConfigHome: string | undefined;
+    let savedTemporary: string | undefined;
 
     beforeEach(() => {
+      savedTemporary = process.env.TMPDIR;
       savedHome = process.env.HOME;
       savedConfigHome = process.env.XDG_CONFIG_HOME;
     });
@@ -534,6 +536,7 @@ git update-ref HEAD "$commit"
       process.umask(0o022);
       restore('HOME', savedHome);
       restore('XDG_CONFIG_HOME', savedConfigHome);
+      restore('TMPDIR', savedTemporary);
       process.env.GIT_CONFIG_GLOBAL = '/dev/null';
     });
 
@@ -552,15 +555,19 @@ git update-ref HEAD "$commit"
       await git(root, 'config', '--unset', 'core.autocrlf');
     }
 
+    /** The runner's own account is not under test here: private-group.test.ts covers the lookup. */
+    async function acceptGroup() {
+      vi.spyOn(privateGroup, 'accessListRefusal').mockResolvedValue(null);
+      const lookup = vi.spyOn(privateGroup, 'groupWriteRefusal').mockResolvedValue(null);
+      await fs.chmod(join(root, '.git'), 0o775);
+      return lookup;
+    }
+
     async function applyConditions(conditions: readonly Condition[]): Promise<void> {
       if (conditions.includes('umask')) process.umask(0o002);
       if (conditions.includes('files'))
         for (const path of await trackedFiles()) await fs.chmod(join(root, path), 0o664);
-      if (conditions.includes('gitDir')) {
-        // The runner's own account is not under test here: private-group.test.ts covers the lookup.
-        vi.spyOn(privateGroup, 'groupWriteRefusal').mockResolvedValue(null);
-        await fs.chmod(join(root, '.git'), 0o775);
-      }
+      if (conditions.includes('gitDir')) await acceptGroup();
       if (conditions.includes('autocrlf')) await setAutocrlf('input');
     }
 
@@ -622,8 +629,7 @@ git update-ref HEAD "$commit"
     it('keeps a deferred recovery resumable when the Git directory became shared', async () => {
       await scenario();
       await fs.writeFile(join(root, '.git/hooks/post-merge'), '#!/bin/sh\n', { mode: 0o755 });
-      const lookup = vi.spyOn(privateGroup, 'groupWriteRefusal').mockResolvedValue(null);
-      await fs.chmod(join(root, '.git'), 0o775);
+      const lookup = await acceptGroup();
       await syncRun(root, { ...options, quietPeriodSeconds: 90 });
       lookup.mockResolvedValue('its group "alice" also has the member "bob"');
       await expect(syncRun(root, options)).rejects.toThrow('the member "bob"');
@@ -636,6 +642,45 @@ git update-ref HEAD "$commit"
       expect(next.pushed).toBe(true);
     }, 120_000);
 
+    it('releases its token when the group can no longer be read after a good start', async () => {
+      await scenario('extra', '');
+      const lookup = await acceptGroup();
+      lookup.mockReset();
+      lookup.mockResolvedValueOnce(null).mockResolvedValue('the members could not be read');
+      vi.mocked(privateGroup.accessListRefusal).mockRejectedValue(new Error('timed out'));
+      const report = await syncRun(root, options);
+      expect(report.integrateError).toBeNull();
+      expect(report.pushed).toBe(true);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      await assertRecovered();
+      await expect(fs.lstat(join(root, '.git/condash-sync.lock'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    }, 90_000);
+
+    it('recovers under umask 033', async () => {
+      await scenario('extra', '');
+      process.umask(0o033);
+      const report = await syncRun(root, options);
+      expect(report.integrateError).toBeNull();
+      expect(report.pushed).toBe(true);
+      await assertRecovered();
+      expect(await mode(output)).toBe(0o644);
+    }, 90_000);
+
+    it('names the index at fault first and counts the dirty indexes it does not show', async () => {
+      await scenario('extra', '');
+      for (const name of ['a1', 'a2', 'a3', 'a4', 'z-last']) {
+        await fs.mkdir(join(root, 'knowledge', name));
+        await fs.writeFile(join(root, 'knowledge', name, 'index.md'), '# Local\n');
+      }
+      await fs.chmod(join(root, 'knowledge/z-last/index.md'), 0o640);
+      const report = await syncRun(root, options);
+      expect(report.integrateError).toMatch(
+        /left as they are: "knowledge\/z-last\/index\.md", "[^"]+", "[^"]+" and 3 more$/,
+      );
+    }, 30_000);
+
     const refusals: {
       name: string;
       kind?: string;
@@ -643,9 +688,9 @@ git update-ref HEAD "$commit"
       message: string[];
     }[] = [
       {
-        name: 'a umask that is neither 022 nor 002',
+        name: 'a umask that gives files another mode',
         arrange: async () => process.umask(0o027),
-        message: ['process umask 0027', 'expected 0022 or 0002'],
+        message: ['process umask 0027', '0644 or 0664, such as 0022 or 0002'],
       },
       {
         name: 'an output with other permissions',
@@ -703,7 +748,46 @@ git update-ref HEAD "$commit"
       {
         name: 'an active conversion attribute',
         arrange: () => fs.writeFile(join(root, '.git/info/attributes'), `${extra} text=auto\n`),
-        message: ['text=auto', `"${extra}"`],
+        message: ['text=auto', `"${extra}"`, 'expected "unspecified" or "unset"', '"!text"'],
+      },
+      {
+        name: 'a dirty overlapping index whose line endings changed',
+        arrange: async () => {
+          local = local.replaceAll('\n', '\r\n');
+          await fs.writeFile(join(root, output), local);
+        },
+        message: [
+          `"${output}"`,
+          'carriage return in the working tree but not in commit',
+          'same line endings',
+        ],
+      },
+      {
+        name: 'a dirty overlapping index with mixed line endings',
+        arrange: async () => {
+          await fs.writeFile(join(root, output), '# Human\r\n\n');
+          local = '# Human\r\n\n';
+        },
+        message: [
+          `"${output}": Unsupported mixed recovery index EOL`,
+          'a carriage return ends some lines but not all',
+        ],
+      },
+      {
+        name: 'a missing temporary directory',
+        arrange: async () => {
+          process.env.TMPDIR = join(root, '.git/no-such-directory');
+        },
+        message: ['temporary directory', 'no-such-directory"', 'ENOENT', 'TMPDIR'],
+      },
+      {
+        name: 'a full temporary directory',
+        arrange: async () => {
+          vi.spyOn(gitApi, 'proveInertRecoveryOutputs').mockRejectedValue(
+            new Error('ENOSPC: no space left on device, write'),
+          );
+        },
+        message: ['temporary directory', 'ENOSPC', 'with free space'],
       },
     ];
     it.each(refusals)(

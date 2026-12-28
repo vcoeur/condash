@@ -9,6 +9,7 @@ import {
   RecoveryBudget,
   RecoveryJournal,
   adoptRecoveryProtection,
+  assertRecoveryJournalPreconditions,
   assertRecoveryRequirements,
   extendRecoveryProtection,
   prepareRecoveryProtection,
@@ -1914,6 +1915,25 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
     );
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
   }, 120_000);
+
+  it.each(['022', '002', '023', '033', '003'])(
+    'accepts umask %s, which gives new files 0644 or 0664',
+    async (umask) => {
+      const options = {
+        root,
+        gitDir,
+        state: { root, gitDir } as RecoveryGitState,
+        lease: { gitDir } as RecoveryLease,
+        lock: { token: { bootId: 'boot', processStart: '1' } } as SyncLock,
+      };
+      const saved = process.umask(parseInt(umask, 8));
+      try {
+        expect(() => assertRecoveryJournalPreconditions(options)).not.toThrow();
+      } finally {
+        process.umask(saved);
+      }
+    },
+  );
 
   it('keeps the 0664 mode of an output through normalization and rollback under umask 022', async () => {
     await fs.chmod(join(root, path), 0o664);

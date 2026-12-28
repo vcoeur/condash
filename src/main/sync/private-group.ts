@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
-// A slow directory service must not strand a recovery that is about to release its token.
+// A lookup that is too slow refuses. A sweep looks up before it leaves any evidence or recovery token.
 const LOOKUP = { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, env: { LC_ALL: 'C' } };
 
 /** Rows of the account database, in `passwd(5)` and `group(5)` format. */
@@ -29,12 +29,31 @@ async function readAccountRows(gid: bigint): Promise<AccountRows> {
   return { users: users.stdout, groups: `${groups.stdout}\n${group.stdout}` };
 }
 
-/** The 11th character of the long format is `+` when an access list grants more than the mode. */
-async function hasAccessList(path: string): Promise<boolean> {
-  const { stdout } = await execFileAsync('/usr/bin/ls', ['-ld', '--', path], LOOKUP);
-  const mark = /^d[-rwxsStT]{9}(.)/.exec(stdout)?.[1];
+/**
+ * Say why the long format of `ls` does not show that the mode is the whole access rule.
+ *
+ * @param listing the line of `ls -ld` for a directory
+ * @returns the reason, or `null` when nothing is added to the mode
+ */
+export function accessMarkReason(listing: string): string | null {
+  const mark = /^d[-rwxsStT]{9}(.)/.exec(listing)?.[1];
   if (mark === undefined) throw new Error('unknown ls output');
-  return mark === '+';
+  // `.` is a security label alone, which grants nothing.
+  if (mark === ' ' || mark === '.') return null;
+  // GNU ls keeps `+` for access lists; uutils prints it for any extended attribute.
+  return `it has an access control list or another extended attribute (ls marks it "${mark}")`;
+}
+
+/**
+ * Say why the mode of a directory may not tell who can write in it.
+ *
+ * @param path the directory
+ * @returns the reason, or `null`; rejects when the directory cannot be listed
+ */
+export async function accessListRefusal(path: string): Promise<string | null> {
+  // `-n` keeps the directory service out of it.
+  const { stdout } = await execFileAsync('/usr/bin/ls', ['-ldn', '--', path], LOOKUP);
+  return accessMarkReason(stdout);
 }
 
 /**
@@ -74,8 +93,10 @@ export function sharedGroupReason(uid: bigint, gid: bigint, rows: AccountRows): 
  */
 export async function groupWriteRefusal(path: string, gid: bigint): Promise<string | null> {
   try {
-    if (await hasAccessList(path)) return 'it has an access control list';
-    return sharedGroupReason(BigInt(process.getuid!()), gid, await readAccountRows(gid));
+    return (
+      (await accessListRefusal(path)) ??
+      sharedGroupReason(BigInt(process.getuid!()), gid, await readAccountRows(gid))
+    );
   } catch (error) {
     return `the members of group ${gid} could not be read (${(error as Error).message.split('\n')[0]})`;
   }

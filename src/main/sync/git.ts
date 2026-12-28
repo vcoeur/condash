@@ -1140,7 +1140,7 @@ async function checkRecoveryAttributes(
         throw new Error('Unknown attribute response');
       if (value !== 'unspecified' && value !== 'unset') {
         throw new Error(
-          `Non-inert output attribute ${attribute}=${value}: ${JSON.stringify(path)}`,
+          `Non-inert output attribute ${attribute}=${value}: ${JSON.stringify(path)}; expected "unspecified" or "unset", for example with "!${attribute}" for this file in the attributes file that sets it`,
         );
       }
       attributes.push({ path, attribute, value });

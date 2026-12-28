@@ -264,7 +264,6 @@ async function sweep(
               (path) =>
                 /^(projects|knowledge)\//.test(path.path) && basename(path.path) === 'index.md',
             )
-            .slice(0, 3)
             .map((path) => path.path);
           if (!lock) throw new Error('Recovery lacks the ordinary owner token');
           recovery = await prepareRecoveryRun(
@@ -548,14 +547,15 @@ async function sweep(
     if (!recovery) {
       if (!recoverySelected) throw error;
       const evidence = await inspectRecoveryEvidence(gitDir).catch(() => null);
+      const reason = formatGitDiagnostic(error);
       return integrationFailure(conceptionPath, options, {
         ahead: await upstreamAhead(conceptionPath),
         behind: await behindUpstream(conceptionPath),
         diverged: false,
         integrateError: formatGitDiagnostic(
           evidence === null || evidence.length
-            ? `Index recovery stopped before normalization; manual reconciliation required. Evidence=${JSON.stringify(evidence?.map((item) => item.path) ?? gitDir)}. ${formatGitDiagnostic(error)}`
-            : `Fast-forward generated-index recovery refused before normalization; no file was changed. Reason: ${formatGitDiagnostic(error)}\nDirty indexes left as they are: ${recoveryBlockers.map((path) => JSON.stringify(path)).join(', ')}`,
+            ? `Index recovery stopped before normalization; manual reconciliation required. Evidence=${JSON.stringify(evidence?.map((item) => item.path) ?? gitDir)}. ${reason}`
+            : `Fast-forward generated-index recovery refused before normalization; no file was changed. Reason: ${reason}\nDirty indexes left as they are: ${listDirtyIndexes(recoveryBlockers, reason)}`,
         ),
       });
     }
@@ -742,6 +742,15 @@ const RECOVERY_GIT_LIMITS = {
   maxEntries: RECOVERY_LIMITS.entries,
 };
 const RECOVERY_BLOB_LIMITS = { ...RECOVERY_GIT_LIMITS, maxBytes: RECOVERY_LIMITS.indexBytes };
+
+/** List a few dirty indexes, those that the reason names first, and count the others. */
+function listDirtyIndexes(paths: readonly string[], reason: string): string {
+  const names = paths.map((path) => JSON.stringify(path));
+  const atFault = names.filter((name) => reason.includes(name));
+  const shown = [...new Set([...atFault, ...names])].slice(0, 3);
+  const others = names.length - shown.length;
+  return shown.join(', ') + (others ? ` and ${others} more` : '');
+}
 
 function hasGeneratedOverlap(
   local: readonly ChangedPath[],
@@ -1025,8 +1034,11 @@ async function prepareRecoveryRun(
     for (const path of candidates) {
       const actual = await observeRecoveryFile(root, path, true);
       const saved = await blob(state.entries.find((entry) => entry.path === path));
-      if (!actual.bytes || !saved || !recoveryCandidateQualifies(actual.bytes, saved))
-        throw new Error(`Protected raw candidate edits cannot normalize: ${JSON.stringify(path)}`);
+      const reason = candidateRefusal(actual.bytes, saved, state.head);
+      if (reason)
+        throw new Error(
+          `Protected raw candidate edits cannot normalize: ${JSON.stringify(path)} ${reason}`,
+        );
     }
     await assertInertBeforeEvidence(root, state, [...outputs].sort());
     await assertRecoveryGitState(root, state, RECOVERY_GIT_LIMITS);
@@ -1040,7 +1052,13 @@ async function prepareRecoveryRun(
     // Same discipline for the read-only create-time checks (round 2):
     // capture their results pre-transfer and hand them to `create`, whose
     // post-transfer region must stay exactly its tested publication sequence.
-    const bootstrap = await prepareRecoveryJournalBootstrap({ root, gitDir, state, hooks });
+    const bootstrap = await prepareRecoveryJournalBootstrap({
+      root,
+      gitDir,
+      state,
+      lease,
+      hooks,
+    });
     transferEvidence();
     const journal = await RecoveryJournal.create({
       root,
@@ -1106,6 +1124,24 @@ async function prepareRecoveryRun(
   }
 }
 
+/** Say why a dirty index cannot be put back to its committed bytes, or `null` when it can. */
+function candidateRefusal(local: Buffer | null, saved: Buffer | null, head: string): string | null {
+  if (!local || !saved) return 'is missing from the working tree or from the Git index';
+  const localReturn = local.includes('\r');
+  // Line endings alone make every line differ, which would hide the real cause.
+  if (localReturn !== saved.includes('\r')) {
+    const places = ['the working tree', `commit ${head}`];
+    const [found, other] = localReturn ? places : places.reverse();
+    return `contains a carriage return in ${found} but not in ${other}; index recovery needs the same line endings in both`;
+  }
+  try {
+    if (recoveryCandidateQualifies(local, saved)) return null;
+  } catch (error) {
+    return `cannot be compared: ${(error as Error).message}`;
+  }
+  return `differs from commit ${head} in lines other than its generated draft rows; commit or undo these edits`;
+}
+
 /**
  * Run the conversion proof once outside the Git directory, so that an unsupported Git
  * configuration refuses without evidence. The journal still captures its own proof afterwards.
@@ -1115,7 +1151,16 @@ async function assertInertBeforeEvidence(
   state: RecoveryGitState,
   outputs: readonly string[],
 ): Promise<void> {
-  const scratch = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'condash-recovery-proof-'));
+  const unusable = (error: unknown) =>
+    new Error(
+      `The temporary directory ${JSON.stringify(tmpdir())} cannot be used: ${formatGitDiagnostic(error)}; index recovery needs an existing directory that you can write in, with free space (TMPDIR selects another one)`,
+    );
+  let scratch: string;
+  try {
+    scratch = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'condash-recovery-proof-'));
+  } catch (error) {
+    throw unusable(error);
+  }
   try {
     await proveInertRecoveryOutputs(
       root,
@@ -1125,6 +1170,10 @@ async function assertInertBeforeEvidence(
       scratch,
       RECOVERY_GIT_LIMITS,
     );
+  } catch (error) {
+    // The proof writes nowhere else, and Git reports a full disk in words only.
+    if (/ENOSPC|No space left on device/.test(formatGitDiagnostic(error))) throw unusable(error);
+    throw error;
   } finally {
     await fs.rm(scratch, { recursive: true, force: true });
   }

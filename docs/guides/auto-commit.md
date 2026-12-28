@@ -109,12 +109,19 @@ What the guarded recovery accepts from the machine:
 | Setting | Accepted | Refused |
 |---|---|---|
 | Permissions of the `index.md` files | `0644` and `0664`. A rewritten index keeps its own mode; a file that Git writes in the fast-forward follows the umask, as in any checkout. | Any other mode |
-| umask | `022` and `002` | Any other umask |
-| Git directory (`.git`) | Yours, without write access for the group, or group-writable (`0775`) when the group is your private group: it has your user name, no other member, and is nobody else's main group | World-writable, setgid, owned by someone else, in a shared group, with an access control list when group-writable, or when the members of the group cannot be read |
+| umask | One that gives new files `0644` or `0664`: `022` and `002`, and also `023`, `033` or `003` | Any other umask |
+| Git directory (`.git`) | Yours, without write access for the group, or group-writable (`0775`) when the group is your private group: it has your user name, no other member, and is nobody else's main group | World-writable, setgid, owned by someone else, in a shared group, with an access control list or another extended attribute when group-writable, or when the members of the group cannot be read |
 | `core.autocrlf` | `false` or unset, and `input` while no generated index contains a carriage return, in your files, in the local commit or in the incoming one | `true`, or `input` with a carriage return in one of these indexes |
+| Line endings of a dirty index that the incoming commits also change | The same in your file and in the local commit | A carriage return in only one of the two, or on some lines only |
 | Attributes of the generated indexes | None that converts content | `text`, `filter`, `ident` and the like |
+| Temporary directory (`TMPDIR`, else `/tmp`) | An existing directory that you can write in, with some free space: the attributes are first checked there | Missing, read-only or full |
 
-These checks run before anything is written under `.git/condash-index-recovery`, so a refusal leaves no evidence and the next sweep simply tries again. The message names the path, the value found and the value expected. The checks run again during the recovery; a setting that changes in the meantime stops it and does leave evidence. The group check reads the account database through `getent`: members that a directory service does not list there are not seen.
+These checks run before anything is written under `.git/condash-index-recovery`, so a refusal leaves no evidence and the next sweep simply tries again. The message names the path, the value found and the value expected. The checks run again during the recovery; a setting that changes in the meantime stops it and does leave evidence. The group check reads the account database through `getent`: members that a directory service does not list there are not seen. It is done once per sweep, and again if the owner, the group or the mode of the Git directory changes; an access control list added during the sweep also stops it.
+
+**Evidence left by an earlier version still blocks after an update.** These rules decide whether a new recovery may start; they do not clear what a stopped one left in `.git/condash-index-recovery` or a retained `.git/condash-sync.lock`. After the update:
+
+- A valid deferred record needs nothing from you: the next pushing sweep resumes it.
+- Any other evidence keeps every sweep refusing with exit 3 and needs the manual reconciliation described below. Keep the directory and the lock file as they are: they hold the saved copies of your indexes, and deleting them is not a repair. The message gives the path, the phase and, where available, the expected HEAD, to compare with your checkout. No public command closes such evidence, and `--no-push` does not get around it.
 
 Private publication protocol **version 2** creates discoverable partial evidence before rewriting/persisting the existing token as recovery-purpose. A final generation/transaction/owner/location release prerequisite identifies what must finish; visible terminal/deferred bytes are not acknowledgment. Every required journal write, fsync, close, accounting and final verification must succeed before the running owner may remove its exact token. Earlier failures retain it even if emergency recording fails or the helper dies, including failures before a journal object returns. Generic cleanup cannot delete it, and a recovery token with no journal root still blocks.
 
