@@ -753,6 +753,17 @@ describe('recovery Git proofs (real Git)', () => {
     },
   );
 
+  it('accepts core.autocrlf=input until an output file contains a carriage return', async () => {
+    await git(a, 'config', 'core.autocrlf', 'input');
+    const result = await proof();
+    await assertRecoveryAttributeProof(a, result, limits);
+    await write(a, output, Buffer.from('# Index\r\n'));
+    await expect(assertRecoveryAttributeProof(a, result, limits)).rejects.toThrow(
+      'carriage return in the working tree',
+    );
+    await expect(proof()).rejects.toThrow('carriage return in the working tree');
+  });
+
   it('allows source-only checkout conversion and irrelevant symlinks/LFS-style drivers', async () => {
     const source = 'knowledge/2026-07-12-source/index.md';
     await configureFilter(source, { smudge: true });

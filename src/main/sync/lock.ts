@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
+import { accessListRefusal, groupWriteRefusal } from './private-group';
 
 const LOCK_BASENAME = 'condash-sync.lock';
 
@@ -70,6 +71,8 @@ const HELPER_TIMEOUT_MS = 3000;
 const MAX_RECORD_BYTES = 128 * 1024 * 1024;
 const promotedLeases = new WeakMap<SyncLock, RecoveryLease>();
 const retainedLocks = new WeakSet<SyncLock>();
+/** The Git directory each run found private: a failed second lookup must not strand its token. */
+const privateParents = new WeakMap<RecoveryLease, string>();
 
 interface RecoveryTokenHooks {
   boundary?(edge: string, path: string): Promise<void>;
@@ -186,7 +189,7 @@ export async function acquireSyncLock(
 async function tryCreate(
   path: string,
   checks: SyncLockChecks = {},
-  recovery?: { transaction: string; hooks?: RecoveryTokenHooks },
+  recovery?: { lease: RecoveryLease; transaction: string; hooks?: RecoveryTokenHooks },
 ): Promise<SyncLock | null> {
   let handle;
   try {
@@ -278,7 +281,7 @@ async function tryCreate(
   if (recovery) {
     retainRecoverySyncLock(lock);
     await tokenStep(recovery.hooks, 'token.create.readback', path, () => lock.assertOwned());
-    await syncTokenParent(join(path, '..'), recovery.hooks, 'token.create.parent');
+    await syncTokenParent(recovery.lease, recovery.hooks, 'token.create.parent');
   }
   return lock;
 }
@@ -344,19 +347,47 @@ async function writeToken(
   }
 }
 
+/** Require a Git directory that only this user can write in, whatever the umask that created it. */
+async function assertPrivateTokenParent(lease: RecoveryLease, stat: FileStat): Promise<void> {
+  const path = lease.gitDir;
+  const refuse = (reason: string) =>
+    new Error(`Unsafe recovery token parent: Git directory ${JSON.stringify(path)} ${reason}`);
+  if (!stat?.isDirectory() || (await fs.realpath(path)) !== resolve(path))
+    throw refuse('is not a directory reached without a symbolic link');
+  if (stat.uid !== BigInt(process.getuid!()))
+    throw refuse(`belongs to user ${stat.uid}; expected user ${process.getuid!()}`);
+  const mode = Number(stat.mode) & 0o7777;
+  const found = `has mode ${mode.toString(8).padStart(4, '0')}`;
+  if (mode & 0o002) throw refuse(`${found}; expected no write access for others`);
+  // The private 0700 directories created inside would inherit this bit.
+  if (mode & 0o2000) throw refuse(`${found}; expected no setgid bit`);
+  if (mode & 0o020) {
+    // No ctime here: every file created in the directory changes it. As it is also the only trace
+    // of a new access list, that list is read again, and only a successful read can refuse.
+    const identity = [stat.dev, stat.ino, stat.mode, stat.uid, stat.gid].join(':');
+    const reason =
+      privateParents.get(lease) === identity
+        ? await accessListRefusal(path).catch(() => null)
+        : await groupWriteRefusal(path, stat.gid);
+    if (reason)
+      throw refuse(`${found}, but ${reason}; expected 0755, or 0775 with your own private group`);
+    privateParents.set(lease, identity);
+  }
+}
+
+/** Run the token directory's checks without touching anything, before a recovery leaves evidence. */
+export async function assertRecoveryTokenParent(lease: RecoveryLease): Promise<void> {
+  await assertPrivateTokenParent(lease, await optionalStat(lease.gitDir));
+}
+
 async function tokenParent(
-  path: string,
+  lease: RecoveryLease,
   hooks?: RecoveryTokenHooks,
   label = 'token.parent',
 ): Promise<FileHandle> {
+  const path = lease.gitDir;
   const before = await optionalStat(path);
-  if (
-    !before?.isDirectory() ||
-    before.uid !== BigInt(process.getuid!()) ||
-    (Number(before.mode) & 0o022) !== 0 ||
-    (await fs.realpath(path)) !== resolve(path)
-  )
-    throw new Error('Unsafe recovery token parent');
+  await assertPrivateTokenParent(lease, before);
   const handle = await tokenStep(hooks, `${label}.open`, path, () =>
     fs.open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW),
   );
@@ -374,11 +405,12 @@ async function tokenParent(
 }
 
 async function syncTokenParent(
-  path: string,
+  lease: RecoveryLease,
   hooks?: RecoveryTokenHooks,
   label = 'token.parent',
 ): Promise<void> {
-  const handle = await tokenParent(path, hooks, label);
+  const path = lease.gitDir;
+  const handle = await tokenParent(lease, hooks, label);
   try {
     await tokenStep(hooks, `${label}.fsync`, path, () => handle.sync());
   } finally {
@@ -423,7 +455,7 @@ export async function persistRecoverySyncLock(
     await closeToken(handle, lock.path, hooks, 'token.purpose.close');
   }
   await tokenStep(hooks, 'token.purpose.readback', lock.path, () => lock.assertOwned());
-  await syncTokenParent(lease.gitDir, hooks, 'token.purpose.parent');
+  await syncTokenParent(lease, hooks, 'token.purpose.parent');
   await lease.assertOwned();
   await lock.assertOwned();
 }
@@ -464,7 +496,7 @@ export async function releaseRecoverySyncLock(
 ): Promise<string | null> {
   if (!retainedLocks.has(lock) || lock.token.purpose !== 'recovery')
     throw new Error('No recovery publication removal capability');
-  const parent = await tokenParent(lease.gitDir, hooks, 'token.release.parent');
+  const parent = await tokenParent(lease, hooks, 'token.release.parent');
   let failure: unknown = null;
   let acknowledged = false;
   let attemptedUnlink = false;
@@ -678,7 +710,7 @@ export async function acquireDeferredSyncLock(
   if (await optionalStat(join(gitDir, LOCK_BASENAME)))
     throw new Error('Deferred publication token is present; manual reconciliation required');
   await hooks?.boundary?.('claim.before-token', gitDir);
-  const lock = await tryCreate(join(gitDir, LOCK_BASENAME), {}, { transaction, hooks });
+  const lock = await tryCreate(join(gitDir, LOCK_BASENAME), {}, { lease, transaction, hooks });
   if (!lock) throw new Error('Deferred ordinary lock contention');
   promotedLeases.set(lock, lease);
   await hooks?.boundary?.('claim.after-token', lock.path);
@@ -726,7 +758,7 @@ export async function acquireManualResolutionLock(
       await fs.unlink(path);
     });
   }
-  const lock = await tryCreate(path, {}, { transaction, hooks });
+  const lock = await tryCreate(path, {}, { lease, transaction, hooks });
   if (!lock) throw new Error('Deferred ordinary lock contention');
   promotedLeases.set(lock, lease);
   await lease.assertOwned();

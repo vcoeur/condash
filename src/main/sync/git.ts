@@ -1140,7 +1140,7 @@ async function checkRecoveryAttributes(
         throw new Error('Unknown attribute response');
       if (value !== 'unspecified' && value !== 'unset') {
         throw new Error(
-          `Non-inert output attribute ${attribute}=${value}: ${JSON.stringify(path)}`,
+          `Non-inert output attribute ${attribute}=${value}: ${JSON.stringify(path)}; expected "unspecified" or "unset", for example with "!${attribute}" for this file in the attributes file that sets it`,
         );
       }
       attributes.push({ path, attribute, value });
@@ -1155,6 +1155,60 @@ async function syncRecoveryProofPath(path: string): Promise<void> {
     await handle.sync();
   } finally {
     await handle.close();
+  }
+}
+
+/** Accept `input` beside `false`: it changes nothing in a file without a carriage return. */
+function recoveryAutocrlf(config: RecoveryConfigEntry[]): 'false' | 'input' {
+  const entry = config.filter((entry) => entry.key.toLowerCase() === 'core.autocrlf').at(-1);
+  if (!entry || entry.value === 'false') return 'false';
+  if (entry.value === 'input') return 'input';
+  throw new Error(
+    `core.autocrlf is ${JSON.stringify(entry.value)} in ${JSON.stringify(entry.origin)}; index recovery needs "false", or "input" with indexes that contain no carriage return`,
+  );
+}
+
+/** Refuse bytes that `core.autocrlf=input` would convert between the index file and its blob. */
+function assertConversionInert(path: string, bytes: Buffer, place: string): void {
+  if (bytes.includes('\r'))
+    throw new Error(
+      `${JSON.stringify(path)} contains a carriage return in ${place}; with core.autocrlf=input, index recovery needs LF line endings only`,
+    );
+}
+
+/** Read the outputs' blobs of one commit in batches: `input` needs every one of them. */
+async function assertInertCommittedOutputs(
+  cwd: string,
+  commit: string,
+  paths: readonly string[],
+  limits: RecoveryGitLimits,
+): Promise<void> {
+  const entries = [...(await recoveryTreeEntries(cwd, commit, paths, limits))];
+  for (let offset = 0; offset < entries.length; offset += ADD_CHUNK) {
+    const selected = entries.slice(offset, offset + ADD_CHUNK);
+    const input = Buffer.from(selected.map(([, entry]) => `${entry.oid}\n`).join(''));
+    const batch = await recoveryGit(cwd, ['cat-file', '--batch'], limits, { input });
+    let cursor = 0;
+    for (const [path, entry] of selected) {
+      const headerEnd = batch.indexOf('\n', cursor);
+      const header = /^([0-9a-f]+) blob (\d+)$/.exec(batch.toString('latin1', cursor, headerEnd));
+      if (header?.[1] !== entry.oid)
+        throw new Error(`Recovery output is not a readable blob: ${JSON.stringify(path)}`);
+      const end = headerEnd + 1 + Number(header[2]);
+      const bytes = batch.subarray(headerEnd + 1, end);
+      assertConversionInert(path, bytes, `commit ${commit}`);
+      cursor = end + 1;
+    }
+  }
+}
+
+async function assertInertOutputFiles(cwd: string, paths: readonly string[]): Promise<void> {
+  for (const path of paths) {
+    const bytes = await fs.readFile(join(cwd, path)).catch((error) => {
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
+      throw error;
+    });
+    if (bytes) assertConversionInert(path, bytes, 'the working tree');
   }
 }
 
@@ -1182,8 +1236,9 @@ export async function proveInertRecoveryOutputs(
   )
     throw new Error('Unsafe private attribute-proof directory');
   const config = await recoveryConfig(cwd, limits);
-  const autocrlf = configValues(config, 'core.autocrlf').at(-1) ?? 'false';
-  if (autocrlf !== 'false') throw new Error('Recovery outputs require core.autocrlf=false');
+  if (recoveryAutocrlf(config) === 'input')
+    for (const commit of [head, incoming])
+      await assertInertCommittedOutputs(cwd, commit, paths, limits);
   const gitDir = (
     await recoveryGitText(cwd, ['rev-parse', '--absolute-git-dir'], limits)
   ).trimEnd();
@@ -1282,6 +1337,7 @@ export async function assertRecoveryAttributeProof(
   ) {
     throw new Error('Recovery attribute configuration drift');
   }
+  if (recoveryAutocrlf(proof.config) === 'input') await assertInertOutputFiles(cwd, proof.paths);
   const gitDir = (
     await recoveryGitText(cwd, ['rev-parse', '--absolute-git-dir'], limits)
   ).trimEnd();
