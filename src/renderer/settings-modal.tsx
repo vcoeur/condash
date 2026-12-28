@@ -52,6 +52,7 @@ import { RecentConceptionsSection } from './settings-modal-parts/section-recent-
 import { AgentsSection } from './settings-modal-parts/sections-agents';
 import { VoiceSection } from './settings-modal-parts/sections-voice';
 import { SyncSection } from './settings-modal-parts/sections-sync';
+import type { GuardWindow } from './hooks/window-guards';
 import { ActionBar, Button } from './actions';
 import { IconClose } from './icons';
 import { DialogPanel } from './modal';
@@ -111,6 +112,9 @@ export function SettingsModal(props: {
   onChangeVoicePptShortcut?: (next: string | undefined) => void;
   /** The button that opens Settings: takes the focus on close when the opener cannot. */
   settingsButton: () => HTMLElement | undefined;
+  onOpenConception: (path: string) => void;
+  /** A change of conception asks about unsaved edits first. */
+  guardWindow: GuardWindow;
   onClose: () => void;
 }) {
   // Conception read path: `.condash/settings.json` (canonical) or a legacy
@@ -143,7 +147,9 @@ export function SettingsModal(props: {
   const [globalDraft, setGlobalDraft] = createSignal<RawConfig | null>(null);
   const [conceptionDraft, setConceptionDraft] = createSignal<RawConfig | null>(null);
   const [textDrafts, setTextDrafts] = createSignal<Record<string, string>>({});
-  const [closeConfirm, setCloseConfirm] = createSignal(false);
+  /** What closes Settings, held while it asks about unsaved edits. An object of its own
+   *  for each request, to tell it from a later one. */
+  const [pendingLeave, setPendingLeave] = createSignal<{ leave: () => void } | null>(null);
   // Search filter — empty string disables filtering. Passed through
   // SearchProvider so every Subgroup can match its own keywords.
   const [searchQuery, setSearchQuery] = createSignal('');
@@ -223,7 +229,7 @@ export function SettingsModal(props: {
 
   const attemptClose = (): void => {
     if (isDirty()) {
-      setCloseConfirm(true);
+      setPendingLeave({ leave: props.onClose });
       return;
     }
     props.onClose();
@@ -235,9 +241,17 @@ export function SettingsModal(props: {
   let rafScheduled = false;
   // The question about unsaved edits is a window of its own.
   useModalEscHandler(
-    () => (closeConfirm() ? setCloseConfirm(false) : attemptClose()),
-    () => (closeConfirm() ? keepEditingButton : searchInput),
+    () => (pendingLeave() ? setPendingLeave(null) : attemptClose()),
+    () => (pendingLeave() ? keepEditingButton : searchInput),
   );
+  props.guardWindow({
+    element: () => searchInput,
+    hasUnsaved: isDirty,
+    question: {
+      ask: (leave) => setPendingLeave({ leave }),
+      isAsking: () => pendingLeave() !== null,
+    },
+  });
 
   // Saved-at indicator timer — shared by both writers so we only ever have one
   // pending clear in-flight, and closing the modal mid-grace doesn't fire
@@ -458,20 +472,47 @@ export function SettingsModal(props: {
     return true;
   };
 
-  /** Persist all staged drafts in one round. Writes proceed in parallel across
-   *  the two files but each goes through its own CAS guard. */
-  const flushDrafts = async (): Promise<void> => {
+  /** What is left of a draft once `submitted` is on disk as `written`: nothing, or
+   *  what was staged during the write, on top of the new content of the file. */
+  const draftAfterWrite = (
+    draft: RawConfig | null,
+    submitted: RawConfig,
+    written: string,
+  ): RawConfig | null => {
+    if (!draft || stableEqual(draft, submitted)) return null;
+    const onDisk = parseRawConfig(written);
+    const rebased = mergeRawConfig(submitted, draft, onDisk);
+    return stableEqual(rebased, onDisk) ? null : rebased;
+  };
+
+  let writing: Promise<boolean> | null = null;
+  /** Persist what is staged at this moment, or once the write under way has ended: its
+   *  result is what the next one starts from. Resolves to whether nothing failed. */
+  const flushDrafts = async (): Promise<boolean> => {
+    while (writing) await writing;
+    writing = writeDrafts();
+    try {
+      return await writing;
+    } finally {
+      writing = null;
+    }
+  };
+
+  /** Writes proceed in parallel across the two files but each goes through its own
+   *  CAS guard. */
+  const writeDrafts = async (): Promise<boolean> => {
     drainTextDrafts();
     if (!globalDraft() && !conceptionDraft()) {
       setSavedAt(Date.now());
       scheduleSavedAtClear();
-      return;
+      return true;
     }
     setError(null);
     setPending(true);
     try {
       const tasks: Promise<unknown>[] = [];
-      const gd = globalDraft();
+      // Copies: some edits change the rows of a draft in place.
+      const gd = structuredClone(globalDraft());
       if (gd) {
         tasks.push(
           writeTreeDraft(
@@ -495,12 +536,12 @@ export function SettingsModal(props: {
               // same flush (verbatim — '' disables, undefined means default).
               props.onChangeVoiceEnabled(g.voice?.enabled === true);
               props.onChangeVoicePptShortcut?.(g.voice?.pptShortcut);
-              setGlobalDraft(null);
+              setGlobalDraft((draft) => draftAfterWrite(draft, gd, written));
             },
           ),
         );
       }
-      const cd = conceptionDraft();
+      const cd = structuredClone(conceptionDraft());
       if (cd) {
         const readFrom = configurationPath();
         const expectedConception = readFrom === writePath ? (content() ?? '') : '';
@@ -518,7 +559,7 @@ export function SettingsModal(props: {
             (written) => {
               mutateContent(written);
               if (readFrom !== writePath) mutateReadPath(writePath);
-              setConceptionDraft(null);
+              setConceptionDraft((draft) => draftAfterWrite(draft, cd, written));
             },
           ),
         );
@@ -527,8 +568,10 @@ export function SettingsModal(props: {
       if (!gd) setVoiceSavedRevision((revision) => revision + 1);
       setSavedAt(Date.now());
       scheduleSavedAtClear();
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setPending(false);
     }
@@ -542,16 +585,22 @@ export function SettingsModal(props: {
     setError(null);
   };
 
-  const handleSaveAndClose = async (): Promise<void> => {
-    setCloseConfirm(false);
-    await flushDrafts();
-    if (!error()) props.onClose();
+  const closeQuestionAndLeave = (): void => {
+    const request = pendingLeave();
+    batch(() => {
+      setPendingLeave(null);
+      request?.leave();
+    });
   };
 
-  const handleDiscardAndClose = (): void => {
-    discardDrafts();
-    setCloseConfirm(false);
-    props.onClose();
+  const handleSaveAndLeave = async (): Promise<void> => {
+    const request = pendingLeave();
+    const isSaved = await flushDrafts();
+    // The user may have gone back to editing during the write.
+    if (pendingLeave() !== request) return;
+    if (!isSaved) setPendingLeave(null);
+    // A change staged during the write is not on disk: the question stays.
+    else if (!isDirty()) closeQuestionAndLeave();
   };
 
   // --- Appearance (global) -------------------------------------------
@@ -914,7 +963,7 @@ export function SettingsModal(props: {
             }}
           >
             <SearchProvider query={searchQuery}>
-              <RecentConceptionsSection />
+              <RecentConceptionsSection onOpen={props.onOpenConception} />
 
               <AppearanceSection
                 theme={globalTheme}
@@ -977,8 +1026,8 @@ export function SettingsModal(props: {
           </div>
         </div>
 
-        <Show when={closeConfirm()}>
-          <div class="settings-confirm-backdrop" onClick={() => setCloseConfirm(false)}>
+        <Show when={pendingLeave()}>
+          <div class="settings-confirm-backdrop" onClick={() => setPendingLeave(null)}>
             <DialogPanel
               class="settings-confirm"
               ariaLabel="Unsaved edits"
@@ -990,14 +1039,14 @@ export function SettingsModal(props: {
                 <Button
                   ref={keepEditingButton}
                   variant="default"
-                  onClick={() => setCloseConfirm(false)}
+                  onClick={() => setPendingLeave(null)}
                 >
                   Keep editing
                 </Button>
-                <Button variant="danger" onClick={handleDiscardAndClose}>
+                <Button variant="danger" onClick={closeQuestionAndLeave}>
                   Discard and close
                 </Button>
-                <Button variant="primary" onClick={() => void handleSaveAndClose()}>
+                <Button variant="primary" onClick={() => void handleSaveAndLeave()}>
                   Save and close
                 </Button>
               </ActionBar>

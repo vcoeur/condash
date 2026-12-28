@@ -16,6 +16,7 @@ import {
   Show,
   type JSX,
 } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { NoteModal } from './note-modal';
 import { PdfModal } from './pdf-modal';
@@ -30,7 +31,7 @@ import { SettingsModal } from './settings-modal';
 import { NewProjectModal } from './new-project-modal';
 import { NextModal } from './next-modal';
 import { AboutModal } from './about-modal';
-import { ConfirmModal } from './confirm-modal';
+import { ConfirmModal, DiscardEditsModal } from './confirm-modal';
 import { ShortcutsOverlay } from './shortcuts-overlay';
 import { focusTopWindow } from './modal-helpers';
 import type { ModalRouter } from './modal-router';
@@ -90,6 +91,9 @@ export interface ModalHostProps {
   htmlNotePath: UseModals['htmlNotePath'];
   setHtmlNotePath: UseModals['setHtmlNotePath'];
   setHtmlNoteGuard: UseModals['setHtmlNoteGuard'];
+  guardWindow: UseModals['guardWindow'];
+  isAskingForWindow: UseModals['isAskingForWindow'];
+  answerForWindow: UseModals['answerForWindow'];
   hasUnsavedAnswers: UseModals['hasUnsavedAnswers'];
   // --- Search modal ---
   searchModalOpen: UseModals['searchModalOpen'];
@@ -102,6 +106,7 @@ export interface ModalHostProps {
   settingsSection: UseModals['settingsSection'];
   setSettingsSection: UseModals['setSettingsSection'];
   conceptionPath: () => string | null;
+  openConception: UseConception['openRecent'];
   theme: UseTheme['theme'];
   handleThemeChange: UseTheme['handleThemeChange'];
   previewTheme: UseTheme['previewTheme'];
@@ -256,6 +261,7 @@ export function ModalHost(props: ModalHostProps) {
     markdown: () => (
       <Show when={modal()}>
         <NoteModal
+          guardWindow={props.guardWindow}
           conceptionPath={conceptionPath()}
           treeEvents={props.liveViewEvents()}
           state={modal()}
@@ -277,6 +283,7 @@ export function ModalHost(props: ModalHostProps) {
     mdx: () => (
       <Show when={mdxPath()}>
         <MdxModal
+          guardWindow={props.guardWindow}
           path={mdxPath()!}
           onClose={() => router.closeChildModal(() => setMdxPath(null))}
           onOpenInEditor={handleOpenInEditor}
@@ -292,6 +299,7 @@ export function ModalHost(props: ModalHostProps) {
     htmlNote: () => (
       <Show when={htmlNotePath()}>
         <HtmlNoteModal
+          guardWindow={props.guardWindow}
           path={htmlNotePath()!}
           dark={isDark()}
           onClose={() => router.closeChildModal(() => setHtmlNotePath(null))}
@@ -339,11 +347,16 @@ export function ModalHost(props: ModalHostProps) {
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       </Show>
 
-      <PromptModal state={promptState()} onClose={() => setPromptState(null)} />
+      <PromptModal
+        guardWindow={props.guardWindow}
+        state={promptState()}
+        onClose={() => setPromptState(null)}
+      />
 
       <Show when={props.nextChange.nextWindow()} keyed>
         {(request) => (
           <NextModal
+            guardWindow={props.guardWindow}
             request={request}
             projects={props.projects}
             onSave={props.nextChange.saveNext}
@@ -402,6 +415,7 @@ export function ModalHost(props: ModalHostProps) {
 
       <Show when={settingsOpen() && conceptionPath()}>
         <SettingsModal
+          guardWindow={props.guardWindow}
           conceptionPath={conceptionPath()!}
           initialSection={settingsSection() ?? undefined}
           theme={theme()}
@@ -414,12 +428,15 @@ export function ModalHost(props: ModalHostProps) {
           onChangeVoiceEnabled={onChangeVoiceEnabled}
           onChangeVoicePptShortcut={onChangeVoicePptShortcut}
           settingsButton={props.settingsButton}
+          onOpenConception={props.openConception}
           onClose={() => setSettingsOpen(false)}
         />
       </Show>
 
       <Show when={newProjectOpen()}>
         <NewProjectModal
+          guardWindow={props.guardWindow}
+          conceptionPath={conceptionPath()}
           onClose={() => setNewProjectOpen(false)}
           onCreated={(result) => {
             // Its tab opens now and fills in once the list has it.
@@ -494,6 +511,18 @@ export function ModalHost(props: ModalHostProps) {
             }}
           />
         )}
+      </Show>
+
+      <Show when={props.isAskingForWindow()}>
+        {/* Portalled, to be over the dialogs that are. */}
+        <Portal mount={document.body}>
+          <DiscardEditsModal
+            verb="close"
+            backdropClass="unsaved-text-question"
+            onCancel={() => props.answerForWindow(false)}
+            onConfirm={() => props.answerForWindow(true)}
+          />
+        </Portal>
       </Show>
 
       <Show when={toast()}>

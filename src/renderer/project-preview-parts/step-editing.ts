@@ -243,6 +243,7 @@ export type StepEditing = ReturnType<typeof createStepEditing>;
 
 export function createStepEditing() {
   const [state, setState] = createSignal(NO_STEPS);
+  let saves: Promise<unknown> = Promise.resolve();
 
   return {
     rows: () => state().rows,
@@ -262,6 +263,12 @@ export function createStepEditing() {
     type: (key: StepKey, text: string): void =>
       void setState((current) => typeInField(current, key, text)),
     close: (key: StepKey): void => void setState((current) => closeField(current, key)),
+    hasUnsavedText: (): boolean =>
+      [...state().fields.values()].some(
+        ({ text, original }) => text.trim() !== '' && text.trim() !== original.trim(),
+      ),
+    /** Resolves once the saves already started have ended. */
+    saved: (): Promise<unknown> => saves,
     /** Write a field through `write`, which resolves to whether it was saved. */
     save: async (
       key: StepKey,
@@ -271,8 +278,11 @@ export function createStepEditing() {
       const { state: next, toWrite } = startSave(state(), key, deliberate);
       setState(next);
       if (!toWrite) return;
-      const saved = await write(toWrite);
-      setState((current) => endSave(current, key, saved));
+      const save = write(toWrite).then((saved) =>
+        setState((current) => endSave(current, key, saved)),
+      );
+      saves = Promise.allSettled([saves, save]);
+      await save;
     },
   };
 }

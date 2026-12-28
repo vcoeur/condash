@@ -87,6 +87,10 @@ export interface UseProjectTabs {
    *  being typed is back with its project after a fifth one took its tab. They go
    *  when the tab is closed, the project leaves the list or the conception changes. */
   stepEdits: Map<string, StepEditing>;
+  hasUnsavedStep: () => boolean;
+  /** Leave the step field that has the focus, which saves its text, and wait for
+   *  every save under way. */
+  saveOpenStep: () => Promise<void>;
   openTab: (path: string) => void;
   closeTab: (path: string) => void;
   showPane: () => void;
@@ -125,6 +129,12 @@ export function useProjectTabs(deps: UseProjectTabsDeps): UseProjectTabs {
     lastSeen: createMemo(() => tabs().seen.at(-1) ?? null),
     seen: createMemo(() => tabs().seen),
     stepEdits,
+    hasUnsavedStep: () => [...stepEdits.values()].some((editing) => editing.hasUnsavedText()),
+    saveOpenStep: async () => {
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused?.matches('.preview-steps .step-edit-input')) focused.blur();
+      await Promise.all([...stepEdits.values()].map((editing) => editing.saved()));
+    },
     openTab: (path) => setTabs((state) => openTab(state, path)),
     closeTab: (path) => {
       stepEdits.delete(path);

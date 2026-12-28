@@ -57,7 +57,7 @@ Because the two files have disjoint schemas, there is no override and no inherit
 
 A small **dirty pip** next to a section label means that section has unsaved edits. Stage as many edits as you like across both files, then **Save** to flush them to disk (each file through its own atomic CAS write) or **Discard** to drop them. The rail highlights whichever section is currently in view as you scroll.
 
-Closing the modal with staged edits — `Esc`, the `×`, or a backdrop click — raises a **Save before closing?** confirmation offering *Keep editing*, *Discard and close*, and *Save and close*. Unsaved work is never dropped silently.
+Closing the modal with staged edits — `Esc`, the `×`, or a backdrop click — raises a **Save before closing?** confirmation offering *Keep editing*, *Discard and close*, and *Save and close*. Switching to another conception asks the same question. An edit made while a save is being written stays staged for the next one. Unsaved work is never dropped silently.
 
 ## What it does *not* edit
 

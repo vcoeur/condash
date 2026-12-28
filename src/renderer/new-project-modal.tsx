@@ -3,6 +3,7 @@ import type { ProjectCreateInput, ProjectCreateResult } from '@shared/types';
 import { slugify, isValidSlugTail } from '@shared/slug';
 import { Modal } from './modal';
 import { ActionBar, Button } from './actions';
+import type { GuardWindow } from './hooks/window-guards';
 import './new-project-modal.css';
 
 type Kind = ProjectCreateInput['kind'];
@@ -24,8 +25,10 @@ const SEVERITIES: readonly Severity[] = ['low', 'medium', 'high'];
  * Severity-impact are revealed inline.
  */
 export function NewProjectModal(props: {
+  conceptionPath: string | null;
   onCreated: (result: ProjectCreateResult) => void;
   onClose: () => void;
+  guardWindow: GuardWindow;
 }) {
   const [title, setTitle] = createSignal('');
   const [kind, setKind] = createSignal<Kind>('project');
@@ -39,6 +42,11 @@ export function NewProjectModal(props: {
   const [error, setError] = createSignal<string | null>(null);
   let titleRef: HTMLInputElement | undefined;
   let slugRef: HTMLInputElement | undefined;
+
+  props.guardWindow({
+    element: () => titleRef,
+    hasUnsaved: () => [title(), slugOverride(), severityImpact()].some((text) => text?.trim()),
+  });
 
   // Esc → close, backdrop dismissal, and the close button are owned by the
   // shared <Modal> shell via this guarded handler — `busy()` blocks dismissal
@@ -83,6 +91,7 @@ export function NewProjectModal(props: {
     }
     setError(null);
     setBusy(true);
+    const conception = props.conceptionPath;
     const input: ProjectCreateInput = {
       title: title().trim(),
       slug: effectiveSlug(),
@@ -96,7 +105,8 @@ export function NewProjectModal(props: {
     }
     try {
       const result = await window.condash.createProject(input);
-      props.onCreated(result);
+      // Another conception may be open by now, where this project cannot show.
+      if (props.conceptionPath === conception) props.onCreated(result);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

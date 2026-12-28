@@ -9,7 +9,10 @@ import { Button } from '../actions';
  * whole list. Re-fetched whenever `version` changes — bumped on every
  * successful mutation so the list refreshes without a full modal reload.
  */
-export function RecentConceptionsSection(): JSX.Element {
+export function RecentConceptionsSection(props: {
+  /** Switches the whole app, unsaved text asked about first. */
+  onOpen: (path: string) => void;
+}): JSX.Element {
   const [version, setVersion] = createSignal(0);
   const [recents] = createResource(version, () => window.condash.getRecentConceptionPaths());
 
@@ -21,10 +24,6 @@ export function RecentConceptionsSection(): JSX.Element {
   const handleClear = async (): Promise<void> => {
     await window.condash.clearRecentConceptionPaths();
     setVersion((v) => v + 1);
-  };
-
-  const handleOpen = (path: string): void => {
-    void window.condash.openConception(path);
   };
 
   return (
@@ -57,7 +56,7 @@ export function RecentConceptionsSection(): JSX.Element {
                 <button
                   type="button"
                   class="settings-recents-open"
-                  onClick={() => handleOpen(path)}
+                  onClick={() => props.onOpen(path)}
                   title="Switch to this conception"
                 >
                   <code class="settings-recents-path">{path}</code>

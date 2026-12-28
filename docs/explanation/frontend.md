@@ -109,6 +109,19 @@ A window with more to close first — a question, a find bar — does it in the 
 
 Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gate gone, modal open, pending answer intact) fails on the pre-fix build and passes after (PR [#477](https://github.com/vcoeur/condash/pull/477), v4.100.0). Stacked-shell e2e in `tests/mdx-svg-block.spec.ts` (Esc closes only the lightbox) for v4.113.0 (PR [#531](https://github.com/vcoeur/condash/pull/531)). `tests/window-focus.spec.ts` covers one Esc per layer and the keys typed in the terminal beside each window.
 
+## A change of conception asks every window first, and closes them last
+
+Every way to switch (File → Open…, Open Recent, the list in Settings, the button of the empty screen) goes through `useConception`, never straight to `openConception`: main would then serve one tree while the app shows another. Before main hears of it, `leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) asks each window with unsaved text, the top one first.
+
+- A window whose text can be lost calls `guardWindow` with what tells that it has unsaved text. It can bring its own question, as the note, MDX, HTML note and Settings do; otherwise the host asks with the words of the note.
+- "Discard" only lets the request go on. It clears nothing, because the next window may still answer no, and the folder picker may be cancelled.
+- A question is asked in the update that sets it, and closes in the update that runs `leave`. `delayFocusRestores` must be called before the closing question gives the focus back.
+- The window that asks carries `data-asking`, and `modal-base.css` hides those drawn over it. They come back with the next answer.
+- While the change runs, all windows are hidden: nothing can be typed in them. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
+- A step text being edited in a project is saved first, as when its field is left.
+
+`tests/conception-switch-unsaved.spec.ts` compares the files of both conceptions after each answer.
+
 ## Only a **markdown image token** gets a local `src` — a raw `<img>` in an author's HTML is dropped silently
 
 An image in a note or `.mdx` block resolves against the note's directory **only when markdown-it parses it as an `image` token**. The rewrite lives in exactly one renderer rule, which resolves a relative `src` to `condash-file:///<abs>` (`src/renderer/markdown.ts:70-84`: `md.renderer.rules.image = …  if (isRelativeAssetPath(src)) token.attrs[srcIdx][1] = relativeToCondashFile(baseDir, src)`).

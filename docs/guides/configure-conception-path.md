@@ -25,7 +25,17 @@ After the first launch, **File → Open…** (shortcut `Ctrl+O`) reopens the sam
 
 Once you have opened more than one tree, **File → Open Recent** carries a live submenu of the trees you've used, each labelled `<basename> — <parent path>` so two trees with the same directory name stay distinguishable. The currently open one is check-marked. A **Clear menu** entry at the bottom empties the list.
 
-The same list is surfaced inside the app as the **Recent conceptions** section at the top of the Settings modal. It's backed by `recentConceptionPaths` in the per-machine `settings.json` — the app maintains it for you; it has no editable form fields.
+The same list is surfaced inside the app as the **Recent conceptions** section at the top of the Settings modal. It's backed by `recentConceptionPaths` in the per-machine `settings.json` — the app maintains it for you; it has no editable form fields. Click a path there to switch to it.
+
+### What happens to open windows
+
+Each way of switching works the same. If a window holds text you have not saved, condash asks about it first, one window at a time, with the question that window asks when you close it. A form that has no such question, such as **New project** or **Waits for**, asks **Close with unsaved changes?**.
+
+- **Cancel**, **Keep editing** or `Esc`: nothing changes, and every text is still there, even in a window where you had already answered *Discard*.
+- **Discard**: the text is dropped once the other conception is open.
+- **Save**, where it is offered: the text is saved in the conception you are leaving, then condash switches. If the save fails, you stay, and the window says why.
+
+Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were.
 
 ## Option 3 — edit `settings.json` by hand
 

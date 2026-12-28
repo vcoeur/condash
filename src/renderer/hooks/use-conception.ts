@@ -1,10 +1,17 @@
+import { batch } from 'solid-js';
 import type { SkillNode } from '@shared/types';
 import type { createTreeStore } from '../tree-store';
+import { focusedField, isFocusRestorePending } from '../modal-helpers';
 
 export interface UseConceptionDeps {
   conceptionPath: () => string | null;
   setConceptionPath: (next: string | null) => void;
   withConceptionChange: (change: () => Promise<void>) => Promise<boolean>;
+  /** Ask about the unsaved text of the windows, then run `leave`, or never. */
+  leaveWindowsThen: (leave: () => void) => void;
+  closeWindows: () => void;
+  /** Leave the step being edited, which saves it. */
+  saveOpenStep: () => Promise<void>;
   departProjects: () => void;
   knowledgeStore: { reload: () => Promise<void> };
   resourcesStore: { reload: () => Promise<void> };
@@ -84,8 +91,24 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     }
   };
 
+  /** The windows close in the update that shows the new conception, not before: a
+   *  change that does not happen gives them back with their text. */
+  const commitConception = (path: string | null): void =>
+    batch(() => {
+      if (path !== deps.conceptionPath()) deps.closeWindows();
+      deps.setConceptionPath(path);
+    });
+
+  /** Every change of conception starts here, before main hears of it. */
+  const leaveThen = async (change: () => Promise<unknown>): Promise<void> => {
+    await deps.saveOpenStep();
+    deps.leaveWindowsThen(() => void change());
+  };
+
   const changeConception = async (select: () => Promise<string | null>): Promise<string | null> => {
     let picked: string | null = null;
+    // Hiding a window drops its focus, and no question may have kept it.
+    const focused = focusedField() ?? (document.activeElement as HTMLElement | null);
     try {
       await deps.withConceptionChange(async () => {
         deps.departProjects();
@@ -94,7 +117,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
         } catch (error) {
           // Main may already have committed its trust root before a later
           // setup step failed. Reconcile before releasing transition ownership.
-          deps.setConceptionPath(await window.condash.getConceptionPath().catch(() => null));
+          commitConception(await window.condash.getConceptionPath().catch(() => null));
           await deps.reloadProjects();
           throw error;
         }
@@ -103,21 +126,27 @@ export function useConception(deps: UseConceptionDeps): UseConception {
           return;
         }
         const prior = deps.conceptionPath();
-        deps.setConceptionPath(picked);
+        commitConception(picked);
         if (prior === picked) void reloadAll();
       });
       return picked;
     } catch (error) {
       deps.flashToast(`Open failed: ${(error as Error).message}`, 'error');
       return null;
+    } finally {
+      const isLost = document.activeElement === document.body && !isFocusRestorePending();
+      if (isLost && focused?.isConnected) focused.focus({ preventScroll: true });
     }
   };
 
   const openRecent = async (path: string): Promise<void> => {
-    await changeConception(() => window.condash.openConception(path));
+    const open = () => changeConception(() => window.condash.openConception(path));
+    // The one already open is only read again.
+    if (path === deps.conceptionPath()) await open();
+    else await leaveThen(open);
   };
 
-  const handlePick = async (): Promise<void> => {
+  const pickConception = async (): Promise<void> => {
     const picked = await changeConception(() => window.condash.pickConceptionPath());
     if (!picked) return;
 
@@ -139,6 +168,8 @@ export function useConception(deps: UseConceptionDeps): UseConception {
       deps.flashToast(`Init check failed: ${(err as Error).message}`, 'error');
     }
   };
+
+  const handlePick = (): Promise<void> => leaveThen(pickConception);
 
   const handleConfirmQuit = (): void => {
     void window.condash.quitApp();

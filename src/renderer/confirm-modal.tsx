@@ -18,6 +18,8 @@ export interface ConfirmModalProps {
   /** The button focused on open, and so the one Enter presses. Defaults to
    *  `close`; with `confirm`, an Enter pressed without reading goes through. */
   firstFocus?: 'close' | 'confirm';
+  /** Extra class on the backdrop. */
+  backdropClass?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -37,6 +39,7 @@ export function ConfirmModal(props: ConfirmModalProps) {
   return (
     <Modal
       class="confirm-modal"
+      backdropClass={props.backdropClass}
       role="alertdialog"
       ariaLabel={props.title}
       title={props.title}
@@ -66,5 +69,34 @@ export function ConfirmModal(props: ConfirmModalProps) {
         </ActionBar>
       </div>
     </Modal>
+  );
+}
+
+/** What would take the unsaved edits of a window away. */
+export type DiscardVerb = 'close' | 'leave' | 'reload';
+
+const DISCARD_WORDS: Record<DiscardVerb, { title: string; action: string }> = {
+  close: { title: 'Close', action: 'Closing' },
+  leave: { title: 'Leave', action: 'Leaving' },
+  reload: { title: 'Reload', action: 'Reloading' },
+};
+
+/** Asks before unsaved edits that cannot be saved from here are thrown away. */
+export function DiscardEditsModal(
+  props: { verb: DiscardVerb } & Pick<
+    ConfirmModalProps,
+    'backdropClass' | 'onCancel' | 'onConfirm'
+  >,
+) {
+  return (
+    <ConfirmModal
+      title={`${DISCARD_WORDS[props.verb].title} with unsaved changes?`}
+      body={`You have unsaved edits. ${DISCARD_WORDS[props.verb].action} will discard them.`}
+      confirmLabel="Discard changes"
+      destructive
+      backdropClass={props.backdropClass}
+      onCancel={props.onCancel}
+      onConfirm={props.onConfirm}
+    />
   );
 }

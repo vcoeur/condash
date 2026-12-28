@@ -1,4 +1,5 @@
 import {
+  batch,
   createEffect,
   createResource,
   createSignal,
@@ -14,7 +15,8 @@ import type { MountedEditor } from './editor';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
-import { ConfirmModal } from './confirm-modal';
+import { DiscardEditsModal, type DiscardVerb } from './confirm-modal';
+import type { GuardWindow } from './hooks/window-guards';
 import { DialogPanel, UnsavedQuestion } from './modal';
 import { isEnterOnControl, ownsKey, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
@@ -80,6 +82,8 @@ export function NoteModal(props: {
    * this to gate global "are you sure you want to quit?" prompts on a real
    * unsaved-changes signal instead of guessing. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** A change of conception asks about unsaved edits first. */
+  guardWindow: GuardWindow;
   /** Resolved dark/light flag for the active app theme. Drives the
    *  CodeMirror theme compartment so the cursor/selection/gutter colours
    *  flip live when the user toggles theme without remounting the editor. */
@@ -136,21 +140,29 @@ export function NoteModal(props: {
 
   /** Pending dirty-discard prompt — set when the user attempts a navigation
    * (Esc-close, backdrop-click, back-button) on a dirty note. The
-   * stacked ConfirmModal renders while this is non-null; on confirm, runs
+   * stacked DiscardEditsModal renders while this is non-null; on confirm, runs
    * the captured action; on cancel, clears. Replaces the three
    * window.confirm() sites that pass-9 deferred. */
   const [pendingDirtyAction, setPendingDirtyAction] = createSignal<{
-    verb: 'close' | 'leave' | 'reload';
+    verb: DiscardVerb;
     run: () => void;
   } | null>(null);
 
-  const guardDirty = (verb: 'close' | 'leave' | 'reload', run: () => void): void => {
+  const guardDirty = (verb: DiscardVerb, run: () => void): void => {
     if (!dirty()) {
       run();
       return;
     }
     setPendingDirtyAction({ verb, run });
   };
+  props.guardWindow({
+    element: () => bodyRef,
+    hasUnsaved: dirty,
+    question: {
+      ask: (leave) => setPendingDirtyAction({ verb: 'close', run: leave }),
+      isAsking: () => pendingDirtyAction() !== null,
+    },
+  });
   let savedAtTimer: ReturnType<typeof setTimeout> | null = null;
   const scheduleSavedAtClear = (): void => {
     if (savedAtTimer !== null) clearTimeout(savedAtTimer);
@@ -1007,28 +1019,15 @@ export function NoteModal(props: {
       </DialogPanel>
       <Show when={pendingDirtyAction()}>
         {(action) => (
-          <ConfirmModal
-            title={
-              action().verb === 'leave'
-                ? 'Leave with unsaved changes?'
-                : action().verb === 'reload'
-                  ? 'Reload with unsaved changes?'
-                  : 'Close with unsaved changes?'
-            }
-            body={
-              action().verb === 'leave'
-                ? 'You have unsaved edits. Leaving will discard them.'
-                : action().verb === 'reload'
-                  ? 'You have unsaved edits. Reloading will discard them.'
-                  : 'You have unsaved edits. Closing will discard them.'
-            }
-            confirmLabel="Discard changes"
-            destructive
+          <DiscardEditsModal
+            verb={action().verb}
             onCancel={() => setPendingDirtyAction(null)}
             onConfirm={() => {
-              const a = action();
-              setPendingDirtyAction(null);
-              a.run();
+              const { run } = action();
+              batch(() => {
+                setPendingDirtyAction(null);
+                run();
+              });
             }}
           />
         )}
