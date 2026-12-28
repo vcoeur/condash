@@ -57,6 +57,10 @@
   margin: 0.6em 0;
 }
 
+.md-rendered a {
+  color: var(--accent);
+}
+
 .md-rendered code {
   background: var(--bg-hover);
   border-radius: 3px;
@@ -271,13 +275,17 @@ pre.mermaid {
   font-family: inherit;
 }
 
+/* Mixed with a solid colour and with an ink of its own, so that a match reads the
+ * same in a paragraph, a link or a code block. */
 .find-hit {
-  background: color-mix(in srgb, var(--col-soon) 40%, transparent);
+  background: color-mix(in srgb, var(--col-soon) 30%, var(--bg-elevated));
+  color: var(--text);
   border-radius: 2px;
 }
 
 .find-current {
-  background: color-mix(in srgb, var(--col-soon) 75%, transparent);
+  background: color-mix(in srgb, var(--col-soon) 75%, var(--bg-elevated));
+  color: var(--find-ink);
   outline: 1px solid var(--col-soon);
 }
 

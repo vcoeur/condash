@@ -187,7 +187,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 
 | Verb | What it does |
 |---|---|
-| `getTheme()` / `setTheme(theme)` | Persist `'system'` or a preset id — `'light'` \| `'dark'` — in `settings.json`. The accepted set is `THEME_VALUES` in `src/shared/themes.ts`; adding a preset there widens this verb. |
+| `getTheme()` / `setTheme(theme)` | Persist `'system'` or a preset id, such as `'light'` or `'catppuccin-mocha'`, in `settings.json`. The accepted set is `THEME_VALUES` in `src/shared/themes.ts`; adding a preset there widens this verb. |
 | `getLayout()` / `setLayout(layout)` | Read or write the global composite-layout snapshot (`projects: bool`; `working`: `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'diagnostics' \| 'none'`; `terminal: bool`; `projectsSplit: number`). Hidden visibility persists. See [Config — LayoutState](config.md#layoutstate). |
 | `getWelcomeDismissed()` / `setWelcomeDismissed(value)` | Persistent first-launch welcome-screen flag (`welcome.dismissed` in `settings.json`). |
 | `getCardMinWidth()` / `setCardMinWidth(prefs)` | Read or write the per-pane card-grid min-width block (`projects`, `code`, `knowledge`, `resources`, `skills`, `deliverables`). See [Config — CardMinWidth](config.md#cardminwidth). |
