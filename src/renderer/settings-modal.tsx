@@ -53,7 +53,6 @@ import {
 } from './settings-modal-parts/sections-repos-and-open-with';
 import { RecentConceptionsSection } from './settings-modal-parts/section-recent-conceptions';
 import { AgentsSection } from './settings-modal-parts/sections-agents';
-import { VoiceSection } from './settings-modal-parts/sections-voice';
 import { SyncSection } from './settings-modal-parts/sections-sync';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { ActionBar, Button } from './actions';
@@ -125,14 +124,6 @@ export function SettingsModal(props: {
   /** Commit a partial per-category UI-font patch. The renderer applies the new
    *  CSS variables and persists. */
   onChangeUiFonts: (patch: UiFontPrefs) => void;
-  /** Mirror a saved `voice.enabled` into the running UI so the terminal-pane
-   *  Dictate/Read controls follow the setting without a reload. Fired from the
-   *  global-write callback, so it always carries the on-disk truth. */
-  onChangeVoiceEnabled: (next: boolean) => void;
-  /** Mirror a saved `voice.pptShortcut` into the running UI so the
-   *  push-to-talk chord follows the setting without a reload. Verbatim:
-   *  undefined → default chord, '' → disabled. */
-  onChangeVoicePptShortcut?: (next: string | undefined) => void;
   /** The button that opens Settings: takes the focus on close when the opener cannot. */
   settingsButton: () => HTMLElement | undefined;
   onOpenConception: (path: string) => void;
@@ -160,7 +151,6 @@ export function SettingsModal(props: {
   const [error, setError] = createSignal<string | null>(null);
   const [savedAt, setSavedAt] = createSignal<number | null>(null);
   const [pending, setPending] = createSignal(false);
-  const [voiceSavedRevision, setVoiceSavedRevision] = createSignal(0);
 
   // Two-layer draft model.
   //
@@ -622,19 +612,12 @@ export function SettingsModal(props: {
             (written) => {
               setGlobalFile(written);
               savedTexts.clear();
-              setVoiceSavedRevision((revision) => revision + 1);
               // Live-fire theme + card-min-width once the global file changed,
               // so the rest of the app picks up the new CSS variables.
               const g = written.config;
               if (g.theme && g.theme !== props.theme) props.onChangeTheme(g.theme);
               if (g.uiFonts) props.onChangeUiFonts(g.uiFonts);
               if (g.cardMinWidth) props.onChangeCardMinWidth(g.cardMinWidth);
-              // Voice is a plain boolean mirror — fire it on every global write
-              // (not only when the key is present) so an external edit that
-              // dropped the key also lands as off. The PTT chord rides the
-              // same flush (verbatim — '' disables, undefined means default).
-              props.onChangeVoiceEnabled(g.voice?.enabled === true);
-              props.onChangeVoicePptShortcut?.(g.voice?.pptShortcut);
               setGlobalDraft((draft) => draftAfterWrite(draft, gd, g));
             },
           ),
@@ -660,7 +643,6 @@ export function SettingsModal(props: {
         );
       }
       await Promise.all(tasks);
-      if (!gd) setVoiceSavedRevision((revision) => revision + 1);
       setSavedAt(Date.now());
       scheduleSavedAtClear();
       return true;
@@ -1115,14 +1097,6 @@ export function SettingsModal(props: {
                 <AgentsSection parsed={globalParsed} bindText={bindText} patch={patchSettings} />
 
                 <OpenWithSection parsed={globalParsed} bindText={bindText} patch={patchSettings} />
-
-                <VoiceSection
-                  bindText={bindText}
-                  parsed={globalParsed}
-                  patch={patchSettings}
-                  active={section() === 'voice'}
-                  savedRevision={voiceSavedRevision()}
-                />
 
                 <SyncSection bindText={bindText} parsed={globalParsed} patch={patchSettings} />
 

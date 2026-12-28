@@ -241,15 +241,17 @@ describe('migrateRawSettings — defunct top-level keys', () => {
     expect(parsed.repositories).toEqual(['condash']);
   });
 
-  // The removed terminal-tab summaries kept an API key in this block, so it must
-  // leave the file, not just stop being read. An older file can carry it in either scope.
+  // The removed terminal-tab summaries and voice kept API keys in these blocks, so they
+  // must leave the file, not just stop being read. An older file can carry it in either scope.
   it.each([
     ['global', validateAndCanonicaliseGlobalSettings, { theme: 'dark' }],
     ['conception', validateAndCanonicaliseConceptionConfig, { workspace_path: '/w' }],
   ])('drops the removed blocks from a saved %s file, and nothing else', (_scope, save, live) => {
     const dashboard = { enabled: true, apiKey: 'sk-fixture', unknownField: 1 };
     const taskConfig = { review: { schedule: '5m', runMode: 'oneshot', unknownField: 1 } };
-    expect(JSON.parse(save(JSON.stringify({ dashboard, taskConfig, ...live })))).toEqual(live);
+    const voice = { enabled: true, openrouterApiKey: 'sk-fixture', unknownField: 1 };
+    const saved = save(JSON.stringify({ dashboard, taskConfig, voice, ...live }));
+    expect(JSON.parse(saved)).toEqual(live);
   });
 
   it('lets a global save keep `skillsActiveScope` while stripping defunct keys', () => {
@@ -699,16 +701,6 @@ describe('every settings key the IPC layer can write survives the canonicaliser'
       xterm: { font_size: 13, cursor_blink: true },
       logging: { enabled: true, retentionDays: 14, maxDirMb: 500, scrollback: 10000 },
     },
-    // Settings → Voice — every field
-    voice: {
-      enabled: true,
-      openrouterApiKey: 'sk-or-xxx',
-      mistralApiKey: 'mistral-xxx',
-      sttModel: 'mistralai/voxtral-small-24b-2507',
-      ttsModel: 'mistralai/voxtral-mini-tts-2603',
-      ttsVoice: 'en_paul_neutral',
-      mistralVoiceId: 'my-saved-voice',
-    },
     // Settings → Auto-commit — every field
     autoSync: {
       enabled: true,
@@ -865,40 +857,5 @@ describe('SCOPE_OF is consistent with the two disjoint schemas', () => {
     expect('$schema_doc' in SCOPE_OF).toBe(false);
     expect(conceptionShape.has('$schema_doc')).toBe(true);
     expect(globalShape.has('$schema_doc')).toBe(true);
-  });
-});
-
-describe('configSchema voice realtime keys', () => {
-  it('accepts streaming / contextBias / pptShortcut with their designed types', () => {
-    const parsed = globalSettingsSchema.parse({
-      voice: {
-        enabled: true,
-        streaming: false,
-        contextBias: ['condash', 'knoten', 'vcoeur'],
-        pptShortcut: 'Ctrl+Shift+Space',
-      },
-    });
-    expect(parsed.voice).toMatchObject({
-      streaming: false,
-      contextBias: ['condash', 'knoten', 'vcoeur'],
-      pptShortcut: 'Ctrl+Shift+Space',
-    });
-  });
-
-  it('keeps every new key optional with no schema-level default', () => {
-    const parsed = globalSettingsSchema.parse({ voice: { enabled: true } });
-    expect(parsed.voice).toEqual({ enabled: true });
-  });
-
-  it('enforces the 100-entry provider cap on contextBias', () => {
-    const bias = Array.from({ length: 100 }, (_, i) => `phrase-${i}`);
-    expect(globalSettingsSchema.safeParse({ voice: { contextBias: bias } }).success).toBe(true);
-    expect(
-      globalSettingsSchema.safeParse({ voice: { contextBias: [...bias, 'one-past'] } }).success,
-    ).toBe(false);
-  });
-
-  it('accepts an empty pptShortcut (the disable push-to-talk value)', () => {
-    expect(globalSettingsSchema.safeParse({ voice: { pptShortcut: '' } }).success).toBe(true);
   });
 });

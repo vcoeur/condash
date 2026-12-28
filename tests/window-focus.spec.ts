@@ -78,21 +78,11 @@ async function seed(root: string): Promise<void> {
 }
 
 /** Its shell is a `cat`, which shows each key it receives: `^E`, `^[`. */
-async function boot(layout = { terminal: false }, withVoice = false): Promise<BootedApp> {
+async function boot(layout = { terminal: false }): Promise<BootedApp> {
   const booted = await bootApp({
     prepare: seed,
-    // A false microphone, and no key to send what it records.
-    ...(withVoice && {
-      env: {
-        CONDASH_AGENTS_ENV: '/nonexistent/keys.env',
-        PULSE_SERVER: 'unix:/nonexistent/pulse',
-        PIPEWIRE_REMOTE: 'nonexistent-pipewire',
-      },
-      electronArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-    }),
     globalConfig: {
       layout,
-      voice: { enabled: withVoice },
       terminal: { shell: '/bin/cat', memory: { enabled: false }, logging: { retentionDays: 0 } },
     },
   });
@@ -538,30 +528,28 @@ for (const [file, webview] of [
   });
 }
 
-test('page.html: push-to-talk stops when Space is released after Ctrl and Shift', async () => {
+test('page.html: the app hears the release of a key after that of Ctrl and Shift', async () => {
   test.setTimeout(60_000);
-  const booted = await boot({ terminal: true }, true);
+  const booted = await boot();
   const { window } = booted;
   try {
-    await window.evaluate(() => window.condash.termSpawn({ side: 'my' }));
-    const dictate = window.locator('[data-label="dictate"]');
-    await expect(dictate).toBeVisible();
     await openPage(booted, 'page.html');
-    await sendThroughMain(booted, {
-      type: 'keyDown',
-      keyCode: 'Space',
-      modifiers: ['control', 'shift'],
+    const heard = await window.evaluateHandle(() => {
+      const events: string[] = [];
+      for (const type of ['keydown', 'keyup'] as const)
+        window.addEventListener(type, ({ code }) => events.push(`${type} ${code}`), true);
+      return events;
     });
-    await expect(dictate).toHaveClass(/recording/);
     await sendThroughMain(
       booted,
+      { type: 'keyDown', keyCode: 'Space', modifiers: ['control', 'shift'] },
       { type: 'keyUp', keyCode: 'Control', modifiers: ['shift'] },
       { type: 'keyDown', keyCode: 'Space', modifiers: ['shift', 'isautorepeat'] },
       { type: 'keyUp', keyCode: 'Shift' },
       { type: 'keyDown', keyCode: 'Space', modifiers: ['isautorepeat'] },
       { type: 'keyUp', keyCode: 'Space' },
     );
-    await expect(dictate).not.toHaveClass(/recording/);
+    await expect.poll(() => heard.jsonValue()).toEqual(['keydown Space', 'keyup Space']);
   } finally {
     await booted.cleanup();
   }
