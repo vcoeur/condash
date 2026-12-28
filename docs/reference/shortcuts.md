@@ -39,7 +39,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | View ▸ Working pane | Show Knowledge / Resources / Skills | — | Show/select that working pane without changing Projects visibility. At most one is checked; none is checked when the working pane is hidden. The choice is persisted. |
 | View | Show Terminal | (no accelerator) | Toggle the Terminal pane at the bottom. `` Ctrl+` `` does the same, as a [shortcut of the terminal pane](#embedded-terminal-pane-level). |
 | View | Refresh | `F5` | Drop the git-status TTL cache and re-read every list. |
-| View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). |
+| View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). Asks first about each window with unsaved text, and so does the close button of the condash window. The terminals keep running. |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
 
 The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Logs and Diagnostics have no native View entry: use their buttons in the right bar.

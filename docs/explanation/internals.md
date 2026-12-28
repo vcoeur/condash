@@ -116,7 +116,7 @@ Two spawns per parent repo were removed outright alongside it: `buildEntry` reus
 3. Wait 500 ms.
 4. If the leader is still alive, SIGKILL the process group.
 
-`killAll` bounds aggregate runtime to ~1 s for the kill sweep, then awaits each session logger's final flush + close (bounded ~1.5 s) so quit can't drop the transcript tail or the exit footer; the quit handler `preventDefault`s and awaits it before letting Electron exit.
+`killAll` bounds aggregate runtime to ~1 s for the kill sweep, then awaits each session logger's final flush + close (bounded ~1.5 s) so quit can't drop the transcript tail or the exit footer; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
 
 The orphan-seal sweep (run at boot and on every conception pick) covers `.condash/logs/`; it skips any log whose header `sid` is still tracked in the live session map, so a quiet live tab is never stamped with a bogus recovery footer.
 

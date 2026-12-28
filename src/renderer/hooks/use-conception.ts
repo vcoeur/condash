@@ -1,4 +1,5 @@
-import { batch } from 'solid-js';
+import { batch, onCleanup } from 'solid-js';
+import type { LeaveAction } from '@shared/api';
 import type { OpenedConception, SkillNode } from '@shared/types';
 import type { createTreeStore } from '../tree-store';
 import { closeMenus } from '../dropdown-menu';
@@ -16,6 +17,13 @@ import type { ReportFailedSave, WindowGuards } from './window-guards';
 /** How long what is being written may take before the user is told what is waited for. */
 const SLOW_WRITE_MS = 1500;
 
+/** What each way to leave the page is called while it does not happen, and what does it. */
+const LEAVING: Record<LeaveAction, { doing: string; leave: () => Promise<void> }> = {
+  close: { doing: 'closing', leave: () => window.condash.closeWindow() },
+  reload: { doing: 'reloading', leave: () => window.condash.reloadWindow() },
+  quit: { doing: 'quitting', leave: () => window.condash.quitApp() },
+};
+
 export interface UseConceptionDeps {
   conceptionPath: () => string | null;
   setConceptionPath: (next: string | null) => void;
@@ -27,7 +35,10 @@ export interface UseConceptionDeps {
   /** Leave the step being edited, which saves it, and wait for the notes being created.
    *  @param tell Told what is waited for, as a clause, each time it changes. */
   finishWrites: (tell: (unfinished: string) => void) => Promise<void>;
-  askToQuitAnyway: UseModals['askToQuitAnyway'];
+  /** Whether something would be lost, or is still being created. */
+  hasUnfinished: () => boolean;
+  isAsking: WindowGuards['isAsking'];
+  askToLeaveAnyway: UseModals['askToLeaveAnyway'];
   departProjects: () => void;
   knowledgeStore: { reload: () => Promise<void> };
   resourcesStore: { reload: () => Promise<void> };
@@ -122,7 +133,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     });
 
   /** A new note must open in the conception it was asked in: there is no way round. */
-  const waitToSwitch: UseModals['askToQuitAnyway'] = async (writes, unfinished) => {
+  const waitToSwitch = async (writes: Promise<void>, unfinished: string): Promise<boolean> => {
     const closeToast = deps.keepToast(`Conception not changed yet: ${unfinished}.`);
     try {
       await writes;
@@ -132,7 +143,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     return true;
   };
 
-  /** Every change of conception starts here, before main hears of it, and so does quitting.
+  /** Every change of conception starts here, before main hears of it, and so does leaving the page.
    *  @param waitLonger What to do when the writes take long. Resolves to whether to go on. */
   const leaveThen = async (
     change: (focused: HTMLElement | null) => Promise<unknown>,
@@ -242,12 +253,46 @@ export function useConception(deps: UseConceptionDeps): UseConception {
 
   const handlePick = (): Promise<void> => leaveThen(pickConception);
 
-  const handleConfirmQuit = (): void =>
-    void leaveThen(
-      () => window.condash.quitApp(),
-      (name) => deps.flashToast(`Not quitting: could not save ${name}.`, 'error'),
-      deps.askToQuitAnyway,
-    );
+  let isLeavingPage = false;
+  /** The user has answered for everything: the page does not refuse the next request. */
+  let hasAgreedToLeave = false;
+
+  /** The first request holds until its questions are answered: another does not replace it. */
+  const leavePageThen = async (action: LeaveAction): Promise<void> => {
+    if (isLeavingPage) return;
+    isLeavingPage = true;
+    const { doing, leave } = LEAVING[action];
+    try {
+      await leaveThen(
+        async () => {
+          hasAgreedToLeave = true;
+          await leave();
+        },
+        (name) => deps.flashToast(`Not ${doing}: could not save ${name}.`, 'error'),
+        (writes, unfinished) => deps.askToLeaveAnyway(action, writes, unfinished),
+      );
+    } finally {
+      isLeavingPage = false;
+    }
+  };
+
+  const handleConfirmQuit = (): void => void leavePageThen('quit');
+
+  // During a change of conception the windows are hidden, and have been asked.
+  const refuseToLeave = (event: BeforeUnloadEvent): void => {
+    const mayLeave = hasAgreedToLeave || deps.conceptionChanging();
+    hasAgreedToLeave = false;
+    if (!mayLeave && deps.hasUnfinished()) event.preventDefault();
+  };
+  window.addEventListener('beforeunload', refuseToLeave);
+  onCleanup(() => window.removeEventListener('beforeunload', refuseToLeave));
+  onCleanup(
+    window.condash.onLeaveRefused((refused) => {
+      if (!deps.isAsking()) void leavePageThen(refused);
+    }),
+  );
+  // In development, Vite reloads the page by itself after an edit.
+  import.meta.hot?.on('vite:beforeFullReload', () => void (hasAgreedToLeave = true));
 
   return { reloadAll, handleRefresh, handlePick, openRecent, runInit, handleConfirmQuit };
 }

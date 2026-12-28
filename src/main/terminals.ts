@@ -123,6 +123,9 @@ interface Session {
    * `MemoryHigh`, blame on memory pressure. Set BEFORE the first signal, since
    * the pty can exit on the SIGTERM. */
   stopping?: boolean;
+  /** The `force_stop` under way: a quit stops a session that its closed window is
+   *  already stopping, and the command must not run twice. */
+  forceStopping?: Promise<void>;
   /** Wall-clock ms of the sample that produced `memBytes` — the other half of
    * the growth-rate calculation. */
   memSampledAt?: number;
@@ -1116,7 +1119,8 @@ async function stopSession(id: string, opts: StopOpts = {}): Promise<void> {
 
   if (runFs && session.forceStop) {
     try {
-      await runForceStop(session.forceStop);
+      session.forceStopping ??= runForceStop(session.forceStop);
+      await session.forceStopping;
     } catch {
       /* surfaced via toast at the renderer; don't block the kill */
     }

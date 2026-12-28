@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CondashApi, MenuCommand, PageKey, WatcherStatusMessage } from '../shared/api';
+import type {
+  CondashApi,
+  LeaveAction,
+  MenuCommand,
+  PageKey,
+  WatcherStatusMessage,
+} from '../shared/api';
 import { EVENT_CHANNELS, TERM_ACK_CHANNEL } from '../shared/ipc-channels';
 import type {
   AutoSyncStatus,
@@ -187,6 +193,8 @@ const api: CondashApi = {
   treeMkdir: (root, dirRelPath, name) => ipcRenderer.invoke('treeMkdir', root, dirRelPath, name),
   treeImportFile: (root, dirRelPath) => ipcRenderer.invoke('treeImportFile', root, dirRelPath),
   quitApp: () => ipcRenderer.invoke('quitApp'),
+  closeWindow: () => ipcRenderer.invoke('closeWindow'),
+  reloadWindow: () => ipcRenderer.invoke('reloadWindow'),
   getAppInfo: () => ipcRenderer.invoke('getAppInfo'),
   pdfToFileUrl: (path: string) => ipcRenderer.invoke('pdfToFileUrl', path),
   locateInConception: (path: string) => ipcRenderer.invoke('locateInConception', path),
@@ -219,6 +227,11 @@ const api: CondashApi = {
     const handler = (_event: unknown, key: PageKey | null): void => callback(key);
     ipcRenderer.on(EVENT_CHANNELS.pageKey, handler);
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.pageKey, handler);
+  },
+  onLeaveRefused: (callback) => {
+    const handler = (_event: unknown, refused: LeaveAction): void => callback(refused);
+    ipcRenderer.on(EVENT_CHANNELS.leaveRefused, handler);
+    return () => ipcRenderer.removeListener(EVENT_CHANNELS.leaveRefused, handler);
   },
 };
 
