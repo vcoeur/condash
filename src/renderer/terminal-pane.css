@@ -17,7 +17,7 @@
 .terminal-pane.closed {
   height: auto !important;
 }
-.terminal-pane.closed .terminal-host {
+.terminal-pane.closed :is(.terminal-host, .terminal-search-bar) {
   display: none;
 }
 /* Nothing below to separate. The border keeps its place, and the bar its height. */
@@ -38,6 +38,18 @@
 
 .terminal-pane-resize:hover {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* A divider is too thin for a ring. This one lies over the top of the tabs. */
+.terminal-pane-resize:focus-visible {
+  outline: none;
+  background: linear-gradient(var(--accent) 3px, transparent 3px);
+}
+
+.terminal-splitter:focus-visible,
+.terminal-splitter:focus-visible::after {
+  outline: none;
+  background: var(--accent);
 }
 
 .terminal-columns {
@@ -174,6 +186,11 @@
   transition: background 100ms ease;
 }
 
+/* Only a name for screen readers: the tabs wrap with the button that follows them. */
+.terminal-tab-list {
+  display: contents;
+}
+
 .terminal-tabs.drop-strip-target {
   background: color-mix(in srgb, var(--accent) 10%, var(--bg));
   outline: 1px dashed var(--accent);
@@ -217,7 +234,24 @@
   box-shadow: var(--shadow-card);
 }
 
+.terminal-tab:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .terminal-tab.active .terminal-tab-label {
+  font-weight: 700;
+}
+
+/* The width of the bold name, kept in every tab: the bar must not gain a row when a tab is
+ * selected. */
+.terminal-tab-label::after {
+  content: attr(data-name);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
   font-weight: 700;
 }
 

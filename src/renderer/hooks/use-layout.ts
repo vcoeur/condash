@@ -3,7 +3,7 @@ import type { LayoutState, WorkingSurface } from '@shared/types';
 import { DEFAULT_PROJECTS_SPLIT, MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
 import { createSaveReport } from './save-report';
-import { hasTerminalTab, leaveFocusToTerminal } from '../modal-helpers';
+import { hasTerminalTab, hideTerminal, leaveFocusToTerminal } from '../modal-helpers';
 
 /** Renderer-side default; mirrors the main-process `DEFAULT_LAYOUT`. Used as
  *  the pre-load signal value and to back-fill fields a persisted layout
@@ -145,7 +145,7 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
   };
 
   const toggleTerminal = (): void => {
-    if (layout().terminal) updateLayout({ terminal: false });
+    if (layout().terminal) hideTerminal(() => updateLayout({ terminal: false }));
     else if (hasTerminalTab()) showTerminal();
     // No terminal would ever take the focus.
     else ensureTerminalOpen();

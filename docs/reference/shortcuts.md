@@ -18,6 +18,7 @@ description: Every keyboard shortcut the dashboard and embedded terminal recogni
 | Other controls of the panes | 1 | no |
 | Note modal | 5 | no |
 | Terminal — pane | 4 | yes (`terminal.*`) |
+| Terminal — tabs and dividers | 5 | no |
 | Terminal — xterm | 5 xterm-level (+ 1 pane-level re-listed for context) | no |
 
 "Set by condash" means an explicit `accelerator:` in [`src/main/menu.ts`](https://github.com/vcoeur/condash/blob/main/src/main/menu.ts). The 11 OS defaults come from Electron `role:` menu items — the whole Edit menu plus zoom / devtools / fullscreen — and carry whatever binding the platform assigns; they are listed below but counted separately because condash does not choose them.
@@ -69,7 +70,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus. In a PDF, only after a click in its pages, or once `Tab` has gone through the toolbar to them | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay. Not from inside an HTML preview or a PDF | no |
 
-`Tab` goes through the controls of the panes, and there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released, and a button held down with either acts once. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find field keep their keys too. From a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window.
+`Tab` goes through the controls of the panes, and there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released, and a button held down with either acts once. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find bar keep their keys too. From a tab or a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the tab or the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window, or back to the tab when the menu was opened with the keyboard.
 
 From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` work too, and the page hears them as well:
 
@@ -184,6 +185,22 @@ All four are handled by one document-level `keydown` listener registered in the 
 
 The `?` overlay, `Ctrl+K`, and the two move-tab shortcuts yield to any editable target instead. Move-tab additionally requires the terminal pane to be open.
 
+### Tabs and dividers { #terminal-tabs }
+
+`Tab` reaches the tabs of a column as one stop, on the selected tab. These keys work only there: a focused terminal keeps all of them for its shell. A ring shows which tab has the focus.
+
+| Shortcut | Action | The focus afterwards |
+|---|---|---|
+| `Left` / `Right` | Go to the previous / next tab of the column, going round at the ends. The terminal on screen does not change. | On that tab |
+| `Home` / `End` | Go to the first / last tab of the column. | On that tab |
+| `Enter` / `Space` | Show the terminal of the tab. | In the terminal |
+| `F2` | Rename the tab. `Enter` saves, `Escape` cancels. | Back on the tab |
+| `Shift+F10` / menu key | Open the menu of the tab: rename, refresh, restart a session that failed, [move the tab](../guides/terminal.md#move-a-tab), unlink a project, close. | On the tab, also after a move. After **Refresh**, in the terminal; after **Close**, on the next tab, else the previous one, else **New shell** |
+
+The dividers are Tab stops too: the top edge of the pane, and the line between the two columns. `Up` / `Down` change the height, `Left` / `Right` the width of the columns, by 20 pixels a press and within the same limits as the mouse.
+
+Hiding the terminal while the focus is in it moves the focus to the **Terminal** button, or to the window beside it.
+
 ### Screenshot-paste flow
 
 When `terminal.screenshot_paste_shortcut` fires:
@@ -203,7 +220,7 @@ These live inside xterm's `attachCustomKeyEventHandler` and only fire while a te
 | `Ctrl+C` | Copy the selection if there is one; otherwise send `SIGINT` to the foreground process. |
 | `Ctrl+V` | Paste from the system clipboard. The clipboard is read in the main process (`clipboardReadText` IPC) and fed through `term.paste()`, which applies bracketed-paste wrapping when the program has that mode on. |
 | `Ctrl+Shift+V` | Paste the path of the newest screenshot — intercepted by the screenshot-paste handler unless rebound. |
-| `Ctrl+F` | Open the in-tab **search bar** (xterm search addon). `Esc` closes it. |
+| `Ctrl+F` | Open the in-tab **search bar** (xterm search addon). `Esc` closes it, from its field and from its buttons. |
 | `Ctrl+Up` / `Ctrl+Down` | Jump to the previous / next OSC 133 prompt boundary in the active tab. Requires the [shell integration snippet](../guides/terminal.md#shell-integration); without it, the keys fall through to the shell. |
 
 Copy writes the system clipboard through the browser's native [`navigator.clipboard`](https://developer.mozilla.org/docs/Web/API/Clipboard_API) API. Paste reads it through the `clipboardReadText` IPC (main-process Electron `clipboard`), because condash gives no page, its own included, the permission to read the clipboard. There is no HTTP endpoint.

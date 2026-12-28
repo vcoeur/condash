@@ -30,6 +30,7 @@ import {
 } from './persistence';
 import { createResizeHandlers } from './resize';
 import { createSearchController } from './search';
+import { placeAfterMove, type TabMove } from './tab-strip';
 import { createTransitionBuffers } from './transition-buffers';
 import { type Column, displayName, type Tab } from './types';
 import {
@@ -72,6 +73,7 @@ export function createTerminalController(props: TerminalPaneProps) {
   const [savedPaneHeight, setSavedPaneHeight] = createSignal(initialLayout.paneHeight);
   const [windowHeight, setWindowHeight] = createSignal(window.innerHeight);
   const paneHeight = (): number => clampPaneHeight(savedPaneHeight(), windowHeight());
+  const maxPaneHeight = (): number => clampPaneHeight(Infinity, windowHeight());
   const [splitRatio, setSplitRatio] = createSignal(initialLayout.splitRatio);
 
   // Track the column where the next default-spawn should land — set when the
@@ -93,7 +95,8 @@ export function createTerminalController(props: TerminalPaneProps) {
   let leftHost: HTMLDivElement | undefined;
   let rightHost: HTMLDivElement | undefined;
 
-  const tabsIn = (col: Column): Tab[] => tabs().filter((t) => t.side === 'my' && t.column === col);
+  const myTabs = (): Tab[] => tabs().filter((t) => t.side === 'my');
+  const tabsIn = (col: Column): Tab[] => myTabs().filter((t) => t.column === col);
   const activeIdIn = (col: Column): string | null => activeIds()[col];
 
   const setActiveIn = (col: Column, id: string | null) =>
@@ -1088,10 +1091,18 @@ export function createTerminalController(props: TerminalPaneProps) {
     tabs,
     setTabs,
     moveMount: movemount,
-    setActiveIn,
+    selectMovedTab: (id, column) =>
+      setActiveIds((prev) => ({
+        ...activeIdsAfterDrop(prev, myTabs(), new Set([id])),
+        [column]: id,
+      })),
     setActiveColumn,
     focusActive: giveFocusToTerminal,
   });
+  const moveTab = (id: string, move: TabMove, keepFocus: boolean): void => {
+    const place = placeAfterMove(myTabs(), id, move);
+    if (place) dnd.moveTab(id, place, keepFocus ? 'tab' : 'terminal');
+  };
 
   // ---- save buffer ("export run output") ----
   const saveActiveBuffer = (): void => {
@@ -1475,6 +1486,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     setRenamingId,
     commitRename,
     closeTab,
+    moveTab,
     spawnUserShell,
     resolveAgent,
     saveActiveBuffer,
@@ -1485,6 +1497,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     resize,
     isSplit,
     paneHeight,
+    maxPaneHeight,
     splitRatio,
     registerHost,
     setNextSpawnColumn,

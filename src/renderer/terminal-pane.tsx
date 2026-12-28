@@ -24,6 +24,8 @@ import { Show } from 'solid-js';
 import type { Agent, TermSide, TermSpawnRequest, TerminalXtermPrefs } from '@shared/types';
 import { TerminalColumn } from './terminal-pane/column';
 import { DRAG_MIME } from './terminal-pane/drag-drop';
+import { MAX_SPLIT_RATIO, MIN_PANE_HEIGHT, MIN_SPLIT_RATIO } from './terminal-pane/persistence';
+import { stepOfKey } from './terminal-pane/resize';
 import { type Column } from './terminal-pane/types';
 import { createTerminalController } from './terminal-pane/controller';
 import { leaveFocusToTerminal } from './modal-helpers';
@@ -110,6 +112,7 @@ export function TerminalPane(props: TerminalPaneProps) {
     focusActive,
     giveFocusToTerminal,
     closeTab,
+    moveTab,
     spawnUserShell,
     resolveAgent,
     saveActiveBuffer,
@@ -120,6 +123,7 @@ export function TerminalPane(props: TerminalPaneProps) {
     resize,
     isSplit,
     paneHeight,
+    maxPaneHeight,
     splitRatio,
     registerHost,
     setNextSpawnColumn,
@@ -151,6 +155,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       onRenameEnd={focusActive}
       onReturnToTerminal={giveFocusToTerminal}
       onCloseTab={closeTab}
+      onMoveTab={moveTab}
       onSpawnShell={(c, agentId) => {
         setNextSpawnColumn(c);
         setActiveColumn(c);
@@ -184,7 +189,20 @@ export function TerminalPane(props: TerminalPaneProps) {
       <Show when={props.open}>
         <div
           class="terminal-pane-resize"
+          role="separator"
+          tabindex={0}
+          aria-orientation="horizontal"
+          aria-label="Height of the terminal"
+          aria-valuemin={MIN_PANE_HEIGHT}
+          aria-valuemax={maxPaneHeight()}
+          aria-valuenow={Math.round(paneHeight())}
           onMouseDown={(e) => resize.startHeightDrag(e)}
+          onKeyDown={(e) => {
+            const step = stepOfKey(e, 'ArrowDown', 'ArrowUp');
+            if (!step) return;
+            e.preventDefault();
+            resize.changeHeightBy(step);
+          }}
           title="Drag to resize"
         />
       </Show>
@@ -204,7 +222,20 @@ export function TerminalPane(props: TerminalPaneProps) {
         <Show when={isSplit()}>
           <div
             class="terminal-splitter"
+            role="separator"
+            tabindex={0}
+            aria-orientation="vertical"
+            aria-label="Width of the left terminal column"
+            aria-valuemin={MIN_SPLIT_RATIO * 100}
+            aria-valuemax={MAX_SPLIT_RATIO * 100}
+            aria-valuenow={Math.round(splitRatio() * 100)}
             onMouseDown={(e) => columnsRoot && resize.startSplitterDrag(e, columnsRoot)}
+            onKeyDown={(e) => {
+              const step = stepOfKey(e, 'ArrowLeft', 'ArrowRight');
+              if (!step || !columnsRoot) return;
+              e.preventDefault();
+              resize.changeSplitBy(step, columnsRoot);
+            }}
             title="Drag to resize columns"
           />
           {renderColumn('right')}

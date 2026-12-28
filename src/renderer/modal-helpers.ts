@@ -35,9 +35,10 @@ function isInTopmostDialog(element: HTMLElement | undefined): boolean {
   return !!dialog && dialog === topmostDialog();
 }
 
-/** What keeps every key typed in it, Escape included: a terminal and the fields around
- *  it, which stay usable beside a window, and a shortcut field that records. */
-const KEEPS_ITS_KEYS = '.terminal-pane :is(.xterm, input), .settings-shortcut--capturing';
+/** What keeps every key typed in it, Escape included: a terminal, its Find bar and the
+ *  fields around it, which stay usable beside a window, and a shortcut field that records. */
+const KEEPS_ITS_KEYS =
+  '.terminal-pane :is(.xterm, .terminal-search-bar, input), .settings-shortcut--capturing';
 
 /**
  * Whether a window may answer a key it hears on `document` or `window`, where it also
@@ -53,10 +54,10 @@ export function ownsKey(event: KeyboardEvent, element: HTMLElement | undefined):
   );
 }
 
-/** Whether Enter presses the button or the link it is typed on, so that no window may
- *  give it another meaning. */
+/** Whether Enter presses the button, the link or the terminal tab it is typed on, so that
+ *  no window may give it another meaning. */
 export function isEnterOnControl(event: KeyboardEvent): boolean {
-  return event.key === 'Enter' && !!(event.target as Element).closest('button, a');
+  return event.key === 'Enter' && !!(event.target as Element).closest('button, a, .terminal-tab');
 }
 
 /** What takes the focus first in each open window or question. */
@@ -349,6 +350,16 @@ export function leaveFocusToTerminal(): void {
     // A terminal that is hidden takes nothing: the window does, not a button of the strip.
     if (!isFocusInTerminal() && isFocusInTerminalPane()) focusedElement()?.blur();
   } else if (!terminalMayTakeFocus()) focusedElement()?.blur();
+}
+
+/** Hide the terminal with `hide`. A focus that this hides goes to the window on top, else
+ *  to the button that shows the terminal again. */
+export function hideTerminal(hide: () => void): void {
+  const wasInPane = !!focusedElement()?.closest('.terminal-pane');
+  hide();
+  if (!wasInPane || !isFocusLost()) return;
+  if (!activeWindow()) document.querySelector<HTMLElement>('.terminal-pane .nav-toggle')?.focus();
+  placeLostFocus();
 }
 
 /** Focus what opened a window, unless another window now covers it. A terminal

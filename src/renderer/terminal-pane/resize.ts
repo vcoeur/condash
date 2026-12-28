@@ -4,6 +4,16 @@ import { clampPaneHeight, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, writeLayout } from '
 /** A press on the height handle that moves less than this is a slip, not a drag. */
 const DRAG_THRESHOLD_PX = 3;
 
+/** How far one press of an arrow key moves a divider. */
+const KEY_STEP_PX = 20;
+
+/** The pixels that an arrow key moves a divider by, or 0 for any other key. */
+export function stepOfKey(event: KeyboardEvent, lessKey: string, moreKey: string): number {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return 0;
+  if (event.key === lessKey) return -KEY_STEP_PX;
+  return event.key === moreKey ? KEY_STEP_PX : 0;
+}
+
 export interface ResizeDeps {
   /** The user's chosen height, the one that is persisted. */
   savedPaneHeight: () => number;
@@ -28,6 +38,10 @@ export interface ResizeDeps {
 export function createResizeHandlers(deps: ResizeDeps): {
   startSplitterDrag: (e: MouseEvent, container: HTMLElement) => void;
   startHeightDrag: (e: MouseEvent) => void;
+  /** Change the height of the pane, as a drag of that many pixels does. */
+  changeHeightBy: (pixels: number) => void;
+  /** Change the width of the left column, as a drag of that many pixels does. */
+  changeSplitBy: (pixels: number, container: HTMLElement) => void;
   onWindowResize: () => void;
 } {
   // fit() only calls term.resize() when the computed cols/rows actually change,
@@ -57,15 +71,33 @@ export function createResizeHandlers(deps: ResizeDeps): {
     writeLayout({ paneHeight: deps.savedPaneHeight(), splitRatio: deps.splitRatio() });
   };
 
+  const setRatio = (ratio: number): void => {
+    deps.setSplitRatio(Math.max(MIN_SPLIT_RATIO, Math.min(MAX_SPLIT_RATIO, ratio)));
+    scheduleRefit();
+  };
+  const setHeight = (height: number): void => {
+    const next = clampPaneHeight(height, window.innerHeight);
+    // No visible change: keep a saved height the window is currently capping.
+    if (next === deps.paneHeight()) return;
+    deps.setSavedPaneHeight(next);
+    scheduleRefit();
+  };
+
+  const changeHeightBy = (pixels: number): void => {
+    setHeight(deps.paneHeight() + pixels);
+    persist();
+  };
+  const changeSplitBy = (pixels: number, container: HTMLElement): void => {
+    setRatio(deps.splitRatio() + pixels / container.getBoundingClientRect().width);
+    persist();
+  };
+
   const startSplitterDrag = (startEvent: MouseEvent, container: HTMLElement): void => {
     if (startEvent.button !== 0) return;
     startEvent.preventDefault();
     const rect = container.getBoundingClientRect();
     const onMove = (e: MouseEvent) => {
-      const ratio = (e.clientX - rect.left) / rect.width;
-      const clamped = Math.max(MIN_SPLIT_RATIO, Math.min(MAX_SPLIT_RATIO, ratio));
-      deps.setSplitRatio(clamped);
-      scheduleRefit();
+      setRatio((e.clientX - rect.left) / rect.width);
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -88,12 +120,7 @@ export function createResizeHandlers(deps: ResizeDeps): {
     const onMove = (e: MouseEvent) => {
       const delta = startY - e.clientY;
       if (Math.abs(delta) >= DRAG_THRESHOLD_PX) dragging = true;
-      if (!dragging) return;
-      const next = clampPaneHeight(startHeight + delta, window.innerHeight);
-      // No visible change: keep a saved height the window is currently capping.
-      if (next === deps.paneHeight()) return;
-      deps.setSavedPaneHeight(next);
-      scheduleRefit();
+      if (dragging) setHeight(startHeight + delta);
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -113,5 +140,5 @@ export function createResizeHandlers(deps: ResizeDeps): {
     refit();
   };
 
-  return { startSplitterDrag, startHeightDrag, onWindowResize };
+  return { startSplitterDrag, startHeightDrag, changeHeightBy, changeSplitBy, onWindowResize };
 }

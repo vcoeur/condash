@@ -9,6 +9,7 @@ describe('rail and programmatic layout changes', () => {
   it('toggles every working pane without changing Projects and keeps selection idempotent', () => {
     const setLayout = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('window', { condash: { setLayout } });
+    vi.stubGlobal('document', { activeElement: null });
     let dispose!: () => void;
     const controller = createRoot((cleanup) => {
       dispose = cleanup;
