@@ -30,8 +30,8 @@ Trigger: `/knowledge index`.
 - **Same tree contents → zero diff.** Existing entries kept verbatim across runs.
 - **New file → drafted entry with auto-extracted description + keywords.** User refines on next read.
 - **Removed file → bullet dropped.** Reported.
-- **Curated descriptions and tags survive across runs** — to change them, edit the index directly.
-- **Subdir tag sets grow monotonically.** Pruning stays manual.
+- **Curated descriptions and tags survive across runs** — to change them, edit the row in the index and remove its `<!-- draft -->` ending, or condash rewrites the row.
+- **Tags of a draft subdir row are derived again at each run**, 8 at most. A curated row keeps its own.
 - **Renames are flagged, never silently rewritten.**
 
 ## Description style
@@ -44,7 +44,7 @@ Lowercase, hyphenated, 3–8 per entry, comma-separated inside backticks. Pick t
 
 ## When *not* to run
 
-- If `git status --porcelain knowledge/` shows uncommitted changes to an `index.md`, ask the user before overwriting.
+- If `git -C <conception-path> --no-optional-locks status --porcelain knowledge/` shows uncommitted changes to an `index.md`, ask the user before overwriting.
 
 ## Related
 

@@ -6,7 +6,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runSkills } from './skills';
 import { AGENTS_MD_MARKER, SHIPPED_FILES } from './files';
@@ -77,7 +77,7 @@ describe('condash skills install — AGENTS.md marker region', () => {
     expect(agents).toContain('## Specifics');
     // Head sits above the marker; Specifics below it.
     expect(agents.indexOf('## General')).toBeLessThan(agents.indexOf(AGENTS_MD_MARKER));
-    expect(agents.indexOf(AGENTS_MD_MARKER)).toBeLessThan(agents.indexOf('## Specifics'));
+    expect(agents.indexOf(AGENTS_MD_MARKER)).toBeLessThan(agents.indexOf('\n## Specifics\n'));
     // Skill source path is the agent-neutral dir, never a compiled harness dir.
     expect(agents).toContain('.agents/skills/');
     expect(agents).not.toContain('.claude/skills/');
@@ -87,26 +87,49 @@ describe('condash skills install — AGENTS.md marker region', () => {
   it('ships the single-writer commit rule inside the condash-owned head', async () => {
     await install();
     const agents = await fs.readFile(join(dest, 'AGENTS.md'), 'utf8');
-    // Split on the marker *line*, as splitAtMarker does — the marker string also
-    // appears inline in the head's prose, so a substring search lands short.
-    const lines = agents.split('\n');
-    const markerIdx = lines.findIndex((line) => line === AGENTS_MD_MARKER);
+    const markerIdx = agents.indexOf(AGENTS_MD_MARKER);
     expect(markerIdx).toBeGreaterThan(-1);
-    const head = lines.slice(0, markerIdx).join('\n');
+    const head = agents.slice(0, markerIdx);
     // An agent that only ever reads the head must still learn that `sync` owns
     // every commit — the rule cannot live solely in condash's own AGENTS.md.
     expect(head).toContain('### Committing');
     expect(head).toContain('only committer');
     expect(head).toContain('condash sync run');
-    expect(head).toContain('condash sync commit');
+    expect(head).toContain('nor any `condash sync` verb');
+    expect(head).toContain('is committed and pushed by the next sweep');
+    // Plain `git status` and `git diff` can write to the index.
+    expect(head).toContain('git --no-optional-locks status');
+    expect(head).toContain('git -c diff.autoRefreshIndex=false diff');
+  });
+
+  it('keeps the note to the editor of the file in one closed HTML comment', async () => {
+    await install();
+    const agents = await fs.readFile(join(dest, 'AGENTS.md'), 'utf8');
+    // The head also quotes `<!-- draft -->` as inline code, which is no comment.
+    const head = agents.slice(0, agents.indexOf(AGENTS_MD_MARKER)).replace(/`<!--.*?-->`/g, '');
+    expect(head.match(/<!--/g)).toHaveLength(1);
+    expect(head.match(/-->/g)).toHaveLength(1);
+    const visible = head.replace(/<!--[\s\S]*?-->/g, '');
+    expect(visible).not.toContain('condash owns this file');
+    expect(visible).toContain('`## Specifics`, below, wins over this section');
   });
 
   it('substitutes conception_name + description from condash.json', async () => {
     await fs.writeFile(join(dest, 'condash.json'), JSON.stringify({ description: 'My tree.' }));
     await install();
     const agents = await fs.readFile(join(dest, 'AGENTS.md'), 'utf8');
-    expect(agents).toContain(`# AGENTS.md — ${require('node:path').basename(dest)}`);
-    expect(agents).toContain('My tree.');
+    expect(agents).toContain(`# AGENTS.md — ${basename(dest)}`);
+    expect(agents).toContain('\n\nMy tree.\n\n## General\n');
+  });
+
+  it.each([
+    ['no config', null],
+    ['an empty description', { description: '' }],
+  ])('leaves one blank line under the title with %s', async (_, config) => {
+    if (config) await fs.writeFile(join(dest, 'condash.json'), JSON.stringify(config));
+    await install();
+    const agents = await fs.readFile(join(dest, 'AGENTS.md'), 'utf8');
+    expect(agents.startsWith(`# AGENTS.md — ${basename(dest)}\n\n## General\n`)).toBe(true);
   });
 
   it('regenerates the head but preserves the user-owned tail; idempotent', async () => {

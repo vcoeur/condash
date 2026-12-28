@@ -43,7 +43,7 @@ All operate on the item's `README.md` in place. Paths are validated against the 
 | Add step | `addStep` | Click "+" in the Steps section | Inserts `- [ ] <text>` at the end of the `## Steps` section |
 | Edit step | `editStepText` | Click the pencil on a step | Rewrites the `<text>` portion. Drift-checked: `expectedText` must match the on-disk text. |
 | Change status | `setStatus` | Drag a card between status groups (the pane is one vertical stack, not kanban columns) | Rewrites the status line in the metadata block — `status: <value>` for YAML-frontmatter READMEs, `**Status**: <value>` for the legacy bold-prose form. On done-edges (close: prev → done, reopen: done → prev) also appends a `Closed.` / `Reopened.` line to `## Timeline`. Refuses if no status line is present. |
-| Change what a project waits for | `setNext` | **Waits for** in the right-click menu of a card, or the line under the apps of an open project | Replaces the `next`, `next_reason` and `next_blocked_by` lines of the YAML header, or removes them. Refuses a done project, values that do not go together, a blocking project that does not exist, a field written by hand with the wrong YAML type, and a README that changed since it was shown. |
+| Change what a project waits for | `setNext` | **Waits for** in the right-click menu of a card, or what it waits for, beside the apps of an open project | Replaces the `next`, `next_reason` and `next_blocked_by` lines of the YAML header, or removes them. Refuses a done project, values that do not go together, a blocking project that does not exist, a field written by hand with the wrong YAML type, and a README that changed since it was shown. |
 | Create item | `createProject` | Submit the new-project modal | Allocates `projects/<YYYY-MM>/<YYYY-MM-DD>-<slug>/` from the canonical kind template (project / incident / document) and writes the README. |
 
 All mutation verbs are routed through [`src/main/mutate.ts`](https://github.com/vcoeur/condash/blob/main/src/main/mutate.ts), which:
@@ -144,7 +144,7 @@ The embedded terminal (`termSpawn`) takes a `cwd` field that goes through the sa
 |---|---|
 | Anything under `.git/` | Out of scope. Use your editor / CLI. |
 | Anything outside the resolved conception path | Path validation rejects escapes. |
-| Item directory renames / moves | The flat-month layout means items stay put for life; slug / date changes need `git mv` in the user's shell. |
+| Item directory renames / moves | The flat-month layout means items stay put for life; a slug change goes through [`condash projects rename`](cli.md#projects), and only a date change needs `git mv` in the user's shell. |
 | Existing files under `knowledge/` | The tree pane **creates** files and folders and **imports** files (above), but never rewrites an existing one — every create refuses an occupied target. Editing a knowledge body is your editor's job, or the `/knowledge` skill's. |
 | Existing non-Markdown files under `resources/` | The tree pane **creates** files and folders and **imports** files (above), but the in-app viewer does not rewrite existing non-Markdown resources. Use your editor for those files. Markdown resources are editable in the note modal. |
 | Anything under `.agents/skills/` | The Skills pane is read-only in both scopes; [agedum](skill.md#the-harness-launcher-agedum) owns those sources. `condash skills install` (a CLI verb, not a dashboard action) is the only writer. |

@@ -33,7 +33,7 @@ A new user's first question is usually "I installed the skills — how do I actu
 - The **`condash` CLI** *mutates* the tree — every create, update, close, index, and sync is a command against the same files ([CLI](cli.md)).
 - The five **skills** are agent-facing wrappers over the CLI. Each is "editorial only": it decides what the agent should do and shells out to `condash` for every mechanical step, so the app, the CLI, and the skills always see the same canonical view ([extend them](../guides/skill-extensions.md)).
 - The **harness launcher** turns each skill's source into a slash-command in an agent session — [the harness launcher (agedum)](#the-harness-launcher-agedum) below.
-- The **sweeper** (`condash sync run`) is the only git writer: one process commits settled changes and pushes, so parallel agent sessions never race the shared index ([values](../explanation/values.md) · [auto-commit](../guides/auto-commit.md)).
+- The **sweeper** (`condash sync run`) is the only git writer: one process commits settled changes and pushes, so parallel agent sessions never race the shared index; agents may still read with git, in the forms that do not write to the index ([values](../explanation/values.md) · [auto-commit](../guides/auto-commit.md)).
 
 ```
               ┌───────────────┐
@@ -52,7 +52,7 @@ A new user's first question is usually "I installed the skills — how do I actu
               └───────────────┘
 
 The sweeper (`condash sync run`) is the only git writer — it commits
-and pushes the tree; every other piece leaves git alone.
+and pushes the tree; no other piece writes to git.
 ```
 
 ### The harness launcher (agedum)
