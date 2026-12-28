@@ -86,8 +86,8 @@ export function GroupBlock(
         onClick={toggle}
         title={headerHint()}
       >
-        {/* The header takes its click. An empty section keeps the button, for the focus
-            of the last card that leaves it. */}
+        {/* It fills the header, which takes its click. An empty section keeps it, for the
+            focus of the last card that leaves it. */}
         <button
           type="button"
           class="group-toggle"

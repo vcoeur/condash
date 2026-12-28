@@ -583,7 +583,19 @@
   cursor: inherit;
 }
 
-/* The whole header folds the section, so the ring goes round it. */
+.group-toggle:hover {
+  background: none;
+}
+
+/* The whole header folds the section: the button takes the press anywhere on it, its
+ * bottom line included, and the ring goes round it. The drop indicator comes later, so
+ * it is drawn above. */
+.group-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -1px;
+}
+
 .group-toggle:focus-visible {
   outline: none;
 }

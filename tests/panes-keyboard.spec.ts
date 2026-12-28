@@ -20,7 +20,8 @@ async function seed(root: string): Promise<void> {
       '---\ndate: 2026-05-02\nkind: project\nstatus: now\n---\n\n# Orchard plan\n\n## Steps\n\n- [ ] Draw the rows\n- [~] Order the trees\n- [x] Measure the field\n',
     'projects/2026-05/2026-05-01-hedge/README.md':
       '---\ndate: 2026-05-01\nkind: project\nstatus: review\n---\n\n# Hedge\n',
-    'knowledge/compost.md': '# Compost\n\nTurn the zebrawood heap twice a month.\n',
+    'knowledge/compost.md':
+      '# Compost\n\n**Verified:** 2026-05-01 by a test.\n\nTurn the zebrawood heap twice a month.\n',
     'knowledge/topics/index.md': '# Topics\n\nEvery topic.\n',
     'knowledge/topics/pruning.md': '# Pruning\n\nCut above an outer bud.\n',
   };
@@ -146,6 +147,48 @@ test('the text of a step is edited with Enter, and takes the focus back', async 
   }
 });
 
+/** Drag the mouse, and return the text that it selects. */
+async function drag(page: Page, from: [number, number], to: [number, number]): Promise<string> {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 8 });
+  await page.mouse.up();
+  return page.evaluate(() => getSelection()!.toString());
+}
+
+test('a drag over several steps selects their text', async () => {
+  const booted = await boot('code');
+  try {
+    const page = booted.window;
+    await page.locator('article.row', { hasText: 'Orchard plan' }).click();
+    const texts = page.locator('.step-text:visible');
+    const field = page.locator('.step input:visible');
+    await expect(texts).toHaveCount(3);
+    const first = (await texts.first().boundingBox())!;
+    const last = (await texts.last().boundingBox())!;
+    const selected = await drag(
+      page,
+      [first.x + 5, first.y + first.height / 2],
+      [last.x + last.width - 5, last.y + last.height / 2],
+    );
+    expect(selected).toContain('Order the trees');
+    expect(selected).toContain('Measure the');
+    await expect(field).toHaveCount(0);
+
+    // Inside one step, a drag ends as a click there: it edits the step.
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await drag(
+      page,
+      [first.x + 5, first.y + first.height / 2],
+      [first.x + first.width - 5, first.y + first.height / 2],
+    );
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Draw the rows');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a Knowledge card opens with Enter and Space, and takes the focus back', async () => {
   const booted = await boot('knowledge');
   try {
@@ -159,6 +202,7 @@ test('a Knowledge card opens with Enter and Space, and takes the focus back', as
     await expectRing(pruning);
     await page.keyboard.press('Tab');
     await expectRing(compost);
+    await expect(compost).toHaveAccessibleName(/Compost.*2026-05-01.*zebrawood/);
     for (const key of ['Enter', 'Space']) {
       await hold(page, key);
       await expect(note(page)).toContainText('zebrawood');
@@ -241,6 +285,36 @@ test('a section of the Projects pane folds with Enter and Space', async () => {
     await expect(empty).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(section(page, 'now').locator(':focus')).toHaveCount(1);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a click anywhere on the header of a section folds it once and focuses it', async () => {
+  const booted = await boot('code');
+  try {
+    const page = booted.window;
+    const review = section(page, 'review');
+    const button = review.locator('.group-toggle');
+    let isOpen = true;
+    // Its name, its empty part, then two corners: its padding and its bottom line.
+    for (const [across, down] of [
+      [0.1, 0.5],
+      [0.95, 0.5],
+      [0.002, 0.05],
+      [0.998, 0.98],
+    ]) {
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      // It moves as it folds.
+      const box = (await review.locator('.group-header').boundingBox())!;
+      await page.mouse.click(box.x + box.width * across, box.y + box.height * down);
+      isOpen = !isOpen;
+      await expect(button).toHaveAttribute('aria-expanded', String(isOpen));
+      await expect(button).toBeFocused();
+    }
+    // Unlike other buttons, it does not change under the pointer.
+    await button.hover();
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   } finally {
     await booted.cleanup();
   }

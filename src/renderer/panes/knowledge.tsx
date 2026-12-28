@@ -125,7 +125,6 @@ function KnowledgeCard(props: { node: KnowledgeNode; todayISO: string; onOpen: (
       title={props.node.path}
       tabIndex={0}
       role="button"
-      aria-label={`Open note ${props.node.title}`}
       onClick={() => props.onOpen()}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {

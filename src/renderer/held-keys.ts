@@ -1,8 +1,11 @@
 /** Each key that is down, and the element that had the focus when it was pressed. */
 const pressedOn = new Map<string, EventTarget | null>();
 
-/** What a press of Enter or Space activates. */
-const CONTROLS = 'button, a, summary, [role="button"]';
+/** What each key activates. Space does not follow a link: there it scrolls. */
+const CONTROLS_OF: Record<string, string> = {
+  Enter: 'button, a, summary, [role="button"]',
+  ' ': 'button, summary, [role="button"]',
+};
 
 /** Follow the keys of the whole window, and stop an Enter or a Space that is still held
  *  once it has pressed a control, or once the focus moved. Called at the start of the
@@ -11,11 +14,14 @@ export function trackHeldKeys(): void {
   window.addEventListener(
     'keydown',
     (event) => {
-      if (!event.repeat || !pressedOn.has(event.code)) pressedOn.set(event.code, event.target);
+      // A repeat of a key not known as down is a real press: its release was not seen.
+      const isHeld = event.repeat && pressedOn.has(event.code);
+      if (!isHeld) pressedOn.set(event.code, focusedBy(event));
       // The Enter that closed a window would press what gets the focus back. Tab and
       // the arrows go on: they are held to move the focus.
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if (isHeldFromElsewhere(event) || isHeldOnControl(event)) {
+      // The browser clicks a button at each repeat of Enter.
+      if (isHeldFromElsewhere(event) || (isHeld && isOnControl(event))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -28,13 +34,17 @@ export function trackHeldKeys(): void {
   window.addEventListener('blur', () => pressedOn.clear());
 }
 
-/** Whether this keydown would press the same control again: the browser clicks a button
- *  at each repeat of Enter. */
-function isHeldOnControl(event: KeyboardEvent): boolean {
-  return event.repeat && !!(event.target as Partial<Element>).matches?.(CONTROLS);
+/** The element that has the focus, which `target` hides when it is in a shadow root. */
+function focusedBy(event: KeyboardEvent): EventTarget | null {
+  return event.composedPath()[0] ?? null;
+}
+
+/** Whether this key activates the element that has the focus. */
+function isOnControl(event: KeyboardEvent): boolean {
+  return !!(focusedBy(event) as Partial<Element> | null)?.matches?.(CONTROLS_OF[event.key]);
 }
 
 /** Whether this keydown repeats a key that was pressed on another element. */
 export function isHeldFromElsewhere(event: KeyboardEvent): boolean {
-  return event.repeat && pressedOn.get(event.code) !== event.target;
+  return event.repeat && pressedOn.get(event.code) !== focusedBy(event);
 }

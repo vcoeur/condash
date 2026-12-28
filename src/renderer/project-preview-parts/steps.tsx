@@ -142,14 +142,22 @@ export function ProjectSteps(props: {
                   <Show
                     when={editing.field(id)}
                     fallback={
-                      <button
-                        type="button"
+                      // Not a <button>: a drag selects no text from inside one.
+                      <span
                         class="step-text step-text-editable"
+                        role="button"
+                        tabIndex={0}
                         title="Click to edit step text"
                         onClick={() => beginEdit(id, element)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            beginEdit(id, element);
+                          }
+                        }}
                       >
                         {row()?.text}
-                      </button>
+                      </span>
                     }
                   >
                     <input
