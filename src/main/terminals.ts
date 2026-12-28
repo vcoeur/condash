@@ -41,6 +41,14 @@ import { mentionNeedles, mentionNeedlesVersion } from './tab-mentions-source';
 import { resolveTerminalDocument } from './terminal-document';
 import { findTerminalLinks } from './terminal-links';
 
+/** The end of a session, shared by every request to stop it. */
+interface SessionStop {
+  /** The program has ended and the tab is gone: all that the interface waits for. */
+  tabGone: Promise<void>;
+  /** The log is closed too, and the session forgotten: a quit waits for this. */
+  logClosed: Promise<void>;
+}
+
 interface Session {
   id: string;
   side: TermSide;
@@ -120,9 +128,10 @@ interface Session {
   /** Set the moment condash begins terminating this session — a Stop, a tab
    * close, or app quit. The pipeline ends in SIGKILL, which `deriveDeath` would
    * otherwise be free to read as an external kill and, on a tab resting near
-   * `MemoryHigh`, blame on memory pressure. Shared by every request to stop: a
-   * quit stops a session that its closed window is already stopping. */
-  stopping?: Promise<void>;
+   * `MemoryHigh`, blame on memory pressure. */
+  stop?: SessionStop;
+  /** Closed for the interface, and kept only until its log is written. */
+  isTabGone?: boolean;
   /** Called once the exit is in the log, for a stop that waits for it. */
   onExitLogged?: () => void;
   /** Wall-clock ms of the sample that produced `memBytes` — the other half of
@@ -139,7 +148,7 @@ interface Session {
    * user saw an unexplained slowdown with nothing to attribute it to. */
   memThrottled?: boolean;
   /** Per-session 'destroyed' listener handle on `webContents` — kept on the
-   * session so `stopSession` can remove it (otherwise long-lived renderers
+   * session so `removeTab` can remove it (otherwise long-lived renderers
    * accumulate one stale closure per spawned-and-closed session). */
   onWebContentsDestroyed?: () => void;
   /** Per-session disk logger — renders pty output to a plain-text
@@ -180,6 +189,12 @@ const MAX_BUFFER = 64_000;
 const BUFFER_SLACK = 16_000;
 const sessions = new Map<string, Session>();
 
+/** The session `id`, unless its tab is gone. */
+function openSession(id: string): Session | undefined {
+  const session = sessions.get(id);
+  return session?.isTabGone ? undefined : session;
+}
+
 /**
  * Append `data` to a rolling-tail buffer, reslicing to the last MAX_BUFFER
  * chars only once the tail overruns MAX_BUFFER + BUFFER_SLACK. Pure (no session
@@ -212,7 +227,8 @@ function appendBuffer(session: Session, data: string): void {
 }
 
 function snapshot(): TermSession[] {
-  return [...sessions.values()].map((s) => ({
+  const open = [...sessions.values()].filter((s) => !s.isTabGone);
+  return open.map((s) => ({
     id: s.id,
     side: s.side,
     repo: s.repo,
@@ -544,7 +560,7 @@ export function attachTerminal(
   id: string,
   sender: WebContents,
 ): { output: string; exited?: number; epoch: number } | null {
-  const s = sessions.get(id);
+  const s = openSession(id);
   if (!s) return null;
   // The page may already show this session, and then replays nothing: send it
   // the pending batch. A terminal that does replay skips it by its epoch.
@@ -606,10 +622,10 @@ export function resetFlowsForWebContents(wc: WebContents): void {
   }
 }
 
-/** Sids of every tracked session — live ptys and exited-but-still-open rows,
- * whose `SessionLogger` stays open until `closeSession`. The orphan-log seal
- * skips these so a quiet live tab (or a lingering exited row mid-close) is
- * never stamped with a bogus recovery footer (E4). */
+/** Sids of every tracked session — live ptys, exited-but-still-open rows, and
+ * closed tabs whose log is still being written. The orphan-log seal skips these
+ * so a quiet live tab (or one mid-close) is never stamped with a bogus recovery
+ * footer (E4). */
 export function trackedSessionIds(): Set<string> {
   return new Set(sessions.keys());
 }
@@ -702,7 +718,7 @@ export async function spawnTerminal(
     const stale = [...sessions.values()].filter(
       (s) => s.side === 'code' && s.repo === request.repo,
     );
-    await Promise.all(stale.map((s) => stopSession(s.id)));
+    await Promise.all(stale.map((s) => stopSession(s).tabGone));
   }
 
   const cols = request.cols ?? 80;
@@ -919,7 +935,7 @@ export async function spawnTerminal(
       bracketsDeath: exitEvents !== undefined,
       // condash's own kill pipeline ends in SIGKILL; without this a deliberate
       // Stop or app quit of a tab resting near MemoryHigh records as an OOM kill.
-      intentional: session.stopping !== undefined,
+      intentional: session.stop !== undefined,
     });
     session.exited = exitCode;
     session.death = death;
@@ -932,7 +948,7 @@ export async function spawnTerminal(
     // 5000-line scrollback for the app's lifetime — a crash-looping run or a
     // repeatedly-OOMing agent leaks one per death. `exit()` above has already
     // written the footer and `close()` is idempotent (it memoizes its pass), so
-    // `stopSession` closing again later is a no-op.
+    // `closeLog` closing again later is a no-op.
     //
     // The rolling `buffer` is deliberately NOT cleared: it is capped at 64 KB,
     // and it is what a reloaded renderer replays into a dead row — clearing it
@@ -1047,7 +1063,7 @@ function isAlive(p: pty.IPty | null): boolean {
   }
 }
 
-/** Cap for how long stopSession will wait for force_stop to settle before
+/** Cap for how long endProcessTree will wait for force_stop to settle before
  * moving on to the SIGKILL grace period. The detached child is unref'd at
  * spawn time so the main process exit isn't blocked; this timeout just
  * unblocks the awaiter so a slow / hung force_stop script can't stall the
@@ -1055,7 +1071,8 @@ function isAlive(p: pty.IPty | null): boolean {
 const FORCE_STOP_TIMEOUT_MS = 3000;
 
 /** node-pty reports an exit up to 200 ms after it, when a program left behind keeps the
- * terminal open, and later still while a window that closes blocks the main process. */
+ * terminal open, and later still while a window that closes blocks the main process.
+ * On Windows it takes about 1 s, longer than this: the log gets no footer there. */
 const EXIT_REPORT_TIMEOUT_MS = 500;
 
 async function runForceStop(command: string): Promise<void> {
@@ -1096,12 +1113,6 @@ async function runForceStop(command: string): Promise<void> {
   });
 }
 
-interface StopOpts {
-  /** Remove the session entry from the map and broadcast. Default true. The
-   * killAll path passes false so it can clear the map in one shot. */
-  removeEntry?: boolean;
-}
-
 /** Terminate a session's process tree via the parity-batch-7 pipeline:
  * SIGTERM the process group → run force_stop: → SIGKILL fallback after a
  * 500 ms grace if the leader is still alive. Resolves once the exit is in the
@@ -1134,47 +1145,52 @@ async function endProcessTree(session: Session): Promise<void> {
   }
 }
 
-/** Stop a session, once however many ask: a second request that did not wait for the
- * first would close the log before the exit is in it. */
-async function stopSession(id: string, opts: StopOpts = {}): Promise<void> {
-  const session = sessions.get(id);
-  if (!session) return;
-  session.stopping ??= endProcessTree(session);
-  await session.stopping;
-
-  if (opts.removeEntry !== false) {
-    // Deliver any batched-but-unsent output and clear the coalescing timer so
-    // nothing fires after the entry is dropped. onExit usually already flushed;
-    // this covers a Stop while the pty was still emitting.
-    session.flow.flush();
-    if (session.onWebContentsDestroyed && !session.webContents.isDestroyed()) {
-      try {
-        session.webContents.removeListener('destroyed', session.onWebContentsDestroyed);
-      } catch {
-        /* webContents already torn down */
-      }
+/** Take the session out of the interface. Its log can take longer to close. */
+function removeTab(session: Session): void {
+  // Deliver any batched-but-unsent output and clear the coalescing timer so
+  // nothing fires after the tab is gone. onExit usually already flushed;
+  // this covers a Stop while the pty was still emitting.
+  session.flow.flush();
+  if (session.onWebContentsDestroyed && !session.webContents.isDestroyed()) {
+    try {
+      session.webContents.removeListener('destroyed', session.onWebContentsDestroyed);
+    } catch {
+      /* webContents already torn down */
     }
-    // Flush + close the log file. close() is idempotent, so a logger that
-    // killAll already closed in its own sweep doesn't double-close here.
-    if (session.logger) {
-      void session.logger.close();
-    }
-    // Drop the per-tab sidecar transcript — it's only useful while the tab is
-    // live. Best-effort; a leftover is harmless (gitignored) if this fails.
-    if (session.transcriptFile) {
-      try {
-        rmSync(session.transcriptFile, { force: true });
-      } catch {
-        /* leftover sidecar is harmless */
-      }
-    }
-    sessions.delete(id);
-    broadcastSessions();
   }
+  // Drop the per-tab sidecar transcript — it's only useful while the tab is
+  // live. Best-effort; a leftover is harmless (gitignored) if this fails.
+  if (session.transcriptFile) {
+    try {
+      rmSync(session.transcriptFile, { force: true });
+    } catch {
+      /* leftover sidecar is harmless */
+    }
+  }
+  session.isTabGone = true;
+  broadcastSessions();
 }
 
-export function closeSession(id: string): Promise<void> {
-  return stopSession(id);
+/** Close the log, which `onExit` may already be doing, then forget the session: until
+ * then a quit must find it, or it would end the app in the middle of the write. */
+async function closeLog(session: Session): Promise<void> {
+  await session.logger?.close();
+  sessions.delete(session.id);
+}
+
+/** Stop a session, once however many ask. */
+function stopSession(session: Session): SessionStop {
+  if (!session.stop) {
+    const tabGone = endProcessTree(session).then(() => removeTab(session));
+    session.stop = { tabGone, logClosed: tabGone.then(() => closeLog(session)) };
+  }
+  return session.stop;
+}
+
+/** Stop a session. Resolves once its log is closed; its tab goes before that. */
+export async function closeSession(id: string): Promise<void> {
+  const session = sessions.get(id);
+  if (session) await stopSession(session).logClosed;
 }
 
 /**
@@ -1199,7 +1215,7 @@ export async function restartSession(
   conceptionPath: string | null,
   id: string,
 ): Promise<{ id: string; cwd: string }> {
-  const session = sessions.get(id);
+  const session = openSession(id);
   if (!session) throw new Error(`No terminal session '${id}'`);
   if (session.exited === undefined) throw new Error(`Session '${id}' is still running`);
   if (restarting.has(id)) throw new Error(`Session '${id}' is already restarting`);
@@ -1218,7 +1234,7 @@ export async function restartSession(
     // Caveat for a code-side repo session: spawnTerminal's one-run-per-repo
     // sweep has already stopped this row by the time we get here, so the
     // evidence-preserving property holds only for `my`-side tabs.
-    await stopSession(id);
+    await stopSession(session).tabGone;
     return spawned;
   } finally {
     restarting.delete(id);
@@ -1255,32 +1271,17 @@ async function bounded(work: Promise<unknown>, ms: number): Promise<void> {
   await Promise.race([work, timeout]).finally(() => clearTimeout(safetyTimer));
 }
 
-/** Kill every session (or every session attached to `forWebContents`) via the
- * full Stop pipeline — process-group SIGTERM, force_stop if configured,
- * SIGKILL fallback — then close every session's logger. The returned promise
- * resolves once the loggers have flushed and closed, so a quit handler that
- * awaits killAll gets the final debounce window's output (and the exit
- * footer, when onExit landed during the stop pipeline) on disk. Each phase is
- * time-bounded so the window can still close if a force_stop or a filesystem
+/** Stop every session (or every session attached to `forWebContents`), joining the
+ * stops under way. The returned promise resolves once the logs are closed, so a quit
+ * handler that awaits killAll gets the last output and the exit footer on disk. Each
+ * phase is time-bounded so the app can still quit if a force_stop or a filesystem
  * write hangs. */
 export async function killAll(forWebContents?: WebContents): Promise<void> {
-  const targets = [...sessions.entries()].filter(
-    ([, s]) => !forWebContents || s.webContents === forWebContents,
+  const targets = [...sessions.values()].filter(
+    (s) => !forWebContents || s.webContents === forWebContents,
   );
-  if (targets.length === 0) return;
-
-  const stops = targets.map(([id]) => stopSession(id, { removeEntry: false }));
-  await bounded(Promise.allSettled(stops), 1000);
-
-  // stopSession({ removeEntry: false }) deliberately skips the logger, so the
-  // sweep here is the only close on this path. close() is idempotent — a
-  // session that separately goes through closeSession doesn't double-close.
-  const closes = targets.map(([, s]) => s.logger?.close() ?? Promise.resolve());
-  await bounded(Promise.allSettled(closes), 1500);
-
-  // Flush + clear each session's batch timer before dropping the entry so no
-  // coalescing timer outlives the map (it would later fire on a dead session).
-  for (const [, s] of targets) s.flow.flush();
-  for (const [id] of targets) sessions.delete(id);
-  broadcastSessions();
+  await bounded(Promise.allSettled(targets.map((s) => stopSession(s).logClosed)), 1000);
+  // A stop that takes longer (a slow force_stop) has not closed its log yet: save at
+  // least the output. The other logs are closed, or closing: they share one close.
+  await bounded(Promise.allSettled(targets.map((s) => s.logger?.close())), 1500);
 }

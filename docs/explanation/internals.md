@@ -115,11 +115,13 @@ Two spawns per parent repo were removed outright alongside it: `buildEntry` reus
 2. If the entry has a `force_stop:` configured, run it (shell). Failures are swallowed — the SIGKILL fallback covers them.
 3. Wait 500 ms.
 4. If the leader is still alive, SIGKILL the process group.
-5. Wait up to 500 ms for node-pty to report the exit, which writes the footer of the log. The report can come 200 ms after the end, when a program left behind keeps the terminal open.
+5. Wait up to 500 ms for node-pty to report the exit, which writes the footer of the log. The report can come 200 ms after the end, when a program left behind keeps the terminal open. On Windows it comes about 1 s after the end, so the log gets no footer.
+6. Remove the tab. The interface, and a new run of the same repo, wait for nothing more.
+7. Close the log, then forget the session.
 
-The sequence runs once per session, and every later request waits for it: a quit stops a session that its closed window is already stopping, and closing its log earlier would lose the footer.
+The sequence runs once per session, and every later request waits for it. A quit often stops a session that its closed window is already stopping: the session stays in the map until its log is closed, so that the quit finds it and does not end the app in the middle of the write.
 
-`killAll` bounds aggregate runtime to ~1 s for the kill sweep, then awaits each session logger's final flush + close (bounded ~1.5 s) so quit can't drop the transcript tail or the exit footer; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
+`killAll` waits ~1 s for these sequences, then up to ~1.5 s for the logs, which it closes itself for a stop that is not over (a slow `force_stop:`), so quit can't drop the transcript tail; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
 
 The orphan-seal sweep (run at boot and on every conception pick) covers `.condash/logs/`; it skips any log whose header `sid` is still tracked in the live session map, so a quiet live tab is never stamped with a bogus recovery footer.
 

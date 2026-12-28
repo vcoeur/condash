@@ -70,16 +70,13 @@ async function expectReloaded(page: Page, loads: () => Promise<number>): Promise
 }
 
 /** Start a terminal whose program outlives the app, unless the app waits to kill it:
- *  it ignores the hang-up of its terminal and the first signal of a stop.
- *  @param first What its shell runs before. Resolves to whether its program still runs. */
-async function startTerminal(
-  { window: page, userDataDir }: BootedApp,
-  first = '',
-): Promise<() => boolean> {
+ *  it ignores the hang-up of its terminal and the first signal of a stop. Resolves to
+ *  whether its program still runs. */
+async function startTerminal({ window: page, userDataDir }: BootedApp): Promise<() => boolean> {
   const pidFile = join(userDataDir, 'terminal.pid');
   await page.evaluate(
     (command) => window.condash.termSpawn({ side: 'my', command }),
-    `${first} trap '' HUP TERM; echo $$ > '${pidFile}'; exec sleep 60`,
+    `trap '' HUP TERM; echo $$ > '${pidFile}'; exec sleep 60`,
   );
   const readPid = (): Promise<number> => readFile(pidFile, 'utf8').then(Number, () => Number.NaN);
   await expect.poll(readPid).toBeGreaterThan(0);
@@ -158,20 +155,38 @@ test(
   }),
 );
 
-test(
-  'the log of a terminal stopped by a quit tells its end',
-  withFixture(async (fixture) => {
-    const { hasExited } = watchExit(fixture);
-    // A program left behind keeps the terminal open, so that its end is told late.
-    await startTerminal(fixture, 'setsid sleep 5 &');
-    await leaveBy(fixture, 'close');
-    await expect.poll(hasExited).toBe(true);
-    const root = join(fixture.conceptionDir, '.condash', 'logs');
-    const logs = (await readdir(root, { recursive: true })).filter((name) => name.endsWith('.txt'));
-    expect(logs).toHaveLength(1);
-    expect(await readFile(join(root, logs[0]), 'utf8')).toContain('# condash: {"finished":');
-  }),
-);
+for (const [program, command] of [
+  ['ends at the first signal', 'exec sleep 600'],
+  // It keeps the terminal open, so that the end is told late.
+  ['leaves another one behind', "setsid sleep 5 & trap '' HUP TERM; exec sleep 60"],
+]) {
+  for (const way of ['close', 'quit'] as const) {
+    test(
+      `after a ${way}, the log has the last output and the end of a program that ${program}`,
+      withFixture(async (fixture) => {
+        const { window: page, conceptionDir } = fixture;
+        const { hasExited } = watchExit(fixture);
+        // Computed: the log starts with the command itself.
+        const { id } = await page.evaluate(
+          (line) => window.condash.termSpawn({ side: 'my', command: line }),
+          `echo last-$((40 + 2)); ${command}`,
+        );
+        const output = () =>
+          page.evaluate(async (sid) => (await window.condash.termAttach(sid))?.output, id);
+        await expect.poll(output).toContain('last-42');
+        await leaveBy(fixture, way);
+        await expect.poll(hasExited).toBe(true);
+        const root = join(conceptionDir, '.condash', 'logs');
+        const files = await readdir(root, { recursive: true });
+        const logs = files.filter((name) => name.endsWith('.txt'));
+        expect(logs).toHaveLength(1);
+        const log = await readFile(join(root, logs[0]), 'utf8');
+        expect(log).toContain('last-42');
+        expect(log).toContain('# condash: {"finished":');
+      }),
+    );
+  }
+}
 
 for (const way of ['close', 'reload'] as const) {
   test(
@@ -517,12 +532,25 @@ for (const way of ['close', 'quit'] as const) {
       const { hasExited } = watchExit(fixture);
       const loads = await watchLoads(fixture);
       await SURFACES['New project'](fixture);
-      page.evaluate('for (;;);').catch(() => undefined);
-      await leaveBy(fixture, way);
-      await app.evaluate(async ({ BrowserWindow }) => {
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer();
+      const isFrozen = page.waitForEvent('console', (message) => message.text() === 'frozen');
+      page.evaluate('console.log("frozen"); for (;;);').catch(() => undefined);
+      await isFrozen;
+      await app.evaluate(({ BrowserWindow }) => {
+        const [window] = BrowserWindow.getAllWindows();
+        const probe = globalThis as { leaving?: string[] };
+        probe.leaving = [];
+        window.once('close', () => probe.leaving!.push('asked'));
+        window.webContents.once('will-prevent-unload', () => probe.leaving!.push('answered'));
       });
+      await leaveBy(fixture, way);
+      const leaving = await app.evaluate(async ({ BrowserWindow }) => {
+        // Long enough for an answer, if the page could give one.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const beforeCrash = [...(globalThis as { leaving?: string[] }).leaving!];
+        BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer();
+        return beforeCrash;
+      });
+      expect(leaving).toEqual(['asked']);
       await expect.poll(loads).toBe(1);
       // From main: Playwright has lost the page that crashed.
       const inPage = (script: string) =>

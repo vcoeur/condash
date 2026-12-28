@@ -498,6 +498,53 @@ describe('terminals kill pipeline (M8c, §4)', () => {
     expect(killed.filter((signal) => signal === 'SIGTERM')).toHaveLength(1);
   });
 
+  it('killAll waits for the log that a stop under way is still writing, with its tab gone', async () => {
+    const { id, pty } = await spawnConceptionSession(makeWebContents());
+    const [logger] = hoisted.loggers;
+    let endWrite!: () => void;
+    logger.close.mockReturnValue(new Promise<void>((resolve) => (endWrite = resolve)));
+    const { state } = mockProcessKill();
+    state.alive = false;
+
+    const stop = closeSession(id);
+    pty.onExitCb!({ exitCode: 0 });
+    await vi.waitFor(() => expect(listTerminalSessions()).toEqual([]));
+    expect(attachTerminal(id, makeWebContents() as unknown as WebContents)).toBeNull();
+
+    let hasQuit = false;
+    const quit = killAll().then(() => (hasQuit = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(hasQuit).toBe(false);
+    endWrite();
+    await Promise.all([stop, quit]);
+    expect(trackedSessionIds().has(id)).toBe(false);
+  });
+
+  it('a log that never ends its write holds neither a new run of the repo nor a quit', async () => {
+    vi.mocked(getEffectiveConceptionConfig).mockResolvedValue({
+      repositories: [{ name: 'app', run: 'serve' }],
+    } as unknown as Awaited<ReturnType<typeof getEffectiveConceptionConfig>>);
+    const wc = makeWebContents() as unknown as WebContents;
+    const run = () => spawnTerminal('/fake/conception', wc, { side: 'code', repo: 'app' });
+    await run();
+    let endWrite!: () => void;
+    hoisted.loggers[0].close.mockReturnValue(new Promise<void>((resolve) => (endWrite = resolve)));
+    hoisted.spawned[0].onExitCb!({ exitCode: 0 });
+
+    const second = await run();
+    vi.mocked(getEffectiveConceptionConfig).mockResolvedValue({});
+    expect(listTerminalSessions().map((s) => s.id)).toEqual([second.id]);
+
+    vi.useFakeTimers();
+    const { state } = mockProcessKill();
+    state.alive = false;
+    const quit = killAll();
+    hoisted.spawned[1].onExitCb!({ exitCode: 0 });
+    await vi.advanceTimersByTimeAsync(2500);
+    await quit;
+    endWrite();
+  });
+
   it('killAll SIGTERMs every session and clears the map', async () => {
     const wc = makeWebContents();
     const a = await spawnSession(wc);
