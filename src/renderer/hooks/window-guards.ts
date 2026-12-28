@@ -7,6 +7,10 @@ import {
   untrack,
 } from 'solid-js';
 
+/** Tells the user that a text could not be saved.
+ *  @param name What it belongs to, as the user knows it. */
+export type ReportFailedSave = (name: string) => void;
+
 /** What a window with unsaved text answers for when the conception is about to change. */
 export interface WindowGuard {
   /** Any element of the window. A text typed outside of the windows has none. */
@@ -15,8 +19,9 @@ export interface WindowGuard {
   /** The window's own question. Without one, `isAskingForWindow` asks in its place. */
   question?: {
     /** Ask, then run `leave` in the update that closes the question. Leaving throws
-     *  nothing away: another window may still say no. */
-    ask: (leave: () => void) => void;
+     *  nothing away: another window may still say no. A save that fails closes the
+     *  question and is reported, since another window may cover the error of this one. */
+    ask: (leave: () => void, reportFailedSave: ReportFailedSave) => void;
     isAsking: () => boolean;
   };
 }
@@ -28,7 +33,7 @@ export interface WindowGuards {
   guardWindow: GuardWindow;
   /** Ask each window with unsaved text in turn, the top one first, then run `leave`.
    *  One refusal drops the request, and so does a question already on screen. */
-  leaveWindowsThen: (leave: () => void) => void;
+  leaveWindowsThen: (leave: () => void, reportFailedSave: ReportFailedSave) => void;
   /** True while a window that has no question of its own must be asked about. */
   isAskingForWindow: () => boolean;
   answerForWindow: (mayLeave: boolean) => void;
@@ -58,7 +63,7 @@ export function createWindowGuards(): WindowGuards {
     });
   };
 
-  const leaveWindowsThen = (leave: () => void): void => {
+  const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave) => {
     if (asked()) return;
     const answered = new Set<WindowGuard>();
     const askNext = (): void =>
@@ -74,7 +79,7 @@ export function createWindowGuards(): WindowGuards {
           askNext();
         };
         setAsked({ guard, leave: goOn });
-        guard.question?.ask(goOn);
+        guard.question?.ask(goOn, reportFailedSave);
       });
     askNext();
   };

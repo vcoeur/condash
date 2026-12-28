@@ -687,6 +687,7 @@ function App() {
   // --- Conception lifecycle (pick / refresh / init / quit) --------------
   const { handleRefresh, handlePick, openRecent, runInit, handleConfirmQuit } = useConception({
     withConceptionChange,
+    conceptionChanging,
     leaveWindowsThen,
     closeWindows: () => {
       router.closeChildModal(closeWindows);
@@ -817,7 +818,9 @@ function App() {
         </header>
       </Show>
 
-      <div class="workspace">
+      {/* Nothing is typed in what is about to go. The terminal is outside: it belongs
+          to no conception. */}
+      <div class="workspace" inert={conceptionChanging()}>
         <div class="workspace-center">
           <Show
             when={conceptionPath()}

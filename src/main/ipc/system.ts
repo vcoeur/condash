@@ -14,6 +14,7 @@ import { resolveConceptionConfigPath } from '../effective-config';
 import { assertInitTargetAllowed, detectConceptionState, initConception } from '../conception-init';
 import { htmlToPdf } from '../export-pdf';
 import { locatePath, requirePathUnder, requirePathUnderWorkspace } from '../path-bounds';
+import { isConceptionOpen, pathToOpen, rememberOpenConception } from '../open-conception';
 import { setWatchedConception } from '../watcher';
 import { setMentionConception, syncPerfLogging } from '../terminals';
 import { disposeRepoWatchers } from '../repo-watchers';
@@ -252,6 +253,7 @@ export function registerSystemIpc(opts: {
       lastConceptionPath: picked,
       recentConceptionPaths: prependRecent(cur.recentConceptionPaths, picked),
     }));
+    await rememberOpenConception(picked);
     // Tear down repo watchers from the previous conception before re-pointing
     // them; otherwise stale `repo-events` carry paths the renderer no longer
     // tracks until the next listRepos reconciles.
@@ -276,10 +278,16 @@ export function registerSystemIpc(opts: {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
 
-    const picked = toPosix(result.filePaths[0]);
+    const picked = await pathToOpen(toPosix(result.filePaths[0]));
     lastPickedConceptionPath = picked;
     await switchConception(picked);
     return picked;
+  });
+
+  ipcMain.handle('isConceptionOpen', (event, path: string) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('isConceptionOpen', path);
+    return isConceptionOpen(path);
   });
 
   /**
@@ -313,7 +321,7 @@ export function registerSystemIpc(opts: {
     if (!state.pathExists || (!state.hasProjects && !state.hasConfiguration)) {
       throw new Error('openConception: path does not look like a conception');
     }
-    const picked = toPosix(real);
+    const picked = await pathToOpen(toPosix(real));
     await switchConception(picked);
     return picked;
   });

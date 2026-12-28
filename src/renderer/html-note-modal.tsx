@@ -17,7 +17,7 @@ import type { NoteAnswer } from '@shared/html-note/questions';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
 import type { HtmlNoteGuard } from './hooks/use-modals';
-import type { GuardWindow } from './hooks/window-guards';
+import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import {
   dismissLostAnswers,
   editAnswer,
@@ -59,6 +59,7 @@ interface LeaveRequest {
   leave: () => void;
   /** The note may stay after all, so its answers are not dropped before it leaves. */
   mayStay?: boolean;
+  reportFailedSave?: ReportFailedSave;
 }
 
 /**
@@ -336,7 +337,7 @@ export function HtmlNoteModal(props: {
     element: () => body,
     hasUnsaved: () => isAnythingUnsaved(answers()),
     question: {
-      ask: (leave) => setPendingLeave({ leave, mayStay: true }),
+      ask: (leave, reportFailedSave) => setPendingLeave({ leave, mayStay: true, reportFailedSave }),
       isAsking: () => pendingLeave() !== null,
     },
   });
@@ -356,8 +357,10 @@ export function HtmlNoteModal(props: {
     batch(() => {
       if (isSaved) closeMootQuestion();
       if (!isStillAsked) return;
-      if (!isSaved) setPendingLeave(null);
-      else if (!isAnythingUnsaved(answers())) request?.leave();
+      if (!isSaved) {
+        setPendingLeave(null);
+        request?.reportFailedSave?.(`“${title()}”`);
+      } else if (!isAnythingUnsaved(answers())) request?.leave();
     });
   };
   const dismissLost = (): void => {

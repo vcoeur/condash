@@ -5,7 +5,7 @@
  * the workspace roots (with the single settings.json exemption). Handlers
  * are captured off a mocked `ipcMain.handle` — same pattern as logs.test.ts.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,6 +157,46 @@ describe('openConception', () => {
     mkdirSync(legacy);
     writeFileSync(join(legacy, 'condash.json'), '{}\n');
     await expect(handlers.openConception(trustedEvent, legacy)).resolves.toBeTruthy();
+  });
+});
+
+describe('the conception already open', () => {
+  const pick = async (path: string): Promise<unknown> => {
+    const { dialog } = await import('electron');
+    (dialog.showOpenDialog as any).mockResolvedValue({ canceled: false, filePaths: [path] });
+    return handlers.pickConceptionPath(trustedEvent);
+  };
+  const isOpen = (path: string): Promise<unknown> => handlers.isConceptionOpen(trustedEvent, path);
+  let link: string;
+
+  beforeEach(async () => {
+    link = join(tmp, 'link');
+    symlinkSync(conception, link);
+    expect(await pick(link)).toBe(link);
+  });
+
+  it('is known by any spelling, and keeps the one it was opened under', async () => {
+    for (const path of [link, conception, `${link}/`, `${conception}/projects/..`]) {
+      expect(await isOpen(path)).toBe(true);
+      expect(await handlers.openConception(trustedEvent, path)).toBe(link);
+    }
+    expect(await pick(conception)).toBe(link);
+    expect(await isOpen(tmp)).toBe(false);
+    expect(await isOpen(join(tmp, 'missing'))).toBe(false);
+  });
+
+  it('is another one once its link leads elsewhere, under another path', async () => {
+    const other = join(tmp, 'other');
+    mkdirSync(join(other, 'projects'), { recursive: true });
+    rmSync(link);
+    symlinkSync(other, link);
+    expect(await isOpen(link)).toBe(false);
+    expect(await isOpen(conception)).toBe(false);
+    expect(await pick(link)).toBe(await fs.realpath(other));
+  });
+
+  it('is not told to a webview', () => {
+    expect(() => handlers.isConceptionOpen(webviewEvent, link)).toThrow(/not an app window/);
   });
 });
 

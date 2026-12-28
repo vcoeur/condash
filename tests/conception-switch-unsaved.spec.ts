@@ -1,5 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
@@ -62,6 +71,7 @@ async function boot(): Promise<Fixture> {
       theme: 'light',
       layout: { projects: true, working: 'resources', terminal: false },
       welcome: { dismissed: true },
+      terminal: { shell: '/bin/sh', memory: { enabled: false } },
     },
   });
   await booted.window.setViewportSize({ width: 1280, height: 900 });
@@ -91,6 +101,16 @@ const withFixture = (run: (fixture: Fixture) => Promise<void>) => async (): Prom
     await fixture.cleanup();
   }
 };
+
+/** What the folder picker answers from now on; null when it is cancelled. */
+const choose = (app: Fixture['app'], path: string | null): Promise<void> =>
+  app.evaluate(({ dialog }, chosen) => {
+    const probe = globalThis as { pickers?: number };
+    dialog.showOpenDialog = async () => {
+      probe.pickers = (probe.pickers ?? 0) + 1;
+      return { canceled: chosen === null, filePaths: chosen === null ? [] : [chosen] };
+    };
+  }, path);
 
 const windows = (page: Page): Locator => page.locator('.modal-backdrop');
 const conception = (page: Page): Locator => page.locator('.status-bar-path');
@@ -134,6 +154,12 @@ const discardQuestion = (page: Page) => ({
   cancel: 'Cancel',
   discard: 'Discard changes',
 });
+
+/** A question that does not come fails here, and not as a click that finds no button. */
+async function answer({ question }: Typed, name: string): Promise<void> {
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name, exact: true }).click();
+}
 
 async function typeInField(
   field: Locator,
@@ -258,7 +284,7 @@ for (const [name, type] of Object.entries(SURFACES)) {
         const first = typed.question.getByRole('button', { name: typed.firstFocus, exact: true });
         await expect(first).toBeFocused();
         if (leave === 'Escape') await page.keyboard.press('Escape');
-        else await typed.question.getByRole('button', { name: typed.cancel, exact: true }).click();
+        else await answer(typed, typed.cancel);
         await expect(typed.question).toHaveCount(0);
         await expect(typed.field).toBeFocused();
         await typed.isTyped();
@@ -274,21 +300,27 @@ for (const [name, type] of Object.entries(SURFACES)) {
       const typed = await type(fixture);
       const before = await fixture.files();
       await fixture.switchTo(fixture.second);
-      await typed.question.getByRole('button', { name: typed.discard, exact: true }).click();
+      await answer(typed, typed.discard);
       await expectSwitched(fixture);
       expect(await fixture.files()).toEqual(before);
     }),
   );
 }
 
-for (const name of ['an HTML note', 'an MDX note', 'Settings']) {
+const SAVED_NAMES: Record<string, string> = {
+  'an HTML note': '“Heron”',
+  'an MDX note': '“Magpie”',
+  Settings: 'the settings',
+};
+
+for (const name of Object.keys(SAVED_NAMES)) {
   test(
     `${name}: Save writes in the conception that is left, then switches`,
     withFixture(async (fixture) => {
       const typed = await SURFACES[name](fixture);
       const before = await fixture.files();
       await fixture.switchTo(fixture.second);
-      await typed.question.getByRole('button', { name: typed.save!, exact: true }).click();
+      await answer(typed, typed.save!);
       await expectSwitched(fixture);
       const [path, content] = typed.saved!;
       const savedPath = join(fixture.conceptionDir, path);
@@ -307,8 +339,11 @@ for (const name of ['an HTML note', 'an MDX note', 'Settings']) {
       const changed = name === 'Settings' ? '{ oops' : 'changed on disk\n';
       await writeFile(path, changed);
       await fixture.switchTo(fixture.second);
-      await typed.question.getByRole('button', { name: typed.save!, exact: true }).click();
+      await answer(typed, typed.save!);
       await expect(page.locator('.modal-error')).toBeVisible();
+      await expect(page.locator('.toast')).toHaveText(
+        `Conception not changed: could not save ${SAVED_NAMES[name]}.`,
+      );
       await expect(typed.question).toHaveCount(0);
       await typed.isTyped();
       await expectNotSwitched(fixture);
@@ -324,8 +359,6 @@ test(
     const note = await SURFACES['a Markdown note'](fixture);
     const settings = await SURFACES.Settings(fixture);
     const before = await files();
-    const answer = (typed: Typed, name: string) =>
-      typed.question.getByRole('button', { name, exact: true }).click();
 
     await switchTo(second);
     await expect(settings.question).toBeVisible();
@@ -381,13 +414,13 @@ test(
     const settings = await SURFACES.Settings(fixture);
     const recent = page.locator('.settings-recents-open', { hasText: second });
     await recent.click();
-    await settings.question.getByRole('button', { name: settings.cancel }).click();
+    await answer(settings, settings.cancel);
     await expect(recent).toBeFocused();
     await settings.isTyped();
     await expectNotSwitched(fixture);
 
     await recent.click();
-    await settings.question.getByRole('button', { name: settings.discard }).click();
+    await answer(settings, settings.discard);
     await expectSwitched(fixture);
   }),
 );
@@ -430,33 +463,23 @@ test(
   withFixture(async (fixture) => {
     const { app, window: page, second } = fixture;
     const typed = await SURFACES['a Markdown note'](fixture);
-    const choose = (path: string | null) =>
-      app.evaluate(({ dialog }, chosen) => {
-        const probe = globalThis as { pickers?: number };
-        dialog.showOpenDialog = async () => {
-          probe.pickers = (probe.pickers ?? 0) + 1;
-          return { canceled: chosen === null, filePaths: chosen === null ? [] : [chosen] };
-        };
-      }, path);
     const pickers = () => app.evaluate(() => (globalThis as { pickers?: number }).pickers ?? 0);
-    const answer = (name: string) =>
-      typed.question.getByRole('button', { name, exact: true }).click();
 
-    await choose(null);
+    await choose(app, null);
     await sendMenu(app, 'open-folder');
-    await answer(typed.cancel);
+    await answer(typed, typed.cancel);
     expect(await pickers()).toBe(0);
 
     await sendMenu(app, 'open-folder');
-    await answer(typed.discard);
+    await answer(typed, typed.discard);
     await expect.poll(pickers).toBe(1);
     await expect(typed.field).toBeFocused();
     await typed.isTyped();
     await expectNotSwitched(fixture);
 
-    await choose(second);
+    await choose(app, second);
     await sendMenu(app, 'open-folder');
-    await answer(typed.discard);
+    await answer(typed, typed.discard);
     await expectSwitched(fixture);
   }),
 );
@@ -467,7 +490,7 @@ test(
     const { window: page, second, switchTo } = fixture;
     const typed = await SURFACES['a Markdown note'](fixture);
     await switchTo(join(second, 'missing'));
-    await typed.question.getByRole('button', { name: typed.discard }).click();
+    await answer(typed, typed.discard);
     await expect(page.locator('.toast')).toContainText('Open failed');
     await expect(typed.field).toBeFocused();
     await typed.isTyped();
@@ -482,7 +505,7 @@ test(
     const typed = await SURFACES['a Markdown note'](fixture);
     const gate = await holdFirstCalls(app, 'openConception', 1);
     await switchTo(second);
-    await typed.question.getByRole('button', { name: typed.discard }).click();
+    await answer(typed, typed.discard);
     await expect.poll(gate.count).toBe(1);
     await expect(typed.field).toBeHidden();
     await switchTo(second);
@@ -553,3 +576,256 @@ for (const file of ['global', 'conception'] as const) {
     }),
   );
 }
+
+/** Run with a symbolic link to the second conception, which is open through it. */
+const withLink = (run: (fixture: Fixture & { link: string }) => Promise<void>) =>
+  withFixture(async (fixture) => {
+    const link = `${fixture.second}-link`;
+    await symlink(fixture.second, link);
+    try {
+      await choose(fixture.app, link);
+      await sendMenu(fixture.app, 'open-folder');
+      await expect(conception(fixture.window)).toHaveText(link);
+      await run({ ...fixture, link });
+    } finally {
+      await rm(link, { force: true });
+    }
+  });
+
+const SPELLINGS: Record<string, (paths: { second: string; link: string }) => string> = {
+  'the link it was opened through': ({ link }) => link,
+  'its real path': ({ second }) => second,
+  'a trailing slash': ({ link }) => `${link}/`,
+};
+
+for (const [name, spell] of Object.entries(SPELLINGS)) {
+  test(
+    `the conception already open, by ${name}: no question, and every window stays`,
+    withLink(async (fixture) => {
+      const { app, window: page, link, switchTo } = fixture;
+      const note = await SURFACES['a Markdown note'](fixture);
+      const settings = await SURFACES.Settings(fixture);
+      const reads = await holdFirstCalls(app, 'listProjects', 0);
+      await switchTo(spell(fixture));
+      await expect.poll(reads.count).toBeGreaterThan(0);
+      await expect(settings.question).toHaveCount(0);
+      await expect(settings.field).toBeFocused();
+      await settings.isTyped();
+      await note.isTyped();
+      await expect(conception(page)).toHaveText(link);
+      expect(await page.evaluate(() => window.condash.getConceptionPath())).toBe(link);
+    }),
+  );
+}
+
+test(
+  'the conception already open, chosen in the folder picker by its real path, keeps the windows',
+  withLink(async (fixture) => {
+    const { app, window: page, second, link } = fixture;
+    const typed = await SURFACES['a Markdown note'](fixture);
+    const reads = await holdFirstCalls(app, 'listProjects', 0);
+    await choose(app, second);
+    await sendMenu(app, 'open-folder');
+    await answer(typed, typed.discard);
+    await expect.poll(reads.count).toBeGreaterThan(0);
+    await expect(typed.field).toBeFocused();
+    await typed.isTyped();
+    await expect(conception(page)).toHaveText(link);
+  }),
+);
+
+for (const way of ['Open Recent', 'the folder picker'] as const) {
+  test(
+    `a link that now leads to another conception is a switch, by ${way}`,
+    withLink(async (fixture) => {
+      const { app, window: page, link, conceptionDir, switchTo } = fixture;
+      const typed = await SURFACES['a Markdown note'](fixture);
+      await rm(link);
+      await symlink(conceptionDir, link);
+      const open = () => (way === 'Open Recent' ? switchTo(link) : sendMenu(app, 'open-folder'));
+      await open();
+      await answer(typed, typed.cancel);
+      await typed.isTyped();
+      await expect(conception(page)).toHaveText(link);
+      await open();
+      await answer(typed, typed.discard);
+      await expect(conception(page)).toHaveText(await realpath(conceptionDir));
+      await expect(windows(page)).toHaveCount(0);
+      await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
+    }),
+  );
+}
+
+/** Start a change that stays under way. Resolves to what ends it: with the second
+ *  conception, or for the picker with none. */
+async function startChange(
+  { app, second, switchTo }: Fixture,
+  way: 'Open Recent' | 'the folder picker',
+): Promise<(isChosen?: boolean) => Promise<void>> {
+  if (way === 'Open Recent') {
+    const gate = await holdFirstCalls(app, 'openConception', 1);
+    await switchTo(second);
+    return async () => {
+      await expect.poll(gate.count).toBe(1);
+      await gate.releaseWithOriginal(0);
+    };
+  }
+  await app.evaluate(({ dialog }) => {
+    const probe = globalThis as { choose?: (paths: string[]) => void };
+    dialog.showOpenDialog = () =>
+      new Promise((resolve) => {
+        probe.choose = (filePaths) => resolve({ canceled: filePaths.length === 0, filePaths });
+      });
+  });
+  await sendMenu(app, 'open-folder');
+  return async (isChosen = true) => {
+    const isOpen = () =>
+      app.evaluate(() => typeof (globalThis as { choose?: unknown }).choose === 'function');
+    await expect.poll(isOpen).toBe(true);
+    await app.evaluate(
+      (_electron, paths) => (globalThis as { choose?: (paths: string[]) => void }).choose!(paths),
+      isChosen ? [second] : [],
+    );
+  };
+}
+
+/** Click where a part is drawn, without waiting for it to take clicks. */
+async function clickAnyway(page: Page, part: Locator): Promise<void> {
+  const { x, y, width, height } = (await part.boundingBox())!;
+  await page.mouse.click(x + Math.min(20, width / 2), y + height / 2);
+}
+
+const isChanging = (page: Page): Promise<void> =>
+  expect(page.locator('.app.conception-changing')).toBeVisible();
+
+for (const way of ['Open Recent', 'the folder picker'] as const) {
+  test(
+    `nothing can be typed in the open project while the conception changes, by ${way}`,
+    withFixture(async (fixture) => {
+      const { window: page, files } = fixture;
+      await page.locator('article.row', { hasText: 'Sample project' }).click();
+      await page.getByRole('button', { name: '+ Add step' }).click();
+      const field = page.getByPlaceholder('New step…');
+      await expect(field).toBeFocused();
+      const before = await files();
+      const end = await startChange(fixture, way);
+      await isChanging(page);
+      const step = page.locator('.step-text-editable', { hasText: 'First step' });
+      for (const part of [field, step]) {
+        await clickAnyway(page, part);
+        await page.keyboard.type('lost');
+      }
+      await expect(field).toHaveValue('');
+      await expect(page.locator('.steps-list .step-edit-input')).toHaveCount(0);
+      await end();
+      await expectSwitched(fixture);
+      expect(await files()).toEqual(before);
+    }),
+  );
+}
+
+test(
+  'a folder not chosen gives the step being typed back, with the focus',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const typed = await SURFACES['a new step'](fixture);
+    const end = await startChange(fixture, 'the folder picker');
+    await answer(typed, typed.discard);
+    await isChanging(page);
+    await clickAnyway(page, typed.field);
+    await page.keyboard.type(' lost');
+    await typed.isTyped();
+    await end(false);
+    await expect(typed.field).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(', more');
+    await expect(typed.field).toHaveValue('typed step, more');
+    await expectNotSwitched(fixture);
+  }),
+);
+
+test(
+  'a folder not chosen leaves the focus in the project whose step was saved',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    await page.locator('article.row', { hasText: 'Sample project' }).click();
+    await page.locator('.step-text-editable', { hasText: 'First step' }).click();
+    await page.locator('.steps-list .step-edit-input').fill('First step, typed');
+    const end = await startChange(fixture, 'the folder picker');
+    await isChanging(page);
+    await end(false);
+    await expect(page.locator('.project-tab.current .project-tab-open')).toBeFocused();
+    await expect(page.locator('.step-text', { hasText: 'First step, typed' })).toBeVisible();
+    await expectNotSwitched(fixture);
+  }),
+);
+
+for (const name of ['an HTML note', 'an MDX note']) {
+  test(
+    `${name} under Settings: a save that fails is told over Settings`,
+    withFixture(async (fixture) => {
+      const { app, window: page, conceptionDir, second, switchTo } = fixture;
+      const note = await SURFACES[name](fixture);
+      await sendMenu(app, 'open-settings');
+      await expect(page.locator('.settings-modal')).toBeVisible();
+      await writeFile(join(conceptionDir, note.saved![0]), 'changed on disk\n');
+      await switchTo(second);
+      await answer(note, note.save!);
+      await expect(note.question).toHaveCount(0);
+      await expect(page.locator('.settings-modal')).toBeVisible();
+      const toast = page.locator('.toast');
+      await expect(toast).toHaveText(
+        `Conception not changed: could not save ${SAVED_NAMES[name]}.`,
+      );
+      const isOnTop = await toast.evaluate((element: HTMLElement) => {
+        // It lets the clicks through, and so the search for what is drawn at a point.
+        element.style.pointerEvents = 'auto';
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+      expect(isOnTop).toBe(true);
+      await note.isTyped();
+      await expectNotSwitched(fixture);
+    }),
+  );
+}
+
+test(
+  'an MDX note: Save waits for the save under way, then switches',
+  withFixture(async (fixture) => {
+    const { app, window: page, conceptionDir, second, switchTo } = fixture;
+    const typed = await SURFACES['an MDX note'](fixture);
+    const gate = await holdFirstCalls(app, 'writeNote', 1);
+    await page.keyboard.press('Control+s');
+    await expect.poll(gate.count).toBe(1);
+    await typed.field.fill('typed later');
+    await switchTo(second);
+    await answer(typed, typed.save!);
+    await expect(typed.question).toBeVisible();
+    await gate.releaseWithOriginal(0);
+    await expectSwitched(fixture);
+    const saved = await readFile(join(conceptionDir, 'resources', 'magpie.mdx'), 'utf8');
+    expect(saved).toContain('answer: "typed later"');
+  }),
+);
+
+test(
+  'the terminal stays usable while the conception changes',
+  withFixture(async (fixture) => {
+    const { app, window: page, userDataDir } = fixture;
+    await sendMenu(app, 'toggle-terminal');
+    await page.evaluate(() => window.condash.termSpawn({ side: 'my' }));
+    const shell = page.locator('.terminal-pane .xterm-helper-textarea');
+    await expect(shell).toBeAttached();
+    const end = await startChange(fixture, 'the folder picker');
+    await isChanging(page);
+    await page.locator('.terminal-pane .xterm-screen').click();
+    await expect(shell).toBeFocused();
+    await page.keyboard.type(`touch ${userDataDir}/typed`);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => readdir(userDataDir)).toContain('typed');
+    await end();
+    await expect(conception(page)).toHaveText(fixture.second);
+    await expect(shell).toBeFocused();
+  }),
+);

@@ -117,8 +117,10 @@ Every way to switch (File → Open…, Open Recent, the list in Settings, the bu
 - "Discard" only lets the request go on. It clears nothing, because the next window may still answer no, and the folder picker may be cancelled.
 - A question is asked in the update that sets it, and closes in the update that runs `leave`. `delayFocusRestores` must be called before the closing question gives the focus back.
 - The window that asks carries `data-asking`, and `modal-base.css` hides those drawn over it. They come back with the next answer.
-- While the change runs, all windows are hidden: nothing can be typed in them. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
-- A step text being edited in a project is saved first, as when its field is left.
+- A save that fails stops the switch. The window calls `reportFailedSave`, which names it in a toast drawn over the windows: its own error may be under another window.
+- Whether a path is the conception already open is asked of main (`isConceptionOpen`, `src/main/open-conception.ts`), which compares real folders. If it is, the trees are only read again: no question, no window closed. A symbolic link that now leads to another folder is a switch, and that conception is then opened under its real path, so that the renderer sees a change.
+- While the change runs, folder picker included, all windows are hidden and `.workspace` is `inert`: nothing can be typed in them, nor in the open project or a pane. The terminal is outside of it and stays usable. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
+- A step text being edited in a project is saved first, as when its field is left. A new step not added yet is asked about.
 
 `tests/conception-switch-unsaved.spec.ts` compares the files of both conceptions after each answer.
 

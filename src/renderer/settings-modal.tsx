@@ -52,7 +52,7 @@ import { RecentConceptionsSection } from './settings-modal-parts/section-recent-
 import { AgentsSection } from './settings-modal-parts/sections-agents';
 import { VoiceSection } from './settings-modal-parts/sections-voice';
 import { SyncSection } from './settings-modal-parts/sections-sync';
-import type { GuardWindow } from './hooks/window-guards';
+import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { ActionBar, Button } from './actions';
 import { IconClose } from './icons';
 import { DialogPanel } from './modal';
@@ -149,7 +149,10 @@ export function SettingsModal(props: {
   const [textDrafts, setTextDrafts] = createSignal<Record<string, string>>({});
   /** What closes Settings, held while it asks about unsaved edits. An object of its own
    *  for each request, to tell it from a later one. */
-  const [pendingLeave, setPendingLeave] = createSignal<{ leave: () => void } | null>(null);
+  const [pendingLeave, setPendingLeave] = createSignal<{
+    leave: () => void;
+    reportFailedSave?: ReportFailedSave;
+  } | null>(null);
   // Search filter — empty string disables filtering. Passed through
   // SearchProvider so every Subgroup can match its own keywords.
   const [searchQuery, setSearchQuery] = createSignal('');
@@ -248,7 +251,7 @@ export function SettingsModal(props: {
     element: () => searchInput,
     hasUnsaved: isDirty,
     question: {
-      ask: (leave) => setPendingLeave({ leave }),
+      ask: (leave, reportFailedSave) => setPendingLeave({ leave, reportFailedSave }),
       isAsking: () => pendingLeave() !== null,
     },
   });
@@ -598,9 +601,11 @@ export function SettingsModal(props: {
     const isSaved = await flushDrafts();
     // The user may have gone back to editing during the write.
     if (pendingLeave() !== request) return;
-    if (!isSaved) setPendingLeave(null);
-    // A change staged during the write is not on disk: the question stays.
-    else if (!isDirty()) closeQuestionAndLeave();
+    if (!isSaved) {
+      setPendingLeave(null);
+      request?.reportFailedSave?.('the settings');
+      // A change staged during the write is not on disk: the question stays.
+    } else if (!isDirty()) closeQuestionAndLeave();
   };
 
   // --- Appearance (global) -------------------------------------------

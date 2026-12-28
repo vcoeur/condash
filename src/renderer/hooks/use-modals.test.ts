@@ -56,6 +56,8 @@ describe('working pane ownership', () => {
 });
 
 describe('leaving the windows for another conception', () => {
+  const noReport = (): void => {};
+
   /** A window that has its own question. */
   function askingWindow(hasUnsaved = true) {
     const [pending, setPending] = createSignal<{ leave: () => void } | null>(null);
@@ -82,7 +84,7 @@ describe('leaving the windows for another conception', () => {
   it('leaves at once when nothing is unsaved', () => {
     const { modals, dispose } = openModals(askingWindow(false).guard);
     let left = 0;
-    modals.leaveWindowsThen(() => (left += 1));
+    modals.leaveWindowsThen(() => (left += 1), noReport);
     expect(left).toBe(1);
     dispose();
   });
@@ -91,7 +93,7 @@ describe('leaving the windows for another conception', () => {
     const first = askingWindow();
     const { modals, dispose } = openModals(first.guard, { hasUnsaved: () => true });
     let left = 0;
-    const leave = (): void => modals.leaveWindowsThen(() => (left += 1));
+    const leave = (): void => modals.leaveWindowsThen(() => (left += 1), noReport);
 
     leave();
     leave();
@@ -120,7 +122,7 @@ describe('leaving the windows for another conception', () => {
     const changing = modals.withConceptionChange(
       () => new Promise((resolve) => (finish = resolve)),
     );
-    modals.leaveWindowsThen(() => {});
+    modals.leaveWindowsThen(() => {}, noReport);
     expect(window.pending()).toBeNull();
     finish();
     await changing;

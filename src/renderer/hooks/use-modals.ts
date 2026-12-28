@@ -60,7 +60,8 @@ export interface UseModals extends WindowGuards {
   /** Show another pane or project; ignored while the conception changes. */
   changeRightSide: (change: () => void) => void;
   /** Own departure, main IPC and renderer commit as one conception transition. The
-   *  windows are hidden meanwhile, and come back as they were if nothing changes. */
+   *  windows are hidden and the workspace is inert meanwhile, and they come back as
+   *  they were if nothing changes. */
   withConceptionChange: (change: () => Promise<void>) => Promise<boolean>;
   /** True until the new conception is committed: main already serves the next
    *  tree while the renderer still names the old one. */
@@ -153,8 +154,8 @@ export function useModals(): UseModals {
     }
   };
   const windowGuards = createWindowGuards();
-  const leaveWindowsThen = (leave: () => void): void => {
-    if (!conceptionChanging()) windowGuards.leaveWindowsThen(leave);
+  const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave) => {
+    if (!conceptionChanging()) windowGuards.leaveWindowsThen(leave, reportFailedSave);
   };
   const closeWindows = (): void =>
     batch(() => {

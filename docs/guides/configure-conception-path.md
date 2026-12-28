@@ -33,9 +33,11 @@ Each way of switching works the same. If a window holds text you have not saved,
 
 - **Cancel**, **Keep editing** or `Esc`: nothing changes, and every text is still there, even in a window where you had already answered *Discard*.
 - **Discard**: the text is dropped once the other conception is open.
-- **Save**, where it is offered: the text is saved in the conception you are leaving, then condash switches. If the save fails, you stay, and the window says why.
+- **Save**, where it is offered: the text is saved in the conception you are leaving, then condash switches. If the save fails, you stay: a message names what could not be saved, and its window says why.
 
-Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were.
+Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were. Until the change is over, only the terminal takes what you type.
+
+Choosing the conception that is already open in **Open Recent** only reads it again: condash asks nothing and closes nothing, even if the path is another way to the same folder, such as a symbolic link. If a link now leads to another folder, it is a switch like any other.
 
 ## Option 3 — edit `settings.json` by hand
 

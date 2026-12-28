@@ -140,8 +140,12 @@ export interface CondashApi {
    * to the head of `recentConceptionPaths`, swaps the FS watchers, and
    * fires the same broadcast `pickConceptionPath`'s success branch does.
    * Returns the path so the renderer can re-render against it without a
-   * second `getConceptionPath` round-trip. */
+   * second `getConceptionPath` round-trip. For the conception already open,
+   * it is the path it was opened under, whatever the spelling of `path`. */
   openConception(path: string): Promise<string>;
+  /** Whether `path` leads to the conception already open, however it is
+   * spelled: through a symbolic link, with a trailing slash. */
+  isConceptionOpen(path: string): Promise<boolean>;
   /** Path to the conception's editable config file (`condash.json`,
    * falling back to legacy `configuration.json`). Returns `null` when no
    * conception is active. */

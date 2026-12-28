@@ -36,6 +36,7 @@ const api: CondashApi = {
   pickConceptionPath: () => ipcRenderer.invoke('pickConceptionPath'),
   getConceptionPath: () => ipcRenderer.invoke('getConceptionPath'),
   openConception: (path) => ipcRenderer.invoke('openConception', path),
+  isConceptionOpen: (path) => ipcRenderer.invoke('isConceptionOpen', path),
   getConceptionConfigPath: () => ipcRenderer.invoke('getConceptionConfigPath'),
   getRecentConceptionPaths: () => ipcRenderer.invoke('getRecentConceptionPaths'),
   clearRecentConceptionPaths: () => ipcRenderer.invoke('clearRecentConceptionPaths'),
