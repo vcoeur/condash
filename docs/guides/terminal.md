@@ -49,9 +49,8 @@ The full title precedence is **manual rename → cwd basename (unpinned) → win
 
 ### Tab links { #tab-links }
 
-A tab can be **linked** to project cards — see [The Projects pane → Linking a card to terminal tabs](projects-pane.md#card-tab-links) for the card side (the **Link** button, the line of tabs on the card, its right-click menu, and the Active-tab filter). On the tab side, links surface in three places, and the tab itself stays **undecorated** — its zebra colour, label, and tooltip are exactly as they would be unlinked:
+A tab can be **linked** to project cards — see [The Projects pane → Linking a card to terminal tabs](projects-pane.md#card-tab-links) for the card side (the **Link** button, the line of tabs on the card, its right-click menu, and the Active-tab filter). On the tab side, links surface in two places, and the tab itself stays **undecorated** — its zebra colour, label, and tooltip are exactly as they would be unlinked:
 
-- **Project name** — when the project of the active tab is not on screen, its name at the right of the terminal bar opens it. With several linked projects it is the one linked last. Its place in the bar is always kept, so a name never changes the size of the terminal; a long one is cut, with the full name in the tooltip.
 - **Hover popover** — hovering a linked tab lists its linked projects (by dated slug) under a **Linked projects** heading. The popover replaces the plain title tooltip while it is up.
 - **Context menu** — right-clicking a linked tab shows a **Linked projects** block between Refresh and Close: one **Unlink from `<slug>`** item per project and, when there are several, an **Unlink all projects (n)** item. A single-linked tab shows just its one item — unlink-one and unlink-all coincide.
 

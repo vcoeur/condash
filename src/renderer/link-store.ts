@@ -156,16 +156,6 @@ export function linkedSlugsOf(sid: string): string[] {
     .map(([slug]) => slug);
 }
 
-/**
- * The project this tab was linked to last, or null when it links none.
- *
- * @param sid The terminal tab.
- * @param exists Whether a project is still there: the link of a deleted one stays.
- */
-export function latestLinkedProject(sid: string, exists: (slug: string) => boolean): string | null {
-  return linkedSlugsOf(sid).find(exists) ?? null;
-}
-
 /** Every project this tab links, derived over the one map — the tab hover
  *  popover list and the context-menu unlink items. */
 export function linkedProjectsOf(sid: string): { slug: string; label: string }[] {
