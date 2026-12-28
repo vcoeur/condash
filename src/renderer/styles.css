@@ -1075,7 +1075,9 @@ button:hover:where(:not(.btn--primary, .empty-cta)) {
 .top-band-splitter:focus-visible {
   outline: none;
   background: var(--accent);
-  box-shadow: 2px 0 var(--accent);
+  box-shadow:
+    1px 0 var(--accent),
+    2px 0 var(--accent);
 }
 
 /* Common pane wrapper. Each pane manages its own internal scroll; the

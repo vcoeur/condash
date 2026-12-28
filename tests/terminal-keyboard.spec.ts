@@ -401,6 +401,8 @@ test('a double-click on the right end of a tab renames it', async () => {
   const { booted, ids } = await bootTerminals(2);
   const { window: page } = booted;
   try {
+    // The memory figure comes late and moves the button.
+    await expect(tab(page, ids[0]).locator('.terminal-tab-mem')).toBeVisible();
     const box = (await tab(page, ids[0]).locator('.terminal-tab-refresh').boundingBox())!;
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.dblclick(x, y);
