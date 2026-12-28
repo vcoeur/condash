@@ -2,7 +2,7 @@
  * Screenshot harness.
  *
  * Drives the packaged Electron build against the bundled `tests/fixtures/conception-demo`
- * and captures the 17 PNG slugs (× 2 themes = 34 files) that the public docs site references.
+ * and captures the 16 PNG slugs (× 2 themes = 32 files) that the public docs site references.
  *
  * Run as `npm run test -- --reporter=list screenshots.spec.ts`. Output lands in
  * `tests/screenshots-out/{light,dark}/<name>.png` — with NO theme suffix, one
@@ -783,7 +783,7 @@ async function captureForTheme(theme: Theme): Promise<void> {
       await requireContent(page, 'activity-rail', {
         root: '.rail',
         items: '.rail-item',
-        minItems: 6,
+        minItems: 5,
       });
       const rail = await page.locator('.rail').first().boundingBox();
       const lastItem = await page.locator('.rail-item').last().boundingBox();

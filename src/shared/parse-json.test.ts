@@ -21,6 +21,11 @@ describe('parseJson', () => {
     expect(errorOf('{ oops', 'some.json').message).toBe('some.json: invalid JSON, line 1 column 3');
   });
 
+  it('says that a file starts with a byte order mark', () => {
+    const { message } = errorOf('\uFEFF{"key": "sk-fake"}', 'some.json');
+    expect(message).toBe('some.json: invalid JSON (the file starts with a byte order mark)');
+  });
+
   it.each(['{"key": sk-fake}', '{"key": "sk-fake', '{"key": "sk-fake" "b": 1}', 'sk-fake'])(
     'quotes nothing of %s',
     (text) => {

@@ -46,6 +46,11 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }));
+// Only a `force_stop:` goes through it here: one that never ends.
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })),
+}));
 vi.mock('node-pty', () => ({
   spawn: vi.fn(() => {
     const pty: FakePty = {
@@ -250,6 +255,7 @@ afterEach(async () => {
   killSpy = null;
   // Clear any session this test left in the module-level map. Real process.kill
   // on the out-of-range fake pids only ESRCHes, so this can't signal anything.
+  for (const pty of hoisted.spawned) pty.onExitCb?.({ exitCode: 0 });
   await killAll();
   hoisted.spawned.length = 0;
 });
@@ -373,7 +379,8 @@ describe('terminals kill pipeline (M8c, §4)', () => {
     state.alive = true; // survives SIGTERM → grace → SIGKILL
 
     const stop = closeSession(id);
-    await vi.advanceTimersByTimeAsync(500);
+    // The grace, then the wait for an exit that is never reported.
+    await vi.advanceTimersByTimeAsync(1000);
     await stop;
 
     expect(killed).toContain('SIGTERM');
@@ -402,15 +409,60 @@ describe('terminals kill pipeline (M8c, §4)', () => {
 
   it('skips the grace and SIGKILL entirely when the group is already gone after SIGTERM', async () => {
     const wc = makeWebContents();
-    const { id } = await spawnSession(wc);
+    const { id, pty } = await spawnSession(wc);
     const { killed, state } = mockProcessKill();
     state.alive = false; // the aliveness probe ESRCHes → nothing left to SIGKILL
 
-    await closeSession(id);
+    const stop = closeSession(id);
+    pty.onExitCb!({ exitCode: 0 });
+    await stop;
 
     expect(killed.filter((s) => s === 'SIGTERM')).toHaveLength(1);
     expect(killed).not.toContain('SIGKILL');
     expect(listTerminalSessions().find((s) => s.id === id)).toBeUndefined();
+  });
+
+  it('killAll joins a stop under way, and waits for the exit to be reported', async () => {
+    vi.useFakeTimers();
+    const { id, pty } = await spawnSession(makeWebContents());
+    const { killed } = mockProcessKill();
+
+    const stop = closeSession(id);
+    await vi.advanceTimersByTimeAsync(200);
+    let hasQuit = false;
+    const quit = killAll().then(() => (hasQuit = true));
+    // The SIGKILL came at 500 ms, but node-pty has not reported the exit yet.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(killed).toContain('SIGKILL');
+    expect(hasQuit).toBe(false);
+    pty.onExitCb!({ exitCode: 0 });
+    await Promise.all([stop, quit]);
+
+    expect(killed.filter((signal) => signal === 'SIGTERM')).toHaveLength(1);
+    expect(killed.filter((signal) => signal === 'SIGKILL')).toHaveLength(1);
+    expect(listTerminalSessions()).toEqual([]);
+  });
+
+  it('killAll gives up on a stop that does not end', async () => {
+    // The answer that the prefs test queued was never asked for.
+    vi.mocked(getEffectiveConceptionConfig).mockReset().mockResolvedValue({});
+    vi.mocked(getEffectiveConceptionConfig).mockResolvedValueOnce({
+      repositories: [{ name: 'app', run: 'serve', force_stop: 'hang' }],
+    } as unknown as Awaited<ReturnType<typeof getEffectiveConceptionConfig>>);
+    const wc = makeWebContents() as unknown as WebContents;
+    await spawnTerminal('/fake/conception', wc, { side: 'code', repo: 'app' });
+    mockProcessKill();
+    vi.useFakeTimers();
+    let hasQuit = false;
+    const quit = killAll().then(() => (hasQuit = true));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(hasQuit).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    await quit;
+    // The stop itself ends later: the limit of a force_stop, then the grace
+    // and the wait for the exit.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(listTerminalSessions()).toEqual([]);
   });
 
   it('killAll SIGTERMs every session and clears the map', async () => {
@@ -420,7 +472,9 @@ describe('terminals kill pipeline (M8c, §4)', () => {
     const { killed, state } = mockProcessKill();
     state.alive = false; // fast path — no grace, no SIGKILL
 
-    await killAll();
+    const stop = killAll();
+    for (const { pty } of [a, b]) pty.onExitCb!({ exitCode: 0 });
+    await stop;
 
     expect(killed.filter((s) => s === 'SIGTERM')).toHaveLength(2);
     expect(listTerminalSessions().filter((s) => s.id === a.id || s.id === b.id)).toHaveLength(0);

@@ -141,7 +141,7 @@ test('one click swaps any working pane, and the shown pane comes back after a re
 
     // Each button exists once in the whole window, in its own place.
     const items = window.locator('.rail-item');
-    await expect(items).toHaveCount(6);
+    await expect(items).toHaveCount(5);
     for (const label of [...TOGGLE_LABELS, 'Settings']) {
       await expect(navButton(window, label)).toBeVisible({ timeout: 10_000 });
       const name = label === 'Code' ? 'Code (Ctrl+Shift+C)' : label;
@@ -754,7 +754,7 @@ test('with no conception open the top bar is absent and every other button is di
     await expect(window.locator('.status-bar')).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Projects', exact: true })).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
-    await expect(window.locator('.rail-item')).toHaveCount(6);
+    await expect(window.locator('.rail-item')).toHaveCount(5);
     for (const label of [...BAR_LABELS, 'Terminal']) {
       await expect(navButton(window, label)).toBeDisabled();
     }

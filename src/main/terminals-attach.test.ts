@@ -129,6 +129,7 @@ function termDataPayloads(wc: FakeWebContents): { id: string; data: string; epoc
 afterEach(async () => {
   // The module-level `sessions` map persists across tests; clear it so one
   // test's spawned sessions don't leak into the next.
+  for (const pty of hoisted.spawned as FakePty[]) pty.onExitCb?.({ exitCode: 0 });
   await killAll();
   hoisted.spawned.length = 0;
 });

@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -411,6 +411,16 @@ export function registerSystemIpc(opts: {
   ipcMain.handle('quitApp', (event) => {
     requireMainWindowSender(event);
     app.quit();
+  });
+
+  ipcMain.handle('closeWindow', (event) => {
+    requireMainWindowSender(event);
+    BrowserWindow.fromWebContents(event.sender)?.close();
+  });
+
+  ipcMain.handle('reloadWindow', (event) => {
+    requireMainWindowSender(event);
+    event.sender.reload();
   });
 
   ipcMain.handle('getAppInfo', (event) => {

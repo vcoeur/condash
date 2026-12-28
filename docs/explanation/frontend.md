@@ -111,7 +111,7 @@ Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gat
 
 ## A window with unsaved text is asked before anything takes it away
 
-`leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) is the one way to ask, for a switch of conception (next section), for quitting, and for a window that takes the place of another.
+`leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) is the one way to ask, for a switch of conception (next section), for leaving the page (closing the window, reloading it, quitting), and for a window that takes the place of another.
 
 - Some windows share a place, where only one shows: `overlay` (Search, Settings, New project, About, Shortcuts, Help), `markdown`, `mdx`, `htmlNote` (with its Paste answers dialog) and `next` ("Waits for"). A guard names its `place`, and only the windows of the places given are asked.
 - The setters of `useModals` do it themselves, so what they set may come later or never. Null closes at once: a window that closes itself has asked.
@@ -120,7 +120,18 @@ Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gat
 - Viewers of PDF, HTML and images, and the confirmations, open over the others and ask nothing. The quit question has a signal of its own for that reason: cancelled, it costs nothing. Confirmed, it asks every window.
 - While the conception changes, nothing opens in the place of a hidden window with unsaved text, which may come back.
 
-Closing the app with the button of its window, and **View → Reload window**, do not go through the page, and do not ask. `tests/window-replacement.spec.ts` has one test for each pair.
+`tests/window-replacement.spec.ts` has one test for each pair.
+
+**Closing the window, reloading it and quitting from outside the page ask too.** They do not start in the page, so its `beforeunload` (`use-conception.ts`) refuses them while something is unsaved or a note or folder is being created, and lets everything else through at once. Main hears the refusal (`will-prevent-unload`, `src/main/leaving.ts`) and tells the page which of the three it was. The page then asks as for **File → Quit**, and does the same thing again once every window agrees.
+
+- Main keeps no copy of what is unsaved: a page that is frozen or has crashed refuses nothing, so it never holds the window, nor the reload after a crash.
+- While a question is on screen, another close or reload changes nothing: the first request is the one that is answered.
+- A switch of conception that waits for the same note goes first. The page then leaves at once if the switch is under way, and says that it does not leave if the switch is asking about a window.
+- The terminals stop in `will-quit`, once the window has closed, and never in `before-quit`, which comes before the page can refuse.
+- `SIGTERM`, `SIGINT` and `SIGHUP` do not ask, and unsaved text is lost: the session ends, and nobody may be there to answer.
+- The page of a preview has a `beforeunload` of its own, which main does not listen to. A reload that Vite starts after an edit asks nothing; one after its server restarts asks.
+
+Covered by `tests/window-close.spec.ts`. In Playwright, close an app that may hold unsaved text with `closeApp` (`tests/fixtures/electron-app.ts`): `app.close()` would wait for an answer.
 
 **Settings never writes a file that it has not read.** Each file has one state (`FileState`, `settings-modal-parts/file-state.ts`): *reading*, *ready* with its content, or *unreadable* with its error (refused, not a JSON object, or not there yet for a conception). Only a ready file is edited, merged or written: a draft started without its content would take its own lists for the whole lists and drop what is in the file. Until then, `SectionShell` makes the sections of that file `inert`, and dims them only after a moment, so a normal read shows nothing. The state of the conception file holds the path it was read from, which can be a legacy `condash.json`: a text is never compared for another path. **Read again** reads an unreadable file once more. Covered, with the fields, by `tests/settings-unsaved-fields.spec.ts`.
 
@@ -140,7 +151,7 @@ Every way to switch (File → Open…, Open Recent, the list in Settings, the bu
 - Menus are drawn outside `.workspace`, so `closeMenus` (`dropdown-menu.ts`) closes them when the change starts.
 - While the change runs, folder picker included, all windows are hidden, and `.workspace` and the status bar are `inert`: nothing can be typed in them, nor in the open project or a pane. The terminal is outside of them and stays usable. `Tab` can only reach the buttons of its strip, so a focus found there at the end goes back to where it was. `closeWindows` removes them in the update that shows the new conception. A change that fails or is cancelled shows them again, text and focus included.
 - A step text being edited in a project is saved first, as when its field is left. If that fails, the text is asked about, and Cancel gives the focus back to its field. A new step not added yet is asked about.
-- Notes and folders being created are waited for (`trackCreation` in `main.tsx`): a new note opens in the conception it was asked in, and closes with it. After 1.5 s a message says what is waited for. A switch goes on waiting, because the note would open in the other conception. Quitting asks **Quit without waiting?** instead (`askToQuitAnyway`), and quits by itself if the creation ends first.
+- Notes and folders being created are waited for (`trackCreation` in `main.tsx`): a new note opens in the conception it was asked in, and closes with it. After 1.5 s a message says what is waited for. A switch goes on waiting, because the note would open in the other conception. Leaving the page asks **Quit without waiting?** instead, or the same to close or reload (`askToLeaveAnyway`), and goes on by itself if the creation ends first.
 
 `tests/conception-switch-unsaved.spec.ts` compares the files of both conceptions after each answer.
 

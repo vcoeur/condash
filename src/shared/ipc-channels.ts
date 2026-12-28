@@ -44,6 +44,8 @@ export const EVENT_CHANNELS = {
   /** A key with a modifier pressed in the page of a webview, or `null` once the window
    *  has lost the keyboard. */
   pageKey: 'page-key',
+  /** The page refused to be closed, reloaded or quit: which of them it was. */
+  leaveRefused: 'leave-refused',
 } as const;
 
 /**

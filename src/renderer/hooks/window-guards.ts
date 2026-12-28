@@ -47,6 +47,10 @@ export interface WindowGuards {
   ) => void;
   /** Whether a window shown there has unsaved text. */
   hasUnsavedIn: (place: WindowPlace) => boolean;
+  /** Whether anything at all is unsaved. */
+  hasUnsaved: () => boolean;
+  /** Whether a question about unsaved text is on screen, whatever asked it. */
+  isAsking: () => boolean;
   /** True while a window that has no question of its own must be asked about. */
   isAskingForWindow: () => boolean;
   answerForWindow: (mayLeave: boolean) => void;
@@ -137,6 +141,9 @@ export function createWindowGuards(): WindowGuards {
     leaveWindowsThen,
     hasUnsavedIn: (place) =>
       [...guards].some((guard) => guard.place === place && guard.hasUnsaved()),
+    hasUnsaved: () => [...guards].some((guard) => guard.hasUnsaved()),
+    isAsking: () =>
+      asked() !== null || [...guards].some((guard) => guard.question?.isAsking() === true),
     isAskingForWindow: () => asked() !== null && !asked()!.guard.question,
     answerForWindow: (mayLeave) => {
       if (mayLeave) asked()?.leave();

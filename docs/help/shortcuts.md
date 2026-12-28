@@ -15,7 +15,7 @@ The few you'll actually use.
 | — | **View → Working pane** — select Knowledge / Resources / Skills |
 | — | Right bar **Diagnostics** — the pane with no menu entry |
 | `F5` | **Refresh** — re-read repos, drop git-status cache |
-| `Ctrl+Shift+R` | **Reload window** — full hard reload |
+| `Ctrl+Shift+R` | **Reload window** — full hard reload; asks first about unsaved text |
 | `Ctrl+Shift+I` | Toggle DevTools |
 | `Ctrl+0` / `Ctrl+ +` / `Ctrl+ -` | Zoom reset / in / out |
 | `F11` | Toggle fullscreen |

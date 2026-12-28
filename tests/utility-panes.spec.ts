@@ -1,8 +1,8 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { bootApp, closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 type Probe = {
   calls: Record<string, unknown[][]>;
@@ -580,6 +580,7 @@ test('settings and files of the removed Automations pane boot on Code and stay o
 });
 
 test('settings of the removed Logs pane boot on Code, and its old recordings are left alone', async () => {
+  // Older than its `retentionDays`, and with no end: once trimmed and completed.
   const day = join('.condash', 'logs', '2024', '01', '02');
   const recording = '# condash: {"sid":"t-old","cmd":"old"}\nold output\n';
   const booted = await bootApp({
@@ -597,7 +598,18 @@ test('settings of the removed Logs pane boot on Code, and its old recordings are
     },
   });
   const { window } = booted;
+  const recordings = async () => {
+    const root = join(booted.conceptionDir, '.condash', 'logs');
+    const file = join(booted.conceptionDir, day, '091203-t-old.txt');
+    return {
+      names: (await readdir(root, { recursive: true })).sort(),
+      text: await readFile(file, 'utf8'),
+      changed: (await stat(file)).mtimeMs,
+    };
+  };
   try {
+    const before = await recordings();
+    expect(before.text).toBe(recording);
     await expect(railButton(window, 'Code (Ctrl+Shift+C)')).toHaveAttribute('aria-pressed', 'true');
     await startTerminal(booted);
     await railButton(window, 'Diagnostics').click();
@@ -606,11 +618,10 @@ test('settings of the removed Logs pane boot on Code, and its old recordings are
     await expect.poll(async () => (await saved()).layout.working).toBe('diagnostics');
     expect((await saved()).cardMinWidth).toEqual({ knowledge: 310 });
     expect((await saved()).terminal).toEqual({ shell: '/bin/bash' });
-    // The terminal wrote nothing next to the old recording.
-    expect(await readdir(join(booted.conceptionDir, '.condash', 'logs'))).toEqual(['2024']);
-    expect(await readFile(join(booted.conceptionDir, day, '091203-t-old.txt'), 'utf8')).toBe(
-      recording,
-    );
+    expect(await recordings()).toEqual(before);
+    // Nor when the terminal and the app end.
+    await closeApp(booted.app);
+    expect(await recordings()).toEqual(before);
   } finally {
     await booted.cleanup();
   }

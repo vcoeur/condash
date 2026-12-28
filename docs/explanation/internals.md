@@ -115,8 +115,12 @@ Two spawns per parent repo were removed outright alongside it: `buildEntry` reus
 2. If the entry has a `force_stop:` configured, run it (shell). Failures are swallowed — the SIGKILL fallback covers them.
 3. Wait 500 ms.
 4. If the leader is still alive, SIGKILL the process group.
+5. Wait up to 500 ms for node-pty to report the exit. Its thread can abort the whole process when it has an exit to report and the app is already ending, so a quit must not come first. The report can come 200 ms after the end, when a program left behind keeps the terminal open, and about 1 s after it on Windows.
+6. Remove the session, and so its tab.
 
-`killAll` bounds aggregate runtime to ~1 s for the kill sweep; the quit handler `preventDefault`s and awaits it before letting Electron exit.
+The sequence runs once per session, and every later request waits for it: a quit often stops a session that its closed window is already stopping.
+
+`killAll` waits ~1 s for these sequences; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
 
 ### 5. One run per repo (code side)
 

@@ -148,7 +148,11 @@ const discardQuestion = (page: Page) => ({
 /** A question that does not come fails here, and not as a click that finds no button. */
 export async function answer({ question }: Typed, name: string): Promise<void> {
   await expect(question).toBeVisible();
-  await question.getByRole('button', { name, exact: true }).click();
+  const button = question.getByRole('button', { name, exact: true });
+  await button.click().catch((error: unknown) => {
+    // The answer can close the window before Playwright hears that it clicked.
+    if (!question.page().isClosed()) throw error;
+  });
 }
 
 async function typeInField(

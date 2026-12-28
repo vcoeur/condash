@@ -35,6 +35,7 @@ import { prewarmDefaultPanes } from './prewarm';
 import { migrateTerminalFromConfigIfNeeded } from './settings-migrations';
 import { loginPath } from './shell-env';
 import { runPerfJanitor } from './perf-log';
+import { obeySignals, reportRefusedLeave } from './leaving';
 import { buildMenu, rebuildMenu, rebuildMenuFromSettings, setMenuWindow } from './menu';
 import { registerBootstrapIpc } from './ipc/bootstrap';
 import { registerAgentsIpc } from './ipc/agents';
@@ -294,6 +295,8 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
     resetFlowsForWebContents(win.webContents);
   });
 
+  reportRefusedLeave(win);
+
   win.once('ready-to-show', () => win.show());
 
   if (isDev) {
@@ -525,6 +528,7 @@ app.on('child-process-gone', (_event, details) => {
 });
 
 app.whenReady().then(async () => {
+  obeySignals();
   // Before the first registration: the wrapper only covers handlers registered
   // after it is installed.
   instrumentIpcMain();
@@ -667,6 +671,9 @@ app.whenReady().then(async () => {
   });
 
   app.on('activate', async () => {
+    // The last flush of a quit is under way: a window opened now could refuse the quit,
+    // and the next one would stop no terminal.
+    if (quitFlushStarted) return;
     if (BrowserWindow.getAllWindows().length === 0) {
       const settings = await readSettings();
       mainWindow = await createWindow(settings.lastConceptionPath);
@@ -688,34 +695,35 @@ app.on('window-all-closed', () => {
   if (process.platform === 'darwin') {
     // macOS: the app stays alive without windows, but the pty sessions were
     // attached to the closed window — stop them now. No quit is in flight,
-    // so the flush completes naturally; idempotent with the before-quit path.
+    // so the flush completes naturally; idempotent with the will-quit path.
     void killAll();
   } else {
-    // Other platforms: quit. The before-quit handler below intercepts the
-    // first signal and awaits killAll before letting the app exit.
+    // Other platforms: quit. The will-quit handler below awaits killAll before
+    // letting the app exit.
     app.quit();
   }
 });
 
-// Cmd-Q on macOS bypasses window-all-closed; before-quit covers it. Linux/
-// Windows funnel through here from window-all-closed's app.quit() too.
+// Every way to quit ends here, once the window has closed. Not in before-quit,
+// which comes first: the page can still refuse, and its terminals must live on.
 //
-// Electron exits as soon as before-quit returns unless we preventDefault —
-// a fire-and-forget killAll would be cut off before its SIGKILL fallback. So: on the first quit signal, hold the quit,
-// await killAll (internally bounded ~1 s), then re-issue app.quit(), which
-// passes straight through the guard.
+// Electron exits as soon as will-quit returns unless we preventDefault —
+// a fire-and-forget killAll would be cut off before its SIGKILL fallback. So:
+// hold the first quit, await killAll (internally bounded ~1 s), then re-issue
+// app.quit(), which passes straight through.
 let quitFlushStarted = false;
 let quitFlushDone = false;
-app.on('before-quit', (event) => {
+app.on('will-quit', (event) => {
   if (quitFlushDone) return;
   event.preventDefault();
-  if (quitFlushStarted) return; // re-entrant Cmd-Q while the flush runs
+  if (quitFlushStarted) return; // another quit while the flush runs
   quitFlushStarted = true;
   void disposeRepoWatchers();
   void setSyncConception(null);
   void killAll().finally(() => {
     quitFlushDone = true;
-    app.quit();
+    // Electron ignores a quit asked before this event has returned.
+    setImmediate(() => app.quit());
   });
 });
 

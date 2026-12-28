@@ -124,6 +124,8 @@ function App() {
     withConceptionChange,
     conceptionChanging,
     guardWindow,
+    hasUnsaved,
+    isAsking,
     leaveWindowsThen,
     leavePlacesThen,
     isAskingForWindow,
@@ -157,8 +159,8 @@ function App() {
     setAboutOpen,
     quitConfirmOpen,
     setQuitConfirmOpen,
-    quitAnyway,
-    askToQuitAnyway,
+    leaveAnyway,
+    askToLeaveAnyway,
     shortcutsOpen,
     setShortcutsOpen,
     initConfirmState,
@@ -453,8 +455,10 @@ function App() {
   // The notes and folders being created. A change of conception waits for them, so that
   // a new note opens in the conception it was asked in, and closes with it.
   let creations: Promise<unknown> = Promise.resolve();
+  let unfinishedCreations = 0;
   const trackCreation = <T,>(creation: Promise<T>): Promise<T> => {
-    creations = Promise.allSettled([creations, creation]);
+    unfinishedCreations += 1;
+    creations = Promise.allSettled([creations, creation]).then(() => (unfinishedCreations -= 1));
     return creation;
   };
 
@@ -682,7 +686,9 @@ function App() {
       tell('a note or a folder is still being created');
       await creations;
     },
-    askToQuitAnyway,
+    hasUnfinished: () => hasUnsaved() || unfinishedCreations > 0,
+    isAsking,
+    askToLeaveAnyway,
     departProjects: projectsStore.depart,
     conceptionPath,
     setConceptionPath,
@@ -1192,7 +1198,7 @@ function App() {
         quitConfirmOpen={quitConfirmOpen}
         setQuitConfirmOpen={setQuitConfirmOpen}
         handleConfirmQuit={handleConfirmQuit}
-        quitAnyway={quitAnyway}
+        leaveAnyway={leaveAnyway}
         forceStopState={forceStopState}
         setForceStopState={setForceStopState}
         runForceStop={runForceStop}

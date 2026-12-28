@@ -468,6 +468,10 @@ export interface CondashApi {
   treeImportFile(root: TreeRoot, dirRelPath: string): Promise<string | null>;
   /** Trigger app quit. Renderer is responsible for any user confirmation. */
   quitApp(): Promise<void>;
+  /** Close the window, as its close button does. */
+  closeWindow(): Promise<void>;
+  /** Reload the page, as View → Reload window does. */
+  reloadWindow(): Promise<void>;
   /** App version + bundled release metadata used by the About modal.
    *  `platform` is the Node platform string (`linux`/`darwin`/`win32`) used
    *  by the renderer to pick OS-appropriate placeholders. */
@@ -541,7 +545,12 @@ export interface CondashApi {
   /** A key that the user pressed with Ctrl, Alt or Cmd in the page of a webview, or
    *  `null` once the window has lost the keyboard. Returns an unsubscribe. */
   onPageKey(callback: (key: PageKey | null) => void): () => void;
+  /** The page has just refused to go, in its `beforeunload`. Returns an unsubscribe. */
+  onLeaveRefused(callback: (refused: LeaveAction) => void): () => void;
 }
+
+/** What takes the page of the window away. */
+export type LeaveAction = 'close' | 'reload' | 'quit';
 
 /** A key pressed in the page of a webview, as `KeyboardEvent` gives it. */
 export type PageKey = { type: 'keydown' | 'keyup' } & Pick<
