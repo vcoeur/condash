@@ -170,6 +170,57 @@ describe('a settings.json with the removed `dashboard` block', () => {
   });
 });
 
+describe('a settings.json with the removed `voice` block', () => {
+  const voice = {
+    enabled: true,
+    openrouterApiKey: 'sk-or-fixture',
+    mistralApiKey: 'mistral-fixture',
+    sttModel: 'mistralai/voxtral-mini-transcribe',
+    ttsModel: 'mistralai/voxtral-mini-tts-2603',
+    ttsVoice: 'en_paul_neutral',
+    mistralVoiceId: 'saved-fixture',
+    streaming: false,
+    contextBias: ['condash', 'worktree'],
+    pptShortcut: 'Ctrl+Shift+D',
+  };
+  const others = { theme: 'dark', terminal: { shell: '/bin/zsh' }, pdf_viewer: ['viewer'] };
+
+  it('loads without it, and any save removes it and its keys, and nothing else', async () => {
+    const { readSettings, updateSettings } = await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    const before = JSON.stringify({ ...others, voice });
+    for (const save of [
+      () => updateSettings((cur) => ({ ...cur, welcome: { dismissed: true } })),
+      // The Settings window sends back the block it read.
+      () => writeNote(settingsFile, before, JSON.stringify({ ...others, voice, welcome: {} })),
+    ]) {
+      await fs.writeFile(settingsFile, before);
+      const settings = await readSettings();
+      expect(settings).toMatchObject(others);
+      expect('voice' in settings).toBe(false);
+
+      await save();
+      const onDisk = await fs.readFile(settingsFile, 'utf8');
+      expect(JSON.parse(onDisk)).toMatchObject(others);
+      expect(onDisk).not.toMatch(/voice|fixture/);
+    }
+  });
+
+  it('names no key when another setting refuses the save', async () => {
+    await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    const before = JSON.stringify({ voice });
+    await fs.writeFile(settingsFile, before);
+    const error = await writeNote(
+      settingsFile,
+      before,
+      JSON.stringify({ voice, theme: 'none' }),
+    ).catch((err: unknown) => err);
+    expect(String(error)).toContain('theme');
+    expect(inspect(error, { showHidden: true })).not.toContain('fixture');
+  });
+});
+
 describe('a settings.json from a version with the Automations pane', () => {
   it('loads on the default pane, and the next save removes only the Automations keys', async () => {
     const layout = { projects: true, working: 'automations', terminal: false, projectsSplit: 0.45 };

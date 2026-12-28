@@ -528,7 +528,7 @@ export function startMemorySampling(intervalMs = 2500): void {
 
 /** Recent plain-text output for a live session, capped to the last `maxChars`
  *  characters. Empty string when the sid is unknown or exited. Drives
- *  voice readback and the project-mention scan.
+ *  the project-mention scan.
  *
  *  Prefers the faithful in-band transcript when the program emits one (claude /
  *  opencode over OSC 7373): an alternate-screen TUI repaints via cursor

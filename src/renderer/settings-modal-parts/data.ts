@@ -12,7 +12,6 @@ import type {
   UiFontPrefs,
   UiFontSize,
   UiFontWeight,
-  VoicePrefs,
 } from '@shared/types';
 import { isSectionMarker, type RawRepo, type RawSubmoduleRepo } from '@shared/config-types';
 
@@ -32,7 +31,6 @@ export type Section =
   | 'terminal'
   | 'agents'
   | 'open-with'
-  | 'voice'
   | 'auto-sync'
   | 'workspace'
   | 'repositories';
@@ -56,7 +54,6 @@ export const SECTIONS: SectionMeta[] = [
   { id: 'terminal', label: 'Terminal', scope: 'global' },
   { id: 'agents', label: 'Launchers', scope: 'global' },
   { id: 'open-with', label: 'Open with', scope: 'global' },
-  { id: 'voice', label: 'Voice', scope: 'global' },
   { id: 'auto-sync', label: 'Auto-commit', scope: 'global' },
   // This conception — .condash/settings.json.
   { id: 'workspace', label: 'Workspace & paths', scope: 'conception' },
@@ -75,7 +72,6 @@ export const SECTION_KEYS: Record<Section, readonly (keyof RawConfig)[]> = {
   terminal: ['terminal'],
   agents: ['agents'],
   'open-with': ['open_with'],
-  voice: ['voice'],
   'auto-sync': ['autoSync'],
   workspace: ['workspace_path', 'worktrees_path', 'long_lived_branches'],
   repositories: ['repositories'],
@@ -342,9 +338,6 @@ export interface RawConfig {
   uiFonts?: UiFontPrefs;
   cardMinWidth?: CardMinWidthPrefs;
   terminal?: TerminalPrefs;
-  /** Push-to-talk dictation + readback. Personal/global key (the provider
-   *  key fields are secrets and never land in a tree's settings file). */
-  voice?: VoicePrefs;
   /** GUI-driven periodic committer. Personal/global key. */
   autoSync?: AutoSyncSettings;
   /** Path-tracking fields — global file only, never written by a section. */
@@ -375,7 +368,6 @@ export const RAW_CONFIG_KEYS = [
   'uiFonts',
   'cardMinWidth',
   'terminal',
-  'voice',
   'autoSync',
   'lastConceptionPath',
   'recentConceptionPaths',
@@ -532,7 +524,7 @@ export function pruneEmpty(value: unknown): unknown {
  * rejects with `expected string, received undefined`.
  */
 export function buildSavePayload(config: RawConfig): RawConfig {
-  const { repositories, agents, terminal, long_lived_branches, voice, ...rest } = config;
+  const { repositories, agents, terminal, long_lived_branches, ...rest } = config;
   const pruned = pruneEmpty(rest) as RawConfig;
   if (terminal !== undefined) {
     const compacted = compactTerminal(terminal as RawTerminal);
@@ -548,24 +540,7 @@ export function buildSavePayload(config: RawConfig): RawConfig {
     const filtered = long_lived_branches.filter((p) => p.trim().length > 0);
     if (filtered.length > 0) pruned.long_lived_branches = filtered;
   }
-  if (voice !== undefined) {
-    pruned.voice = compactVoice(voice);
-  }
   return pruned;
-}
-
-/**
- * Normalise the voice block for disk. Everything rides `pruneEmpty` except
- * `pptShortcut`: an empty string is meaningful there (it disables
- * push-to-talk, vs. unset = the `Ctrl+Shift+Space` default), so it bypasses
- * the empty-string strip — the same reasoning as `compactAgents`' blank-row
- * survival. The key is written only when the field was touched, so
- * machines that never opened the field keep no `pptShortcut` entry at all.
- */
-export function compactVoice(voice: VoicePrefs): VoicePrefs {
-  const compacted = pruneEmpty({ ...voice }) as VoicePrefs;
-  if (voice.pptShortcut !== undefined) compacted.pptShortcut = voice.pptShortcut;
-  return compacted;
 }
 
 /**
