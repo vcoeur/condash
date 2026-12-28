@@ -32,16 +32,13 @@ export interface ThemePreset {
    *  middle stripe stays visible.
    *  Hex literals rather than `var(--…)` reads on purpose: a swatch has to show
    *  its own theme's colours while a *different* theme is the active one, so it
-   *  cannot resolve them off the live token set. Keep in sync by eye with the
-   *  matching block in `styles.css`; a drift here is cosmetic (a wrong swatch),
-   *  never functional. */
+   *  cannot resolve them off the live token set. Keep in sync with the
+   *  matching block in `styles.css`; `tests/theme-contrast.test.ts` compares them. */
   swatch: readonly [string, string, string];
 }
 
-/** Every selectable theme, in picker order. Exactly two presets — one light,
- *  one dark — with a shared accent family calibrated per mode (the 2026-12
- *  two-theme cut; the earlier mist/nocturne/console presets live in git
- *  history and degrade to the OS pair through the unknown-id fallback). */
+/** Every selectable theme, in picker order: the light ones, then the dark ones.
+ *  An id that is not here falls back to the OS pair. */
 export const THEME_PRESETS = [
   {
     id: 'light',
@@ -51,11 +48,53 @@ export const THEME_PRESETS = [
     swatch: ['#faf9f6', '#ffffff', '#7d6134'],
   },
   {
+    id: 'mist',
+    label: 'Mist',
+    kind: 'light',
+    description: 'Cool grey-blue with blue-black ink and a steel-blue accent.',
+    swatch: ['#edf1f5', '#fcfdfe', '#275e80'],
+  },
+  {
+    id: 'porcelain',
+    label: 'Porcelain',
+    kind: 'light',
+    description: 'White and neutral grey with a cobalt accent, the strongest contrast.',
+    swatch: ['#f5f6f7', '#ffffff', '#1f55c4'],
+  },
+  {
+    id: 'catppuccin-latte',
+    label: 'Catppuccin Latte',
+    kind: 'light',
+    description: 'The light Catppuccin flavour: soft blue-grey, mauve accent.',
+    swatch: ['#e6e9ef', '#eff1f5', '#7e29e2'],
+  },
+  {
     id: 'dark',
     label: 'Warm Gallery',
     kind: 'dark',
     description: 'Sand-gold on warm near-black — the calm-neutral dark.',
     swatch: ['#161514', '#1a1917', '#c9a86f'],
+  },
+  {
+    id: 'catppuccin-frappe',
+    label: 'Catppuccin Frappé',
+    kind: 'dark',
+    description: 'The lightest dark flavour: muted slate blue, mauve accent.',
+    swatch: ['#232634', '#303446', '#cfa3eb'],
+  },
+  {
+    id: 'catppuccin-macchiato',
+    label: 'Catppuccin Macchiato',
+    kind: 'dark',
+    description: 'The medium dark flavour: deep slate blue, mauve accent.',
+    swatch: ['#181926', '#24273a', '#c6a0f6'],
+  },
+  {
+    id: 'catppuccin-mocha',
+    label: 'Catppuccin Mocha',
+    kind: 'dark',
+    description: 'The darkest flavour: blue-black, mauve accent.',
+    swatch: ['#11111b', '#1e1e2e', '#cba6f7'],
   },
 ] as const satisfies readonly ThemePreset[];
 
@@ -67,8 +106,7 @@ export type ThemePresetId = (typeof THEME_PRESETS)[number]['id'];
 export type Theme = ThemePresetId | 'system';
 
 /** Which presets `system` resolves to. The OS preference is a binary, so it can
- *  only ever choose between one light and one dark theme — these two, which
- *  are the only presets that exist. */
+ *  only ever choose between one light and one dark theme: these two. */
 export const SYSTEM_PAIR: { readonly light: ThemePresetId; readonly dark: ThemePresetId } = {
   light: 'light',
   dark: 'dark',

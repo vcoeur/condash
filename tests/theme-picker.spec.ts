@@ -16,6 +16,7 @@ import { test, expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { THEME_PRESETS } from '../src/shared/themes';
 import { bootApp, type BootedApp } from './fixtures/electron-app';
 
 async function openSettings(booted: BootedApp): Promise<Locator> {
@@ -169,14 +170,18 @@ test('arrow keys move the selection, the preview, and the tab stop together', as
   try {
     const modal = await openSettings(booted);
     await modal.locator('.theme-card[data-theme-id="light"]').focus();
-    await booted.window.keyboard.press('ArrowRight');
 
-    const dark = modal.locator('.theme-card[data-theme-id="dark"]');
-    await expect(dark).toBeFocused();
-    await expect(dark).toHaveAttribute('aria-checked', 'true');
-    await expect(dark).toHaveAttribute('tabindex', '0');
-    await expect(modal.locator('.theme-card[tabindex="0"]')).toHaveCount(1);
-    expect((await activeTheme(booted)).id).toBe('dark');
+    // The arrows go through every card, across the Light and Dark groups.
+    const next = [...THEME_PRESETS.slice(1), { id: 'system', kind: undefined }, THEME_PRESETS[0]];
+    for (const { id, kind } of next) {
+      await booted.window.keyboard.press('ArrowRight');
+      const card = modal.locator(`.theme-card[data-theme-id="${id}"]`);
+      await expect(card).toBeFocused();
+      await expect(card).toHaveAttribute('aria-checked', 'true');
+      await expect(card).toHaveAttribute('tabindex', '0');
+      await expect(modal.locator('.theme-card[tabindex="0"]')).toHaveCount(1);
+      if (kind) expect(await activeTheme(booted)).toEqual({ id, kind });
+    }
   } finally {
     await booted.cleanup();
   }
@@ -190,11 +195,30 @@ test('the status-bar cycle persists its choice', async () => {
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
   try {
     await booted.window.locator('[aria-label="Cycle theme"]').click();
-    // Deterministic: the cycle order is THEME_VALUES, so light → dark. A
+    // Deterministic: the cycle order is THEME_VALUES, so light → mist. A
     // `.not.toBe('light')` here would also pass on an absent or garbage value.
     await expect
       .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).theme)
-      .toBe('dark');
+      .toBe('mist');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('the picker groups its cards by light and dark', async () => {
+  const booted = await bootApp({ globalConfig: { theme: 'light' } });
+  try {
+    const modal = await openSettings(booted);
+    for (const [name, kind] of [
+      ['Light', 'light'],
+      ['Dark', 'dark'],
+    ]) {
+      const cards = modal.getByRole('group', { name, exact: true }).getByRole('radio');
+      const ids = await cards.evaluateAll((all) => all.map((card) => card.dataset.themeId));
+      expect(ids).toEqual(
+        THEME_PRESETS.filter((preset) => preset.kind === kind).map((preset) => preset.id),
+      );
+    }
   } finally {
     await booted.cleanup();
   }

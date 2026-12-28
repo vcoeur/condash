@@ -428,9 +428,23 @@
 /* Theme picker ----------------------------------------------------------- */
 
 .theme-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* `auto-fill` keeps the cards of every group the same width, System included. */
+.theme-group {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 10px;
+}
+
+.theme-group-label {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .theme-card {

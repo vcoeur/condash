@@ -13,7 +13,7 @@
   --wf-paper: var(--bg-elevated);
   --wf-card: var(--bg-subtle);
   --wf-accent: var(--accent);
-  --wf-accent-fg: #ffffff;
+  --wf-accent-fg: var(--fill-ink);
   --wf-accent-soft: var(--accent-soft);
   --wf-warn: var(--warn);
   --wf-ok: var(--success);
@@ -371,7 +371,7 @@
   font-weight: 700;
   border-radius: var(--radius-sm);
   padding: 1px 6px;
-  color: #fff;
+  color: var(--fill-ink);
   background: var(--col-backlog);
 }
 .plan-method[data-method='GET'] {

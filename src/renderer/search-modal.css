@@ -86,7 +86,7 @@
 
 .search-filter-btn.active {
   background: var(--source-color, var(--accent));
-  color: #fff;
+  color: var(--fill-ink);
   border-color: transparent;
 }
 
