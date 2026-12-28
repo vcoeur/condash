@@ -4,7 +4,6 @@ import { emptySearchResults, type SearchResults, type SearchTerm } from '../../s
 import { toPosix } from '../../shared/path';
 import {
   collectKnowledgeFiles,
-  collectLogFiles,
   collectProjectFiles,
   collectResourceFiles,
   collectSkillFiles,
@@ -20,7 +19,6 @@ import { parseQuery } from './query';
 import { runWithConcurrency } from './concurrency';
 import { indexedReadmesMatching, isReadmePath, projectSlugLower, searchIndex } from './index-cache';
 import { resolveConceptionPaths } from '../conception-paths';
-import { condashLogsRoot } from '../condash-dir';
 
 /** Maximum number of hits returned to the renderer. The renderer's grouping
  * pass collapses project-side hits afterwards, so this caps raw files, not
@@ -28,7 +26,7 @@ import { condashLogsRoot } from '../condash-dir';
  * on" query and well under the point where the modal starts feeling slow. */
 const RAW_HIT_CAP = 100;
 
-/** Cap on concurrent `fs.readFile` calls in the on-disk scan (logs + the
+/** Cap on concurrent `fs.readFile` calls in the on-disk scan (the
  * pre-index fallback). 32 is comfortably above what node's default uv thread
  * pool can chew through and well below the typical ulimit -n. */
 const READ_CONCURRENCY = 32;
@@ -41,8 +39,7 @@ const READ_CONCURRENCY = 32;
  * Pipeline: parse → match → sort → cap. The four markdown sources are matched
  * against the **in-memory index** (`index-cache.ts`) — no per-query walk / read
  * / lowercase — falling back to an on-disk scan only while the index is still
- * building (boot window). Logs are never indexed (too large, rarely searched),
- * so they're disk-scanned, and only when in scope.
+ * building (boot window).
  */
 export async function search(
   conceptionPath: string,
@@ -61,24 +58,6 @@ export async function search(
   let matched = searchIndex(conceptionPath, terms, wants);
   if (matched === null) {
     matched = await scanMarkdownFromDisk(conceptionPath, terms, wants);
-  }
-
-  // Logs: disk-scanned, never indexed, and only when 'logs' is in scope.
-  if (wants('logs')) {
-    const logFiles = await collectLogFiles(condashLogsRoot(conceptionPath));
-    const settled = await runWithConcurrency(
-      logFiles.map(
-        (path) => () =>
-          matchFile({
-            path: toPosix(path),
-            relPath: toPosix(relative(conceptionPath, path)),
-            source: 'logs',
-            terms,
-          }),
-      ),
-      READ_CONCURRENCY,
-    );
-    for (const m of settled) if (m !== null) matched.push(m);
   }
 
   matched.sort((a, b) => {

@@ -4,8 +4,7 @@
  * `terminals-attach.test.ts` (which owns the attach ↔ flow-control coverage).
  *
  * Covers what the extracted pure helpers + the attach seam don't:
- *   - spawn → `onData` fan-out into the rolling buffer, byte counter, and (with
- *     a conception) the disk logger;
+ *   - spawn → `onData` fan-out into the rolling buffer and byte counter;
  *   - `onExit` ordering — the internals §4 pin that batched output is flushed to
  *     the renderer *before* the `termExit` push, and the exited row lingers until
  *     an explicit close;
@@ -17,8 +16,8 @@
  * test; the fake pty pids are above Linux's max pid so the afterEach cleanup's
  * real `process.kill` can only ESRCH (never hit a live group). electron,
  * node-pty, the settings / login-shell / memory-scope reads, and — for the
- * conception path — the effective-config read, the disk logger, and the sidecar
- * file writes are all mocked, so no Electron runtime or real pty is involved.
+ * conception path — the effective-config read and the sidecar file
+ * writes are all mocked, so no Electron runtime or real pty is involved.
  */
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { WebContents } from 'electron';
@@ -38,29 +37,20 @@ interface FakePty {
   resume: ReturnType<typeof vi.fn>;
 }
 
-interface FakeLogger {
-  spawn: ReturnType<typeof vi.fn>;
-  output: ReturnType<typeof vi.fn>;
-  input: ReturnType<typeof vi.fn>;
-  exit: ReturnType<typeof vi.fn>;
-  close: ReturnType<typeof vi.fn>;
-}
-
 const hoisted = vi.hoisted(() => {
   const spawned: FakePty[] = [];
-  const loggers: FakeLogger[] = [];
-  // Ordered log across the pty-onExit path: logger calls (pushed by the logger
-  // mock) interleaved with renderer sends (pushed by the fake webContents), so
-  // the §4 "logger.exit → flush termData → termExit" order is assertable across
-  // the two mocks.
-  const events: string[] = [];
   // Above Linux's absolute max pid (2^22) so a real `process.kill(-pid, …)` in
   // the afterEach cleanup can only ESRCH — never signal a live process group.
   let nextPid = 2_000_000_000;
-  return { spawned, loggers, events, nextPid: () => nextPid++ };
+  return { spawned, nextPid: () => nextPid++ };
 });
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }));
+// Only a `force_stop:` goes through it here: one that never ends.
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: vi.fn(() => ({ unref: vi.fn(), on: vi.fn() })),
+}));
 vi.mock('node-pty', () => ({
   spawn: vi.fn(() => {
     const pty: FakePty = {
@@ -102,19 +92,6 @@ vi.mock('./file-transcript', () => ({
   sidecarTranscriptPath: vi.fn(() => '/fake/conception/.condash/transcripts/sid.ndjson'),
   readFileTranscript: vi.fn(() => ''),
 }));
-vi.mock('./terminal-logger', () => ({
-  SessionLogger: vi.fn().mockImplementation(() => {
-    const logger: FakeLogger = {
-      spawn: vi.fn(),
-      output: vi.fn(() => hoisted.events.push('logger.output')),
-      input: vi.fn(),
-      exit: vi.fn(() => hoisted.events.push('logger.exit')),
-      close: vi.fn(async () => undefined),
-    };
-    hoisted.loggers.push(logger);
-    return logger;
-  }),
-}));
 vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:fs/promises')>()),
   readlink: vi.fn(async () => '/fake/live-cwd'),
@@ -137,7 +114,6 @@ import {
   killAll,
   listTerminalSessions,
   spawnTerminal,
-  trackedSessionIds,
   terminalDocument,
   terminalLinks,
   writeTerminal,
@@ -170,22 +146,19 @@ function makeWebContents(): FakeWebContents {
     isCrashed() {
       return this.crashed;
     },
-    send: vi.fn((channel: string) => {
-      hoisted.events.push(`send:${channel}`);
-    }),
+    send: vi.fn(),
     once: vi.fn(),
     removeListener: vi.fn(),
   };
 }
 
-/** Spawn one 'my'-side session with no conception (no disk logger, no sidecar). */
+/** Spawn one 'my'-side session with no conception (no sidecar). */
 async function spawnSession(wc: FakeWebContents): Promise<{ id: string; pty: FakePty }> {
   const { id } = await spawnTerminal(null, wc as unknown as WebContents, { side: 'my' });
   return { id, pty: hoisted.spawned[hoisted.spawned.length - 1] };
 }
 
-/** Spawn one 'my'-side session under a conception, so a (mocked) disk logger is
- *  constructed and wired into the onData / onExit path. */
+/** Spawn one 'my'-side session under a conception. */
 async function spawnConceptionSession(wc: FakeWebContents): Promise<{ id: string; pty: FakePty }> {
   const { id } = await spawnTerminal('/fake/conception', wc as unknown as WebContents, {
     side: 'my',
@@ -285,8 +258,6 @@ afterEach(async () => {
   for (const pty of hoisted.spawned) pty.onExitCb?.({ exitCode: 0 });
   await killAll();
   hoisted.spawned.length = 0;
-  hoisted.loggers.length = 0;
-  hoisted.events.length = 0;
 });
 
 describe('terminals spawn wiring (M8c)', () => {
@@ -298,32 +269,6 @@ describe('terminals spawn wiring (M8c)', () => {
     // The rolling buffer captured it — a fresh renderer replays it on re-attach.
     const attach = attachTerminal(id, makeWebContents() as unknown as WebContents);
     expect(attach?.output).toContain('hello world');
-  });
-
-  it('with a conception, fans onData into the logger and orders logger.exit before the exit push (§4)', async () => {
-    const wc = makeWebContents();
-    const { pty } = await spawnConceptionSession(wc);
-    expect(hoisted.loggers).toHaveLength(1);
-    expect(hoisted.loggers[0].spawn).toHaveBeenCalledTimes(1);
-
-    // A sub-batch chunk stays pending (below BATCH_FLUSH_BYTES) — the logger sees
-    // it synchronously, but nothing is sent to the renderer yet.
-    pty.onDataCb!('some output');
-    expect(hoisted.loggers[0].output).toHaveBeenCalledTimes(1);
-    expect(sentChannels(wc)).not.toContain(EVENT_CHANNELS.termData);
-
-    pty.onExitCb!({ exitCode: 2 });
-    // §4 order across both mocks: logger.exit, then the flushed termData, then
-    // termExit — the renderer never sees the exit ahead of the tab's final bytes.
-    const seq = hoisted.events;
-    const iOut = seq.indexOf('logger.output');
-    const iExit = seq.indexOf('logger.exit');
-    const iData = seq.indexOf(`send:${EVENT_CHANNELS.termData}`);
-    const iTermExit = seq.indexOf(`send:${EVENT_CHANNELS.termExit}`);
-    expect(iOut).toBeGreaterThanOrEqual(0);
-    expect(iExit).toBeGreaterThan(iOut);
-    expect(iData).toBeGreaterThan(iExit);
-    expect(iTermExit).toBeGreaterThan(iData);
   });
 
   it('delivers batched output before the exit notification, with the exit code (§4)', async () => {
@@ -401,14 +346,12 @@ describe('terminals spawn wiring (M8c)', () => {
     pty.onExitCb!({ exitCode: 0 });
     const row = listTerminalSessions().find((s) => s.id === id);
     expect(row?.exited).toBe(0);
-    expect(trackedSessionIds().has(id)).toBe(true);
     // The pty is nulled on exit — a later write is a no-op, not a throw.
     writeTerminal(id, 'ignored');
     expect(pty.write).not.toHaveBeenCalled();
 
     await closeSession(id);
     expect(listTerminalSessions().find((s) => s.id === id)).toBeUndefined();
-    expect(trackedSessionIds().has(id)).toBe(false);
   });
 
   it('getTerminalPrefs returns settings.terminal directly and ignores effective config (M14)', async () => {
@@ -479,70 +422,47 @@ describe('terminals kill pipeline (M8c, §4)', () => {
     expect(listTerminalSessions().find((s) => s.id === id)).toBeUndefined();
   });
 
-  it('killAll waits for the exit, which the log records, even in a stop under way', async () => {
+  it('killAll joins a stop under way, and waits for the exit to be reported', async () => {
     vi.useFakeTimers();
-    const { id, pty } = await spawnConceptionSession(makeWebContents());
-    const [logger] = hoisted.loggers;
-    const { killed, state } = mockProcessKill();
+    const { id, pty } = await spawnSession(makeWebContents());
+    const { killed } = mockProcessKill();
 
     const stop = closeSession(id);
-    // The process is gone, but node-pty has not reported it yet.
-    state.alive = false;
-    const quit = killAll();
-    await vi.advanceTimersByTimeAsync(700);
-    expect(logger.close).not.toHaveBeenCalled();
-    pty.onExitCb!({ exitCode: 0 });
-    await Promise.all([stop, quit]);
-
-    expect(logger.close).toHaveBeenCalled();
-    expect(killed.filter((signal) => signal === 'SIGTERM')).toHaveLength(1);
-  });
-
-  it('killAll waits for the log that a stop under way is still writing, with its tab gone', async () => {
-    const { id, pty } = await spawnConceptionSession(makeWebContents());
-    const [logger] = hoisted.loggers;
-    let endWrite!: () => void;
-    logger.close.mockReturnValue(new Promise<void>((resolve) => (endWrite = resolve)));
-    const { state } = mockProcessKill();
-    state.alive = false;
-
-    const stop = closeSession(id);
-    pty.onExitCb!({ exitCode: 0 });
-    await vi.waitFor(() => expect(listTerminalSessions()).toEqual([]));
-    expect(attachTerminal(id, makeWebContents() as unknown as WebContents)).toBeNull();
-
+    await vi.advanceTimersByTimeAsync(200);
     let hasQuit = false;
     const quit = killAll().then(() => (hasQuit = true));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The SIGKILL came at 500 ms, but node-pty has not reported the exit yet.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(killed).toContain('SIGKILL');
     expect(hasQuit).toBe(false);
-    endWrite();
+    pty.onExitCb!({ exitCode: 0 });
     await Promise.all([stop, quit]);
-    expect(trackedSessionIds().has(id)).toBe(false);
+
+    expect(killed.filter((signal) => signal === 'SIGTERM')).toHaveLength(1);
+    expect(killed.filter((signal) => signal === 'SIGKILL')).toHaveLength(1);
+    expect(listTerminalSessions()).toEqual([]);
   });
 
-  it('a log that never ends its write holds neither a new run of the repo nor a quit', async () => {
-    vi.mocked(getEffectiveConceptionConfig).mockResolvedValue({
-      repositories: [{ name: 'app', run: 'serve' }],
+  it('killAll gives up on a stop that does not end', async () => {
+    // The answer that the prefs test queued was never asked for.
+    vi.mocked(getEffectiveConceptionConfig).mockReset().mockResolvedValue({});
+    vi.mocked(getEffectiveConceptionConfig).mockResolvedValueOnce({
+      repositories: [{ name: 'app', run: 'serve', force_stop: 'hang' }],
     } as unknown as Awaited<ReturnType<typeof getEffectiveConceptionConfig>>);
     const wc = makeWebContents() as unknown as WebContents;
-    const run = () => spawnTerminal('/fake/conception', wc, { side: 'code', repo: 'app' });
-    await run();
-    let endWrite!: () => void;
-    hoisted.loggers[0].close.mockReturnValue(new Promise<void>((resolve) => (endWrite = resolve)));
-    hoisted.spawned[0].onExitCb!({ exitCode: 0 });
-
-    const second = await run();
-    vi.mocked(getEffectiveConceptionConfig).mockResolvedValue({});
-    expect(listTerminalSessions().map((s) => s.id)).toEqual([second.id]);
-
+    await spawnTerminal('/fake/conception', wc, { side: 'code', repo: 'app' });
+    mockProcessKill();
     vi.useFakeTimers();
-    const { state } = mockProcessKill();
-    state.alive = false;
-    const quit = killAll();
-    hoisted.spawned[1].onExitCb!({ exitCode: 0 });
-    await vi.advanceTimersByTimeAsync(2500);
+    let hasQuit = false;
+    const quit = killAll().then(() => (hasQuit = true));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(hasQuit).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
     await quit;
-    endWrite();
+    // The stop itself ends later: the limit of a force_stop, then the grace
+    // and the wait for the exit.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(listTerminalSessions()).toEqual([]);
   });
 
   it('killAll SIGTERMs every session and clears the map', async () => {

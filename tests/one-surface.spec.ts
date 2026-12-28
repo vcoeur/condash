@@ -6,7 +6,7 @@ import { bootApp } from './fixtures/electron-app';
  * list from the right side, and none of it resizes the terminal.
  */
 
-const PANES = ['Code', 'Knowledge', 'Resources', 'Skills', 'Logs', 'Diagnostics'] as const;
+const PANES = ['Code', 'Knowledge', 'Resources', 'Skills', 'Diagnostics'] as const;
 
 const showPane = async (page: Page, pane: string): Promise<void> => {
   const button = page.locator(`.rail-item[aria-label^="${pane}"]`);
@@ -126,7 +126,7 @@ test('on the ground, a control and an empty text take the shared frame and inset
   const booted = await bootApp({
     globalConfig: {
       theme: 'light',
-      layout: { working: 'logs', projects: true, terminal: true },
+      layout: { working: 'resources', projects: true, terminal: true },
     },
   });
   try {
@@ -145,8 +145,8 @@ test('on the ground, a control and an empty text take the shared frame and inset
       await expect(control, selector).toHaveCSS('border-top-width', '1px');
     };
 
-    const empty = page.locator('.logs-pane .pane-empty');
-    await expect(empty).toHaveText('No sessions captured yet.');
+    const empty = page.locator('.resources-pane .pane-empty');
+    await expect(empty).toContainText('No resources directory yet.');
     // The inset itself: the text is centred between its two sides.
     await expect(empty).toHaveCSS('padding-left', '16px');
     await expect(empty).toHaveCSS('padding-right', '16px');

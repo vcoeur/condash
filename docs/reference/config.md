@@ -20,7 +20,7 @@ The two files have **disjoint** schemas: each top-level key is valid in exactly 
 
 ### The `.condash/` workspace directory
 
-`.condash/` is condash's per-conception state directory — the home of `settings.json` plus terminal logs at `.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt`. **The whole directory is gitignored by default** (the auto-migrator appends a `.condash/` line to your `.gitignore` on first run when the conception is a git repo), so settings + logs are per-host state with no commit-leak risk. Teams that want to share a baseline config either commit `condash.json` alongside (legacy path still reads) or manually un-ignore `settings.json` in their `.gitignore`.
+`.condash/` is condash's per-conception state directory — the home of `settings.json`, plus performance records and caches. **The whole directory is gitignored by default** (the auto-migrator appends a `.condash/` line to your `.gitignore` on first run when the conception is a git repo), so they are per-host state with no commit-leak risk. Teams that want to share a baseline config either commit `condash.json` alongside (legacy path still reads) or manually un-ignore `settings.json` in their `.gitignore`.
 
 ### Reading and writing
 
@@ -31,7 +31,7 @@ The two files have **disjoint** schemas: each top-level key is valid in exactly 
 
 ### Scope-partition migration { #scope-partition-migrator }
 
-On every conception open — right after the legacy-filename migrator lifts any `condash.json` / `configuration.json` into `.condash/settings.json` — condash partitions both settings files so each holds only the keys it owns (per `SCOPE_OF` in `src/main/config-schema.ts`). A key found in the file that does not own it is **moved** to its owning file; if the owning file already sets that key, the two are reconciled by value type: an **object** value is **deep-merged** into the owning file's object (the owned-file value wins on any leaf conflict, so disjoint sub-keys that were split across the two files under the old override model — e.g. `terminal.screenshot_dir` in `settings.json` alongside `terminal.logging` in `.condash/settings.json` — are preserved), while a scalar or array value is **dropped** (the owned-file value wins wholesale). Every move, merge, and drop is logged. The pass is idempotent — once both files are partitioned, a re-run moves nothing — so a machine upgrading from the old shared-schema / override model has its settings split into the right files automatically on first open. (Implemented in `src/main/scope-partition-migrate.ts`.)
+On every conception open — right after the legacy-filename migrator lifts any `condash.json` / `configuration.json` into `.condash/settings.json` — condash partitions both settings files so each holds only the keys it owns (per `SCOPE_OF` in `src/main/config-schema.ts`). A key found in the file that does not own it is **moved** to its owning file; if the owning file already sets that key, the two are reconciled by value type: an **object** value is **deep-merged** into the owning file's object (the owned-file value wins on any leaf conflict, so disjoint sub-keys that were split across the two files under the old override model — e.g. `terminal.screenshot_dir` in `settings.json` alongside `terminal.memory` in `.condash/settings.json` — are preserved), while a scalar or array value is **dropped** (the owned-file value wins wholesale). Every move, merge, and drop is logged. The pass is idempotent — once both files are partitioned, a re-run moves nothing — so a machine upgrading from the old shared-schema / override model has its settings split into the right files automatically on first open. (Implemented in `src/main/scope-partition-migrate.ts`.)
 
 ## All config keys { #all-config-keys }
 
@@ -48,7 +48,7 @@ Every top-level key, in one place. **Scope** is the one file the key lives in: _
 | `starredProjects`       | conception  | array        | `[]`     | Slugs starred on the Projects pane — a starred card shows a filled star and sorts to the top of its status section. Written by the card star, not by hand; a done item's slug is dropped. [↓](#starredprojects)                |
 | `open_with`             | global      | object       | —        | The three IDE/terminal launch slots (`main_ide`, `secondary_ide`, `terminal`). [↓](#open_with)                                                                                                                           |
 | `pdf_viewer`            | global      | array        | —        | Ordered fallback chain of external PDF viewers.                                                                                                                                                                          |
-| `terminal`              | global      | object       | —        | Shell, shortcuts, screenshot dir, `xterm` theming, `logging`, `memory` containment, project-action templates — one whole personal/per-machine key. [↓](#terminal)                                                                        |
+| `terminal`              | global      | object       | —        | Shell, shortcuts, screenshot dir, `xterm` theming, `memory` containment, project-action templates — one whole personal/per-machine key. [↓](#terminal)                                                                        |
 | `autoSync`              | global      | object       | —        | GUI-driven periodic committer: `{enabled, intervalMinutes, quietPeriodSeconds, push, integration}`. While a conception is open, runs `condash sync run` on a timer. Off by default; set it in **Settings → Auto-commit**. [↓](#auto-commit)                                                                                    |
 | `theme`                 | global      | enum         | `system`  | Colour theme: one of eight names, or `system` (follow the OS between Paper and Warm Gallery). [↓](#theme)                                                                     |
 | `uiFonts`               | global      | object       | —        | Per-category UI typography `{cardTitle, heading, body, code, terminal}`, each a `{family, weight, size}` object. Any field left `default` keeps the theme's value for that surface. [↓](#uifonts)                            |
@@ -66,7 +66,7 @@ The UI-state rows above (`skillsActiveScope`, `treeExpansion`, `selectedBranches
 
 ## Config keys — shapes and ownership
 
-The subsections below document the **shape** of each config key. Which file a key lives in is the **Scope** column in [All config keys](#all-config-keys): `conception` keys (`workspace_path`, `worktrees_path`, `long_lived_branches`, `repositories`, `retired_apps`, `starredProjects`) live in `.condash/settings.json`; everything else is `global` and lives in `settings.json`. A few blocks documented here for convenience — `terminal` (and its `logging` / `projectActions` / `newProjectActions` / `xterm`), `open_with`, `agents` — are **global** (personal/per-machine), not per-conception. No other key is valid in both files.
+The subsections below document the **shape** of each config key. Which file a key lives in is the **Scope** column in [All config keys](#all-config-keys): `conception` keys (`workspace_path`, `worktrees_path`, `long_lived_branches`, `repositories`, `retired_apps`, `starredProjects`) live in `.condash/settings.json`; everything else is `global` and lives in `settings.json`. A few blocks documented here for convenience — `terminal` (and its `projectActions` / `newProjectActions` / `xterm`), `open_with`, `agents` — are **global** (personal/per-machine), not per-conception. No other key is valid in both files.
 
 ### `.condash/settings.json` (per-conception, per-host)
 
@@ -99,36 +99,9 @@ Lives at `<conception_path>/.condash/settings.json`. Don't commit it — the aut
 
 Only the six conception keys (`workspace_path`, `worktrees_path`, `long_lived_branches`, `repositories`, `retired_apps`, `starredProjects`) are valid here; personal keys such as `open_with`, `pdf_viewer`, and `terminal` belong to the global `settings.json` and are rejected in a conception file (and lifted out by the [scope-partition migrator](#scope-partition-migrator) if found). Use absolute paths for `workspace_path` / `worktrees_path` — there is no `~` expansion for path keys. (The one place `~` works is a leading `~/` in an `open_with` _command_ token — see [Per-OS recipes](#per-os-recipes).) JSON does not carry comments — keep prose documentation in the project README or the per-tree `AGENTS.md` (never in a generated harness view like `CLAUDE.md`, which is rebuilt at launch).
 
-`terminal` is **not** a conception key — the whole block (including its `logging` sub-block) lives in the per-machine `settings.json` and is edited once in **Settings → Terminal**, which live-rewrites `settings.json`. A boot-time migration in older condash builds lifted any pre-existing `terminal` block out of `configuration.json`; the scope-partition migrator now also lifts a `terminal` block out of any `.condash/settings.json` that still carries one (e.g. a tree configured under the old shared-schema model). Both passes are idempotent.
+`terminal` is **not** a conception key — the whole block (including its `memory` sub-block) lives in the per-machine `settings.json` and is edited once in **Settings → Terminal**, which live-rewrites `settings.json`. A boot-time migration in older condash builds lifted any pre-existing `terminal` block out of `configuration.json`; the scope-partition migrator now also lifts a `terminal` block out of any `.condash/settings.json` that still carries one (e.g. a tree configured under the old shared-schema model). Both passes are idempotent.
 
 The legacy `terminal.launchers` array and the scalar `terminal.launcher_command` (condash ≤ 3.25) are dropped on the next write — the tab-strip dropdown is now populated from the top-level [agents](#agents) list. A legacy action-template `launcher` binding is renamed to `agent` in place.
-
-### Terminal logging
-
-Inside the `terminal` block, `terminal.logging` configures per-session capture. Each pty spawn produces a **single plain-text file** at `<conception>/.condash/logs/YYYY/MM/DD/HHMMSS-<sid>.txt`. Metadata travels inside the file as two `# condash: {...}` JSON lines:
-
-- **Header** (line 1, always present) — `{ sid, side, repo?, cwd, cmd, argv, started }`.
-- **Footer** (last line, only after the session exits) — `{ finished, exitCode }`.
-
-The body also carries periodic `<!-- YYYY-MM-DD:HH:MM -->` timestamp markers (local time), written at the `markerIntervalSec` cadence but **only when new output has arrived** since the previous marker — an idle session is never stamped. For an in-band transcript the marker sits inline at a message boundary; for a grid snapshot it lands in a trailing `<!-- timeline -->` block (a repaint can't host inline markers). The HTML-comment form is invisible in rendered markdown and skippable by a parser.
-
-The writer pipes pty bytes through a headless xterm (`@xterm/headless`) and every 5 s reads the buffer via `IBufferLine.translateToString(true)`. Rows that have scrolled above the viewport can never change again, so the body is **appended**: those rows are written past the end of the file once, and only the ≤ 50-row live tail is truncated and rewritten. A flush therefore costs what the session just printed, not what the buffer still holds. Output is plain UTF-8 — no SGR, no CSI, no cursor-forward — so the file is grep-friendly and the viewer needs no ANSI parser. Colour / bold / underline fidelity belongs to the live terminal's **Save buffer** button.
-
-Typed keystrokes are _not_ captured separately — the pty echoes them back through stdout, so the rendered buffer already shows what was typed. The **Logs** pane, shown from the right bar, lists sessions grouped by day; clicking a card opens a viewer modal with virtualised text + case-insensitive search.
-
-| Key             | Type          | Default | Meaning                                                                                                                                                                                                                                                  |
-| --------------- | ------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`       | boolean       | `false` | Toggle capture entirely. Default flipped to opt-in for privacy (2.25.0). Disabling stops new writes on the next session spawn; existing files stay on disk for the janitor. The Logs surface stays usable for browsing past transcripts even when disabled. |
-| `retentionDays` | integer ≥ 0   | `14`    | Day-directories older than this are removed on next janitor run. `0` disables age-based eviction (the size cap still applies).                                                                                                                           |
-| `maxDirMb`      | integer ≥ 0   | `500`   | Total cap on `<conception>/.condash/logs/`. The janitor evicts oldest day-directories first while over cap, regardless of age.                                                                                                                           |
-| `scrollback`    | integer ≥ 100 | `5000`  | Scrollback lines retained by the per-session headless xterm. It bounds how much output one flush can carry, not the file: an appended body keeps rows the buffer has since evicted, up to a 2 MB per-file cap. Output that scrolls past the whole buffer **between** two flushes is still lost.                                              |
-| `markerIntervalSec` | integer ≥ 0 | `60`  | Wall-clock seconds between in-body `<!-- YYYY-MM-DD:HH:MM -->` timestamp markers. A marker is emitted only when new output arrived since the previous one, so an idle session is never stamped. Applies to both transcript and grid logs. `0` disables periodic markers.                                            |
-
-A grid body is capped at **2 MB** per file. The number is derived from these very defaults rather than borrowed: age stays the binding constraint only while a day's logs stay under ~35 MB (`maxDirMb` ÷ `retentionDays`), and at ~25 logged sessions a day that is ~1.4 MB per file — about what a saturated log already was before the body became append-only. 2 MB therefore roughly doubles the history a grid log keeps while staying in the size class these defaults were chosen against. **The trade:** a day in which 25 sessions all saturate reaches `maxDirMb` at ~10 days rather than 14; raise `maxDirMb` to keep the full 14. Typical sessions are far below the cap, so age normally still binds first. Past the cap the oldest half of the appended history is dropped at a row boundary on the next flush. The janitor runs at app startup and every 24 hours: it (1) deletes day-dirs older than `retentionDays`, then (2) evicts the oldest surviving day-dir while total size is over `maxDirMb`. No compression pass since v2.27.0 — plain `.txt` files are small enough at those caps that gzip is not worth the round-trip cost. Errors are logged to stderr and never propagate into the IPC layer.
-
-**Migration from `maxFileMb` / `ansiPolicy`:** both fields were dropped from the schema in v2.23.0 when per-file rotation and ANSI stripping were retired. Settings files that still carry them (typically conceptions upgraded straight from ≤ 2.22) are scrubbed in-flight on every read and the legacy keys vanish from disk on the next settings write — no manual action.
-
-Legacy formats — JSONL event streams from condash ≤ 2.22, compressed `.txt.gz` files from 2.23–2.26 — are ignored by the new viewer and global search. They sit on disk until the janitor's age-based eviction sweeps them. To clear them immediately, delete `<conception>/.condash/logs/` and start fresh.
 
 ### Auto-commit
 
@@ -300,7 +273,6 @@ Embedded-terminal preferences. All keys are optional; an empty string means "fal
 | `move_tab_left_shortcut`    | `Ctrl+Left`                                             | Show the previous tab of the column.                                                                                                                                                 |
 | `move_tab_right_shortcut`   | `Ctrl+Right`                                            | Show the next tab of the column.                                                                                                                                                     |
 | `xterm`                     | `{}`                                                    | xterm.js renderer settings — see [`terminal.xterm`](#terminalxterm) below. Editable through the Settings modal's **Terminal** section.                                               |
-| `logging`                   | `{}` (disabled)                                         | Per-session terminal capture under `.condash/logs/` — see [Terminal logging](#terminal-logging) above. Off by default.                                                               |
 | `memory`                    | `{}` (enabled)                                          | Per-tab memory containment via a systemd user scope (Linux only) — see [`terminal.memory`](#terminal-memory) below.                                                                  |
 | `perf`                      | `{}` (disabled)                                         | Main-process performance recording — see [`terminal.perf`](#terminal-perf) below. Off by default; toggled from the Settings modal's **Terminal → Performance recording** subgroup, or from the **Diagnostics** pane in the right bar. |
 | `autoRefreshOnTabSwitch`    | `true`                                                  | When `true` (default), any tab coming into view automatically runs **Refresh** — full-screen TUIs, plain shells, and agent sessions are all repainted, so a hidden tab never shows a stale snapshot. That covers a tab switch, the first tab shown after a restore or spawn (once per column, not once per restored tab), the tab that takes over when the active one closes (or exits cleanly), and the pane reopening (both columns of a split). Set explicitly to `false` to restrict auto-refresh to alternate-buffer tabs only (the previous default). See [Hidden terminal tabs parse off the main thread](../explanation/internals.md#terminal-worker). |
@@ -521,7 +493,7 @@ Visual + behavioural knobs for the xterm.js renderer. All keys are optional; mis
 | `font_weight_bold` | `"100"`–`"900"` or keyword          | Bold-text weight.                                                                                                                                                       |
 | `cursor_style`     | `"block"` / `"underline"` / `"bar"` | Cursor shape.                                                                                                                                                           |
 | `cursor_blink`     | bool                                | Whether the cursor blinks.                                                                                                                                              |
-| `scrollback`       | non-negative int                    | Lines retained per tab. Default 5 000 — the same figure the session logger sizes its headless buffer against.                                                            |
+| `scrollback`       | non-negative int                    | Lines retained per tab. Default 5 000.                                                            |
 | `ligatures`        | bool                                | Toggle xterm's ligatures addon. Off by default — non-monospace ligatures cause grid-misalignment in some fonts.                                                         |
 | `colors.<slot>`    | hex string                          | One entry per ANSI palette slot plus `foreground` / `background` / `cursor` / `cursor_accent` / `selection_background`. Missing slots fall through to xterm's defaults. |
 
@@ -588,7 +560,7 @@ Personal/per-machine keys — `terminal`, `agents`, `open_with`, `pdf_viewer`, `
 | Field           | Type                                                                 | Meaning                                                                                                                                                                                                                                                                         |
 | --------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `projects`      | bool | Independent Projects visibility; `false` remains hidden on reload. |
-| `working`       | `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'logs' \| 'diagnostics' \| 'none'` | Which pane fills the working slot, or `none` while hidden, persisted across restarts. Any other value, `null` included, becomes `'code'` on read, so an older condash that does not know a pane shows Code; `setLayout` writes reject it. |
+| `working`       | `'code' \| 'knowledge' \| 'resources' \| 'skills' \| 'diagnostics' \| 'none'` | Which pane fills the working slot, or `none` while hidden, persisted across restarts. Any other value, `null` included, becomes `'code'` on read, so an older condash that does not know a pane shows Code; `setLayout` writes reject it. |
 | `terminal`      | bool                                                                 | Show or hide the Terminal pane at the bottom.                                                                                                                                                                                                                                   |
 | `projectsSplit` | number 0.02 – 0.98                                                   | Splitter position as a fraction of the band width, set by dragging. A fraction (not a pixel width) so the split stays proportional when the window is resized. The bounds are loose on purpose — the renderer's px clamp (at least 400px for the Projects pane and 200px for the right side, which wins when the window is too narrow for both) is the real constraint, and a tighter fraction bound would disagree with it on a wide monitor and snap the handle away from where it was released. Upgrading from the older `projectsWidth` drops that key; an existing `projectsSplit` is kept, and only an absent or non-numeric one falls back to the default. The pixel value is not converted — the band width it was measured against is unknowable at parse time. |
 
@@ -598,7 +570,7 @@ If an old conception file contains a misplaced `layout`, both raw inputs are sha
 
 ### CardMinWidth
 
-`cardMinWidth` controls the n→n+1 reflow threshold for the active card grids (Code, Knowledge, Resources, Skills, and Logs). The Projects pane is always one column and has no such setting: a `projects` or `tasks` key left by an older condash is ignored, and dropped at the next save. The legacy `deliverables` preference is retained but the aggregate pane is retired. Each active grid uses `minmax(min(<min>, 100%), 1fr)`, so a row of _n_ cards reflows to _n+1_ once the pane is wide enough to fit _n+1_ cards each at this width.
+`cardMinWidth` controls the n→n+1 reflow threshold for the active card grids (Code, Knowledge, Resources, and Skills). The Projects pane is always one column and has no such setting: a `projects` or `tasks` key left by an older condash is ignored, and dropped at the next save. The legacy `deliverables` preference is retained but the aggregate pane is retired. Each active grid uses `minmax(min(<min>, 100%), 1fr)`, so a row of _n_ cards reflows to _n+1_ once the pane is wide enough to fit _n+1_ cards each at this width.
 
 | Field          | Type                | Default | Meaning                                                      |
 | -------------- | ------------------- | ------- | ------------------------------------------------------------ |
@@ -606,12 +578,11 @@ If an old conception file contains a misplaced `layout`, both raw inputs are sha
 | `knowledge`    | int 120 – 2400 (px) | 520     | Min width of a knowledge-section card on the Knowledge pane. |
 | `resources`    | int 120 – 2400 (px) | 280     | Min width of a resource card on the Resources pane.          |
 | `skills`       | int 120 – 2400 (px) | 280     | Min width of a skill card on the Skills pane.                |
-| `logs`         | int 120 – 2400 (px) | 400     | Min width of a session card on the Logs surface.             |
 | `deliverables` | int 120 – 2400 (px) | 340     | Min width of a deliverable card in the Deliverables section. |
 
 Lower numbers pack more cards per row at the same window size; higher numbers keep cards roomy. Values outside the `120–2400` range are silently dropped back to the default. Keys equal to the default are removed from disk so the bundled defaults can change in a future release without leaving stale literals on every machine.
 
-`getCardMinWidth` / `setCardMinWidth` round-trip the block; the renderer also applies the values as CSS variables on `:root` (`--card-min-code`, `--card-min-knowledge`, `--card-min-resources`, `--card-min-skills`, `--card-min-logs`, `--card-min-deliverables`) so live edits in the Settings modal reflow the grids without a reload.
+`getCardMinWidth` / `setCardMinWidth` round-trip the block; the renderer also applies the values as CSS variables on `:root` (`--card-min-code`, `--card-min-knowledge`, `--card-min-resources`, `--card-min-skills`, `--card-min-deliverables`) so live edits in the Settings modal reflow the grids without a reload.
 
 ### Theme
 
@@ -673,7 +644,7 @@ every preset, and that its block forgets no colour.
 | `heading`   | Pane headers, section titles, modal titles.                          | editorial serif  |
 | `body`      | Sidebar, controls, and general UI/body text.                         | UI sans          |
 | `code`      | Code-pane names, deliverables, and code blocks.                      | monospace        |
-| `terminal`  | Terminal chrome and log viewers.                                     | monospace        |
+| `terminal`  | Terminal chrome.                                                     | monospace        |
 
 Each category field:
 
@@ -683,7 +654,7 @@ Each category field:
 
 The renderer applies each non-`default` field as a `:root` CSS variable — `--ui-font-*` (family), `--ui-weight-*` (numeric weight), `--ui-size-*` (scale factor) — plus a matching `data-ui-*` attribute that scopes the rule in `ui-fonts.css`, so live edits in the Settings modal restyle the app without a reload. `default` sets no variable, so the element keeps its own family/weight/size. Family covers every element in a category (via the role tokens and carved `--ui-font-*` vars); weight and size apply to each category's primary text surfaces.
 
-The embedded terminal's own canvas font is set separately in **Settings → Terminal** (`terminal.xterm`); the `terminal` category here governs the surrounding terminal/log chrome text.
+The embedded terminal's own canvas font is set separately in **Settings → Terminal** (`terminal.xterm`); the `terminal` category here governs the surrounding terminal chrome text.
 
 `uiFonts` supersedes the earlier single `projectCardTitleFont` scalar (v4.86.0). A saved `projectCardTitleFont` value is folded into `uiFonts.cardTitle.family` and the legacy key dropped on the next read (see [config migration](#scope-partition-migrator)).
 

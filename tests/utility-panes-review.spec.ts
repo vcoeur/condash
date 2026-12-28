@@ -56,109 +56,27 @@ async function failAfterMainSwitch(app: ElectronApplication, channel: string) {
   }, channel);
 }
 
-async function seedLog(root: string, archived = false, cmd = 'review') {
-  const now = new Date();
-  const day = archived
-    ? ['2024', '01', '02']
-    : [
-        String(now.getFullYear()),
-        String(now.getMonth() + 1).padStart(2, '0'),
-        String(now.getDate()).padStart(2, '0'),
-      ];
-  const dir = join(root, '.condash', 'logs', ...day);
-  await mkdir(dir, { recursive: true });
-  await writeFile(
-    join(dir, '091203-t-review.txt'),
-    '# condash: ' +
-      JSON.stringify({ sid: 't-review', cmd, started: now.toISOString() }) +
-      '\nreview transcript\n',
-  );
+async function seedResource(root: string, title: string) {
+  await mkdir(join(root, 'resources'), { recursive: true });
+  await writeFile(join(root, 'resources', 'note.md'), `# ${title}\n`);
 }
 
 /** A second tree here holds no project: its Welcome screen would hide the pane. */
 const WELCOME_SEEN = { welcome: { dismissed: true } };
 
-test('review: keyboard-only Logs can reach an archive when no recent sessions exist', async () => {
-  const booted = await bootApp({
-    globalConfig: { terminal: { logging: { retentionDays: 0 } } },
-    prepare: (root) => seedLog(root, true),
-  });
-  try {
-    const page = booted.window;
-    await page.getByRole('button', { name: 'Logs', exact: true }).click();
-    await expect(page.locator('.logs-month-header')).toHaveCount(1);
-    await expect(page.locator('.logs-session-card')).toHaveCount(0);
-    await page.locator('.logs-pane').getByRole('button', { name: 'Refresh' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(page.locator('.logs-month-header')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.logs-session-card')).toHaveCount(1);
-    await page.keyboard.press('Tab');
-    await expect(page.locator('.logs-session-card')).toBeFocused();
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('review: a completed delete must not refetch Logs after its pane is disposed', async () => {
-  const second = await mkdtemp(join(tmpdir(), 'condash-review-logs-next-'));
-  await mkdir(join(second, '.condash'), { recursive: true });
-  await writeFile(join(second, '.condash', 'settings.json'), '{}');
-  const booted = await bootApp({
-    prepare: (root) => seedLog(root),
-    globalConfig: WELCOME_SEEN,
-  });
-  try {
-    const { window: page, app } = booted;
-    await page.getByRole('button', { name: 'Logs', exact: true }).click();
-    await page.locator('.logs-session-card').click();
-    await expect(page.locator('.logs-line')).toContainText(['review transcript']);
-    await holdResult(app, 'logsDeleteSession', ['logsListDays', 'logsListSessions']);
-    await page.getByRole('button', { name: 'Delete this session', exact: true }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect
-      .poll(() =>
-        app.evaluate(() =>
-          Boolean((globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.release),
-        ),
-      )
-      .toBe(true);
-    await app.evaluate(({ BrowserWindow }, path) => {
-      BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
-    }, second);
-    await expect(page.locator('.status-bar-path')).toHaveText(second);
-    await expect(page.locator('.logs-pane')).toBeVisible();
-    const before = await app.evaluate(
-      () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
-    );
-    await releaseResult(app);
-    // A real main round-trip is a barrier behind delivery of the held result.
-    await page.evaluate(() => window.condash.getConceptionPath());
-    const counts = await app.evaluate(
-      () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
-    );
-    expect(counts).toEqual(before);
-    expect(counts.logsDeleteSession).toBe(1);
-  } finally {
-    await releaseResult(booted.app);
-    await booted.cleanup();
-    await rm(second, { recursive: true, force: true });
-  }
-});
-
 test('review: an in-flight conception switch cannot show the hidden next tree', async () => {
   const second = await mkdtemp(join(tmpdir(), 'condash-review-next-'));
   await mkdir(join(second, '.condash'), { recursive: true });
   await writeFile(join(second, '.condash', 'settings.json'), '{}');
-  await seedLog(second, false, 'hidden-second-tree');
+  await seedResource(second, 'hidden-second-tree');
   const booted = await bootApp({
-    prepare: (root) => seedLog(root, false, 'visible-first-tree'),
+    prepare: (root) => seedResource(root, 'visible-first-tree'),
     globalConfig: WELCOME_SEEN,
   });
   try {
     const { window: page, app } = booted;
-    await page.getByRole('button', { name: 'Logs', exact: true }).click();
-    await expect(page.locator('.logs-session-card')).toContainText('visible-first-tree');
+    await page.getByRole('button', { name: 'Resources', exact: true }).click();
+    await expect(page.locator('.resources-card')).toContainText('visible-first-tree');
     await holdResult(app, 'openConception', []);
     await app.evaluate(({ BrowserWindow }, path) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
@@ -176,9 +94,11 @@ test('review: an in-flight conception switch cannot show the hidden next tree', 
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
     }, booted.conceptionDir);
     await page
-      .getByRole('button', { name: 'Logs', exact: true })
+      .getByRole('button', { name: 'Resources', exact: true })
       .evaluate((button: HTMLButtonElement) => button.click());
-    await expect(page.locator('.logs-pane')).toHaveCount(0);
+    // Long enough for the next tree to arrive, if anything asked for it.
+    await page.waitForTimeout(700);
+    await expect(page.locator('.resources-card')).toContainText('visible-first-tree');
     const switchCalls = await app.evaluate(
       () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
     );
@@ -186,7 +106,7 @@ test('review: an in-flight conception switch cannot show the hidden next tree', 
     await releaseResult(app);
     await expect(page.locator('.status-bar-path')).toHaveText(second);
     // The refused click did not hide the pane either.
-    await expect(page.locator('.logs-session-card')).toContainText('hidden-second-tree');
+    await expect(page.locator('.resources-card')).toContainText('hidden-second-tree');
   } finally {
     await releaseResult(booted.app);
     await booted.cleanup();
@@ -217,9 +137,9 @@ test('review: picker transition owns the root until renderer commit and rejects 
     expect(await page.evaluate(() => window.condash.getConceptionPath())).toBe(second);
     await sendMenu(app, 'open-folder');
     await page
-      .getByRole('button', { name: 'Logs', exact: true })
+      .getByRole('button', { name: 'Diagnostics', exact: true })
       .evaluate((button: HTMLButtonElement) => button.click());
-    await expect(page.locator('.logs-pane')).toHaveCount(0);
+    await expect(page.locator('.perf-view')).toHaveCount(0);
     const calls = await app.evaluate(
       () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
     );
@@ -240,16 +160,14 @@ for (const entry of ['menu', 'picker'] as const) {
       const second = await mkdtemp(join(tmpdir(), 'condash-review-switch-next-'));
       await mkdir(join(second, '.condash'), { recursive: true });
       await writeFile(join(second, '.condash', 'settings.json'), '{}');
-      const booted = await bootApp({
-        prepare: (root) => seedLog(root),
-        globalConfig: WELCOME_SEEN,
-      });
+      const booted = await bootApp({ globalConfig: WELCOME_SEEN });
       try {
         const { window: page, app } = booted;
-        const button = page.getByRole('button', { name: 'Logs', exact: true });
+        const button = page.getByRole('button', { name: 'Diagnostics', exact: true });
         await button.click();
-        await page.locator('.logs-session-card').click();
-        await expect(page.locator('.logs-modal')).toBeVisible();
+        await page
+          .locator('.perf-view')
+          .evaluate((pane: HTMLElement) => (pane.dataset.firstTree = ''));
         if (entry === 'picker') {
           await app.evaluate(({ dialog }, path) => {
             dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
@@ -269,8 +187,8 @@ for (const entry of ['menu', 'picker'] as const) {
           await sendMenu(app, 'open-folder');
         }
         await expect(page.locator('.status-bar-path')).toHaveText(second);
-        await expect(page.locator('.logs-pane')).toBeVisible();
-        await expect(page.locator('.logs-session-card, .logs-modal')).toHaveCount(0);
+        await expect(page.locator('.perf-view')).toBeVisible();
+        await expect(page.locator('.perf-view[data-first-tree]')).toHaveCount(0);
         await expect(button).not.toHaveAttribute('aria-disabled', 'true');
         await expect(button).toHaveAttribute('aria-pressed', 'true');
       } finally {

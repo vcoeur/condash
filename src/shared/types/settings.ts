@@ -155,11 +155,10 @@ export interface CardMinWidthPrefs {
   knowledge?: number;
   resources?: number;
   skills?: number;
-  logs?: number;
   deliverables?: number;
 }
 
-/** Built-in defaults for the six card grids. Match the literal pixel
+/** Built-in defaults for the five card grids. Match the literal pixel
  * values previously baked into the pane stylesheets — changing one of
  * these silently changes the layout on every machine that hasn't set the
  * matching key in settings.json, so do it deliberately. */
@@ -168,14 +167,13 @@ export const DEFAULT_CARD_MIN_WIDTH = {
   knowledge: 520,
   resources: 280,
   skills: 280,
-  logs: 400,
   deliverables: 340,
 } as const satisfies Required<CardMinWidthPrefs>;
 
 /** Canonical list of card-grid keys, derived from the one place the panes are
  * enumerated (`DEFAULT_CARD_MIN_WIDTH`). The config schema and the settings IPC
  * import this rather than hand-maintaining their own copies — a stale copy is
- * exactly how `logs` / `deliverables` shipped unsavable. Adding a pane
+ * exactly how `deliverables` shipped unsavable. Adding a pane
  * to `DEFAULT_CARD_MIN_WIDTH` extends every consumer automatically. */
 export const CARD_MIN_WIDTH_KEYS = Object.keys(
   DEFAULT_CARD_MIN_WIDTH,
@@ -208,7 +206,7 @@ export interface UiFontPrefs {
   body?: UiFontCategoryPrefs;
   /** Code-pane names, deliverables, and code blocks. */
   code?: UiFontCategoryPrefs;
-  /** Terminal chrome and log viewers (the xterm canvas keeps its own
+  /** Terminal chrome (the xterm canvas keeps its own
    *  Settings → Terminal font). */
   terminal?: UiFontCategoryPrefs;
 }

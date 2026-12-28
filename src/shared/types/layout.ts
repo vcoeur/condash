@@ -17,7 +17,6 @@ export const WORKING_SURFACES = [
   'knowledge',
   'resources',
   'skills',
-  'logs',
   'diagnostics',
 ] as const;
 

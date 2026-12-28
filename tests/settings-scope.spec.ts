@@ -307,7 +307,6 @@ test('settings modal: the UI-font sizes scale each surface from its own default 
         ['code', '<span class="repo-name app-pill" data-probe></span>'],
         ['code', '<span class="repo-dirname" data-probe></span>'],
         ['terminal', '<input class="terminal-tab-rename" data-probe>'],
-        ['terminal', '<span class="logs-modal-title" data-probe></span>'],
       ];
       const root = document.documentElement;
       return surfaces.flatMap(([category, html]) => {

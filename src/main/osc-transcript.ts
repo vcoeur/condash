@@ -3,8 +3,7 @@
  *
  * Some full-screen TUIs (anything on the alternate screen) never leave their
  * conversation in the terminal grid — only the current frame is ever on
- * screen, so the rendered-buffer snapshot the SessionLogger writes is just the
- * last viewport. To capture a clean transcript without parsing escape-sequence
+ * screen. To capture a clean transcript without parsing escape-sequence
  * redraws, a cooperating program may emit its transcript **in-band** as an OSC
  * escape the terminal ignores for display:
  *
@@ -24,9 +23,8 @@
  * gets a clean transcript captured; condash never special-cases a harness.
  *
  * Usage: feed every raw pty chunk through `feed()`, which returns the chunk
- * with our OSC sequences removed (so the remainder still drives the grid
- * render). If `hasTranscript()` is true at flush time, prefer `render()` over
- * the grid snapshot for the log body.
+ * with our OSC sequences removed. If `hasTranscript()` is true, prefer
+ * `renderTail()` over the raw output.
  */
 
 /** Marker prefix every protocol packet starts with. */
@@ -34,8 +32,7 @@ const PREFIX = '\x1b]7373;agent-transcript;';
 const BEL = '\x07';
 const ST = '\x1b\\';
 
-/** Cap on accumulated transcript lines. The grid body is bounded by xterm
- * scrollback, but the transcript is not — without a cap a long-lived agent
+/** Cap on accumulated transcript lines — without it a long-lived agent
  * session grows `lines` for the life of the pty. Oldest lines are dropped;
  * generous enough that a real conversation never hits it. Exported for
  * tests. */
@@ -44,7 +41,7 @@ export const MAX_TRANSCRIPT_LINES = 20_000;
 /** Cap on the accumulated transcript **bytes**, alongside the line cap. A single
  * message line can reach a few MB (a big assistant turn), so 20k lines alone
  * doesn't bound memory — a handful of huge lines can still hold tens of MB
- * resident and, with disk logging on, be rewritten every flush (review G9).
+ * resident (review G9).
  * Oldest lines are dropped once total content exceeds this, down to (but never
  * below) a single line. Generous enough that a real conversation never hits it.
  * Exported for tests. */
@@ -52,8 +49,8 @@ export const MAX_TRANSCRIPT_BYTES = 8 * 1024 * 1024;
 
 /** Bail-out threshold for an unterminated OSC sequence. A cooperating writer
  * terminates each packet promptly; past this size we stop waiting, re-emit
- * the buffered bytes to the passthrough (so the grid keeps rendering instead
- * of being silenced forever), and resume normal scanning. Exported for
+ * the buffered bytes to the passthrough (so the output is not silenced
+ * forever), and resume normal scanning. Exported for
  * tests. */
 export const MAX_OSC_BUFFER_CHARS = 512 * 1024;
 
@@ -74,28 +71,6 @@ export interface TranscriptFrame {
   mid?: string;
   role?: string;
   text?: string;
-}
-
-/** An opaque watermark into the rendered transcript: how many lines have ever
- * been appended and how many the caps have ever trimmed off the front. Paired
- * with {@link OscTranscriptExtractor.appendedSince} so a caller that already
- * rendered up to a prior cursor appends only the new suffix, and detects a cap
- * trim that dropped lines it had already written. */
-export interface TranscriptCursor {
-  /** Total lines ever appended (monotonic) at snapshot time. */
-  appended: number;
-  /** Total lines ever trimmed off the front (monotonic) at snapshot time. */
-  trimmed: number;
-}
-
-/** The transcript suffix accumulated since a prior {@link TranscriptCursor}. */
-export interface TranscriptDelta {
-  /** Body text to append after the previously-rendered body — including the
-   * leading `\n\n` separator when the prior body was non-empty; '' when no new
-   * lines arrived. */
-  appended: string;
-  /** The up-to-date cursor to store and pass back on the next call. */
-  cursor: TranscriptCursor;
 }
 
 /**
@@ -127,37 +102,9 @@ export class OscTranscriptExtractor {
   /** Running sum of `lineBytes` — the value the byte cap is enforced against. */
   private totalBytes = 0;
   private captured = false;
-  /** Monotonic count of lines ever appended (never decremented by a cap trim).
-   * Backs the {@link cursor} watermark that drives the logger's incremental,
-   * append-only flush. */
-  private appendedCount = 0;
-  /** Monotonic count of lines ever dropped off the front by a cap trim. A
-   * change since a caller's watermark means its already-written prefix is
-   * stale. */
-  private trimmedCount = 0;
-
-  /** Feed a raw pty chunk. Returns the chunk with our OSC sequences stripped,
-   * for the caller to forward to the grid renderer. Incomplete sequences are
-   * buffered until the rest arrives. */
+  /** Feed a raw pty chunk. Returns the chunk with our OSC sequences stripped.
+   * Incomplete sequences are buffered until the rest arrives. */
   feed(data: string): string {
-    return this.scan(data, null);
-  }
-
-  /** Like {@link feed}, but also returns every transcript frame this chunk
-   * completed. Lets the main process scan the pty bytes **once** — the
-   * session-wide extractor does the scan — and hand the already
-   * decoded frames to the disk logger's separate extractor via
-   * {@link applyDecodedFrame}, so the same bytes are never OSC-scanned twice. */
-  feedCapturingFrames(data: string): { clean: string; frames: TranscriptFrame[] } {
-    const frames: TranscriptFrame[] = [];
-    const clean = this.scan(data, frames);
-    return { clean, frames };
-  }
-
-  /** Scan a raw pty chunk: strip our OSC sequences (returned for the grid
-   * renderer) and apply any completed frames to this extractor. When
-   * `framesOut` is provided, each applied frame is also collected there. */
-  private scan(data: string, framesOut: TranscriptFrame[] | null): string {
     this.buf += data;
     let clean = '';
     for (;;) {
@@ -188,22 +135,22 @@ export class OscTranscriptExtractor {
         // Incomplete sequence; keep it (starts with PREFIX) for the next
         // feed — unless it has grown past any plausible packet size, in
         // which case the terminator is never coming: re-emit the buffered
-        // bytes so the grid log isn't silenced for the rest of the session.
+        // bytes so the output isn't silenced for the rest of the session.
         if (this.buf.length > MAX_OSC_BUFFER_CHARS) {
           clean += this.buf;
           this.buf = '';
         }
         break;
       }
-      this.ingest(this.buf.slice(afterPrefix, end), framesOut);
+      this.ingest(this.buf.slice(afterPrefix, end));
       this.buf = this.buf.slice(end + termLen);
     }
     return clean;
   }
 
-  /** Parse one packet body: `<frameId>;<i>;<n>;<base64piece>`. When a frame
-   * completes it is applied and, if `framesOut` is set, collected there. */
-  private ingest(body: string, framesOut: TranscriptFrame[] | null): void {
+  /** Parse one packet body: `<frameId>;<i>;<n>;<base64piece>`. A frame
+   * is applied once it is complete. */
+  private ingest(body: string): void {
     const sep1 = body.indexOf(';');
     const sep2 = body.indexOf(';', sep1 + 1);
     const sep3 = body.indexOf(';', sep2 + 1);
@@ -236,18 +183,13 @@ export class OscTranscriptExtractor {
     for (let k = 0; k < entry.n; k++) b64 += entry.got.get(k) ?? '';
     try {
       const frame = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')) as TranscriptFrame;
-      this.applyDecodedFrame(frame);
-      if (framesOut) framesOut.push(frame);
+      this.applyFrame(frame);
     } catch {
       /* malformed frame — ignore, never break capture */
     }
   }
 
-  /** Apply one already-decoded frame to this extractor's state — no OSC
-   * byte-scan. {@link feedCapturingFrames} returns the frames a single scan
-   * produced; a second extractor replays them here to reach the same state the
-   * raw stream would, so the bytes are scanned once in the main process. */
-  applyDecodedFrame(frame: TranscriptFrame): void {
+  private applyFrame(frame: TranscriptFrame): void {
     if (frame.t === 'msg' && typeof frame.text === 'string') {
       this.captured = true;
       this.appendLine(transcriptLine(frame.role, frame.text));
@@ -257,11 +199,9 @@ export class OscTranscriptExtractor {
   }
 
   /** Append a transcript line and trim the oldest entries back under both the
-   * line cap and the byte cap. Single-sourced so message lines and timestamp
-   * markers enforce identical bounds. */
+   * line cap and the byte cap. */
   private appendLine(line: string): void {
     this.lines.push(line);
-    this.appendedCount++;
     const bytes = Buffer.byteLength(line, 'utf8');
     this.lineBytes.push(bytes);
     this.totalBytes += bytes;
@@ -273,34 +213,7 @@ export class OscTranscriptExtractor {
     ) {
       this.lines.shift();
       this.totalBytes -= this.lineBytes.shift() ?? 0;
-      this.trimmedCount++;
     }
-  }
-
-  /** Snapshot the current append/trim watermark — see {@link TranscriptCursor}. */
-  cursor(): TranscriptCursor {
-    return { appended: this.appendedCount, trimmed: this.trimmedCount };
-  }
-
-  /** Compute what to append to a body last rendered at `prev` to bring it up to
-   * date, or `null` when a cap trim has dropped a line at or before `prev` — in
-   * which case the caller's on-disk prefix is stale and it must re-render the
-   * whole body. With a fresh `prev` (no trim since), the returned `appended` is
-   * exactly the suffix {@link render} would now add. */
-  appendedSince(prev: TranscriptCursor): TranscriptDelta | null {
-    // A trim removes only the oldest (already-written) lines, so any growth in
-    // `trimmed` invalidates the caller's prefix.
-    if (prev.trimmed !== this.trimmedCount) return null;
-    // Global line index `prev.appended` sits at this array offset, since the
-    // array currently holds indices [trimmedCount, appendedCount).
-    const fromIndex = prev.appended - this.trimmedCount;
-    if (fromIndex < 0 || fromIndex > this.lines.length) return null;
-    const cursor = this.cursor();
-    const newLines = this.lines.slice(fromIndex);
-    if (newLines.length === 0) return { appended: '', cursor };
-    // Leading separator only when a prior (non-empty) body already existed.
-    const sep = prev.appended > prev.trimmed ? '\n\n' : '';
-    return { appended: sep + newLines.join('\n\n'), cursor };
   }
 
   /** The last `maxChars` characters of {@link render}, built by walking lines
@@ -323,19 +236,8 @@ export class OscTranscriptExtractor {
     return joined.length > maxChars ? joined.slice(-maxChars) : joined;
   }
 
-  /** Append a pre-formatted timestamp marker line to the transcript. The
-   * SessionLogger owns the content + cadence gate (so one policy drives both
-   * transcript and grid logs) and calls this when a marker is due. The marker
-   * lands between whole messages, so it stays at a clean message boundary.
-   *
-   * @param markerLine the full `<!-- YYYY-MM-DD:HH:MM -->` line to append.
-   */
-  pushTimestampMarker(markerLine: string): void {
-    this.appendLine(markerLine);
-  }
-
   /** True once any protocol frame has been decoded — the caller should then
-   * prefer `render()` over the grid snapshot. */
+   * prefer the transcript over the raw output. */
   hasTranscript(): boolean {
     return this.captured;
   }
@@ -344,24 +246,6 @@ export class OscTranscriptExtractor {
   render(): string {
     return this.lines.join('\n\n');
   }
-}
-
-/** Format a local-time `Date` as `YYYY-MM-DD:HH:MM` for a timestamp marker. */
-export function formatMinute(when: Date): string {
-  const yyyy = String(when.getFullYear());
-  const mm = String(when.getMonth() + 1).padStart(2, '0');
-  const dd = String(when.getDate()).padStart(2, '0');
-  const hh = String(when.getHours()).padStart(2, '0');
-  const mi = String(when.getMinutes()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}:${hh}:${mi}`;
-}
-
-/** Build a full `<!-- YYYY-MM-DD:HH:MM -->` HTML-comment marker line for
- * `when`. Single-sourced so transcript and grid logs emit an identical marker:
- * invisible in rendered markdown, trivially skippable by a parser, local time
- * matching the log filename's `HHMMSS`. */
-export function timestampMarker(when: Date): string {
-  return `<!-- ${formatMinute(when)} -->`;
 }
 
 /** Length of the longest suffix of `buf` that is a proper prefix of the marker

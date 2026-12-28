@@ -399,7 +399,7 @@ export function registerSystemIpc(opts: {
   // Reveal a file/dir in the OS file manager, selected in its parent folder.
   // Delegates to Electron's shell (no shell expansion, no command-injection
   // vector) but is still bounded to the workspace roots: the legit callers
-  // (tree panes, Logs cards, viewer headers) all pass paths inside the
+  // (tree panes, viewer headers) all pass paths inside the
   // conception or a configured worktree.
   ipcMain.handle('showInFolder', async (event, target: string) => {
     requireMainWindowSender(event);

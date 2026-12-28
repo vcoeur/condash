@@ -34,7 +34,7 @@ Daily:
                export, backfill-closed [internal], scan-promotions [internal],
                rewrite-headers [internal]
   knowledge    tree, verify, retrieve, stamp, index
-  search       cross-tree search (--scope all|projects|knowledge|resources|skills|logs)
+  search       cross-tree search (--scope all|projects|knowledge|resources|skills)
   repos        list configured repositories
   applications list, add, set, rename, sync-docs, validate (the #handle registry)
   worktrees    list, check <branch>, mismatch, setup <branch>, remove <branch>
@@ -44,7 +44,6 @@ Daily:
   sync         run, commit <item> --message "…"
                bare \`condash sync\` is a dry-run; \`sync run\` executes
                (single-writer git for a checkout shared by parallel sessions)
-  logs         days (default), list [<day>], read <sid|path>, tail (session logs)
   skills       list shipped artefacts; install [<name-or-path>...]; status; validate
   mdx          check <path> (validate a plan/review .mdx), blocks (vocabulary reference)
   notes        check <path>... (HTML visual notes, .note.html),

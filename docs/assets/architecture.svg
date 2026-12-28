@@ -84,7 +84,7 @@
   <rect x="794" y="374" width="341" height="100" rx="10" fill="#fff4e5" stroke="#e8710a" stroke-width="1.6"/>
   <text x="964.5" y="402" text-anchor="middle" class="box-title">Terminals (pty)</text>
   <text x="964.5" y="425" text-anchor="middle" class="box-sub">node-pty · kill pipeline</text>
-  <text x="964.5" y="443" text-anchor="middle" class="box-sub">systemd-run scopes · logs</text>
+  <text x="964.5" y="443" text-anchor="middle" class="box-sub">systemd-run scopes · perf</text>
 
   <!-- Row 2 -->
   <rect x="64" y="498" width="341" height="100" rx="10" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.6"/>
@@ -121,7 +121,7 @@
   <rect x="72" y="746" width="728" height="96" rx="10" fill="#e0f7fa" stroke="#00838f" stroke-width="1.6"/>
   <text x="436" y="774" text-anchor="middle" class="box-title">Conception tree (Markdown)</text>
   <text x="436" y="797" text-anchor="middle" class="box-sub">projects/ · knowledge/ · resources/</text>
-  <text x="436" y="815" text-anchor="middle" class="box-sub">.agents/skills/ · .condash/ (settings · logs)</text>
+  <text x="436" y="815" text-anchor="middle" class="box-sub">.agents/skills/ · .condash/ (settings · perf)</text>
 
   <rect x="824" y="746" width="328" height="96" rx="10" fill="#e0f7fa" stroke="#00838f" stroke-width="1.6" stroke-dasharray="5 4"/>
   <text x="988" y="774" text-anchor="middle" class="box-title">Git worktrees</text>

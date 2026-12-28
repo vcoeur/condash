@@ -121,19 +121,15 @@ describe('runSearch', () => {
     for (const hit of data.hits) expect(hit.source).toBe('knowledge');
   });
 
-  it('--scope logs is accepted and scans saved session logs', async () => {
-    await seedLogFile('the dragonfruit appears here\n');
-    const { stdout, threw } = await captureStdout(() =>
+  it('--scope logs, a removed source, throws USAGE', async () => {
+    const { threw } = await captureStdout(() =>
       runSearch(
         { noun: 'search', verb: '', positional: ['dragonfruit'], flags: { scope: 'logs' } },
         jsonCtx(),
         conceptionPath,
       ),
     );
-    expect(threw).toBeUndefined();
-    const data = parseJsonEnvelope<{ hits: Array<{ source: string }> }>(stdout).data!;
-    expect(data.hits).toHaveLength(1);
-    expect(data.hits[0].source).toBe('logs');
+    expect(threw).toBeInstanceOf(CliError);
   });
 
   it('--scope resources and --scope skills are accepted', async () => {
@@ -151,7 +147,7 @@ describe('runSearch', () => {
     }
   });
 
-  it('default scope (all) searches the markdown scopes but never logs', async () => {
+  it('default scope (all) searches the markdown scopes but never .condash/logs', async () => {
     await seedTwoSources();
     await seedLogFile('a log line mentioning unicorn\n');
     const { stdout } = await captureStdout(() =>
@@ -161,11 +157,11 @@ describe('runSearch', () => {
         conceptionPath,
       ),
     );
-    const data = parseJsonEnvelope<{ hits: Array<{ source: string }> }>(stdout).data!;
+    const data = parseJsonEnvelope<{ hits: Array<{ source: string; path: string }> }>(stdout).data!;
     const sources = new Set(data.hits.map((h) => h.source));
     expect(sources.has('project')).toBe(true);
     expect(sources.has('knowledge')).toBe(true);
-    expect(sources.has('logs')).toBe(false);
+    expect(data.hits.filter((h) => h.path.includes('.condash'))).toEqual([]);
   });
 
   it('--scope invalid throws USAGE', async () => {

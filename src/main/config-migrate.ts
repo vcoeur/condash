@@ -42,6 +42,9 @@ import {
  *   included. Its API key is deleted in the same way.
  * - `taskConfig` and `cardMinWidth.tasks` — dropped with the Automations pane.
  *   The task files under `<conception>/tasks/` are not touched.
+ * - `terminal.logging` and `cardMinWidth.logs` — dropped with the recording of
+ *   terminals and its pane, whatever they hold. The files under
+ *   `<conception>/.condash/logs/` are not touched.
  * - `cardMinWidth.projects` — dropped: the Projects pane is always one column.
  * - `terminal.launchers` / `terminal.launcher_command` — legacy tab-strip
  *   launcher keys. Removed silently so existing `settings.json` / `condash.json`
@@ -64,14 +67,9 @@ import {
  *   carried no data beyond the pointer itself, so dropping the key is the
  *   whole migration; `projects` visibility never depended on it.
  * - `layout.projects: false` and `layout.working: none` remain valid hidden states.
- * - `layout.working`: an unknown surface (the removed `automations` among them)
+ * - `layout.working`: an unknown surface (the removed `automations` and `logs` among them)
  *   and the old `null` hide state fall back to Code, so a value written by a
  *   newer condash stays readable.
- * - `terminal.logging.maxFileMb` and `terminal.logging.ansiPolicy` —
- *   dropped in v2.23.0 when the rotation machinery and ANSI stripping
- *   were retired. Strip silently so existing `.condash/settings.json`
- *   files keep saving (otherwise every write fails with `Unrecognised
- *   key`, which also prevents the user from flipping `enabled: true`).
  */
 export function migrateRawSettings(parsed: unknown): unknown {
   if (!parsed || typeof parsed !== 'object') return parsed;
@@ -111,6 +109,7 @@ export function migrateRawSettings(parsed: unknown): unknown {
     const cardMinWidth = root.cardMinWidth as Record<string, unknown>;
     delete cardMinWidth.projects;
     delete cardMinWidth.tasks;
+    delete cardMinWidth.logs;
   }
   if (root.layout && typeof root.layout === 'object') {
     const layout = root.layout as Record<string, unknown>;
@@ -144,10 +143,12 @@ export function migrateRawSettings(parsed: unknown): unknown {
   const terminal = root.terminal;
   if (!terminal || typeof terminal !== 'object') return parsed;
   const term = terminal as Record<string, unknown>;
-  // Launchers were replaced by Agents — drop the legacy keys so the strict
-  // schema accepts the file and the next write removes them from disk.
+  // Launchers were replaced by Agents, and the recording of terminals is gone:
+  // drop the legacy keys so the strict schema accepts the file and
+  // the next write removes them from disk.
   delete term.launchers;
   delete term.launcher_command;
+  delete term.logging;
   // Rename the legacy action binding `launcher` → `agent` on both action lists.
   for (const listKey of ['projectActions', 'newProjectActions']) {
     const list = term[listKey];
@@ -161,13 +162,6 @@ export function migrateRawSettings(parsed: unknown): unknown {
         }
         delete action.launcher;
       }
-    }
-  }
-  const logging = term.logging;
-  if (logging && typeof logging === 'object') {
-    const log = logging as Record<string, unknown>;
-    for (const droppedKey of ['maxFileMb', 'ansiPolicy']) {
-      if (droppedKey in log) delete log[droppedKey];
     }
   }
   return parsed;

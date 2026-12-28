@@ -37,8 +37,6 @@ import type {
   RendererPerfReport,
   TermDataMessage,
   TermExitMessage,
-  TermLogSessionMeta,
-  TermLogSessionRead,
   TermSession,
   TermSpawnRequest,
   TerminalLink,
@@ -83,9 +81,8 @@ export interface CondashApi {
    *  conception); rejects anything else. */
   readSkillFile(path: string): Promise<string>;
   /** Search the conception tree. `scopes` narrows the backend to those
-   *  source buckets (`projects` | `knowledge` | `resources` | `skills` |
-   *  `logs`); omitted/empty searches every bucket. Narrowing skips the walk +
-   *  read of the unselected buckets — notably the heavy logs tree. */
+   *  source buckets (`projects` | `knowledge` | `resources` | `skills`);
+   *  omitted/empty searches every bucket. */
   search(query: string, scopes?: string[]): Promise<SearchResults>;
   /** Posix README paths (`Project.path`) of every item whose README matches
    *  `query` — the Projects-pane filter bar's search. Uncapped, README-only,
@@ -431,23 +428,6 @@ export interface CondashApi {
    *  outdated. Read-only. Not-installed defaults when no conception is active. */
   skillsSyncStatus(): Promise<SkillsSyncStatus>;
 
-  /** List the day-directories present under
-   * `<conception>/.condash/logs/` — newest first. Empty when no
-   * conception is active or no logs have been captured. */
-  logsListDays(): Promise<{ day: string; path: string; sessions: number }[]>;
-  /** List session-file metadata (path, time, size, repo, cmd) for one
-   * day. `day` is `YYYY-MM-DD`. */
-  logsListSessions(day: string): Promise<TermLogSessionMeta[]>;
-  /** Read a session's plain-text body + parsed `# condash: {...}` header /
-   * footer metadata. */
-  logsReadSession(filePath: string): Promise<TermLogSessionRead>;
-  /** Wipe an entire day-directory. */
-  logsDeleteDay(day: string): Promise<{ deleted: boolean }>;
-  /** Delete a single session (one pty spawn). Bounded under
-   *  `<conception>/.condash/logs/`; rejects paths outside the logs root
-   *  or files that don't end in `.txt`. */
-  logsDeleteSession(filePath: string): Promise<{ deleted: boolean }>;
-
   /** Open the configured conception directory in the OS file manager. */
   openConceptionDirectory(): Promise<void>;
   /** Open an `http(s):` or `mailto:` URL with the OS default handler.
@@ -460,7 +440,7 @@ export interface CondashApi {
   openPath(target: string): Promise<void>;
   /** Reveal a file or directory in the OS file manager (selects it in its
    *  parent folder). Used by the "reveal in file manager" affordance on the
-   *  Resources / Logs / Deliverables / Code card panes. Absolute path. */
+   *  Resources / Deliverables / Code card panes. Absolute path. */
   showInFolder(target: string): Promise<void>;
   /** Create a new note file under <projectPath>/notes/. The slug is sanitised
    *  and prefixed with the next zero-padded NN- counter. Returns the absolute

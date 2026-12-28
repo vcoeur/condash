@@ -220,7 +220,7 @@ export async function runConfig(
 }
 
 /** The top-level key a dotted path addresses — the segment before the first
- *  `.` or `[`. `terminal.logging.enabled` → `terminal`; `repositories[0].path`
+ *  `.` or `[`. `terminal.perf.enabled` → `terminal`; `repositories[0].path`
  *  → `repositories`. Used to look the key up in `SCOPE_OF`. */
 function topLevelKeyOf(dotted: string): string {
   const match = /^[^.[]+/.exec(dotted);
@@ -303,7 +303,7 @@ function printHelp(verb: string | null): void {
           '',
           'Examples:',
           '  condash config get repositories[0].path',
-          '  condash config get terminal.logging.enabled --effective',
+          '  condash config get terminal.perf.enabled --effective',
         ]),
       );
       return;
@@ -328,7 +328,7 @@ function printHelp(verb: string | null): void {
           '',
           'Examples:',
           '  condash config set workspace_path /home/me/src',
-          '  condash config set terminal.logging.retentionDays 30',
+          '  condash config set terminal.memory.max 6G',
         ]),
       );
       return;

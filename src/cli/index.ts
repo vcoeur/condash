@@ -174,11 +174,6 @@ async function dispatch(
       await runSync(args.verb, args, ctx, conceptionPath, help);
       return ExitCodes.OK;
     }
-    case 'logs': {
-      const { runLogs } = await import('./commands/logs');
-      await runLogs(args.verb, args, ctx, conceptionPath, help);
-      return ExitCodes.OK;
-    }
     case 'skills': {
       const { runSkills } = await import('./commands/skills');
       await runSkills(args.verb, args, ctx, help);

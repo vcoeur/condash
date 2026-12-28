@@ -45,11 +45,11 @@ No language server integration, no go-to-definition, no diagnostics. Even for Ma
 
 **Why**: same reason as "no code editing." The IDE owns this surface.
 
-## No log search index
+## No recording of terminals
 
-The Markdown sources *are* indexed in RAM (`src/main/search/index-cache.ts`), so a Markdown query is served without touching disk. **Logs**, though, are still scanned on disk every query — they're the bulk of the corpus bytes and rarely searched, so caching them would cost a lot of resident memory for little gain. See [Internals — The search index](internals.md#search-index).
+condash keeps the output of a terminal in memory, for as long as the tab is open. It writes none of it to disk, and Search does not cover it.
 
-**Why**: index where it pays. Markdown is small and frequently searched; logs are large and rarely. If log search ever feels slow, a deferred / lazy log index (built on first Logs-scope use) is the next step.
+**Why**: condash did record terminals until `v4.161.0`, and it was not used: see [Removed features](#removed-features). Agents such as Claude Code, Codex and opencode keep their own logs, and reading those is a possible later direction, not planned.
 
 ## No multi-window UI
 
@@ -85,26 +85,29 @@ The sync lock is a pid-based file under the git dir (`condash-sync.lock`) — it
 
 ## Removed features
 
-Three features were built, shipped, and then removed because they were not used. To look at one again, read the old file from the last tag that has it: `git show <tag>:<path>`. `git ls-tree -r --name-only <tag>` lists the files of a tag.
+Four features were built, shipped, and then removed because they were not used. To look at one again, read the old file from the last tag that has it: `git show <tag>:<path>`. `git ls-tree -r --name-only <tag>` lists the files of a tag.
 
 | Feature | Last version |
 |---|---|
 | Dashboard, Automations | `v4.147.1` |
 | Voice | `v4.159.0` |
+| Logs | `v4.161.0` |
 
 - **The Dashboard** was the first tab of the terminal pane. A language model wrote a summary of each terminal and a title for its tab. Code: `src/main/dashboard/`, `src/renderer/panes/dashboard.tsx`. Guide: `docs/guides/dashboard.md`.
 - **Automations** was a working pane of saved agent prompts with fields to fill in, run by hand or on a schedule without a tab. Code: `src/main/tasks.ts`, `src/main/task-scheduler.ts`, `src/renderer/panes/tasks.tsx`. Guide: `docs/guides/tasks-pane.md`.
 - **Voice** was two buttons in the terminal strip and a push-to-talk shortcut. **Dictate** recorded the microphone and typed the transcript in the terminal tab; **Read** read the recent output of the tab aloud. Both sent their data to OpenRouter. Code: `src/main/voice/`, `src/main/ipc/voice.ts`, `src/shared/voice-capture.ts`, `src/renderer/ptt.ts`, `src/renderer/terminal-pane/voice-session.ts` and `voice-recorder.ts` next to it, `src/renderer/settings-modal-parts/sections-voice.tsx`. Guide: `docs/guides/voice-dictation.md`. Rules: "Voice dictation + readback" in `AGENTS.md`.
+- **Logs** recorded the output of each terminal tab in a text file, when *Record terminal sessions to disk* was on. A working pane listed the sessions by day and opened one in a window with its own search. Search had a **Logs** filter, and `condash logs` listed, read and followed the same files for scripts and agents. Code: `src/main/terminal-logger.ts` and `terminal-logger-janitor.ts`, `seal-orphan-logs.ts`, `logs-format.ts`, `logs-query.ts` and `logs-redact.ts` next to them, `src/main/ipc/logs.ts`, `src/cli/commands/logs.ts`, `src/renderer/panes/logs.tsx`, `src/renderer/logs-modal.tsx`. Guide: `docs/guides/logs-pane.md`. Rules: "Per-conception logs" in `AGENTS.md`.
 
-Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`, `voice`) are dropped from an older file when it is read, and leave the file at the next save the app makes. The API keys in `dashboard` and `voice` go with them: copy a key you still need first. Voice stored no other file, and `~/.config/agents/.env`, which it only read, is untouched. The files of the other two stay where they are, and condash no longer reads, changes or deletes them (auto-commit still commits `tasks/`, like any other file of the tree):
+Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`, `voice`, `terminal.logging`, `cardMinWidth.logs`) are dropped from an older file when it is read, and leave the file at the next save the app makes. The API keys in `dashboard` and `voice` go with them: copy a key you still need first. Voice stored no other file, and `~/.config/agents/.env`, which it only read, is untouched. The files of the other three stay where they are, and condash no longer reads, changes or deletes them (auto-commit still commits `tasks/`, like any other file of the tree):
 
 | Path in the conception | What it holds | Can be deleted |
 |---|---|---|
 | `.condash/dashboard/` | Old summaries of terminal output | Yes |
+| `.condash/logs/YYYY/MM/DD/` | Old recordings of terminal output, which may hold secrets that were printed. Nothing trims them any more: they stay until you delete them | Yes |
 | `.condash/scheduled/<slug>/`, `.condash/manual/<slug>/` | Recorded runs of Automations | Yes |
 | `tasks/<slug>/` | Your prompts (`task.json`, `prompt.md`) | Yes, if you no longer want them |
 
-**Why**: an unused feature still has to be maintained. The Dashboard and Automations each cost a scheduler or a model call in the background, their own settings and their own stored files. Voice added cases to Settings, the keyboard, the focus and the terminal strip, and needed the microphone permission. For a prompt you run often, use a [project action](../reference/config.md#terminalprojectactions) bound to an agent; for a schedule, use your system's timer.
+**Why**: an unused feature still has to be maintained. The Dashboard and Automations each cost a scheduler or a model call in the background, their own settings and their own stored files. Voice added cases to Settings, the keyboard, the focus and the terminal strip, and needed the microphone permission. Logs parsed all terminal output a second time in the main process, and needed its own rules for crashes, trimming and reading a file while it is written. For a prompt you run often, use a [project action](../reference/config.md#terminalprojectactions) bound to an agent; for a schedule, use your system's timer.
 
 ### If voice is built again
 
@@ -115,7 +118,20 @@ Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`, `voice`) are dr
 - Never switch to another provider or model after an error. Say what failed, and whether something was inserted.
 - Keep it off by default, and test it with Chromium's fake microphone and no key, so that no test reaches a provider.
 
+### If Logs is built again
+
+- Read the logs that agents already keep before writing new ones: a second copy of the same session has to be parsed, trimmed and protected.
+- Keep it off by default, and never promise to remove secrets: patterns miss some.
+- Write each new line once. Rewriting the whole file at each save costs more as the session grows; only the part of the screen that can still change needs a rewrite.
+- Never let a failed write replace the history of a file with what is still in memory: retry at the next save.
+- Close the file of a session that a crash left open, but only when its terminal is not alive.
+- Scan the output once and share the result: a second full parse in the main process slows the whole app.
+
 ## Revision log
+
+### 2026-12-28 — Logs removed
+
+The recording of terminals is gone, with its pane, its search filter, its settings and `condash logs`. The recordings already on disk stay, and are no longer trimmed. "No log search index" lost its subject and is now "No recording of terminals". [Removed features](#removed-features) says where to find the code.
 
 ### 2026-12-28 — Voice removed
 

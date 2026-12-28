@@ -68,8 +68,7 @@ The record schema — every counter, every field, and how to read it — is diss
 
 1. Reproduce the slowness with the pane open. If **main loop p99** is high, the stall is in the main process; if it is flat while a tab shows a big **Growth**, the problem is that tab's own workload.
 2. Watch **State**. A tab that sits at `throttled` for minutes is the one to kill or restart — it is on the path to being killed for you.
-3. If disk logging is on (`terminal.logging.enabled`), turn it off and re-measure: the main process runs a second full ANSI parse of every byte when it is on, and that A/B is usually decisive.
-4. If you need evidence to attach to an issue, press **Record**, reproduce, stop, and attach the day's `.jsonl`.
+3. If you need evidence to attach to an issue, press **Record**, reproduce, stop, and attach the day's `.jsonl`.
 
 ## See also
 

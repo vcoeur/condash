@@ -3,16 +3,15 @@
  *
  * The 2026-07-21 performance audit established exact complexity for every stage
  * of the terminal byte path but measured no constants — so which stage actually
- * dominates wall-clock (the OSC scan, the structured clone, the headless-xterm
- * parse) stayed a guess, and GC pressure was invisible entirely. This module is
- * the measuring instrument: it accumulates cheap counters in memory and flushes
- * a compact JSONL record on the cadence the caller already runs.
+ * dominates wall-clock (the OSC scan, the structured clone) stayed a guess, and
+ * GC pressure was invisible entirely. This module is the measuring instrument: it
+ * accumulates cheap counters in memory and flushes a compact JSONL record on the
+ * cadence the caller already runs.
  *
  * ## Design constraints
  *
- * - **Off by default** (`terminal.perf.enabled`), like disk logging. When
- *   disabled every entry point is an immediate return, so an ordinary user pays
- *   nothing and the "instrumentation is the overhead" objection stays moot.
+ * - **Off by default** (`terminal.perf.enabled`). When disabled every entry point is
+ *   an immediate return, so an ordinary user pays nothing and the "instrumentation is the overhead" objection stays moot.
  * - **No timer of its own.** The caller flushes from an existing tick.
  * - **Nothing superlinear.** Counters are scalar adds; the only per-chunk work
  *   is one `hrtime.bigint()` pair, and only while enabled.
@@ -24,17 +23,13 @@
  * ## What schema 3 added, and why
  *
  * Re-reading 11.1 h of production records (2026-07-22 → 24) found the instrument
- * blind in four directions, two of which changed what earlier records mean:
+ * blind in several directions:
  *
- * 1. **The flush was measured in part** — `gridRenderMs` covers the grid render
- *    and nothing after it, though the rest of a flush is O(retained size) too.
- *    {@link PerfLog.recordFlush} adds the whole-flush span and its breakdown.
- * 2. **Windows with no pty traffic were discarded**, which is exactly where the
+ * 1. **Windows with no pty traffic were discarded**, which is exactly where the
  *    unexplained stalls live — see {@link PerfLog.takeRecord}.
- * 3. **Nothing outside the byte path was timed**: the repo
- *    watchers, the git-status path, IPC dispatch, GC — see
- *    {@link MainSpanName} and the `main` block.
- * 4. **The renderer was invisible**, so no record could say whether a stall was
+ * 2. **Nothing outside the byte path was timed**: the repo watchers, the
+ *    git-status path, IPC dispatch, GC — see {@link MainSpanName} and the `main` block.
+ * 3. **The renderer was invisible**, so no record could say whether a stall was
  *    main's or the renderer's — see `src/renderer/perf-renderer.ts` and the
  *    `renderer` block.
  */
@@ -57,24 +52,6 @@ interface SessionCounters {
   chunks: number;
   /** Nanoseconds spent in the OSC transcript scan. */
   oscNs: bigint;
-  /** Nanoseconds spent in the disk logger's headless-xterm parse. */
-  logParseNs: bigint;
-  /** Nanoseconds spent rendering the grid body for a disk-log flush. */
-  gridRenderNs: bigint;
-  /** Grid-body renders performed (each walks the whole scrollback). */
-  gridRenders: number;
-  /** Nanoseconds of ELAPSED time in the disk logger's flush, end to end. */
-  flushNs: bigint;
-  /** Nanoseconds the flush actually held the main thread. */
-  syncNs: bigint;
-  /** Disk-log flushes performed (a flush that did work, skip or write). */
-  flushes: number;
-  /** Nanoseconds spent joining the file text out of header + body + footer. */
-  composeNs: bigint;
-  /** Nanoseconds spent re-encoding the written text for the bookkeeping. */
-  encodeNs: bigint;
-  /** Nanoseconds spent in the write itself (open + write + rename). */
-  writeNs: bigint;
   /** Coalesced `termData` batches sent to the renderer. */
   batches: number;
   /** Times the pty was paused by backpressure. */
@@ -83,49 +60,6 @@ interface SessionCounters {
   watchdogs: number;
   /** Highest un-acked byte count seen this window. */
   inFlightPeak: number;
-}
-
-/**
- * Sub-span breakdown of one disk-log flush, in nanoseconds.
- *
- * `gridRenderMs` measured only `GridBodyRenderer.render()`, but everything after
- * it in the same flush is O(retained size) too — the compose join copies the
- * whole body, `writeFile` encodes it to UTF-8, and the bookkeeping encodes it
- * again. Reading the render span as "the cost of a flush" therefore understated
- * it, and the parts an optimisation would remove sat entirely outside the
- * measurement.
- *
- * **Two clocks, and only one of them is a cost.** `syncNs` is the thread-holding
- * part — the answer to "how much of `loop.max` was this flush". `totalNs` is
- * elapsed time across five libuv round trips, so it absorbs whatever *else* the
- * loop is doing: measured in review on a 1.05 MB body, the same write took 2.0 ms
- * on an idle loop and **209 ms** with an unrelated 26 ms block per turn — and 26
- * ms is the production median grid render. Reading `totalNs` as cost would let
- * session B's render inflate session A's flush and make "share of `loop.max`
- * explained by measured work" approach 100 % by construction — the instrument
- * confirming itself, which is the exact failure this instrument exists to
- * prevent.
- */
-export interface FlushSpans {
-  /** Elapsed wall time of the whole flush, entry to end of bookkeeping.
-   *  Includes queueing behind unrelated event-loop work. Never subtract it from
-   *  or compare it against `loop.max`. */
-  totalNs: bigint;
-  /** Main-thread block time of the flush: every synchronous stretch between its
-   *  awaits, summed. This is the flush's cost, and the superset of
-   *  `gridRenderNs + composeNs + encodeNs`. */
-  syncNs: bigint;
-  /** `composeFileContent`'s join. Synchronous. */
-  composeNs: bigint;
-  /** The bookkeeping's re-encode of the written text, plus the incremental
-   *  append's encode. Synchronous. */
-  encodeNs: bigint;
-  /** The write proper: mkdir + open + writeFile (+ fsync) + rename, or the
-   *  incremental append. **Elapsed**, not cost — mostly libuv round trips, and
-   *  inflated by unrelated loop work exactly as `totalNs` is. The calling
-   *  thread's own encode inside `writeFile` is real block time but is not
-   *  separable from the outside; `encodeNs` measures a same-sized encode. */
-  writeNs: bigint;
 }
 
 /**
@@ -228,23 +162,6 @@ export interface SessionRecord {
   bytes: number;
   chunks: number;
   oscMs?: number;
-  logParseMs?: number;
-  gridRenderMs?: number;
-  gridRenders?: number;
-  /** **The flush's cost**: main-thread block time, summed over the flush's
-   *  synchronous stretches. Superset of `gridRenderMs + composeMs + encodeMs`.
-   *  This is the field to read against `loop.max`. */
-  syncFlushMs?: number;
-  /** **Elapsed** wall time of the flush, across five libuv round trips — so it
-   *  includes queueing behind unrelated event-loop work and can exceed the
-   *  flush's own cost by 100× under load. Useful for "how long did the log lag
-   *  the buffer", useless as main-thread cost. See {@link FlushSpans}. */
-  flushMs?: number;
-  flushes?: number;
-  composeMs?: number;
-  encodeMs?: number;
-  /** Elapsed, like `flushMs` — mostly libuv round trips. Not block time. */
-  writeMs?: number;
   batches?: number;
   pauses?: number;
   watchdogs?: number;
@@ -290,15 +207,6 @@ const emptyCounters = (): SessionCounters => ({
   bytes: 0,
   chunks: 0,
   oscNs: 0n,
-  logParseNs: 0n,
-  gridRenderNs: 0n,
-  gridRenders: 0,
-  flushNs: 0n,
-  syncNs: 0n,
-  flushes: 0,
-  composeNs: 0n,
-  encodeNs: 0n,
-  writeNs: 0n,
   batches: 0,
   pauses: 0,
   watchdogs: 0,
@@ -379,19 +287,9 @@ function omitUndefined<T extends Record<string, number | undefined>>(
  *  terminal traffic at all — exactly the population the unexplained stalls live
  *  in. Mixing the two silently changes what a percentile is over.
  *
- *  v4 narrows `gridRenderMs`. Through v3 it bracketed a grid flush building its
- *  whole body — a row walk plus `rows.join('\n')` over the entire retained
- *  buffer, i.e. O(retained size). From v4 the grid body is appended, so the same
- *  span brackets a row walk over the NEW rows plus a join of those and the live
- *  tail: O(new output). The field name, the units and `gridRenders` are all
- *  unchanged, which is precisely why this needs a schema bump — a v3 and a v4
- *  file look identical and mean different things, and averaging them would read
- *  as an improvement that is partly a redefinition. `syncFlushMs` (added in v3's
- *  #467 work) is the field to compare across the boundary: its meaning — the
- *  flush's main-thread block time summed over its synchronous stretches — is the
- *  same on both sides, and the append path (v4) fills it exactly as the repaint
- *  path did. `gridRenderMs` shrank because the body it builds shrank; the
- *  flush's total cost `syncFlushMs` measures the same thing throughout. */
+ *  v4 redefined `gridRenderMs`, a counter of the disk logger. That logger is
+ *  gone and its counters with it; no other field changed, so records written
+ *  after the removal are still v4 and read as those of a run without it. */
 export const PERF_SCHEMA_VERSION = 4;
 
 /**
@@ -597,48 +495,6 @@ export class PerfLog {
     c.oscNs += oscNs;
   }
 
-  /** Record time spent in the disk logger's headless-xterm ANSI parse — the
-   *  duplicate of the renderer's parse that the audit ranked as the worst
-   *  main-thread item when logging is on. */
-  recordLogParse(id: string, ns: bigint): void {
-    if (!this.enabled) return;
-    this.forSession(id).logParseNs += ns;
-  }
-
-  /** Record a grid-body render (walks the entire scrollback, O(scrollback) and
-   *  independent of new bytes). */
-  recordGridRender(id: string, ns: bigint): void {
-    if (!this.enabled) return;
-    const c = this.forSession(id);
-    c.gridRenderNs += ns;
-    c.gridRenders += 1;
-  }
-
-  /**
-   * Record one disk-log flush, whole-span plus the sub-spans inside it.
-   *
-   * Sibling of `recordGridRender` rather than a replacement for it: 11 h of
-   * baseline is keyed to `gridRenderMs` meaning exactly `GridBodyRenderer`, so
-   * widening that field in place would have made the series incomparable across
-   * the change. `syncFlushMs` is the cost superset — `syncFlushMs −
-   * gridRenderMs − composeMs − encodeMs` is the flush's unattributed block time
-   * (the guards, the header compose, the bookkeeping). `flushMs` is elapsed and
-   * is a different quantity entirely; see {@link FlushSpans}.
-   *
-   * @param id Session id.
-   * @param spans The flush's timing breakdown.
-   */
-  recordFlush(id: string, spans: FlushSpans): void {
-    if (!this.enabled) return;
-    const c = this.forSession(id);
-    c.flushNs += spans.totalNs;
-    c.syncNs += spans.syncNs;
-    c.flushes += 1;
-    c.composeNs += spans.composeNs;
-    c.encodeNs += spans.encodeNs;
-    c.writeNs += spans.writeNs;
-  }
-
   /**
    * Open a wall-clock span.
    *
@@ -785,15 +641,6 @@ export class PerfLog {
         chunks: c.chunks,
         ...omitUndefined({
           oscMs: ms(c.oscNs),
-          logParseMs: ms(c.logParseNs),
-          gridRenderMs: ms(c.gridRenderNs),
-          gridRenders: positive(c.gridRenders),
-          syncFlushMs: ms(c.syncNs),
-          flushMs: ms(c.flushNs),
-          flushes: positive(c.flushes),
-          composeMs: ms(c.composeNs),
-          encodeMs: ms(c.encodeNs),
-          writeMs: ms(c.writeNs),
           batches: positive(c.batches),
           pauses: positive(c.pauses),
           watchdogs: positive(c.watchdogs),
@@ -964,12 +811,12 @@ export interface PerfJanitorResult {
  *
  * The day-stamped filename bounds a single *file*, never the directory, and
  * nothing else pruned it — so recording left on accumulated without limit, in a
- * directory no UI reports the size of. Mirrors the terminal-log janitor: evict
+ * directory no UI reports the size of. Evicts
  * by age, then oldest-first until under the cap.
  *
  * **Today's file is never a victim.** A live recorder is appending to it, and
  * deleting it mid-session throws away the run the user is in the middle of
- * capturing — the same rule the log janitor applies to the current day-dir.
+ * capturing.
  *
  * Errors are swallowed per-file: a janitor must never break app start.
  *

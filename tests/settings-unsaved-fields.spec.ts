@@ -77,16 +77,16 @@ const FIELDS: Record<string, FieldCase> = {
     value: 15,
   },
   'the width of a card': {
-    label: /^Log cards/,
+    label: /^Skill cards/,
     typed: '305',
-    read: (config) => config.cardMinWidth?.logs,
+    read: (config) => config.cardMinWidth?.skills,
     value: 305,
   },
-  'the scrollback of the logs': {
-    label: /^Logged scrollback/,
-    group: 'logging',
+  'the scrollback of the terminal': {
+    label: /^Scrollback/,
+    group: 'cursor-buffer',
     typed: '200',
-    read: (config) => config.terminal.logging?.scrollback,
+    read: (config) => config.terminal.xterm?.scrollback,
     value: 200,
   },
   'a memory size': {
@@ -173,14 +173,8 @@ const WRONG: Record<string, { of: string; typed: string; problem: string; good: 
   'a number that is not whole': {
     of: 'the width of a card',
     typed: '300.5',
-    problem: 'Log cards (Logs pane): Type a whole number.',
+    problem: 'Skill cards (Skills pane): Type a whole number.',
     good: '305',
-  },
-  'a number of the logs, told from the one of the terminal': {
-    of: 'the scrollback of the logs',
-    typed: '1',
-    problem: 'Logged scrollback (lines): Type a number from 100 up.',
-    good: '200',
   },
   'a memory size of zero': {
     of: 'a memory size',
@@ -263,7 +257,7 @@ const OLD_VALUES: Record<
   'the width of a card': {
     of: 'the width of a card',
     old: 50,
-    keys: { cardMinWidth: { logs: 50 } },
+    keys: { cardMinWidth: { skills: 50 } },
   },
 };
 
@@ -349,7 +343,7 @@ test(
     for (const [name, group] of [
       ['Font size', 'Font'],
       ['per-tab hard cap', 'Memory containment'],
-      ['Logged scrollback', 'Logging'],
+      ['Scrollback', 'Cursor & buffer'],
       ['Screenshot directory', 'Behaviour & shortcuts'],
       ['Bright magenta', 'Colours'],
     ]) {

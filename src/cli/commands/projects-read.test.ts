@@ -348,7 +348,7 @@ describe('searchProjects', () => {
     expect(data.hits.length).toBeGreaterThan(0);
   });
 
-  it('restricts the backend search to the projects scope (no logs scan)', async () => {
+  it('restricts the backend search to the projects scope', async () => {
     await seedThreeProjects();
     // Spy on the module export — Vite rewrites the named import in
     // projects-read.ts to a property access on this namespace, so the spy
@@ -364,7 +364,7 @@ describe('searchProjects', () => {
       );
       expect(threw).toBeUndefined();
       // Backend must be told the projects scope explicitly — `undefined`
-      // means "everything" and pays the logs disk-scan on every call.
+      // means "everything".
       expect(searchSpy).toHaveBeenCalledWith(conceptionPath, 'Beta', ['projects']);
       // The real search still ran and returned the expected hit.
       const data = parseJsonEnvelope<{ query: string; hits: unknown[] }>(stdout).data!;

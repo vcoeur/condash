@@ -115,21 +115,6 @@ export async function collectSkillFiles(skillsRoot: string): Promise<string[]> {
   return out;
 }
 
-/**
- * Walk every saved session log under `<conception>/.condash/logs/`. The
- * tree shape is `YYYY/MM/DD/HHMMSS-<sid>.txt` — sessions are plain text
- * since v2.27.0 (no compression, no SGR).
- */
-export async function collectLogFiles(logsRoot: string): Promise<string[]> {
-  const out: string[] = [];
-  await walkPredicate(
-    logsRoot,
-    (name) => name.endsWith('.txt'),
-    (file) => out.push(file),
-  );
-  return out;
-}
-
 // The index classifier (`index-cache.ts`) asks the same two questions, so the
 // walk and the incremental events agree on what is searchable.
 
@@ -185,8 +170,7 @@ async function walkMarkdown(dir: string, visit: (file: string) => void): Promise
 
 /**
  * Recursive walker keyed on a name predicate. Same dot-prefix and
- * SKIP_DIR_NAMES rules as the walkers above; the root itself is always
- * descended into so log roots under `.condash/` work. */
+ * SKIP_DIR_NAMES rules as the walkers above. */
 async function walkPredicate(
   dir: string,
   match: (name: string) => boolean,

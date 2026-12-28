@@ -3,7 +3,7 @@
  * the trust root (the conception of the session) at anything that isn't a conception,
  * and the shell-out verbs `openPath` / `showInFolder` must stay bounded to
  * the workspace roots (with the single settings.json exemption). Handlers
- * are captured off a mocked `ipcMain.handle` — same pattern as logs.test.ts.
+ * are captured off a mocked `ipcMain.handle` — same pattern as projects.test.ts.
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';

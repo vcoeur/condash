@@ -3,7 +3,7 @@
  *
  * `setTerminalPrefs` REPLACES the whole `terminal` block despite reading like a
  * patch, so a handler that writes `{ perf: … }` on its own silently wipes the
- * user's shell, shortcuts, logging, and memory caps. That is the same
+ * user's shell, shortcuts and memory caps. That is the same
  * settings-clobbering class the repo has shipped several times before (the
  * `cardMinWidth` key list, for one); this locks the
  * merge so the toggle can never become destructive again.
@@ -38,7 +38,6 @@ const trustedEvent = {
 const EXISTING_TERMINAL: TerminalPrefs = {
   shell: '/usr/bin/fish',
   shortcut: 'Ctrl+T',
-  logging: { enabled: true, retentionDays: 30 },
   memory: { enabled: true, high: '4G', max: '6G' },
 };
 
@@ -107,7 +106,6 @@ describe('perfSetEnabled', () => {
     // The whole point: every pre-existing key survives.
     expect(settings.terminal.shell).toBe('/usr/bin/fish');
     expect(settings.terminal.shortcut).toBe('Ctrl+T');
-    expect(settings.terminal.logging).toEqual({ enabled: true, retentionDays: 30 });
     expect(settings.terminal.memory).toEqual({ enabled: true, high: '4G', max: '6G' });
   });
 

@@ -1,5 +1,5 @@
 /**
- * Dotted-path addressing of plain JSON objects — `terminal.logging.enabled`,
+ * Dotted-path addressing of plain JSON objects — `terminal.perf.enabled`,
  * `repos[0].path`. Pure and renderer-safe (no Node imports), so the Settings
  * modal can reuse the same key grammar the `condash config get/set` CLI uses.
  */
@@ -11,7 +11,7 @@
  * non-array.
  *
  * @param obj the root value to traverse
- * @param dotted the path, e.g. `terminal.logging.enabled` or `repos[0].path`
+ * @param dotted the path, e.g. `terminal.perf.enabled` or `repos[0].path`
  */
 export function pickByDottedPath(obj: unknown, dotted: string): unknown {
   const parts = dotted.split('.');
@@ -40,7 +40,7 @@ export function pickByDottedPath(obj: unknown, dotted: string): unknown {
  * the config and brick the next strict-schema save.
  *
  * @param obj the root object to mutate
- * @param dotted the path, e.g. `terminal.logging.enabled`
+ * @param dotted the path, e.g. `terminal.perf.enabled`
  * @param value the value to assign at the leaf
  */
 export function setByDottedPath(

@@ -11,14 +11,13 @@ const CARD_DENSITY_FIELDS = [
   { key: 'knowledge', label: 'Knowledge cards (Knowledge pane)', short: 'Knowledge' },
   { key: 'resources', label: 'Resource cards (Resources pane)', short: 'Resource' },
   { key: 'skills', label: 'Skill cards (Skills pane)', short: 'Skill' },
-  { key: 'logs', label: 'Log cards (Logs pane)', short: 'Log' },
   { key: 'deliverables', label: 'Deliverable cards (Deliverables pane)', short: 'Deliverable' },
 ] as const;
 
 // Compile-time guard: every CardMinWidthPrefs key must have a density field
 // here. Add a pane to the type without a field and `_MissingDensityField`
 // becomes that key (not `never`), so this assignment fails tsc — the Settings
-// UI can no longer silently fall behind the schema (the logs/deliverables
+// UI can no longer silently fall behind the schema (the deliverables
 // regression).
 type _MissingDensityField = Exclude<
   keyof CardMinWidthPrefs,

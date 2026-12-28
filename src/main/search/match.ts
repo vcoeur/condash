@@ -16,7 +16,6 @@
 import { promises as fs } from 'node:fs';
 import type { SearchHighlight, SearchHit, SearchTerm } from '../../shared/types';
 import { isHtmlNote } from '../../shared/file-category';
-import { splitContent } from '../logs-format';
 import { toLowerCaseSameLength } from './lowercase';
 import { buildRegions } from './regions';
 import { scoreOccurrences, type ScorerOccurrence } from './scorer';
@@ -28,7 +27,7 @@ import { buildSnippets } from './snippets';
 export interface FileRef {
   path: string;
   relPath: string;
-  source: 'project' | 'knowledge' | 'resources' | 'skills' | 'logs';
+  source: 'project' | 'knowledge' | 'resources' | 'skills';
   projectPath?: string;
 }
 
@@ -48,8 +47,7 @@ export interface MatchOutput {
  *  stores these so a query never re-reads or re-lowercases the markdown tree. */
 export interface PreparedFile extends FileRef {
   mtimeMs: number;
-  /** The text matched: without the metadata of a log or the markup of an HTML
-   *  note. Snippets quote it and titles derive from it. */
+  /** The text matched: without the markup of an HTML note. Snippets quote it and titles derive from it. */
   raw: string;
   lowerContent: string;
   lowerPath: string;
@@ -70,12 +68,7 @@ export async function prepareFile(ref: FileRef): Promise<PreparedFile | null> {
     const stat = await fs.stat(ref.path);
     mtimeMs = stat.mtimeMs;
     raw = await fs.readFile(ref.path, 'utf8');
-    // Logs carry a `# condash: {...}` header / footer line for the
-    // session's spawn / exit metadata. Strip those before matching so a
-    // search for "exit" doesn't snippet-quote the JSON.
-    if (ref.source === 'logs') {
-      raw = splitContent(raw).text;
-    } else if (isHtmlNote(ref.path)) {
+    if (isHtmlNote(ref.path)) {
       const { htmlNoteText } = await import('./html-note-text');
       raw = htmlNoteText(raw);
     }
@@ -193,7 +186,7 @@ export function readmeMatchesTerms(
 /**
  * Match a single file against the parsed query, reading it from disk. Returns
  * `null` on read failure or when the file fails the AND filter. Equivalent to
- * `prepareFile` + `matchPrepared`; used for the on-disk path (logs, and the
+ * `prepareFile` + `matchPrepared`; used for the on-disk path (the
  * pre-index fallback).
  */
 export async function matchFile(input: MatchInput): Promise<MatchOutput | null> {

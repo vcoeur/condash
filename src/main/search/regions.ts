@@ -35,7 +35,7 @@ interface Line {
 
 export function buildRegions(
   raw: string,
-  source: 'project' | 'knowledge' | 'resources' | 'skills' | 'logs',
+  source: 'project' | 'knowledge' | 'resources' | 'skills',
 ): RegionLookup {
   const lines: Line[] = [];
   let pos = 0;

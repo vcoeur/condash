@@ -134,18 +134,18 @@ test('the way back names the last pane, and the tabs do not move', async () => {
     await railButton(page, 'Knowledge').click();
     await expect(page.locator('.knowledge-pane')).toBeVisible();
     await tabs(page).first().click();
-    await railButton(page, 'Logs').click();
-    await expect(page.locator('.logs-pane')).toBeVisible();
+    await railButton(page, 'Diagnostics').click();
+    await expect(page.locator('.perf-view')).toBeVisible();
     await tabs(page).first().click();
-    await page.getByRole('button', { name: 'Back to Logs' }).click();
-    await railButton(page, 'Logs').click();
+    await page.getByRole('button', { name: 'Back to Diagnostics' }).click();
+    await railButton(page, 'Diagnostics').click();
     await expect(page.locator('.right-side')).toBeHidden();
 
     // With the right side hidden, a card brings it back.
     await card(page, 'Charlie').click();
     await expect(shownTitle(page)).toHaveText('Charlie');
     await expect(tabs(page)).toHaveText(['Alpha', 'Bravo', 'Charlie']);
-    await expect(page.getByRole('button', { name: 'Back to Logs' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to Diagnostics' })).toBeVisible();
   } finally {
     await booted.cleanup();
   }
@@ -287,8 +287,8 @@ test('a project opened by search over a pane keeps the focus', async () => {
   const booted = await bootWithTerminal();
   try {
     const page = booted.window;
-    await railButton(page, 'Logs').click();
-    await expect(page.locator('.logs-pane')).toBeVisible();
+    await railButton(page, 'Diagnostics').click();
+    await expect(page.locator('.perf-view')).toBeVisible();
     await sendMenu(booted.app, 'search');
     await page.locator('.search-modal-input').fill('Alpha goal');
     await page.locator('.search-row', { hasText: 'Alpha' }).first().click();

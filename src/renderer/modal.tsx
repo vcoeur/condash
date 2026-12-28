@@ -19,8 +19,7 @@ export interface ModalProps {
   ariaLabel?: string;
   /** Extra class on the backdrop (e.g. `search-modal-backdrop`). */
   backdropClass?: string;
-  /** Extra class on the `.modal-head` bar (e.g. `logs-modal-head` for its
-   *  tighter gap). */
+  /** Extra class on the `.modal-head` bar (e.g. `search-modal-head`). */
   headClass?: string;
   /** Close handler — invoked by the close button, Esc, and a genuine
    *  backdrop click (drag-out clicks are rejected). */
