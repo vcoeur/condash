@@ -10,6 +10,7 @@ import {
   isAllowedMetaName,
 } from '@shared/html-note/policy';
 import {
+  NOTE_CODE_LANGUAGE_PREFIX,
   NOTE_GLOBAL_ATTRIBUTES,
   NOTE_HTML_ATTRIBUTES,
   NOTE_HTML_ELEMENTS,
@@ -19,7 +20,7 @@ import {
   type NoteNamespace,
 } from '@shared/html-note/vocabulary';
 import { isSafeCss, removeCostlyCopies } from '../clean-diagram';
-import { pathToCondashFileUrl } from '../markdown';
+import { DIAGRAM_NOT_DRAWN, pathToCondashFileUrl } from '../markdown';
 import { resolvePath } from '../md-link-router';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
@@ -44,14 +45,11 @@ function getCleaner(): DOMPurify {
  *
  * @param source the file, untrusted
  * @param notePath absolute path of the note, which its images are relative to
- * @param withoutImageFiles name each image instead of loading it, unless the note holds it
+ * @param isOutside the note is outside the conception: name each image that it does not
+ *   hold itself, and leave each Mermaid diagram as its source, so that no image file loads
  * @returns the `<html>` element, still outside the app's document
  */
-export function cleanNote(
-  source: string,
-  notePath: string,
-  withoutImageFiles = false,
-): HTMLElement {
+export function cleanNote(source: string, notePath: string, isOutside = false): HTMLElement {
   const html = getCleaner().sanitize(source, {
     WHOLE_DOCUMENT: true,
     RETURN_DOM: true,
@@ -69,8 +67,10 @@ export function cleanNote(
     SANITIZE_DOM: false,
   }) as HTMLElement;
   removeCostlyCopies(html);
-  if (withoutImageFiles) nameImageFiles(html);
-  else loadLocalImages(html, notePath);
+  if (isOutside) {
+    nameImageFiles(html);
+    keepDiagramsAsSource(html);
+  } else loadLocalImages(html, notePath);
   return html;
 }
 
@@ -134,6 +134,18 @@ function nameImageFiles(html: HTMLElement): void {
     const isEmbedded = addresses.every((address) => classifyNoteUrl(address) === 'image-data');
     if (addresses.length > 0 && isEmbedded) continue;
     image.replaceWith(image.localName === 'img' ? nameOfImage(image) : placeOfDrawnImage(image));
+  }
+}
+
+/** Mermaid loads the images of a diagram while it draws: make plain code of each block. */
+function keepDiagramsAsSource(html: HTMLElement): void {
+  for (const block of html.querySelectorAll('pre.mermaid')) {
+    block.className = `${NOTE_CODE_LANGUAGE_PREFIX}mermaid`;
+    // The block may hold a finished drawing, which is shown.
+    if (block.querySelector('svg')) continue;
+    const mention = block.ownerDocument.createElement('em');
+    mention.textContent = DIAGRAM_NOT_DRAWN;
+    block.after(mention);
   }
 }
 

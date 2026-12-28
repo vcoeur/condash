@@ -255,8 +255,8 @@ export function NoteModal(props: {
     if (text == null) return '';
     const path = props.state?.path ?? null;
     const baseDir = path ? path.replace(/\/[^/]*$/, '') : undefined;
-    const withoutImageFiles = props.state?.outsideText !== undefined;
-    return renderMarkdown(text, { baseDir, withoutImageFiles });
+    const isOutside = props.state?.outsideText !== undefined;
+    return renderMarkdown(text, { baseDir, isOutside });
   });
 
   // Read view for a non-markdown file: syntax-highlight the source by extension.
@@ -532,8 +532,8 @@ export function NoteModal(props: {
     try {
       const baseDir = state.path.replace(/\/[^/]*$/, '');
       const title = state.title ?? state.path.split('/').pop() ?? 'note';
-      const withoutImageFiles = state.outsideText !== undefined;
-      const doc = await buildNotePdfHtml(text, { baseDir, withoutImageFiles, title });
+      const isOutside = state.outsideText !== undefined;
+      const doc = await buildNotePdfHtml(text, { baseDir, isOutside, title });
       const saved = await window.condash.exportNotePdf(state.path, doc);
       if (saved) {
         setExportedAt(Date.now());

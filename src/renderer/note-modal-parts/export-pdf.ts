@@ -42,11 +42,11 @@ export function wrapPrintDocument(opts: { title: string; styles: string; body: s
  */
 export async function buildNotePdfHtml(
   markdown: string,
-  opts: { baseDir?: string; withoutImageFiles?: boolean; title: string },
+  opts: { baseDir?: string; isOutside?: boolean; title: string },
 ): Promise<string> {
   const body = await renderMarkdownForExport(markdown, {
     baseDir: opts.baseDir,
-    withoutImageFiles: opts.withoutImageFiles,
+    isOutside: opts.isOutside,
   });
   return wrapPrintDocument({
     title: opts.title,

@@ -38,18 +38,18 @@ export interface SavedAnswers {
 /**
  * Check, clean and prepare a note.
  *
- * @param withoutImageFiles see `cleanNote`
+ * @param isOutside see `cleanNote`
  * @throws when drawing it could block the app
  */
 export async function openNote(
   path: string,
   source: string,
-  withoutImageFiles = false,
+  isOutside = false,
 ): Promise<OpenedNote> {
   const parsed = parseNoteWithinLimits(source, MAX_NESTING_DEPTH);
   if (typeof parsed === 'string') throw new Error(LIMIT_PASSED[parsed]);
   const { title, kind, issues } = checkNote(source);
-  const html = cleanNote(source, path, withoutImageFiles);
+  const html = cleanNote(source, path, isOutside);
   const ownStyles = [...html.querySelectorAll('style')];
   for (const style of ownStyles) style.remove();
   const page = createPage(html);

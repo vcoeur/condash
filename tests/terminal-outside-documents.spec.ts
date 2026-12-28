@@ -1,4 +1,4 @@
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -30,6 +30,16 @@ const NOTE = `<!doctype html>
 <image href="INSIDE" width="20" height="20"/></svg></figure>
 </body></html>
 `;
+
+const DIAGRAM_MENTION = 'Diagram not drawn: this document is outside the conception.';
+
+/** Two Mermaid diagrams that name an image file. */
+function diagramsWithImage(image: string): string[] {
+  return [
+    `flowchart LR\n  A@{ img: "${image}", label: "Node", w: 60, h: 60 } --> B`,
+    `sequenceDiagram\n  participant A\n  participant B\n  properties A: {"icon": "${image}"}\n  A->>B: Hello`,
+  ];
+}
 
 interface Fixture {
   app: ElectronApplication;
@@ -80,6 +90,20 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
       `# Outside form\n\n[other file](other.md)\n\n![relative](picture.png)\n\n${COVER}\n\n${FORM}`,
     );
     await writeFile(join(outside, 'note.note.html'), NOTE.replaceAll('INSIDE', insideImage));
+    const diagrams = diagramsWithImage(join(outside, 'picture.png'));
+    const fences = diagrams.map((source) => `\`\`\`mermaid\n${source}\n\`\`\``).join('\n\n');
+    await writeFile(join(outside, 'drawn.md'), `# Diagrams\n\n${fences}`);
+    await writeFile(
+      join(outside, 'drawn.mdx'),
+      `# Diagrams\n\n${fences}\n\n<Mermaid source={${JSON.stringify(diagrams[0])}} caption="A caption" />`,
+    );
+    await writeFile(
+      join(outside, 'drawn.note.html'),
+      `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Diagrams</title></head><body>
+<h1>Diagrams</h1>${diagrams.map((source) => `<pre class="mermaid">${source.replaceAll('>', '&gt;')}</pre>`).join('\n')}
+<figure><svg viewBox="0 0 100 50" role="img" aria-label="Stored drawing"><rect width="100" height="50"/></svg></figure>
+</body></html>`,
+    );
     await writeFile(join(outside, 'large.md'), 'x'.repeat(2 * 1024 * 1024 + 1));
 
     const { app, window } = booted;
@@ -93,7 +117,10 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
         return '';
       };
     });
-    const names = ['guide.md', 'form.mdx', 'note.note.html', 'large.md', 'gone.md'];
+    const names = [
+      ...['guide.md', 'form.mdx', 'note.note.html', 'large.md', 'gone.md'],
+      ...['drawn.md', 'drawn.mdx', 'drawn.note.html'],
+    ];
     await writeFile(join(outside, 'gone.md'), '# Gone');
     const list = join(outside, 'list.txt');
     await writeFile(list, names.map((name) => `${join(outside, name)}\n`).join(''));
@@ -104,8 +131,16 @@ async function withOutsideDocuments(run: (fixture: Fixture) => Promise<void>): P
     );
     const click: Fixture['click'] = async (name, beforePress) => {
       const text = join(outside, name);
-      await expect.poll(() => cellOf(window, id, text), { timeout: 20_000 }).not.toBeNull();
-      const { x, y } = (await cellOf(window, id, text))!;
+      // The terminal closes under a viewer and grows back after it: a resize moves the
+      // link and drops the hover, so wait until the link stays where it is.
+      let cell: Awaited<ReturnType<typeof cellOf>> = null;
+      await expect(async () => {
+        cell = await cellOf(window, id, text);
+        expect(cell).not.toBeNull();
+        await window.waitForTimeout(500);
+        expect(await cellOf(window, id, text)).toEqual(cell);
+      }).toPass({ timeout: 20_000 });
+      const { x, y } = cell!;
       await window.mouse.move(x, y);
       await expect(window.locator('.xterm-screen.xterm-cursor-pointer')).toHaveCount(1);
       await beforePress?.();
@@ -148,6 +183,38 @@ function recordFileRequests(window: Page): string[] {
       requests.push(request.url());
   });
   return requests;
+}
+
+/** Keep what the app would print, which `exportsOf` reads. */
+async function keepPrintedPage(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('exportNotePdf');
+    ipcMain.handle('exportNotePdf', (_event, _path: string, html: string) => {
+      (globalThis as { printed?: string }).printed = html;
+      return 'printed.pdf';
+    });
+  });
+}
+
+/** The page printed for the PDF, then the HTML file where the viewer exports one. */
+async function exportsOf(
+  app: ElectronApplication,
+  modal: Locator,
+  target: string,
+): Promise<string[]> {
+  await modal.getByRole('button', { name: 'Export as PDF' }).click();
+  await expect(modal.getByTitle('PDF exported')).toBeVisible();
+  const exported = [await app.evaluate(() => (globalThis as { printed?: string }).printed!)];
+  const exportHtml = modal.getByRole('button', { name: 'Export as HTML' });
+  if ((await exportHtml.count()) > 0) {
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
+    }, target);
+    await exportHtml.click();
+    await expect(modal.getByTitle('HTML exported')).toBeVisible();
+    exported.push(await readFile(target, 'utf8'));
+  }
+  return exported;
 }
 
 const openedPaths = (app: ElectronApplication) =>
@@ -259,13 +326,7 @@ test('an HTML note shows its own images only, and says where it stands in full s
 test('an export asks for no image file and names each one', async () => {
   test.setTimeout(120_000);
   await withOutsideDocuments(async ({ app, window, outside, click }) => {
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('exportNotePdf');
-      ipcMain.handle('exportNotePdf', (_event, _path: string, html: string) => {
-        (globalThis as { printed?: string }).printed = html;
-        return 'printed.pdf';
-      });
-    });
+    await keepPrintedPage(app);
     for (const { name, viewer, images } of [
       {
         name: 'guide.md',
@@ -280,24 +341,53 @@ test('an export asks for no image file and names each one', async () => {
         const modal = window.locator(viewer);
         await expect(modal).toContainText('[image not shown: relative]');
         const requests = recordFileRequests(window);
-        await modal.getByRole('button', { name: 'Export as PDF' }).click();
-        await expect(modal.getByTitle('PDF exported')).toBeVisible();
-        const printed = await app.evaluate(() => (globalThis as { printed?: string }).printed!);
-        const exported = [printed];
-        if (name === 'note.note.html') {
-          const target = join(outside, 'exported.html');
-          await app.evaluate(({ dialog }, filePath) => {
-            dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
-          }, target);
-          await modal.getByRole('button', { name: 'Export as HTML' }).click();
-          await expect(modal.getByTitle('HTML exported')).toBeVisible();
-          exported.push(await readFile(target, 'utf8'));
-        }
+        const exported = await exportsOf(app, modal, join(outside, 'exported.html'));
         expect(requests).toEqual([]);
         for (const html of exported) {
           for (const image of images) expect(html).toContain(`[image not shown: ${image}]`);
           expect(html).not.toMatch(/<ima?ge?\s(?![^>]*data:image)/);
         }
+        await window.keyboard.press('Escape');
+        await expect(modal).toHaveCount(0);
+      });
+    }
+  });
+});
+
+test('a Mermaid diagram stays as its source, in the view and in the exports', async () => {
+  test.setTimeout(120_000);
+  await withOutsideDocuments(async ({ app, window, outside, click }) => {
+    await keepPrintedPage(app);
+    for (const { name, viewer, diagrams, exports } of [
+      { name: 'drawn.md', viewer: '.note-modal', diagrams: 2, exports: 1 },
+      { name: 'drawn.mdx', viewer: '.mdx-modal', diagrams: 3, exports: 1 },
+      { name: 'drawn.note.html', viewer: '.html-note-modal', diagrams: 2, exports: 2 },
+    ]) {
+      await test.step(name, async () => {
+        const requests = recordFileRequests(window);
+        await click(name);
+        const modal = window.locator(viewer);
+        await expect(modal.getByRole('heading', { name: 'Diagrams', level: 1 })).toBeVisible();
+        // Soft, so that a failure also says which image files were asked for.
+        const mentions = modal.getByText(DIAGRAM_MENTION);
+        await expect.soft(mentions).toHaveCount(diagrams);
+        for (const mention of await mentions.all()) await expect(mention).toBeVisible();
+        for (const source of ['flowchart LR', 'sequenceDiagram'])
+          await expect.soft(modal.locator('pre', { hasText: source }).first()).toBeVisible();
+        await expect.soft(modal.locator('pre svg')).toHaveCount(0);
+        if (name === 'drawn.note.html')
+          await expect(modal.getByRole('img', { name: 'Stored drawing' })).toBeVisible();
+        await window.screenshot({ path: test.info().outputPath(`${name}.png`) });
+
+        const exported = await exportsOf(app, modal, join(outside, 'drawn-export.html'));
+        expect(exported).toHaveLength(exports);
+        for (const html of exported) {
+          expect.soft(html.split(DIAGRAM_MENTION)).toHaveLength(diagrams + 1);
+          for (const source of ['flowchart LR', 'sequenceDiagram'])
+            expect.soft(html).toContain(source);
+          expect.soft(html).not.toContain('aria-roledescription');
+        }
+        expect.soft(requests).toEqual([]);
         await window.keyboard.press('Escape');
         await expect(modal).toHaveCount(0);
       });

@@ -12,6 +12,9 @@ type MarkdownEngine = {
   highlight: typeof import('highlight.js/lib/common').default;
 };
 
+/** Stands under the source of a Mermaid diagram that an outside document holds. */
+export const DIAGRAM_NOT_DRAWN = 'Diagram not drawn: this document is outside the conception.';
+
 let enginePromise: Promise<MarkdownEngine> | null = null;
 let exportEnginePromise: Promise<MarkdownEngine> | null = null;
 
@@ -21,7 +24,8 @@ async function getEngine(linksAddressesOnly = false): Promise<MarkdownEngine> {
 }
 
 async function buildEngine(linksAddressesOnly: boolean): Promise<MarkdownEngine> {
-  const { createMarkdown, highlight, linkAddressesOnly } = await import('@shared/markdown-engine');
+  const { createMarkdown, highlight, isMermaidFence, linkAddressesOnly } =
+    await import('@shared/markdown-engine');
   const md = createMarkdown();
   if (linksAddressesOnly) linkAddressesOnly(md);
 
@@ -32,9 +36,9 @@ async function buildEngine(linksAddressesOnly: boolean): Promise<MarkdownEngine>
   const defaultImage = md.renderer.rules.image!;
   md.renderer.rules.image = (tokens, idx, options, env, slf) => {
     const token = tokens[idx];
-    const { baseDir, withoutImageFiles } = env as RenderMarkdownOptions;
+    const { baseDir, isOutside } = env as RenderMarkdownOptions;
     // The app is a `file:` page, so an absolute path would load without the scheme below.
-    if (withoutImageFiles && !/^data:/i.test(token.attrGet('src') ?? '')) {
+    if (isOutside && !/^data:/i.test(token.attrGet('src') ?? '')) {
       return `<em>[image not shown: ${md.utils.escapeHtml(token.content)}]</em>`;
     }
     if (baseDir) {
@@ -47,6 +51,16 @@ async function buildEngine(linksAddressesOnly: boolean): Promise<MarkdownEngine>
       }
     }
     return defaultImage(tokens, idx, options, env, slf);
+  };
+
+  const defaultFence = md.renderer.rules.fence!;
+  md.renderer.rules.fence = (tokens, idx, options, env, slf) => {
+    const { isOutside } = env as RenderMarkdownOptions;
+    if (!isOutside || !isMermaidFence(tokens[idx])) {
+      return defaultFence(tokens, idx, options, env, slf);
+    }
+    const source = md.utils.escapeHtml(tokens[idx].content);
+    return `<pre><code>${source}</code></pre>\n<p><em>${DIAGRAM_NOT_DRAWN}</em></p>\n`;
   };
 
   return { md, highlight };
@@ -101,8 +115,10 @@ export interface RenderMarkdownOptions {
    *  image srcs are rewritten to `condash-file://` so images outside the
    *  renderer's origin can load. Wikilinks/markdown links are unaffected. */
   baseDir?: string;
-  /** Name each image instead of loading it, unless the text holds it (`data:`). */
-  withoutImageFiles?: boolean;
+  /** The text is from outside the conception, and loads no image file: each image is
+   *  named, unless the text holds it (`data:`), and each Mermaid diagram stays as its
+   *  source, since Mermaid loads the images of a diagram while it draws. */
+  isOutside?: boolean;
   /** Leave file names such as `README.md` as text, for a file that leaves the app. */
   linksAddressesOnly?: boolean;
 }
@@ -114,8 +130,8 @@ export async function renderMarkdown(
   options: RenderMarkdownOptions = {},
 ): Promise<string> {
   const { md } = await getEngine(options.linksAddressesOnly);
-  const { baseDir, withoutImageFiles } = options;
-  return md.render(input, { baseDir, withoutImageFiles });
+  const { baseDir, isOutside } = options;
+  return md.render(input, { baseDir, isOutside });
 }
 
 // Above this size highlighting a single file is dropped to escaped plain text:
