@@ -16,13 +16,14 @@ import { projectsStrategy } from '../index-projects';
 import { knowledgeStrategy } from '../index-knowledge';
 import * as gitApi from './git';
 import * as lockApi from './lock';
+import * as privateGroup from './private-group';
 import { RecoveryJournal, readRecoveryManifest } from './index-recovery';
 import { closeRecoveryFixtureParent, openRecoveryFixtureParent } from './recovery-test-env';
 
-// The guarded-orchestration describes below activate recovery journals whose
-// 0644 creation gate refuses any other umask; under one dev host's ambient
-// 002 that threw 22/92 failures CI then reproduced. Pin the umask the suite
-// requires, test-side, and restore the ambient value on close — the forks
+// The guarded-orchestration describes below activate recovery journals, which
+// accept umask 022 and 002 only and give files a mode that follows it. Pin the
+// umask, test-side, so that no result depends on the host (the tests about 002
+// set it themselves), and restore the ambient value on close — the forks
 // pool runs each test file in its own child process, so the pin stays scoped
 // to this file and sibling files still observe their ambient umask.
 const ambientUmask = process.umask(0o022);
@@ -52,6 +53,7 @@ describe('actual guarded generated-index sync orchestration', () => {
   let local: string;
   const output = 'knowledge/index.md';
   const source = 'knowledge/2026-07-10-skipped/index.md';
+  const extra = 'knowledge/extra/index.md';
   beforeEach(async () => {
     root = await makeGitConception();
     remote = join(root, '.git/fixture-remote.git');
@@ -60,9 +62,9 @@ describe('actual guarded generated-index sync orchestration', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
-  async function scenario(kind = 'ordinary') {
+  async function scenario(kind = 'ordinary', attributes = '*.md -text\n') {
     await git(root, 'config', 'core.autocrlf', 'false');
-    await fs.writeFile(join(root, '.gitattributes'), '*.md -text\n');
+    await fs.writeFile(join(root, '.gitattributes'), attributes);
     await fs.writeFile(join(root, 'knowledge/body.md'), '# Body\n\nFirst source content.\n');
     let index = '# Human\n\n- [`body.md`](body.md) — *First source content.* <!-- draft -->\n';
     if (kind === 'annotated-transform' || kind === 'safe-transform') {
@@ -79,6 +81,10 @@ describe('actual guarded generated-index sync orchestration', () => {
       await git(root, 'config', 'filter.heading.smudge', `${process.execPath} '${filter}' smudge`);
     }
     await fs.writeFile(join(root, output), index);
+    if (kind.startsWith('extra')) {
+      await fs.mkdir(join(root, 'knowledge/extra'));
+      await fs.writeFile(join(root, extra), kind === 'extra-head-cr' ? '# Extra\r\n' : '# Extra\n');
+    }
     await git(root, 'add', '.');
     await git(root, 'commit', '-qm', 'guarded baseline');
     initial = (await git(root, 'rev-parse', 'HEAD')).trim();
@@ -94,6 +100,7 @@ describe('actual guarded generated-index sync orchestration', () => {
     );
     await fs.writeFile(join(clone, 'knowledge/remote.md'), '# Remote\n\nRemote source.\n');
     if (kind.includes('transform')) await fs.writeFile(join(clone, source), 'TRANSFORM\n');
+    if (kind === 'extra-incoming-cr') await fs.writeFile(join(clone, extra), '# Extra\r\n');
     if (kind === 'noncandidate-filter')
       await fs.appendFile(join(clone, '.gitattributes'), 'projects/index.md filter=strip\n');
     if (kind === 'candidate-filter')
@@ -428,7 +435,7 @@ git update-ref HEAD "$commit"
       process.umask(savedUmask);
     }
     expect(report.integrateError).toContain('refused before normalization');
-    expect(report.integrateError).toContain('0644 Git checkout umask');
+    expect(report.integrateError).toContain('process umask 0077; expected 0022 or 0002');
     expect(report.commits).toEqual([]);
     expect(report.pushed).toBe(false);
     expect((await git(root, 'rev-parse', 'HEAD')).trim()).toBe(initial);
@@ -512,6 +519,213 @@ git update-ref HEAD "$commit"
     },
     90_000,
   );
+
+  describe('on an ordinary Debian/Ubuntu account', () => {
+    type Condition = 'umask' | 'files' | 'gitDir' | 'autocrlf';
+    const all: Condition[] = ['umask', 'files', 'gitDir', 'autocrlf'];
+    let savedHome: string | undefined;
+    let savedConfigHome: string | undefined;
+
+    beforeEach(() => {
+      savedHome = process.env.HOME;
+      savedConfigHome = process.env.XDG_CONFIG_HOME;
+    });
+    afterEach(() => {
+      process.umask(0o022);
+      restore('HOME', savedHome);
+      restore('XDG_CONFIG_HOME', savedConfigHome);
+      process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+    });
+
+    async function trackedFiles(): Promise<string[]> {
+      return (await git(root, 'ls-files', '-z')).split('\0').filter(Boolean);
+    }
+
+    /** Set `core.autocrlf` where a user does: in the personal configuration file. */
+    async function setAutocrlf(value: string): Promise<void> {
+      const home = join(root, '.git/fixture-home');
+      await fs.mkdir(home, { recursive: true });
+      await fs.writeFile(join(home, '.gitconfig'), `[core]\n\tautocrlf = ${value}\n`);
+      process.env.HOME = home;
+      process.env.XDG_CONFIG_HOME = join(home, '.config');
+      delete process.env.GIT_CONFIG_GLOBAL;
+      await git(root, 'config', '--unset', 'core.autocrlf');
+    }
+
+    async function applyConditions(conditions: readonly Condition[]): Promise<void> {
+      if (conditions.includes('umask')) process.umask(0o002);
+      if (conditions.includes('files'))
+        for (const path of await trackedFiles()) await fs.chmod(join(root, path), 0o664);
+      if (conditions.includes('gitDir')) {
+        // The runner's own account is not under test here: private-group.test.ts covers the lookup.
+        vi.spyOn(privateGroup, 'groupWriteRefusal').mockResolvedValue(null);
+        await fs.chmod(join(root, '.git'), 0o775);
+      }
+      if (conditions.includes('autocrlf')) await setAutocrlf('input');
+    }
+
+    async function mode(path: string): Promise<number> {
+      return (await fs.stat(join(root, path))).mode & 0o7777;
+    }
+
+    async function assertRecovered(): Promise<void> {
+      expect((await git(root, 'status', '--porcelain')).trim()).toBe('');
+      const committed = await git(remote, 'show', `main:${output}`);
+      expect(committed).toBe(await fs.readFile(join(root, output), 'utf8'));
+      expect(committed).toContain('Remote source.');
+      expect(committed).toContain('moonstone');
+      expect(await git(remote, 'ls-tree', 'main', output)).toMatch(/^100644 /);
+      expect(await lockApi.inspectRecoveryEvidence(join(root, '.git'))).toEqual([]);
+    }
+
+    it.each([...all.map((condition) => ({ conditions: [condition] })), { conditions: all }])(
+      'recovers with $conditions',
+      async ({ conditions }) => {
+        await scenario('extra', '');
+        await applyConditions(conditions);
+        const untouched = await mode(extra);
+        const report = await syncRun(root, options);
+        expect(report.integrateError).toBeNull();
+        expect(report.behind).toBe(0);
+        expect(report.pushed).toBe(true);
+        await assertRecovered();
+        // Git rewrote this one in the fast-forward, so it follows the umask.
+        expect(await mode(output)).toBe(conditions.includes('umask') ? 0o664 : 0o644);
+        expect(await mode(extra)).toBe(untouched);
+      },
+      90_000,
+    );
+
+    it.each([
+      ['the same account', all],
+      ['a umask changed since an older version deferred it', [] as Condition[]],
+    ])(
+      'resumes a deferred recovery under %s',
+      async (_label, before) => {
+        await scenario('extra', '');
+        await applyConditions(before);
+        await fs.writeFile(join(root, '.git/hooks/post-merge'), '#!/bin/sh\n', { mode: 0o755 });
+        const first = await syncRun(root, { ...options, quietPeriodSeconds: 90 });
+        expect(first.integrateError).toBeNull();
+        expect(first.indexesDeferred).toBe(true);
+        const kept = await mode(output);
+        process.umask(0o002);
+        const second = await syncRun(root, options);
+        expect(second.integrateError).toBeNull();
+        expect(second.pushed).toBe(true);
+        await assertRecovered();
+        expect(await mode(output)).toBe(kept);
+      },
+      120_000,
+    );
+
+    it('keeps a deferred recovery resumable when the Git directory became shared', async () => {
+      await scenario();
+      await fs.writeFile(join(root, '.git/hooks/post-merge'), '#!/bin/sh\n', { mode: 0o755 });
+      const lookup = vi.spyOn(privateGroup, 'groupWriteRefusal').mockResolvedValue(null);
+      await fs.chmod(join(root, '.git'), 0o775);
+      await syncRun(root, { ...options, quietPeriodSeconds: 90 });
+      lookup.mockResolvedValue('its group "alice" also has the member "bob"');
+      await expect(syncRun(root, options)).rejects.toThrow('the member "bob"');
+      await expect(fs.stat(join(root, '.git/condash-sync.lock'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      lookup.mockResolvedValue(null);
+      const next = await syncRun(root, options);
+      expect(next.integrateError).toBeNull();
+      expect(next.pushed).toBe(true);
+    }, 120_000);
+
+    const refusals: {
+      name: string;
+      kind?: string;
+      arrange: () => Promise<unknown>;
+      message: string[];
+    }[] = [
+      {
+        name: 'a umask that is neither 022 nor 002',
+        arrange: async () => process.umask(0o027),
+        message: ['process umask 0027', 'expected 0022 or 0002'],
+      },
+      {
+        name: 'an output with other permissions',
+        arrange: () => fs.chmod(join(root, extra), 0o640),
+        message: [`"${extra}"`, 'permissions 0640', 'expected 0644 or 0664'],
+      },
+      {
+        name: 'a world-writable Git directory',
+        arrange: () => fs.chmod(join(root, '.git'), 0o777),
+        message: ['/.git"', 'mode 0777', 'without write access for others'],
+      },
+      {
+        name: 'a setgid Git directory',
+        arrange: () => fs.chmod(join(root, '.git'), 0o2755),
+        message: ['/.git"', 'mode 2755', 'expected no setgid bit'],
+      },
+      {
+        name: 'a Git directory of a shared group',
+        arrange: async () => {
+          vi.spyOn(privateGroup, 'groupWriteRefusal').mockResolvedValue(
+            'its group "alice" also has the member "bob"',
+          );
+          await fs.chmod(join(root, '.git'), 0o775);
+        },
+        message: ['/.git"', 'mode 0775', 'the member "bob"', 'expected 0755, or 0775'],
+      },
+      {
+        name: 'core.autocrlf=true',
+        arrange: () => setAutocrlf('true'),
+        message: ['core.autocrlf is "true"', '.gitconfig', 'needs "false", or "input"'],
+      },
+      {
+        name: 'a carriage return in a file under core.autocrlf=input',
+        arrange: async () => {
+          await setAutocrlf('input');
+          await fs.writeFile(join(root, extra), '# Extra\r\n');
+        },
+        message: [`"${extra}"`, 'carriage return in the working tree', 'core.autocrlf=input'],
+      },
+      {
+        name: 'a carriage return in a local blob under core.autocrlf=input',
+        kind: 'extra-head-cr',
+        arrange: async () => {
+          await setAutocrlf('input');
+          await fs.writeFile(join(root, extra), '# Extra\n');
+        },
+        message: [`"${extra}"`, 'carriage return in commit', 'core.autocrlf=input'],
+      },
+      {
+        name: 'a carriage return in an incoming blob under core.autocrlf=input',
+        kind: 'extra-incoming-cr',
+        arrange: () => setAutocrlf('input'),
+        message: [`"${extra}"`, 'carriage return in commit', 'core.autocrlf=input'],
+      },
+      {
+        name: 'an active conversion attribute',
+        arrange: () => fs.writeFile(join(root, '.git/info/attributes'), `${extra} text=auto\n`),
+        message: ['text=auto', `"${extra}"`],
+      },
+    ];
+    it.each(refusals)(
+      'refuses $name and leaves no evidence',
+      async ({ kind = 'extra', arrange, message }) => {
+        await scenario(kind, '');
+        await arrange();
+        const report = await syncRun(root, options);
+        for (const part of message) expect(report.integrateError).toContain(part);
+        expect(report.integrateError).toContain('refused before normalization');
+        expect(report.commits).toEqual([]);
+        expect(report.pushed).toBe(false);
+        expect((await git(root, 'rev-parse', 'HEAD')).trim()).toBe(initial);
+        expect(await fs.readFile(join(root, output), 'utf8')).toBe(local);
+        for (const left of ['condash-index-recovery', 'condash-sync.lock'])
+          await expect(fs.lstat(join(root, '.git', left))).rejects.toMatchObject({
+            code: 'ENOENT',
+          });
+      },
+      30_000,
+    );
+  });
 });
 
 describe('early unfinished-recovery entry gate', () => {

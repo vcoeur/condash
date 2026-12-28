@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
+import { groupWriteRefusal } from './private-group';
 
 const LOCK_BASENAME = 'condash-sync.lock';
 
@@ -344,19 +345,38 @@ async function writeToken(
   }
 }
 
+/** Require a Git directory that only this user can write in, whatever the umask that created it. */
+async function assertPrivateTokenParent(path: string, stat: FileStat): Promise<void> {
+  const refuse = (reason: string) =>
+    new Error(`Unsafe recovery token parent: Git directory ${JSON.stringify(path)} ${reason}`);
+  if (!stat?.isDirectory() || (await fs.realpath(path)) !== resolve(path))
+    throw refuse('is not a directory reached without a symbolic link');
+  if (stat.uid !== BigInt(process.getuid!()))
+    throw refuse(`belongs to user ${stat.uid}; expected user ${process.getuid!()}`);
+  const mode = Number(stat.mode) & 0o7777;
+  const found = `has mode ${mode.toString(8).padStart(4, '0')}`;
+  if (mode & 0o002) throw refuse(`${found}; expected no write access for others`);
+  // The private 0700 directories created inside would inherit this bit.
+  if (mode & 0o2000) throw refuse(`${found}; expected no setgid bit`);
+  if (mode & 0o020) {
+    const reason = await groupWriteRefusal(path, stat.gid);
+    if (reason)
+      throw refuse(`${found}, but ${reason}; expected 0755, or 0775 with your own private group`);
+  }
+}
+
+/** Run the token directory's checks without touching anything, before a recovery leaves evidence. */
+export async function assertRecoveryTokenParent(gitDir: string): Promise<void> {
+  await assertPrivateTokenParent(gitDir, await optionalStat(gitDir));
+}
+
 async function tokenParent(
   path: string,
   hooks?: RecoveryTokenHooks,
   label = 'token.parent',
 ): Promise<FileHandle> {
   const before = await optionalStat(path);
-  if (
-    !before?.isDirectory() ||
-    before.uid !== BigInt(process.getuid!()) ||
-    (Number(before.mode) & 0o022) !== 0 ||
-    (await fs.realpath(path)) !== resolve(path)
-  )
-    throw new Error('Unsafe recovery token parent');
+  await assertPrivateTokenParent(path, before);
   const handle = await tokenStep(hooks, `${label}.open`, path, () =>
     fs.open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW),
   );

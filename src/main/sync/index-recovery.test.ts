@@ -34,7 +34,7 @@ import type { RecoveryGitState, RecoveryGitChange, ChangedPath } from './git';
 import { readRecoveryGitState, ffOnlyMerge } from './git';
 import { closeRecoveryFixtureParent, openRecoveryFixtureParent } from './recovery-test-env';
 
-// The recovery journal's 0644 creation gate (assertRecoveryJournalPreconditions)
+// The recovery journal's umask gate (assertRecoveryJournalPreconditions)
 // and the {mode: 0o644} fixtures below are CI-shaped: under one dev host's
 // ambient umask 002 they yielded 0664 files and 152/194 tests failed here on
 // gate refusals CI then reproduced for its own reasons. Pin the umask the
@@ -750,10 +750,10 @@ describe('explicit reviewed manual restart resolution (real local Git)', () => {
   it('proposes a user-only permission repair and never auto-chmods an unsupported checkout output', async () => {
     const journal = await adopted();
     await retireFixtureOwner(journal);
-    await fs.chmod(join(root, path), 0o664);
+    await fs.chmod(join(root, path), 0o640);
     const review = await inspectManualRecovery({ directory: journal.directory, reviewDirectory });
     expect(review.receipt).toBeNull();
-    expect((await fs.stat(join(root, path))).mode & 0o7777).toBe(0o664);
+    expect((await fs.stat(join(root, path))).mode & 0o7777).toBe(0o640);
     const operation = review.operations.find((operation) => operation.argv[0] === 'chmod')!;
     expect(operation.argv[1]).toBe('0644');
     execFileSync(operation.argv[0], operation.argv.slice(1), { env: process.env });
@@ -1913,6 +1913,16 @@ describe('inactive strict recovery data/manifest/target protocol', () => {
         record.data.reduce((sum, reference) => sum + reference.bytes, 0),
     );
     expect((await inspectRecoveryEvidence(gitDir)).length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('keeps the 0664 mode of an output through normalization and rollback under umask 022', async () => {
+    await fs.chmod(join(root, path), 0o664);
+    const owner = await normalized();
+    expect(await fs.readFile(join(root, path))).toEqual(head);
+    expect((await fs.stat(join(root, path))).mode & 0o7777).toBe(0o664);
+    await owner.rollbackCandidate(path, async () => {});
+    expect(await fs.readFile(join(root, path))).toEqual(local);
+    expect((await fs.stat(join(root, path))).mode & 0o7777).toBe(0o664);
   }, 120_000);
 
   it('retains its token after helper death and never reacquires cleanup deletion authority', async () => {

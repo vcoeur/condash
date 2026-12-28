@@ -8,6 +8,7 @@
  * {@link acquireSyncLock} and nothing else in the tree ever calls git.
  */
 import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { knowledgeStrategy } from '../index-knowledge';
 import { projectsStrategy } from '../index-projects';
@@ -554,7 +555,7 @@ async function sweep(
         integrateError: formatGitDiagnostic(
           evidence === null || evidence.length
             ? `Index recovery stopped before normalization; manual reconciliation required. Evidence=${JSON.stringify(evidence?.map((item) => item.path) ?? gitDir)}. ${formatGitDiagnostic(error)}`
-            : `Fast-forward generated-index recovery refused before normalization: ${recoveryBlockers.map((path) => JSON.stringify(path)).join(', ')}. ${formatGitDiagnostic(error)}`,
+            : `Fast-forward generated-index recovery refused before normalization; no file was changed. Reason: ${formatGitDiagnostic(error)}\nDirty indexes left as they are: ${recoveryBlockers.map((path) => JSON.stringify(path)).join(', ')}`,
         ),
       });
     }
@@ -1027,6 +1028,7 @@ async function prepareRecoveryRun(
       if (!actual.bytes || !saved || !recoveryCandidateQualifies(actual.bytes, saved))
         throw new Error(`Protected raw candidate edits cannot normalize: ${JSON.stringify(path)}`);
     }
+    await assertInertBeforeEvidence(root, state, [...outputs].sort());
     await assertRecoveryGitState(root, state, RECOVERY_GIT_LIMITS);
     await lease.assertOwned();
     await lock.assertOwned();
@@ -1035,7 +1037,7 @@ async function prepareRecoveryRun(
     // to the journal, so a pre-evidence failure would leave a live sweeper
     // blocked up to the stale window.
     assertRecoveryJournalPreconditions({ root, gitDir, state, lock, lease });
-    // Same discipline for the four read-only create-time checks (round 2):
+    // Same discipline for the read-only create-time checks (round 2):
     // capture their results pre-transfer and hand them to `create`, whose
     // post-transfer region must stay exactly its tested publication sequence.
     const bootstrap = await prepareRecoveryJournalBootstrap({ root, gitDir, state, hooks });
@@ -1101,6 +1103,30 @@ async function prepareRecoveryRun(
   } catch (error) {
     if (!context) await lease.close();
     throw error;
+  }
+}
+
+/**
+ * Run the conversion proof once outside the Git directory, so that an unsupported Git
+ * configuration refuses without evidence. The journal still captures its own proof afterwards.
+ */
+async function assertInertBeforeEvidence(
+  root: string,
+  state: RecoveryGitState,
+  outputs: readonly string[],
+): Promise<void> {
+  const scratch = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'condash-recovery-proof-'));
+  try {
+    await proveInertRecoveryOutputs(
+      root,
+      state.head,
+      state.upstreamOid,
+      outputs,
+      scratch,
+      RECOVERY_GIT_LIMITS,
+    );
+  } finally {
+    await fs.rm(scratch, { recursive: true, force: true });
   }
 }
 
