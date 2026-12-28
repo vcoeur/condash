@@ -48,7 +48,6 @@ import { createSessionsStore } from './sessions-store';
 import { createProjectsStore } from './projects-store';
 import { createPrIndexSync, PR_INDEX_DEBOUNCE_MS } from './pr-index-store';
 import { reconcileStarred, reloadStarred, starredSlugs } from './star-store';
-import { activeSession, latestLinkedProject } from './link-store';
 import { createTreeStore } from './tree-store';
 import { createGlobalKeyboard } from './global-keyboard';
 import { trackHeldKeys } from './held-keys';
@@ -309,24 +308,12 @@ function App() {
     null,
     { equals: (left, right) => JSON.stringify(left) === JSON.stringify(right) },
   );
-  const terminalProject = createMemo(() => {
-    const sid = activeSession()?.sid;
-    const bySlug = new Map(projects().map((project) => [project.slug, project]));
-    const slug = sid ? latestLinkedProject(sid, (other) => bySlug.has(other)) : null;
-    return slug ? bySlug.get(slug) : undefined;
-  });
   const showProject = (path: string): void => {
     projectTabs.openTab(path);
     if (layout().working === 'none') selectWorking(lastPane());
     hideWelcomeForSession();
   };
   const openProject = (path: string): void => changeRightSide(() => showProject(path));
-  // The name in the terminal bar leaves once its project shows: the focus goes there.
-  const openTerminalProject = (path: string): void =>
-    changeRightSide(() => {
-      showProject(path);
-      queueMicrotask(focusRightSide);
-    });
   // Search and New project close in the same update as the project opens, so that
   // the terminal they hid finds the focus already taken when it returns.
   const openProjectFromWindow = (path: string, openOver?: () => void): void =>
@@ -1154,15 +1141,6 @@ function App() {
         // the app toast — the pane's own onError hop would otherwise drop
         // them, since nothing above the pane consumed it.
         onError={(message) => flashToast(message)}
-        linkedProject={
-          terminalProject()
-            ? {
-                title: terminalProject()!.title,
-                onScreen: projectTabs.shown() === terminalProject()!.path,
-              }
-            : null
-        }
-        onOpenLinkedProject={() => openTerminalProject(terminalProject()!.path)}
         registerHandle={(handle) => {
           terminalHandle = handle;
         }}

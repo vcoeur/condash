@@ -1,19 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { bootApp } from './fixtures/electron-app';
 
 /**
  * What the rest of the window shows of the open project: its card, the mark of
- * its terminal, its name in the terminal bar, and its place in the Code pane.
+ * its terminal, and its place in the Code pane.
  */
 
 const execFileAsync = promisify(execFile);
 const BRANCH = 'alpha-work';
 const OTHER_BRANCH = 'charlie-work';
-const LONG_TITLE = 'Bravo with a title much longer than the terminal bar has room for';
 
 const git = (path: string, ...args: string[]) =>
   execFileAsync('git', [
@@ -29,7 +28,7 @@ const git = (path: string, ...args: string[]) =>
 async function seed(root: string): Promise<void> {
   const projects: Record<string, { title: string; extra: string }> = {
     alpha: { title: 'Alpha', extra: `apps: ['#cedar/api']\nbranch: ${BRANCH}\n` },
-    bravo: { title: LONG_TITLE, extra: `apps: ['#elm']\n` },
+    bravo: { title: 'Bravo', extra: `apps: ['#elm']\n` },
     // The same repository as Alpha, on another branch.
     charlie: { title: 'Charlie', extra: `apps: ['#cedar']\nbranch: ${OTHER_BRANCH}\n` },
   };
@@ -81,7 +80,6 @@ const card = (page: Page, title: string): Locator =>
 const tab = (page: Page, title: string): Locator =>
   page.locator('.project-tab-open', { hasText: title });
 const back = (page: Page) => page.getByRole('button', { name: /^Back to/ }).click();
-const linkedName = (page: Page): Locator => page.locator('.terminal-linked-project');
 
 async function spawnTab(page: Page): Promise<string> {
   const { id } = await page.evaluate(() =>
@@ -160,46 +158,23 @@ test('the card on screen joins the right side, and keeps an outline behind a pan
   }
 });
 
-test('a linked project is marked, and its name in the terminal bar opens it', async () => {
+test('a linked project is marked on its card and its tab, never in the terminal bar', async () => {
   const booted = await boot({ terminal: true });
   try {
     const page = booted.window;
-    await page.setViewportSize({ width: 1000, height: 900 });
-    const first = await spawnTab(page);
-    await expect(linkedName(page)).toHaveCount(0);
+    const bar = page.locator('.terminal-header');
+    await spawnTab(page);
     await link(page, 'Alpha');
-    await expect(linkedName(page)).toHaveText('Alpha');
-    await expect(card(page, 'Alpha').locator('.card-tab.focused')).toHaveCount(1);
-
-    // The latest link gives the name.
     await link(page, 'Bravo');
-    await expect(linkedName(page)).toHaveText(LONG_TITLE);
-    const height = () =>
-      page.locator('.terminal-header').evaluate((element) => element.clientHeight);
-    const before = await height();
-    expect(
-      await linkedName(page)
-        .locator('span')
-        .evaluate((element) => element.scrollWidth > element.clientWidth),
-    ).toBe(true);
+    await expect(card(page, 'Alpha').locator('.card-tab.focused')).toHaveCount(1);
+    await expect(bar).not.toContainText(/Alpha|Bravo/);
 
-    await linkedName(page).click();
-    await expect(page.locator('.project-title:visible')).toHaveText(LONG_TITLE);
-    await expect(tab(page, 'Bravo')).toBeFocused();
+    await card(page, 'Bravo').click();
+    await expect(page.locator('.project-title:visible')).toHaveText('Bravo');
     await expect(page.locator('.project-tab-terminal')).toHaveCount(1);
-    await expect(linkedName(page)).toBeHidden();
-    expect(await height()).toBe(before);
-
-    // Another project on screen brings the name back.
     await card(page, 'Alpha').click();
     await expect(page.locator('.project-tab-terminal')).toHaveCount(2);
-    await expect(linkedName(page)).toBeVisible();
-
-    // A tab without a project has no name, and the bar keeps its tabs usable.
-    await spawnTab(page);
-    await expect(linkedName(page)).toHaveCount(0);
-    await page.locator(`.terminal-tabs [data-sid="${first}"]`).click();
-    await expect(linkedName(page)).toHaveText(LONG_TITLE);
+    await expect(bar).not.toContainText(/Alpha|Bravo/);
   } finally {
     await booted.cleanup();
   }
@@ -287,7 +262,7 @@ test('a card of the last project follows its branch, and keeps its running app',
   }
 });
 
-test('the name in the terminal bar never changes the size of the terminal', async () => {
+test('selecting or linking a tab never changes the size of the terminal', async () => {
   test.setTimeout(120_000);
   const booted = await boot({ terminal: true });
   try {
@@ -301,7 +276,7 @@ test('the name in the terminal bar never changes the size of the terminal', asyn
         .evaluateAll((elements) =>
           elements.map((element) => element.getBoundingClientRect().height),
         );
-    // At one of these widths at least, the name decides whether the tabs wrap.
+    // The tabs wrap at some of these widths, and not at others.
     const sweep = async () => {
       const measured: number[][] = [];
       for (let width = 700; width <= 1500; width += 50) {
@@ -321,50 +296,11 @@ test('the name in the terminal bar never changes the size of the terminal', asyn
     expect(new Set(unlinked.map(String)).size).toBeGreaterThan(1);
 
     await link(page, 'Alpha');
-    await expect(linkedName(page)).toHaveText('Alpha');
     expect(await sweep()).toEqual(unlinked);
-    await link(page, 'Bravo');
-    await expect(linkedName(page)).toHaveText(LONG_TITLE);
-    await expect(linkedName(page)).toHaveAttribute('title', new RegExp(LONG_TITLE));
-    expect(await sweep()).toEqual(unlinked);
-    // Another tab is selected too, which must not change where the tabs wrap.
+    // Selecting another tab must not change where the tabs wrap.
     await select(ids[0]);
-    await expect(linkedName(page)).toHaveCount(0);
     expect(await tabWidths()).toEqual(widths);
     expect(await sweep()).toEqual(unlinked);
-
-    // Two columns: the name shows in the active one only.
-    await page.evaluate((right) => {
-      const key = 'condash:term:meta:v1';
-      const meta = JSON.parse(localStorage.getItem(key) ?? '{}');
-      for (const id of right) meta[id] = { ...meta[id], column: 'right' };
-      localStorage.setItem(key, JSON.stringify(meta));
-    }, ids.slice(5));
-    await page.reload();
-    await expect(page.locator('.terminal-column')).toHaveCount(2);
-    await select(ids[9]);
-    await expect(linkedName(page)).toHaveText(LONG_TITLE);
-    const linkedActive = await sweep();
-    await select(ids[0]);
-    await expect(linkedName(page)).toHaveCount(0);
-    expect(await sweep()).toEqual(linkedActive);
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('the terminal bar names the latest linked project that still exists', async () => {
-  const booted = await boot({ terminal: true });
-  try {
-    const page = booted.window;
-    await spawnTab(page);
-    await link(page, 'Alpha');
-    await link(page, 'Charlie');
-    await expect(linkedName(page)).toHaveText('Charlie');
-    await rm(join(booted.conceptionDir, 'projects', '2026-05', '2026-05-01-charlie'), {
-      recursive: true,
-    });
-    await expect(linkedName(page)).toHaveText('Alpha');
   } finally {
     await booted.cleanup();
   }

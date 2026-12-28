@@ -108,8 +108,8 @@ describe('latestLinkedTab', () => {
   });
 });
 
-describe('latestLinkedProject', () => {
-  it('returns the project the tab was linked to last', async () => {
+describe('linkedSlugsOf', () => {
+  it('returns the projects of the tab, the one linked last first', async () => {
     lsMock.setItem(
       'condash:term:links:v1',
       JSON.stringify({
@@ -121,16 +121,8 @@ describe('latestLinkedProject', () => {
       }),
     );
     const store = await freshStore();
-    const all = (): boolean => true;
-    expect(store.latestLinkedProject('t-1', all)).toBe('slug-b');
     expect(store.linkedSlugsOf('t-1')).toEqual(['slug-b', 'slug-a']);
     expect(store.linkedSlugsOf('t-3')).toEqual([]);
-    // A deleted project keeps its link, and does not count.
-    expect(store.latestLinkedProject('t-1', (slug) => slug !== 'slug-b')).toBe('slug-a');
-    expect(store.latestLinkedProject('t-1', () => false)).toBeNull();
-    store.unlinkProjectFromTab('slug-b', 't-1');
-    expect(store.latestLinkedProject('t-1', all)).toBe('slug-a');
-    expect(store.latestLinkedProject('t-3', all)).toBeNull();
   });
 });
 
