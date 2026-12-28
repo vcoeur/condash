@@ -4,7 +4,14 @@ import { WRITE_DRIFT_MARKER } from '../shared/ipc-channels';
 import { atomicWrite } from './atomic-write';
 import { isConceptionSettingsPath } from './condash-dir';
 import { withFileQueue } from './mutate-shared';
-import { parseSettings, readSettings, settingsPath, withSettingsQueue } from './settings';
+import {
+  parseSettings,
+  readSettings,
+  readSettingsFile,
+  settingsPath,
+  withSettingsQueue,
+  writeSettingsFile,
+} from './settings';
 
 /**
  * Generic drift-checked note writer plus the settings/config canonicalisation
@@ -42,31 +49,33 @@ export async function writeNote(
       (await isAtConceptionRoot(path)));
 
   const work = async (): Promise<string> => {
+    // `config-schema` (≈45 ms of zod schema construction) is dynamic-imported for a
+    // config/settings save only, so this module — reachable on the pre-window boot path via
+    // the `mutate` barrel — stays off the eager zod graph (S4). Before the read, so that a
+    // file broken from outside meanwhile is refused and not replaced.
+    const schema = isConceptionConfig || isGlobalSettings ? await import('./config-schema') : null;
     let onDisk = '';
-    try {
-      onDisk = await fs.readFile(path, 'utf8');
-      if (isGlobalSettings) parseSettings(path, onDisk);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      // File doesn't exist yet — expected baseline must also be empty.
+    if (isGlobalSettings) {
+      const settings = await readSettingsFile(path);
+      if (settings !== null) parseSettings(path, settings);
+      onDisk = settings ?? '';
+    } else {
+      try {
+        onDisk = await fs.readFile(path, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        // File doesn't exist yet — expected baseline must also be empty.
+      }
     }
     if (onDisk !== expectedContent) {
       throw new Error(`${WRITE_DRIFT_MARKER}; reload before saving`);
     }
 
-    let finalContent: string;
-    // `config-schema` (≈45 ms of zod schema construction) is dynamic-imported on
-    // the config/settings save branch only, so this module — reachable on the
-    // pre-window boot path via the `mutate` barrel — stays off the eager zod
-    // graph (S4). A plain README/note save never loads it.
-    if (isConceptionConfig) {
-      const { validateAndCanonicaliseConceptionConfig } = await import('./config-schema');
-      finalContent = validateAndCanonicaliseConceptionConfig(newContent);
-    } else if (isGlobalSettings) {
-      const { validateAndCanonicaliseGlobalSettings } = await import('./config-schema');
-      finalContent = validateAndCanonicaliseGlobalSettings(newContent);
-    } else {
-      finalContent = newContent;
+    let finalContent = newContent;
+    if (schema) {
+      finalContent = isConceptionConfig
+        ? schema.validateAndCanonicaliseConceptionConfig(newContent)
+        : schema.validateAndCanonicaliseGlobalSettings(newContent);
     }
     // The new canonical config lives in `.condash/`, which may not exist
     // yet when the user saves Settings for the first time on a fresh
@@ -75,7 +84,7 @@ export async function writeNote(
     if (isCanonicalConceptionConfig) {
       await fs.mkdir(dirname(path), { recursive: true });
     }
-    await atomicWrite(path, finalContent);
+    await (isGlobalSettings ? writeSettingsFile : atomicWrite)(path, finalContent);
     return finalContent;
   };
 

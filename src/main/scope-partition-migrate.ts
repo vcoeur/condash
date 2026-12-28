@@ -17,7 +17,13 @@ import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import { atomicWrite } from './atomic-write';
 import { condashSettingsPath } from './condash-dir';
-import { readSettingsStrictly, settingsPath, withSettingsQueue } from './settings';
+import {
+  readSettingsStrictly,
+  settingsPath,
+  withSettingsQueue,
+  writeSettingsFile,
+} from './settings';
+import { parseJson } from '../shared/parse-json';
 import { withFileQueue } from './mutate-shared';
 import { SCOPE_OF, type SettingsScope } from './config-scope';
 import { migrateRawSettings } from './config-migrate';
@@ -65,7 +71,7 @@ export function scopeMigrationDidWork(result: ScopeMigrationResult): boolean {
 async function readJsonObject(path: string): Promise<Record<string, unknown>> {
   try {
     const raw = await fs.readFile(path, 'utf8');
-    const parsed = migrateRawSettings(JSON.parse(raw));
+    const parsed = migrateRawSettings(parseJson(raw, path));
     if (isPlainObject(parsed)) return parsed;
     throw new Error(`${path} is broken: it is not a JSON object`);
   } catch (err) {
@@ -235,7 +241,7 @@ async function partitionUnlocked(
     toGlobal.length > 0 || result.movedToConception.length > 0 || conceptionGained;
 
   if (globalChanged) {
-    await atomicWrite(globalFile, serialise(globalOut));
+    await writeSettingsFile(globalFile, serialise(globalOut));
     result.globalWritten = true;
   }
   if (conceptionChanged) {

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 let tmp: string;
@@ -289,6 +290,79 @@ describe('a broken settings.json', () => {
       await updateSettings((cur) => ({ ...cur, theme: 'light' }));
       expect(JSON.parse(await fs.readFile(settingsFile, 'utf8')).theme).toBe('light');
     });
+  });
+
+  it.each([
+    ['far from the mistake', '{ "voice": { "openrouterApiKey": "sk-fake" }, oops'],
+    ['at the mistake', '{ "voice": { "openrouterApiKey": sk-fake } }'],
+  ])('shows no key it holds, %s', async (_name, broken) => {
+    const { mutateSettingsJson, readSettings, updateSettings } = await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    await fs.writeFile(settingsFile, broken);
+    await readSettings();
+    for (const write of [
+      () => updateSettings((cur) => cur),
+      () => mutateSettingsJson(() => undefined),
+      () => writeNote(settingsFile, broken, '{}'),
+    ]) {
+      const error = await write().catch((err: unknown) => err);
+      expect(String(error)).toContain(settingsFile);
+      expect(inspect(error, { showHidden: true })).not.toMatch(/sk-|fake/);
+    }
+    expect(reports()).toHaveLength(1);
+    expect(reports()[0]).not.toMatch(/sk-|fake/);
+  });
+
+  it('gives the settings that condash wrote last', async () => {
+    const { mutateSettingsJson, readSettings, updateSettings } = await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    const { partitionSettingsScopes } = await import('./scope-partition-migrate');
+    const good = '{"theme":"light"}';
+    for (const write of [
+      () => updateSettings((cur) => ({ ...cur, theme: 'dark' })),
+      () => mutateSettingsJson((cur) => void (cur.theme = 'dark')),
+      () => writeNote(settingsFile, good, '{"theme":"dark"}'),
+    ]) {
+      await fs.writeFile(settingsFile, good);
+      await write();
+      await fs.writeFile(settingsFile, '{ oops');
+      expect((await readSettings()).theme).toBe('dark');
+    }
+    // The migrator moves the key of a conception out of the file.
+    await fs.writeFile(settingsFile, '{"theme":"light","workspace_path":"/tmp/workspace"}');
+    await partitionSettingsScopes(join(tmp, 'tree'));
+    await fs.writeFile(settingsFile, '{ oops');
+    expect(await readSettings()).not.toHaveProperty('workspace_path');
+  });
+
+  it('gives the defaults when the file was deleted before', async () => {
+    const { readSettings, readSettingsText } = await loadSettingsModule();
+    const { getEffectiveConceptionConfig } = await import('./effective-config');
+    for (const read of [
+      readSettings,
+      readSettingsText,
+      () => getEffectiveConceptionConfig(join(tmp, 'tree')),
+    ]) {
+      await fs.writeFile(settingsFile, '{"theme":"dark"}');
+      expect((await readSettings()).theme).toBe('dark');
+      await fs.rm(settingsFile);
+      await read();
+      await fs.writeFile(settingsFile, '{ oops');
+      expect((await readSettings()).theme).toBe('system');
+    }
+  });
+
+  it('is not replaced when it breaks while a save loads the schema', async () => {
+    const good = '{"theme":"light"}';
+    await fs.writeFile(settingsFile, good);
+    vi.doMock('./config-schema', async () => {
+      await fs.writeFile(settingsFile, '{ being edited');
+      return vi.importActual('./config-schema');
+    });
+    const { writeNote } = await import('./write-config');
+    await expect(writeNote(settingsFile, good, '{"theme":"dark"}')).rejects.toThrow(settingsFile);
+    vi.doUnmock('./config-schema');
+    await expectOnly('{ being edited');
   });
 
   it('is reported once for each broken content', async () => {

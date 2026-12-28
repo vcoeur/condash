@@ -89,6 +89,17 @@ describe('setLayout (lazily-imported config-schema seam)', () => {
     expect(await handlers.getLayout(trustedEvent)).toMatchObject({ working: 'logs' });
   });
 
+  it('does not replace a file that breaks while the schema loads', async () => {
+    await fs.writeFile(settingsPathValue, '{"theme":"dark"}');
+    vi.doMock('../config-schema', async () => {
+      await fs.writeFile(settingsPathValue, '{ being edited');
+      return vi.importActual('../config-schema');
+    });
+    await expect(handlers.setLayout(trustedEvent, validLayout)).rejects.toThrow(settingsPathValue);
+    vi.doUnmock('../config-schema');
+    expect(await fs.readFile(settingsPathValue, 'utf8')).toBe('{ being edited');
+  });
+
   it('accepts EVERY WorkingSurface the type allows', async () => {
     // Same regression guard, transposed onto the working union: the schema's
     // `working` validator must cover every value the TS type allows, because

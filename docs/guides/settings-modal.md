@@ -63,7 +63,7 @@ A text counts as unsaved from the first key, before you leave its field. A numbe
 
 If one of the two files cannot be read, or does not hold a JSON object, Settings says so at the top and shows its settings as empty. They cannot be changed until the file is read, because a change would replace its lists. Repair the file, then press **Read again**. The settings of the other file work as usual. A conception that has no settings file yet says that instead.
 
-While `settings.json` is broken, condash leaves it as it is: it goes on with the last settings it read, and refuses to save a theme, a layout or anything else there, saying so, until you repair the file. Only the next start of the app moves a file that is still broken aside, to `settings.json.corrupt-<time>` next to it, and starts with the defaults.
+While `settings.json` is broken, condash leaves it as it is: it goes on with the last settings it read or wrote, and refuses to save a theme, a layout or anything else there, saying so, until you repair the file. Only the next start of the app moves a file that is still broken aside, to `settings.json.corrupt-<time>` next to it, and starts with the defaults.
 
 ## What it does *not* edit
 

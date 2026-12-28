@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
+import { parseJson } from '../shared/parse-json';
 import type { ConfigShape } from './config-walk';
 import type {
   Agent,
@@ -119,7 +120,7 @@ export async function mutateConceptionConfig(
     let current: Record<string, unknown> = {};
     try {
       const raw = await fs.readFile(writePath, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseJson(raw, writePath);
       // Written over, it would be lost.
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error(`${writePath} is broken: it is not a JSON object`);
@@ -153,7 +154,7 @@ export async function readConceptionConfigRaw(
   for (const candidate of candidates) {
     try {
       const raw = await fs.readFile(candidate, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseJson(raw, candidate);
       if (parsed && typeof parsed === 'object') {
         // Tombstones (left in place by the migrator) carry only `_moved_*`
         // keys. Treat them as empty so a tombstoned legacy never shadows a

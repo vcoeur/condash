@@ -13,6 +13,7 @@ import { highlightCode, renderMarkdown, runMermaidIn } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import type { MountedEditor } from './editor';
 import type { Deliverable, TreeEvent } from '@shared/types';
+import { parseJson } from '@shared/parse-json';
 import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { DiscardEditsModal, type DiscardVerb } from './confirm-modal';
@@ -486,9 +487,9 @@ export function NoteModal(props: {
 
     if (props.state.path.toLowerCase().endsWith('.json')) {
       try {
-        JSON.parse(next);
+        parseJson(next);
       } catch (err) {
-        setError(`Invalid JSON: ${(err as Error).message}`);
+        setError(`Not saved: ${(err as Error).message}`);
         return false;
       }
     }

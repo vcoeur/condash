@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   conceptionConfigWritePath,
@@ -12,6 +13,8 @@ import {
   resolveConceptionConfigPath,
 } from './effective-config';
 import { CONDASH_DIR, condashSettingsPath } from './condash-dir';
+import { validateAndCanonicaliseConceptionConfig } from './config-schema';
+import { partitionSettingsScopes } from './scope-partition-migrate';
 
 let tmp: string;
 
@@ -215,6 +218,26 @@ describe('getEffectiveConceptionConfig', () => {
     expect(eff.terminal).toBeUndefined();
     expect(await fs.readdir(tmp)).toEqual(['settings.json']);
     expect(await fs.readFile(global, 'utf8')).toBe('{ "theme": "dark", ');
+  });
+});
+
+describe('a broken file of the conception', () => {
+  // A key put there by mistake, which the migrator would move to the personal file.
+  const broken = '{ "voice": { "openrouterApiKey": sk-fake } }';
+
+  it.each<[string, () => unknown]>([
+    ['a read', () => readConceptionConfigRaw(tmp)],
+    ['a change', () => mutateConceptionConfig(tmp, () => undefined)],
+    ['the migrator', () => partitionSettingsScopes(tmp, join(tmp, 'settings.json'))],
+    ['a save', () => validateAndCanonicaliseConceptionConfig(broken)],
+  ])('is named, and quoted nowhere, by the error of %s', async (_name, run) => {
+    mkdirSync(join(tmp, CONDASH_DIR));
+    writeFileSync(condashSettingsPath(tmp), broken);
+    const error = await Promise.resolve()
+      .then(run)
+      .catch((err: unknown) => err);
+    expect(String(error)).toMatch(/\.json: invalid JSON$/);
+    expect(inspect(error, { showHidden: true })).not.toMatch(/sk-|fake/);
   });
 });
 

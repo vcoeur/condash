@@ -19,6 +19,7 @@ import type {
   VoicePrefs,
 } from '../shared/types';
 import { UI_FONTS, UI_FONT_SIZES, UI_FONT_WEIGHTS } from '../shared/types';
+import { parseJson } from '../shared/parse-json';
 import { THEME_VALUES } from '../shared/themes';
 import { MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT, WORKING_SURFACES } from '../shared/types/layout';
 import { isSectionMarker, type RawRepo, type RawSubmoduleRepo } from '../shared/config-types';
@@ -681,13 +682,7 @@ export function parseCommittedAppsRegistry(json: string): CommittedAppsRegistry 
  * path so the bytes that hit disk are always schema-canonical.
  */
 export function validateAndCanonicaliseConceptionConfig(json: string): string {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch (err) {
-    throw new Error(`Invalid JSON: ${(err as Error).message}`);
-  }
-  parsed = migrateRawSettings(parsed);
+  const parsed = migrateRawSettings(parseJson(json, 'condash.json'));
   const result = conceptionConfigSchema.safeParse(parsed);
   if (!result.success) {
     const issue = result.error.issues[0];
@@ -703,13 +698,7 @@ export function validateAndCanonicaliseConceptionConfig(json: string): string {
  * are always schema-canonical and the path-tracking fields stay welcomed.
  */
 export function validateAndCanonicaliseGlobalSettings(json: string): string {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch (err) {
-    throw new Error(`Invalid JSON: ${(err as Error).message}`);
-  }
-  parsed = migrateRawSettings(parsed);
+  const parsed = migrateRawSettings(parseJson(json, 'settings.json'));
   const result = globalSettingsSchema.safeParse(parsed);
   if (!result.success) {
     const issue = result.error.issues[0];

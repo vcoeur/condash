@@ -7,6 +7,7 @@ import { conception, withFixture, type Fixture } from './fixtures/unsaved-window
 /** A mistake in the personal settings.json, made while the app runs, loses nothing: the
  *  app neither moves the file nor writes to it until it is repaired. */
 
+const API_KEY = 'sk-fake-key-of-the-test';
 const AGENTS = ['one', 'two'].map((id) => ({ id, label: id, command: id }));
 
 const settingsPath = ({ userDataDir }: Fixture): string =>
@@ -23,7 +24,12 @@ const toast = (page: Page): Locator => page.locator('.toast');
 async function breakFile(fixture: Fixture): Promise<{ good: string; broken: string }> {
   const path = settingsPath(fixture);
   const read = JSON.parse(await readFile(path, 'utf8'));
-  const config = { ...read, agents: AGENTS, layout: { ...read.layout, projectsSplit: 0.5 } };
+  const config = {
+    ...read,
+    agents: AGENTS,
+    layout: { ...read.layout, projectsSplit: 0.5 },
+    voice: { openrouterApiKey: API_KEY },
+  };
   const good = JSON.stringify(config, null, 2) + '\n';
   const broken = good.replace(',\n', '\n');
   await writeFile(path, broken);
@@ -94,7 +100,9 @@ test(
     const { app, window: page, second, switchTo } = fixture;
     const unhandled: string[] = [];
     page.on('pageerror', (error) => unhandled.push(error.message));
+    let stderr = '';
     app.process().stderr?.on('data', (data) => {
+      stderr += data;
       if (/unhandledRejection|uncaughtException/.test(String(data))) unhandled.push(String(data));
     });
     const { good, broken } = await breakFile(fixture);
@@ -134,6 +142,9 @@ test(
     await page.keyboard.press('Escape');
     await expectUntouched(fixture, broken);
     expect(unhandled).toEqual([]);
+    // Electron prints the error of each refused save, with its fields.
+    expect(stderr).toMatch(/Error occurred in handler for 'setTheme'.*settings\.json is broken/);
+    expect(stderr).not.toContain(API_KEY);
 
     await writeFile(settingsPath(fixture), good);
     await moveDivider(30);

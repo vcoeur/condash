@@ -10,4 +10,8 @@ describe('readyFile', () => {
   it.each(['null', '5', '"text"', '[]', '{ oops'])('refuses %s', (text) => {
     expect(() => readyFile(text)).toThrow();
   });
+
+  it('quotes no key in its error', () => {
+    expect(() => readyFile('{"openrouterApiKey": sk-fake}')).toThrow(/^invalid JSON$/);
+  });
 });

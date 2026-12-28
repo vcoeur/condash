@@ -1,3 +1,4 @@
+import { parseJson } from '@shared/parse-json';
 import type { RawConfig } from './data';
 
 /** What Settings holds of a file it has read. */
@@ -16,7 +17,7 @@ export type FileState = { status: 'reading' } | ReadyFile | { status: 'unreadabl
  *
  * @throws Error when the text is not a JSON object. */
 export function readyFile(text: string, path?: string): ReadyFile {
-  const config: unknown = text ? JSON.parse(text) : {};
+  const config: unknown = text ? parseJson(text) : {};
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error('it is not a JSON object');
   }

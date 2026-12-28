@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { LayoutState, Settings } from '../shared/types';
+import { parseJson } from '../shared/parse-json';
 import { DEFAULT_PROJECTS_SPLIT } from '../shared/types';
 import { atomicWrite } from './atomic-write';
 import { migrateRawSettings } from './config-migrate';
@@ -167,12 +168,11 @@ export function invalidateSettingsMemo(): void {
 class BrokenSettingsError extends Error {
   /**
    * @param path Absolute path of the file.
-   * @param content What it holds.
-   * @param detail What is wrong with it.
+   * @param detail What is wrong with it, never what it holds: Electron prints every field
+   *   of an error, and the file can hold API keys.
    */
   constructor(
-    readonly path: string,
-    readonly content: string,
+    path: string,
     readonly detail: string,
   ) {
     super(`${FILE_NAME} is broken (${detail}). Nothing is written to it until you repair ${path}`);
@@ -186,21 +186,45 @@ class BrokenSettingsError extends Error {
  * @throws BrokenSettingsError when it holds none.
  */
 export function parseSettings(path: string, content: string): Record<string, unknown> {
-  if (content === '') throw new BrokenSettingsError(path, content, 'the file is empty');
+  if (content === '') throw new BrokenSettingsError(path, 'the file is empty');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    parsed = parseJson(content);
   } catch (err) {
-    throw new BrokenSettingsError(path, content, (err as Error).message);
+    throw new BrokenSettingsError(path, (err as Error).message);
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new BrokenSettingsError(path, content, 'it is not a JSON object');
+    throw new BrokenSettingsError(path, 'it is not a JSON object');
   }
   return parsed as Record<string, unknown>;
 }
 
-/** The text that this process last read well, with its file. */
-let lastReadWell: { path: string; content: string } | null = null;
+/** The good text that this process last read or wrote, with its file. */
+let lastGood: { path: string; content: string } | null = null;
+
+/** The text of settings.json; null when there is no file, which also ends what was known of it. */
+export async function readSettingsFile(path: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    lastGood = null;
+    return null;
+  }
+}
+
+/** Write a good text to settings.json. Every writer uses it, inside `withSettingsQueue`. */
+export async function writeSettingsFile(path: string, content: string): Promise<void> {
+  await atomicWrite(path, content);
+  lastGood = { path, content };
+}
+
+function parseAndKeep(path: string, content: string | null): Record<string, unknown> {
+  if (content === null) return {};
+  const settings = parseSettings(path, content);
+  lastGood = { path, content };
+  return settings;
+}
 
 /**
  * What settings.json holds, for a change that starts from it; empty when there is no file.
@@ -208,16 +232,7 @@ let lastReadWell: { path: string; content: string } | null = null;
  * @throws BrokenSettingsError when it is broken: a write from anything else would lose it.
  */
 export async function readSettingsStrictly(path: string): Promise<Record<string, unknown>> {
-  let content: string;
-  try {
-    content = await fs.readFile(path, 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw err;
-  }
-  const settings = parseSettings(path, content);
-  lastReadWell = { path, content };
-  return settings;
+  return parseAndKeep(path, await readSettingsFile(path));
 }
 
 /**
@@ -225,14 +240,9 @@ export async function readSettingsStrictly(path: string): Promise<Record<string,
  * file. So a file that is there and empty, which may be half written, is an error.
  */
 export async function readSettingsText(): Promise<string> {
-  try {
-    const content = await fs.readFile(settingsPath(), 'utf8');
-    if (content !== '') return content;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '';
-    throw err;
-  }
-  throw new Error('the file is empty');
+  const content = await readSettingsFile(settingsPath());
+  if (content === '') throw new Error('the file is empty');
+  return content ?? '';
 }
 
 /** The last broken content reported, so that each is reported once. */
@@ -240,16 +250,17 @@ let reportedContent: string | null = null;
 
 /**
  * What settings.json holds, for a reader. While it is broken, what this process last read
- * well, else nothing. The file stays as it is: the user may be editing it.
+ * well or wrote, else nothing. The file stays as it is: the user may be editing it.
  */
 export async function readSettingsLeniently(path: string): Promise<Record<string, unknown>> {
+  const content = await readSettingsFile(path);
   try {
-    return await readSettingsStrictly(path);
+    return parseAndKeep(path, content);
   } catch (err) {
     if (!(err instanceof BrokenSettingsError)) throw err;
-    const known = lastReadWell?.path === path ? lastReadWell.content : null;
-    if (err.content !== reportedContent) {
-      reportedContent = err.content;
+    const known = lastGood?.path === path ? lastGood.content : null;
+    if (content !== reportedContent) {
+      reportedContent = content;
       process.stderr.write(
         `condash: ${err.message} — using ${known === null ? 'defaults' : 'the last settings read'}\n`,
       );
@@ -329,6 +340,7 @@ async function readSettingsFromDisk(): Promise<Settings> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       settingsMemo = null;
+      lastGood = null;
       return { ...empty };
     }
     throw err;
@@ -413,7 +425,7 @@ async function writeSettingsRaw(next: Settings): Promise<void> {
     ...next,
     recentConceptionPaths: pruneRecents(next.recentConceptionPaths ?? []),
   };
-  await atomicWrite(path, JSON.stringify(persisted, null, 2) + '\n');
+  await writeSettingsFile(path, JSON.stringify(persisted, null, 2) + '\n');
 }
 
 /**
@@ -425,12 +437,16 @@ async function writeSettingsRaw(next: Settings): Promise<void> {
  * `readSettings` lays over it, so a mutation keeps the `lastConceptionPath` of
  * the file, edited by hand or not. Only a switch sets it.
  *
+ * @param prepare Slow work of the change, done before the read, so that a file broken from
+ *   outside meanwhile is refused and not replaced.
  * @throws BrokenSettingsError, with nothing written, when the file is broken.
  */
 export async function updateSettings(
   mutator: (current: Settings) => Settings | Promise<Settings>,
+  prepare?: () => Promise<void>,
 ): Promise<Settings> {
   return withSettingsQueue(async () => {
+    await prepare?.();
     // Never from the memo, which holds older settings while the file is broken.
     const current = buildSettings(await readSettingsStrictly(settingsPath()));
     const next = await mutator(current);
@@ -461,6 +477,6 @@ export async function mutateSettingsJson(
     const current = await readSettingsStrictly(path);
     await mutator(current);
     await fs.mkdir(dirname(path), { recursive: true });
-    await atomicWrite(path, JSON.stringify(current, null, 2) + '\n');
+    await writeSettingsFile(path, JSON.stringify(current, null, 2) + '\n');
   });
 }
