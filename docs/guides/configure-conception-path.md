@@ -49,7 +49,7 @@ Change the saved path without re-launching the picker by editing `${XDG_CONFIG_H
 }
 ```
 
-Quit condash first. If you edit the path while condash runs, condash uses the new one for part of its work before its window shows it. To correct this, choose the conception you want in **Open Recent**.
+`condash config set lastConceptionPath <path>` does the same. The path is read when condash starts: if condash is running, it stays on the conception it has open, and uses the new path the next time you start it. Switching to another conception in the app before that replaces the path you wrote.
 
 Delete the file to force the folder picker on the next launch.
 
@@ -61,7 +61,7 @@ A session-scoped override:
 CONDASH_CONCEPTION_PATH=/tmp/scratch-tree condash
 ```
 
-The env var wins over `settings.json` for that launch only. It is **not** persisted, so the next plain `condash` falls back to the saved path. Useful for demos and scratch trees.
+The env var wins over `settings.json` for that launch only. It is **not** persisted, so the next plain `condash` falls back to the saved path. If you switch to another conception in the app, the whole app follows, and that choice is saved as usual; the next launch with the variable starts on the variable's tree again. Useful for demos and scratch trees.
 
 ## Resolution order
 

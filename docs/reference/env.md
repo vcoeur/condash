@@ -72,6 +72,8 @@ A one-shot override for the conception path. When set, it wins over the `lastCon
 
 The override is **session-scoped** — it is never persisted back into `settings.json`: every settings write (theme, layout, any other preference saved while the env var is set) starts from the on-disk state, so `lastConceptionPath` keeps the saved value and the next launch without the env var falls back to it.
 
+The app reads the variable when it starts. Opening another conception in the app switches to it for the rest of the session and saves it to `lastConceptionPath`; the variable wins again at the next launch that has it.
+
 The legacy name `CONDASH_CONCEPTION` is still accepted for back-compat (skills and scripts written before the rename keep working); when both are set, `CONDASH_CONCEPTION_PATH` wins. The legacy alias is **CLI-only** — the Electron app reads only `CONDASH_CONCEPTION_PATH`.
 
 ## `CLAUDE_PROJECT_DIR`

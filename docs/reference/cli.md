@@ -509,7 +509,7 @@ Read or change condash configuration.
 
 The value is parsed as JSON when it starts with an optionally-negative digit, `"`, `[`, or `{`, or is the bare token `true` / `false` / `null` (so `condash config set voice.enabled true` writes a real boolean), and treated as a literal string otherwise — so `condash config set terminal.shell /bin/zsh` needs no quoting. Quote the value (`condash config set key '"true"'`) to force the literal string. Array-index segments (`repositories[0].path`) are **read-only**: set the whole array as one JSON value instead.
 
-`config conception-path` is read-only: it resolves a conception using the normal precedence and validation, then prints its path/source. It fails if no valid tree resolves. `init` creates a tree without requiring an existing one; help (including `config conception-path --help`) and version bypass resolution. Use `config set lastConceptionPath <path>` to change the saved path, not `config conception-path`.
+`config conception-path` is read-only: it resolves a conception using the normal precedence and validation, then prints its path/source. It fails if no valid tree resolves. `init` creates a tree without requiring an existing one; help (including `config conception-path --help`) and version bypass resolution. Use `config set lastConceptionPath <path>` to change the saved path, not `config conception-path`. A running condash app stays on the conception it has open and uses the new path at its next start; the CLI uses it at once.
 
 ### `help`
 

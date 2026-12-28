@@ -9,7 +9,7 @@ import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
-import { rememberOpenConception } from './open-conception';
+import { setOpenConception } from './open-conception';
 import { setWatchedConception } from './watcher';
 import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
 import {
@@ -602,7 +602,7 @@ app.whenReady().then(async () => {
   const settings = await readSettings();
   const conceptionPath = settings.lastConceptionPath;
   cachedConceptionPath = conceptionPath;
-  await rememberOpenConception(conceptionPath);
+  await setOpenConception(conceptionPath);
   // Prewarm the two cold scans that gate the default panes — the project-README
   // parse (Projects pane) and the repo git-status fan-out (Code pane) — in
   // parallel with createWindow below (S1). Fire-and-forget: never delays first

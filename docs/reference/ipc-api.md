@@ -183,11 +183,11 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 
 | Verb | What it does |
 |---|---|
-| `pickConceptionPath(shown)` | Open a native folder picker, write the choice to `settings.json:lastConceptionPath`. Returns the picked path or `null` on cancel; for the conception already open, `shown`, the path on screen. |
+| `pickConceptionPath()` | Open a native folder picker, switch to the choice and write it to `settings.json:lastConceptionPath`. Returns `null` on cancel, else the same answer as `openConception`. |
 | `getConceptionPath()` | Return the saved path (`null` if unset). |
 | `getConceptionConfigPath()` | Absolute path to the active conception's per-tree config file (`.condash/settings.json`; falls back to legacy `condash.json` / `configuration.json` when one of those is the source of truth). Backs the Settings rail's **Open .condash/settings.json** button. |
-| `openConception(path, shown)` | Switch the active conception to `path`. Validates that the folder exists and has a recognisable shape, writes `path` to `settings.json:lastConceptionPath`, promotes it to the head of `recentConceptionPaths`, and reloads every tree. Returns the path now in use: for the conception already open, `shown`, the path on screen. Only `useConception` calls it, so that the renderer changes with main. |
-| `isConceptionOpen(path, shown)` | Whether `path` leads to the conception already open, however it is spelled (symbolic link, trailing slash). `false` for a path that leads nowhere, and when `shown`, the path on screen, is not the conception of `settings.json:lastConceptionPath` or not the one main was last set up for. |
+| `openConception(path)` | Switch the active conception to `path`. Validates that the folder exists and has a recognisable shape, writes `path` to `settings.json:lastConceptionPath`, promotes it to the head of `recentConceptionPaths`, and reloads every tree. Returns `{ path, isAnother }`: the path now in use, which for the conception already open is the one it was opened under, and whether it is another conception than before. Only `useConception` calls it, so that the renderer changes with main. |
+| `isConceptionOpen(path)` | Whether `path` leads to the conception already open, however it is spelled (symbolic link, trailing slash). `false` for a path that leads nowhere, and for every path once the one in use leads to another folder than when it was opened. |
 | `getRecentConceptionPaths()` | Read the recents list (newest first, capped at 5). Drives the **File → Open Recent** submenu and the Settings modal's recents section. |
 | `clearRecentConceptionPaths()` | Empty the recents list. Used by the Settings modal's "Clear all" button. |
 | `removeRecentConceptionPath(path)` | Drop one entry from the recents list. Used by the per-row remove button in the Settings modal. |
@@ -213,7 +213,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 | `readHelpDoc(name)` | Read a bundled help doc from the asar. Allowed names: `welcome`, `quick-start`, `shortcuts`, `configuration`, `cli`, `why-markdown`. Anything else rejects. |
 | `quitApp()` | Trigger app quit. Renderer is responsible for any user confirmation; main runs `killAll` against live ptys before window close. |
 | `onMenuCommand(cb)` | Receive commands from the OS menu (File / View / Help). See [MenuCommand values](#menucommand-values). |
-| `onMenuOpenRecent(cb)` | Receive **File → Open Recent → \<path\>** dispatch events. If `isConceptionOpen(path, shown)`, the renderer only reads the trees again. Otherwise it first asks about unsaved text in its windows, then calls `openConception(path, shown)`. |
+| `onMenuOpenRecent(cb)` | Receive **File → Open Recent → \<path\>** dispatch events. If `isConceptionOpen(path)`, the renderer only reads the trees again. Otherwise it first asks about unsaved text in its windows, then calls `openConception(path)`. |
 | `onMenuClearRecents(cb)` | Receive **File → Open Recent → Clear** dispatch events. The renderer reacts by calling `clearRecentConceptionPaths()`. |
 | `onPreviewStopped(cb)` | The page of a webview was ended because it asked too much of the main process (channel `preview-stopped`). `cb` receives the webview's `webContentsId`; the HTML preview or PDF window that holds it shows a message in its place. Returns an unsubscribe function. |
 | `onPageKey(cb)` | The user pressed or released a key with `Ctrl`, `Alt` or `Cmd` in the page of a webview (channel `page-key`), except `Tab` and the keys that move the caret or edit text. `cb` receives the fields of the `KeyboardEvent`, or `null` once the window has lost the keyboard. Returns an unsubscribe function. |

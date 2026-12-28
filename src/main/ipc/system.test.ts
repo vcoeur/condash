@@ -1,6 +1,6 @@
 /**
  * System-IPC trust-boundary tests: `openConception` must refuse to re-point
- * the trust root (`lastConceptionPath`) at anything that isn't a conception,
+ * the trust root (the conception of the session) at anything that isn't a conception,
  * and the shell-out verbs `openPath` / `showInFolder` must stay bounded to
  * the workspace roots (with the single settings.json exemption). Handlers
  * are captured off a mocked `ipcMain.handle` — same pattern as logs.test.ts.
@@ -47,6 +47,9 @@ vi.mock('../settings', () => ({
     lastConceptionPath: testGlobals.__testConception ?? null,
     recentConceptionPaths: [],
   })),
+  setSessionConception: vi.fn((path: string | null) => {
+    testGlobals.__testConception = path;
+  }),
   updateSettings: vi.fn(async () => undefined),
   prependRecent: vi.fn((list: string[] | undefined, path: string) => [path, ...(list ?? [])]),
   removeRecent: vi.fn((list: string[] | undefined) => list ?? []),
@@ -110,13 +113,13 @@ afterEach(() => {
 
 describe('openConception', () => {
   it('rejects a filesystem root', async () => {
-    await expect(handlers.openConception(trustedEvent, '/', null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, '/')).rejects.toThrow(
       /refusing a filesystem root/,
     );
   });
 
   it('rejects a non-existent path', async () => {
-    await expect(handlers.openConception(trustedEvent, join(tmp, 'nope'), null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, join(tmp, 'nope'))).rejects.toThrow(
       /does not resolve/,
     );
   });
@@ -124,26 +127,28 @@ describe('openConception', () => {
   it('rejects an existing directory without conception markers', async () => {
     const plain = join(tmp, 'plain');
     mkdirSync(plain);
-    await expect(handlers.openConception(trustedEvent, plain, null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, plain)).rejects.toThrow(
       /does not look like a conception/,
     );
   });
 
   it('rejects an empty path', async () => {
-    await expect(handlers.openConception(trustedEvent, '', null)).rejects.toThrow(
+    await expect(handlers.openConception(trustedEvent, '')).rejects.toThrow(
       /expected a non-empty string/,
     );
   });
 
   it('rejects an untrusted (webview) sender before doing any work', async () => {
-    await expect(handlers.openConception(webviewEvent, conception, null)).rejects.toThrow(
+    await expect(handlers.openConception(webviewEvent, conception)).rejects.toThrow(
       /not an app window/,
     );
     expect(onConceptionPicked).not.toHaveBeenCalled();
   });
 
   it('accepts a directory carrying the conception markers and switches to it', async () => {
-    const picked = (await handlers.openConception(trustedEvent, conception, null)) as string;
+    const { path: picked } = (await handlers.openConception(trustedEvent, conception)) as {
+      path: string;
+    };
     expect(picked).toBe((await fs.realpath(conception)).split('\\').join('/'));
     const { updateSettings } = await import('../settings');
     expect(updateSettings).toHaveBeenCalled();
@@ -156,7 +161,7 @@ describe('openConception', () => {
     const legacy = join(tmp, 'legacy');
     mkdirSync(legacy);
     writeFileSync(join(legacy, 'condash.json'), '{}\n');
-    await expect(handlers.openConception(trustedEvent, legacy, null)).resolves.toBeTruthy();
+    await expect(handlers.openConception(trustedEvent, legacy)).resolves.toBeTruthy();
   });
 });
 
@@ -164,55 +169,59 @@ describe('the conception already open', () => {
   const pick = async (path: string): Promise<unknown> => {
     const { dialog } = await import('electron');
     (dialog.showOpenDialog as any).mockResolvedValue({ canceled: false, filePaths: [path] });
-    return handlers.pickConceptionPath(trustedEvent, link);
+    return handlers.pickConceptionPath(trustedEvent);
   };
-  const isOpen = (path: string, shown: string | null = link): Promise<unknown> =>
-    handlers.isConceptionOpen(trustedEvent, path, shown);
+  const open = (path: string): Promise<unknown> => handlers.openConception(trustedEvent, path);
+  const isOpen = (path: string): Promise<unknown> => handlers.isConceptionOpen(trustedEvent, path);
   let link: string;
+  let other: string;
 
   beforeEach(async () => {
     link = join(tmp, 'link');
     symlinkSync(conception, link);
-    await pick(link);
-    testGlobals.__testConception = link;
+    other = join(tmp, 'other');
+    mkdirSync(join(other, 'projects'), { recursive: true });
+    await open(other);
+    expect(await pick(link)).toEqual({ path: link, isAnother: true });
   });
 
   it('is known by any spelling, and keeps the one it was opened under', async () => {
+    const same = { path: link, isAnother: false };
     for (const path of [link, conception, `${link}/`, `${conception}/projects/..`]) {
       expect(await isOpen(path)).toBe(true);
-      expect(await handlers.openConception(trustedEvent, path, link)).toBe(link);
+      expect(await open(path)).toEqual(same);
     }
-    expect(await pick(conception)).toBe(link);
+    expect(await pick(conception)).toEqual(same);
     expect(await isOpen(tmp)).toBe(false);
     expect(await isOpen(join(tmp, 'missing'))).toBe(false);
   });
 
   it('is another one once its link leads elsewhere, under another path', async () => {
-    const other = join(tmp, 'other');
-    mkdirSync(join(other, 'projects'), { recursive: true });
     rmSync(link);
     symlinkSync(other, link);
     expect(await isOpen(link)).toBe(false);
     expect(await isOpen(conception)).toBe(false);
-    expect(await pick(link)).toBe(await fs.realpath(other));
+    expect(await pick(link)).toEqual({ path: await fs.realpath(other), isAnother: true });
   });
 
-  it('is open only where the renderer, the settings file and main agree', async () => {
-    const other = join(tmp, 'other');
-    mkdirSync(join(other, 'projects'), { recursive: true });
-    expect(await isOpen(link, conception)).toBe(true);
-    expect(await isOpen(link, other)).toBe(false);
-    expect(await isOpen(link, null)).toBe(false);
-    testGlobals.__testConception = other;
+  it('is another one once a folder took the place of its link, under the same path', async () => {
+    rmSync(link);
+    mkdirSync(join(link, 'projects'), { recursive: true });
     expect(await isOpen(link)).toBe(false);
-    expect(await isOpen(other, other)).toBe(false);
-    expect(await handlers.openConception(trustedEvent, link, link)).toBe(
-      await fs.realpath(conception),
-    );
+    expect(await open(link)).toEqual({ path: await fs.realpath(link), isAnother: true });
+    expect(await isOpen(link)).toBe(true);
+  });
+
+  it('stays the one of the session when the settings cannot be written', async () => {
+    const { updateSettings } = await import('../settings');
+    (updateSettings as any).mockRejectedValueOnce(new Error('disk full'));
+    await expect(open(other)).rejects.toThrow('disk full');
+    expect(await isOpen(link)).toBe(true);
+    expect(await handlers.getConceptionPath(trustedEvent)).toBe(link);
   });
 
   it('is not told to a webview', () => {
-    expect(() => handlers.isConceptionOpen(webviewEvent, link, link)).toThrow(/not an app window/);
+    expect(() => handlers.isConceptionOpen(webviewEvent, link)).toThrow(/not an app window/);
   });
 });
 

@@ -263,19 +263,27 @@ async function readSettingsFromDisk(): Promise<Settings> {
   }
 }
 
-async function readSettingsRaw(): Promise<Settings> {
+/** The conception the running app is on. Undefined in the CLI, and until the app has
+ *  read where it starts. */
+let sessionConception: string | null | undefined;
+
+/** Called only by `setOpenConception`, which goes with it. */
+export function setSessionConception(path: string | null): void {
+  sessionConception = path;
+}
+
+/**
+ * The settings, with `lastConceptionPath` being the conception in use: the one of the
+ * session in the running app, else `CONDASH_CONCEPTION_PATH`, else the one of the file.
+ * So an edit of the file never moves a running app. Read-side only: the write path
+ * (`updateSettings`) starts from the file.
+ */
+export async function readSettings(): Promise<Settings> {
   const onDisk = await readSettingsFromDisk();
-  // CONDASH_CONCEPTION_PATH wins for the session — one-shot override
-  // matching the Tauri build's behaviour. Read-side only: the write path
-  // (`updateSettings`) starts from the on-disk state so a mutation under the
-  // env var never persists the scratch path into `lastConceptionPath`.
+  if (sessionConception !== undefined) return { ...onDisk, lastConceptionPath: sessionConception };
   const envOverride = process.env.CONDASH_CONCEPTION_PATH;
   if (envOverride) return { ...onDisk, lastConceptionPath: envOverride };
   return onDisk;
-}
-
-export function readSettings(): Promise<Settings> {
-  return readSettingsRaw();
 }
 
 /**
@@ -334,9 +342,9 @@ async function writeSettingsRaw(next: Settings): Promise<void> {
  * narrow field (setLayout, setTheme, setWelcomeDismissed, termSetPrefs,
  * pickConceptionPath) so two concurrent calls don't drop one another's
  * update. The mutator runs against fresh on-disk state under the
- * settings queue — deliberately *without* the `CONDASH_CONCEPTION_PATH`
- * overlay, so a mutation made while the env override is set doesn't
- * persist the session-only scratch path into `lastConceptionPath`.
+ * settings queue — deliberately *without* the conception of the session that
+ * `readSettings` lays over it, so a mutation keeps the `lastConceptionPath` of
+ * the file, edited by hand or not. Only a switch sets it.
  */
 export async function updateSettings(
   mutator: (current: Settings) => Settings | Promise<Settings>,

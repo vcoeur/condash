@@ -176,6 +176,14 @@ export interface SkillNode {
   badge?: string;
 }
 
+/** The conception in use after one was opened. */
+export interface OpenedConception {
+  /** The path it is opened under. */
+  path: string;
+  /** False when it is the conception that was already open. */
+  isAnother: boolean;
+}
+
 /**
  * Result of probing a candidate conception path. The renderer uses this to
  * decide whether to surface the bundled-template init prompt after the user

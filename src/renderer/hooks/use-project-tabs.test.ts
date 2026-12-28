@@ -87,9 +87,8 @@ describe('stepEdits', () => {
 
   async function openWithFields(...paths: string[]) {
     const [projects, setProjects] = createSignal(projectsAt(...paths));
-    const [conceptionPath, setConceptionPath] = createSignal<string | null>('/one');
     const { tabs, dispose } = createRoot((dispose) => ({
-      tabs: useProjectTabs({ projects, conceptionPath }),
+      tabs: useProjectTabs({ projects }),
       dispose,
     }));
     await flushEffects();
@@ -97,7 +96,7 @@ describe('stepEdits', () => {
       tabs.openTab(path);
       tabs.stepEdits.set(path, createStepEditing());
     }
-    return { tabs, setProjects, setConceptionPath, dispose };
+    return { tabs, setProjects, dispose };
   }
 
   it('go with a project that left the list, with or without a tab', async () => {
@@ -121,10 +120,10 @@ describe('stepEdits', () => {
   });
 
   it('go with a conception change', async () => {
-    const { tabs, setConceptionPath, dispose } = await openWithFields('a', 'b');
-    setConceptionPath('/two');
-    await flushEffects();
+    const { tabs, dispose } = await openWithFields('a', 'b');
+    tabs.closeAll();
     expect(tabs.stepEdits.size).toBe(0);
+    expect(tabs.open()).toEqual([]);
     dispose();
   });
 });

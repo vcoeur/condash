@@ -263,7 +263,7 @@ function App() {
   const { projects, loaded: projectsLoaded, mutate, reload: reloadProjects } = projectsStore;
 
   // --- Right side: a pane, or a project in front of it --------------------
-  const projectTabs = useProjectTabs({ projects, conceptionPath });
+  const projectTabs = useProjectTabs({ projects });
   guardWindow({ hasUnsaved: projectTabs.hasUnsavedStep });
   const paneOnScreen = (): WorkingSurface | 'none' =>
     projectTabs.shown() ? 'none' : layout().working;
@@ -695,6 +695,7 @@ function App() {
       promptState()?.resolve(null);
       setPromptState(null);
     },
+    closeProjects: projectTabs.closeAll,
     saveOpenStep: projectTabs.saveOpenStep,
     departProjects: projectsStore.depart,
     conceptionPath,
