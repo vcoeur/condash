@@ -30,7 +30,7 @@ The skill is editorial only. **Every mechanical step shells out to `condash`.** 
 | `index`           | `/projects index`                                                           | [index.md](index.md)       |
 | `worktree` | `/projects worktree <setup\|remove\|check\|list\|status> [branch]`          | [worktree.md](worktree.md) |
 
-Reading a file directly is always fine. **Writing** goes through the skill or a `condash` verb — the shipped `## General` region of this conception's `AGENTS.md` owns that rule, and it has no exception for a small edit. The one case it does allow is prose inside a file the CLI already created: appending to a `notes/NN-*.md` body, or the README's `## Notes` / `## Timeline` / `## Steps` lines that [update.md](update.md) tells you to edit. Creating an item, changing `status`, and every worktree action are CLI-only.
+Reading a file directly is always fine. **Writing** follows the shipped `## General` region of this conception's `AGENTS.md`: creating, renaming or closing an item, changing `status` or `next`, and setting up or removing a worktree go through this skill or a `condash` verb. The text inside a file that exists is an ordinary edit: the body of a note, or the README lines that [update.md](update.md) tells you to edit.
 
 One-off CLI verb without a skill action: `condash projects backfill-closed [--dry-run]` appends a `Closed.` timeline entry to legacy done items missing one. Run by hand on a tree-wide migration; the action isn't surfaced because it's not part of the day-to-day flow.
 
@@ -68,7 +68,7 @@ Status meanings:
 
 Kind-specific additions (incidents only): `environment: <PROD/STAGING/DEV>`, `severity: <low/medium/high — impact>`.
 
-`apps` is a YAML list (one entry per line). `branch`'s value is authoritative. `date` always matches the month directory — changing it requires a `git mv`, which is the user's step (agents run no `git` in the conception checkout).
+`apps` is a YAML list (one entry per line). `branch`'s value is authoritative. `date` always matches the month directory — changing it requires a `git mv`, which is the user's step (agents run no `git` command that writes in the conception checkout).
 
 `parent` links a spin-off implementation project to the plan it derives from — its value is the parent item's slug (short or full dated form; `condash projects create --parent <slug>` resolves and stores the canonical dated slug, rejecting a slug that doesn't resolve). The reverse edge is never stored: a plan's subprojects are derived by scanning, shown in the dashboard as a "Subprojects" section on the parent and a "Part of …" banner on each child. List a plan's children with `condash projects list --parent <slug>`.
 
@@ -107,13 +107,13 @@ Item folder names match `^\d{4}-\d{2}-\d{2}-[a-z0-9-]+$`. `<slug>` accepts three
 
 ## Branch isolation
 
-When an item has a `branch` field:
+Code work needs a `branch` field and its worktree, unless the user asks for the main checkout or the repo is one of the two kinds below. With no `branch` yet, add one to the header, then set up the worktree.
 
 1. Code edits go through the worktree at `<worktrees_path>/<branch>/<repo>/`. Both paths come from `.condash/settings.json` at the conception root (`condash config get worktrees_path`, `condash config get workspace_path`).
-2. **Never edit code in `<workspace_path>/<repo>/`** — those are the main checkouts on different branches.
+2. **Do not edit code in `<workspace_path>/<repo>/`** — those are the main checkouts on different branches.
 3. Use `condash worktrees check <branch>` to inspect state, `condash worktrees setup <branch>` to create, `condash worktrees remove <branch>` to clean up. `condash worktrees mismatch` lists every active item declaring a `branch` that has no on-disk worktree — run it when something feels off.
 
-When no `branch` field is set, the main checkouts at `<workspace_path>/<repo>/` are fine.
+Two kinds of repo are edited in their main checkout: one with a `pinned_branch` in `.condash/settings.json`, and one whose own `AGENTS.md` says to work on its main branch.
 
 ## Shared rules
 
@@ -127,6 +127,6 @@ When no `branch` field is set, the main checkouts at `<workspace_path>/<repo>/` 
 - **Knowledge promotion check.** An ordinary `condash projects close` does not record `Checked knowledge promotion`. After the real review, either close with `--knowledge-checked` or, for an already-done project, run `condash projects check-knowledge <slug> --record` — never hand-type the marker. Both write it last; a later entry invalidates the acknowledgement. The gate itself is defined once, in the `/knowledge` skill's `promotion.md`; the close-time sequence is in [close.md](close.md).
 - **Transfer stamps** (`**Transferred:** YYYY-MM-DD → <knowledge-path>`) mark passages promoted to `knowledge/`. Historical, never expire.
 - Status markers in checklists: `[ ]`, `[~]`, `[x]`, `[!]`, `[-]`.
-- **Project folder root**: the only file at the root of an item folder is `README.md` — everything else lives in a subdirectory. `notes/` holds the narrative content (numbered `NN-*.md`, `NN-*.note.html` or older `NN-*.mdx` notes, plus `.pdf` / images when they support a note). `local/` is gitignored, for raw inputs and intermediate renders. **Sibling directories** alongside `notes/` and `local/` (`scripts/`, `pictures/`, `files/`, `deliverables/`, …) are fine when they organise topic-specific assets that don't fit `notes/` — keep them flat next to `notes/`, don't fold them under it. A loose file at the root (a stray `rapport.md` / `rapport.pdf` pair, a deliverable PDF, …) belongs in `notes/`, or in a sibling like `deliverables/` if that's where it actually lives — not at the root.
+- **Project folder root**: the only file at the root of an item folder is `README.md` — everything else lives in a subdirectory. `notes/` holds the narrative content (numbered `NN-*.md`, `NN-*.note.html` or older `NN-*.mdx` notes, plus `.pdf` / images when they support a note). `local/` is for raw inputs and intermediate renders: check that this conception's `.gitignore` covers it, or they are committed and pushed. **Sibling directories** alongside `notes/` and `local/` (`scripts/`, `pictures/`, `files/`, `deliverables/`, …) are fine when they organise topic-specific assets that don't fit `notes/` — keep them flat next to `notes/`, don't fold them under it. A loose file at the root (a stray `rapport.md` / `rapport.pdf` pair, a deliverable PDF, …) belongs in `notes/`, or in a sibling like `deliverables/` if that's where it actually lives — not at the root.
 
 $ARGUMENTS
