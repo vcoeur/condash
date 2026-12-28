@@ -16,7 +16,6 @@ import type {
   TreeExpansionPrefs,
   UiFontCategoryPrefs,
   UiFontPrefs,
-  VoicePrefs,
 } from '../shared/types';
 import { UI_FONTS, UI_FONT_SIZES, UI_FONT_WEIGHTS } from '../shared/types';
 import { parseJson } from '../shared/parse-json';
@@ -446,50 +445,6 @@ const uiFontsSchema = z
   .strict();
 
 /**
- * `voice` — push-to-talk dictation + on-demand readback for terminal panes.
- * Per-machine in `settings.json`: the API keys are secrets and MUST live in
- * the global file, never a versioned conception `condash.json`. **Default
- * off**: `enabled` must be true before anything records, transmits, or
- * speaks. By default the keys are read read-only from `~/.config/agents/.env`
- * (`OPENROUTER_API_KEY`); the OpenRouter field here is the manual
- * fallback for machines without that file. The adapter applies model/voice
- * defaults (`docs/reference/config.md` carries the table).
- */
-const voiceSettings = z
-  .object({
-    /** Master switch. Unset/false (the default) disables voice entirely —
-     *  no pane controls, and the voice IPC handlers answer with a typed
-     *  disabled result without any provider call. */
-    enabled: z.boolean().optional(),
-    /** OpenRouter API key. Unset → `OPENROUTER_API_KEY` from the agents env
-     *  file. Never logged, never sent to the renderer. */
-    openrouterApiKey: z.string().optional(),
-    /** Deprecated and ignored; preserve existing settings without migration. */
-    mistralApiKey: z.string().optional(),
-    /** Native OpenRouter speech-to-text model for previews and final audio.
-     *  Default `mistralai/voxtral-mini-transcribe`. */
-    sttModel: z.string().optional(),
-    /** OpenRouter TTS model. Default `mistralai/voxtral-mini-tts-2603`. */
-    ttsModel: z.string().optional(),
-    /** OpenRouter TTS voice id (Voxtral `en_paul_*` / `gb_jane_*` /
-     *  `fr_marie_*` personas). Default `en_paul_neutral`. */
-    ttsVoice: z.string().optional(),
-    /** Deprecated and ignored; preserve existing settings without migration. */
-    mistralVoiceId: z.string().optional(),
-    /** Periodic OpenRouter captions while recording. Unset/true enables
-     *  previews; false keeps only the same-model final transcription. */
-    streaming: z.boolean().optional(),
-    /** Vocabulary phrases for dictation (max 100 — the provider cap).
-     *  Trimmed, deduplicated, and seeded with the conception's app
-     *  handles/names at use time and supplied to the selected model. */
-    contextBias: z.array(z.string()).max(100).optional(),
-    /** Hold-to-dictate chord (`Ctrl+Shift+Space` grammar, `parseShortcut`
-     *  compatible). Empty string disables push-to-talk. */
-    pptShortcut: z.string().optional(),
-  } satisfies Record<keyof VoicePrefs, z.ZodTypeAny>)
-  .strict();
-
-/**
  * `autoSync` — the GUI-driven periodic committer. Global/per-machine: it
  * describes how *this machine* drives commits while a conception is open, not
  * anything about the tree itself. All fields optional; `intervalMinutes` is
@@ -559,9 +514,6 @@ const globalOnlyFields = {
   /** Terminal preferences (device/input, `xterm`, on-disk `logging`, and the
    *  project-workflow action templates). Per-machine — one whole global key. */
   terminal: terminalSettings.optional(),
-  /** Push-to-talk dictation + readback. The key fields are secrets and keep
-   *  this global; see {@link voiceSettings}. */
-  voice: voiceSettings.optional(),
   /** GUI-driven periodic committer. Per-machine — describes how this machine
    *  drives commits, not the tree. See {@link autoSyncSettings}. */
   autoSync: autoSyncSettings.optional(),

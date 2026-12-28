@@ -87,7 +87,7 @@ export async function bootApp(
     extraConfig?: Record<string, unknown>;
     /** Extra keys merged into the per-machine global `settings.json` (the
      *  `XDG_CONFIG_HOME/condash/settings.json` the app boots from) — e.g.
-     *  `{ voice: { enabled: true }, layout: { terminal: true } }`. */
+     *  `{ theme: 'dark', layout: { terminal: true } }`. */
     globalConfig?: Record<string, unknown>;
     prepare?: (conceptionDir: string) => Promise<void>;
     /** Extra env vars merged into the Electron launch — e.g. the

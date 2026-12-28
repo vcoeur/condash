@@ -5,7 +5,8 @@ import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 
 /**
  * No page reads the clipboard through a browser permission, the app's own
- * included, while the user copies and pastes everywhere as before.
+ * included, while the user copies and pastes everywhere as before. No page gets
+ * the microphone or the camera either.
  */
 
 const NOTE = `<!doctype html>
@@ -81,6 +82,20 @@ test("the app's own page cannot read the clipboard, and its copy button works", 
     await expect.poll(() => clipboardText(booted)).toContain('resources/README.md');
   } finally {
     await booted.cleanup();
+  }
+});
+
+test("the app's own page gets neither the microphone nor the camera", async () => {
+  const { window, cleanup } = await boot();
+  try {
+    const states = await window.evaluate(async () => {
+      const stateOf = async (name: string): Promise<string> =>
+        (await navigator.permissions.query({ name: name as PermissionName })).state;
+      return { microphone: await stateOf('microphone'), camera: await stateOf('camera') };
+    });
+    expect(states).toEqual({ microphone: 'denied', camera: 'denied' });
+  } finally {
+    await cleanup();
   }
 });
 

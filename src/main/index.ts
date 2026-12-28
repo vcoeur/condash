@@ -50,7 +50,6 @@ import { registerTerminalIpc } from './ipc/terminal';
 import { registerLogsIpc } from './ipc/logs';
 import { registerTreesIpc } from './ipc/trees';
 import { registerAutoSyncIpc } from './ipc/auto-sync';
-import { registerVoiceIpc } from './ipc/voice';
 import { instrumentIpcMain } from './ipc/instrument';
 
 // Unified-binary dispatch (v2.24.0). The Linux bash wrapper at
@@ -224,21 +223,15 @@ function windowTitleFor(path: string | null): string {
   return path ? `Condash - ${path}` : 'Condash';
 }
 
-/** True only for the app's own top-level window contents — the guard behind
- *  the media permission grant. A `<webview>` guest (`type: 'webview'`),
- *  devtools, or a background page all fail the type check, so they can never
- *  open the mic through condash. */
-function isOwnWindowContents(contents: Electron.WebContents | null): boolean {
-  return contents !== null && contents.getType() === 'window';
-}
-
 function isWebview(contents: Electron.WebContents | null): contents is Electron.WebContents {
   return contents?.getType() === 'webview';
 }
 
-/** The permissions that let a page read the clipboard. No page needs them: the
- *  user's paste does not use them, and the terminal's paste reads in main. */
-const CLIPBOARD_READ_PERMISSIONS: ReadonlySet<string> = new Set([
+/** The permissions that no page gets. `media` is the microphone and the camera.
+ *  Reading the clipboard is not needed: the user's paste does not use it, and the
+ *  terminal's paste reads in main. */
+const DENIED_PERMISSIONS: ReadonlySet<string> = new Set([
+  'media',
   'clipboard-read',
   'deprecated-sync-clipboard-read',
 ]);
@@ -403,7 +396,6 @@ function registerIpc(): void {
   registerTreesIpc();
   registerReposIpc();
   registerTerminalIpc();
-  registerVoiceIpc();
   registerLogsIpc();
   registerAutoSyncIpc();
   registerSettingsIpc({ onLayoutChange: rebuildMenu });
@@ -553,40 +545,27 @@ app.whenReady().then(async () => {
   registerNoteAssetProtocol();
   watchFileRequests(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
-  // notifications and full screen included. `media`, for push-to-talk
-  // dictation, goes only to the app's own top-level window contents. No page
-  // may read the clipboard. Every other permission class keeps the no-handler
-  // default (auto-approve), which the app's copy buttons rely on. The OS mic
-  // prompt fires only on first use, never at boot.
+  // notifications and full screen included. No page, the app's own included,
+  // may use the microphone or the camera, or read the clipboard. Every other
+  // permission class keeps the no-handler default (auto-approve), which the
+  // app's copy buttons rely on.
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     if (isWebview(webContents)) {
       countWebviewCall(webContents);
       callback(false);
       return;
     }
-    if (CLIPBOARD_READ_PERMISSIONS.has(permission)) {
-      callback(false);
-      return;
-    }
-    if (permission !== 'media') {
-      callback(true);
-      return;
-    }
-    callback(isOwnWindowContents(webContents));
+    callback(!DENIED_PERMISSIONS.has(permission));
   });
   // The synchronous check variant Chromium consults before/alongside the
-  // request: same scoping, audio capture only (the check carries a mediaType).
-  session.defaultSession.setPermissionCheckHandler(
-    (webContents, permission, _requestingOrigin, details) => {
-      if (isWebview(webContents)) {
-        countWebviewCall(webContents);
-        return false;
-      }
-      if (CLIPBOARD_READ_PERMISSIONS.has(permission)) return false;
-      if (permission !== 'media') return true;
-      return details.mediaType === 'audio' && isOwnWindowContents(webContents);
-    },
-  );
+  // request: same rule.
+  session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+    if (isWebview(webContents)) {
+      countWebviewCall(webContents);
+      return false;
+    }
+    return !DENIED_PERMISSIONS.has(permission);
+  });
   // Warm the login-shell PATH cache so the first terminal / launcher spawn
   // doesn't pay the probe-shell latency. Fire-and-forget; resolveLoginPath
   // swallows its own failures and falls back to the inherited PATH.
