@@ -656,6 +656,78 @@ for (const way of ['Open Recent', 'the folder picker'] as const) {
   );
 }
 
+/** Name another conception in the settings file, as a hand edit or the CLI does. */
+async function writeLastConception({ userDataDir }: Fixture, path: string): Promise<void> {
+  const file = join(userDataDir, 'condash', 'settings.json');
+  const settings = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({ ...settings, lastConceptionPath: path }));
+}
+
+/** The whole app is on the first conception: what it shows, reads and writes. */
+async function expectOnFirst(fixture: Fixture): Promise<void> {
+  const { window: page, conceptionDir, second, files } = fixture;
+  await expect
+    .poll(() => page.evaluate(() => window.condash.getConceptionPath()))
+    .toBe(conceptionDir);
+  await expect(conception(page)).toHaveText(conceptionDir);
+  await expect(page.locator('article.row', { hasText: 'Sample project' })).toBeVisible();
+  await expect(page.locator('article.row', { hasText: 'Second project' })).toHaveCount(0);
+  await expect(windows(page)).toHaveCount(0);
+
+  const before = Object.keys(await files());
+  const typed = await SURFACES['New project'](fixture);
+  await typed.field.press('Enter');
+  await expect(typed.field).toHaveCount(0);
+  const added = Object.keys(await files()).filter((path) => !before.includes(path));
+  expect(added.filter((path) => path.startsWith(conceptionDir))).not.toEqual([]);
+  expect(added.filter((path) => path.startsWith(second))).toEqual([]);
+}
+
+const showsSecond = async ({ window: page, second }: Fixture): Promise<void> => {
+  await expect(conception(page)).toHaveText(second);
+  await expect(page.locator('article.row', { hasText: 'Second project' })).toBeVisible();
+};
+
+const DISAGREEMENTS: Record<string, (fixture: Fixture) => Promise<void>> = {
+  'the settings file names another one': async () => {},
+  'the page was reloaded on the one of the settings file': async (fixture) => {
+    await fixture.window.reload();
+    await showsSecond(fixture);
+  },
+  'a folder that does not open showed the one of the settings file': async (fixture) => {
+    await fixture.switchTo(join(fixture.second, 'missing'));
+    await showsSecond(fixture);
+  },
+};
+
+for (const [name, disagree] of Object.entries(DISAGREEMENTS)) {
+  test(
+    `Open Recent brings the whole app back to the first conception when ${name}`,
+    withFixture(async (fixture) => {
+      await writeLastConception(fixture, fixture.second);
+      await disagree(fixture);
+      await fixture.switchTo(fixture.conceptionDir);
+      await expectOnFirst(fixture);
+    }),
+  );
+}
+
+for (const way of ['Open Recent', 'the folder picker'] as const) {
+  test(
+    `the conception on screen, no longer the one of the settings file, asks and closes the windows, by ${way}`,
+    withFixture(async (fixture) => {
+      const { app, conceptionDir, second, switchTo } = fixture;
+      const typed = await SURFACES['a Markdown note'](fixture);
+      await writeLastConception(fixture, second);
+      await choose(app, conceptionDir);
+      if (way === 'Open Recent') await switchTo(conceptionDir);
+      else await sendMenu(app, 'open-folder');
+      await answer(typed, typed.discard);
+      await expectOnFirst(fixture);
+    }),
+  );
+}
+
 /** Start a change that stays under way. Resolves to what ends it: with the second
  *  conception, or for the picker with none. */
 async function startChange(
@@ -757,6 +829,25 @@ test(
     await expect(page.locator('.project-tab.current .project-tab-open')).toBeFocused();
     await expect(page.locator('.step-text', { hasText: 'First step, typed' })).toBeVisible();
     await expectNotSwitched(fixture);
+  }),
+);
+
+test(
+  'a menu of the workspace closes when the change starts, and gives the focus back',
+  withFixture(async (fixture) => {
+    const { window: page } = fixture;
+    const card = page.locator('article.row', { hasText: 'Sample project' });
+    const menu = page.locator('.card-menu');
+    await card.focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    const end = await startChange(fixture, 'the folder picker');
+    await isChanging(page);
+    await expect(menu).toHaveCount(0);
+    await end(false);
+    await expect(page.locator('.app.conception-changing')).toHaveCount(0);
+    await expect(card).toBeFocused();
+    await expect(windows(page)).toHaveCount(0);
   }),
 );
 

@@ -49,6 +49,8 @@ Change the saved path without re-launching the picker by editing `${XDG_CONFIG_H
 }
 ```
 
+Quit condash first. If you edit the path while condash runs, condash uses the new one for part of its work before its window shows it. To correct this, choose the conception you want in **Open Recent**.
+
 Delete the file to force the folder picker on the next launch.
 
 ## Option 4 — `CONDASH_CONCEPTION_PATH` for a one-off
