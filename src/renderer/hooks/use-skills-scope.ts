@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { SkillScope } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
+import { createSaveReport } from './save-report';
 
 export interface UseSkillsScopeDeps {
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
@@ -27,11 +28,10 @@ export function useSkillsScope(deps: UseSkillsScopeDeps): UseSkillsScope {
       deps.flashToast(`Could not load Skills scope: ${(err as Error).message}`, 'error'),
     );
 
+  const reportSave = createSaveReport(deps.flashToast, 'Could not persist Skills scope');
   const handleSkillsScopeSelect = (scope: SkillScope): void => {
     setSkillsActiveScope(scope);
-    void window.condash.setSkillsActiveScope(scope).catch((err) => {
-      deps.flashToast(`Could not persist Skills scope: ${(err as Error).message}`, 'error');
-    });
+    reportSave(window.condash.setSkillsActiveScope(scope));
   };
 
   return { skillsActiveScope, handleSkillsScopeSelect };

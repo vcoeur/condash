@@ -331,6 +331,11 @@ export function isFocusInTerminalPane(): boolean {
   return !!focusedElement()?.closest('.terminal-pane') && !focusedField();
 }
 
+/** Whether a button of the terminal strip has the focus. */
+export function isFocusOnTerminalStrip(): boolean {
+  return isFocusInTerminalPane() && !isFocusInTerminal();
+}
+
 /** Whether any tab is open in the terminal pane. */
 export function hasTerminalTab(): boolean {
   return !!document.querySelector('.terminal-tab');
@@ -459,6 +464,8 @@ export function useDialogFocus(panel: () => HTMLElement, options: DialogFocusOpt
  * backdrop — which a naive `onClick={onClose}` reads as a dismiss. Recording
  * whether the press landed on the backdrop and only closing when both the press
  * and the click target are the backdrop itself rejects those drag-out clicks.
+ * The second click of a double click is rejected too: the first may have closed
+ * what covered the backdrop there.
  *
  * Spread the returned handlers onto the `.modal-backdrop` element.
  */
@@ -469,7 +476,7 @@ export function createBackdropClose(onClose: () => void): {
   let pressedOnBackdrop = false;
   return {
     onMouseDown: (e) => {
-      pressedOnBackdrop = e.target === e.currentTarget;
+      pressedOnBackdrop = e.target === e.currentTarget && e.detail < 2;
     },
     onClick: (e) => {
       if (pressedOnBackdrop && e.target === e.currentTarget) onClose();

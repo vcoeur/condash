@@ -21,11 +21,4 @@
   white-space: pre-wrap;
 }
 
-/* Inline discard warning (e.g. the quit prompt's "unsaved note edits will be
- * lost" line) — coloured red so it reads as a loss-of-work caution. */
-.confirm-warn {
-  margin: 0;
-  color: var(--danger);
-}
-
 /* Footer commit/cancel row now uses the shared .action-bar (actions.css). */

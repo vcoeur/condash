@@ -24,6 +24,7 @@ import { CardDensityFields, TerminalFields, ThemePicker, UiFontsFields } from '.
 import { SectionShell } from './section-shell';
 
 interface AppearanceSectionProps {
+  bindText: BindTextFn;
   theme: () => Theme;
   /** Overlay a theme on the running UI without committing it, or `null` to drop
    *  the overlay. The picker drives this from its staged selection. */
@@ -56,6 +57,7 @@ export function AppearanceSection(props: AppearanceSectionProps): JSX.Element {
       />
       <UiFontsFields resolve={props.uiFont} onChange={(patch) => void props.setUiFonts(patch)} />
       <CardDensityFields
+        bindText={props.bindText}
         resolve={props.cardMinWidth}
         onChange={(patch) => void props.setCardMinWidth(patch)}
       />

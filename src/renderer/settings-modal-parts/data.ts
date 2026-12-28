@@ -660,17 +660,56 @@ export interface DndHandlers {
   isDropTarget: (index: number) => boolean;
 }
 
-/** Binds a text field of Settings. In a list, `id` is made of the key of the row. */
-export type BindTextFn = (
-  id: string,
-  persisted: () => string | undefined,
-  save: (value: string) => Promise<void>,
-) => {
-  value: string;
-  onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void;
-  onChange: () => void;
-  onBlur: () => void;
-};
+export type TextField = HTMLInputElement | HTMLTextAreaElement;
+
+/** The name that a label shows: what the search matches and Save names. */
+export const nameOf = (label: Element): string | undefined =>
+  label.querySelector('span')?.textContent ?? undefined;
+
+/** Tells what is wrong with the text of a field, for the user. */
+export type FindProblem = (field: TextField) => string | undefined;
+
+/** Binds a text field of Settings. In a list, `id` is made of the key of the row. A text
+ *  in which `findProblem` finds one stays in the field, unsaved, until it is corrected. */
+export interface BindTextFn {
+  (
+    id: string,
+    persisted: () => string | undefined,
+    save: (value: string) => Promise<void>,
+    findProblem?: FindProblem,
+  ): {
+    value: string;
+    onInput: (e: InputEvent & { currentTarget: TextField }) => void;
+    onChange: () => void;
+    onBlur: () => void;
+  };
+  /** What is wrong with the text typed in a field. */
+  problemOf: (id: string) => string | undefined;
+}
+
+const SMALLEST_BARE_SIZE = 1024 ** 2;
+
+/** As systemd reads them: parts from the largest unit to the smallest (`4G 512M`), a
+ *  percentage, or no limit. */
+const MEMORY_SIZE = new RegExp(
+  `^(infinity|\\d+(\\.\\d+)?%|${[...'EPTGMK'].map((unit) => `(\\d+(\\.\\d+)?\\s*${unit}\\s*)?`).join('')})$`,
+);
+
+/** What is wrong with a memory limit, which systemd refuses with every new tab. A small
+ *  number without a unit is a size whose unit is not typed yet: `8` is eight bytes.
+ *
+ * @param canBeZero As it can for swap only. */
+export function memorySizeProblem(text: string, canBeZero = false): string | undefined {
+  const size = text.trim();
+  const isBare = /^\d+$/.test(size);
+  const isSize = isBare
+    ? Number(size) === 0 || Number(size) >= SMALLEST_BARE_SIZE
+    : MEMORY_SIZE.test(size);
+  if (!isSize) return 'Type a size with its unit in capitals, such as 8G or 512M.';
+  if (size.endsWith('%') && parseFloat(size) > 100) return 'Type a percentage up to 100%.';
+  const isZero = size.includes('0') && !/[1-9]/.test(size);
+  return isZero && !canBeZero ? 'Type a size above zero.' : undefined;
+}
 
 export function moveItem<T>(arr: T[], index: number, delta: -1 | 1): T[] {
   const target = index + delta;

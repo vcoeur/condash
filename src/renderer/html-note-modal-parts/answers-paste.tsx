@@ -34,7 +34,12 @@ export function AnswersPasteDialog(props: {
   const [problem, setProblem] = createSignal<string | null>(null);
   const [work, setWork] = createSignal<'check' | 'save' | null>(null);
 
-  props.guardWindow({ element: () => dialogBody, hasUnsaved: () => text().trim() !== '' });
+  props.guardWindow({
+    // It goes with the note it was opened from.
+    place: 'htmlNote',
+    element: () => dialogBody,
+    hasUnsaved: () => text().trim() !== '',
+  });
 
   const check = async (): Promise<void> => {
     setWork('check');

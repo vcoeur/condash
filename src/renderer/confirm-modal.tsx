@@ -20,6 +20,8 @@ export interface ConfirmModalProps {
   firstFocus?: 'close' | 'confirm';
   /** Extra class on the backdrop. */
   backdropClass?: string;
+  /** Takes the focus on close when the opener cannot. */
+  fallback?: () => HTMLElement | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -44,6 +46,7 @@ export function ConfirmModal(props: ConfirmModalProps) {
       ariaLabel={props.title}
       title={props.title}
       firstFocus={() => (props.firstFocus === 'confirm' ? confirmButton : undefined)}
+      fallback={props.fallback}
       onClose={props.onCancel}
     >
       <div class="confirm-body">
@@ -85,7 +88,7 @@ const DISCARD_WORDS: Record<DiscardVerb, { title: string; action: string }> = {
 export function DiscardEditsModal(
   props: { verb: DiscardVerb } & Pick<
     ConfirmModalProps,
-    'backdropClass' | 'onCancel' | 'onConfirm'
+    'backdropClass' | 'fallback' | 'onCancel' | 'onConfirm'
   >,
 ) {
   return (
@@ -95,6 +98,7 @@ export function DiscardEditsModal(
       confirmLabel="Discard changes"
       destructive
       backdropClass={props.backdropClass}
+      fallback={props.fallback}
       onCancel={props.onCancel}
       onConfirm={props.onConfirm}
     />

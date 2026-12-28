@@ -19,7 +19,7 @@ import {
 import { perfLog, readVitals } from '../perf-log';
 import { latestScreenshot } from '../screenshot';
 import { requireScreenshotDir } from '../path-bounds';
-import { readSettings } from '../settings';
+import { readSettings, updateSettings } from '../settings';
 import type { TermSide, TermSpawnRequest } from '../../shared/types';
 import { TERM_ACK_CHANNEL } from '../../shared/ipc-channels';
 import {
@@ -53,11 +53,12 @@ export function registerTerminalIpc(): void {
 
   ipcMain.handle('perfSetEnabled', async (event, enabled: unknown) => {
     requireMainWindowSender(event);
-    // setTerminalPrefs REPLACES the whole `terminal` block — it is not a patch
-    // despite the parameter name. Merge over the current prefs, or flipping this
-    // toggle would silently wipe the shell, shortcuts, logging, and memory caps.
-    const current = await getTerminalPrefs();
-    await setTerminalPrefs({ ...current, perf: { enabled: enabled === true } });
+    // Merged over what the file holds, or flipping this toggle would silently wipe
+    // the shell, shortcuts, logging, and memory caps.
+    await updateSettings((cur) => ({
+      ...cur,
+      terminal: { ...cur.terminal, perf: { enabled: enabled === true } },
+    }));
     const { lastConceptionPath } = await readSettings();
     await syncPerfLogging(lastConceptionPath);
     return readVitals(perfLog);

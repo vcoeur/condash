@@ -17,14 +17,16 @@ export interface UseProjectActionsDeps {
   mutate: (mutator: (items: Project[] | undefined) => Project[]) => void;
   beginStepIntent: ProjectsStore['beginStepIntent'];
   settleFailedStep: ProjectsStore['settleFailedStep'];
-  setModal: Setter<ModalState>;
+  setModal: (next: ModalState) => void;
   setPdfPath: Setter<string | null>;
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
-  setMdxPath: Setter<string | null>;
+  setMdxPath: (path: string | null) => void;
   setHtmlNotePath: (path: string | null) => void;
   openPrompt: (init: Omit<PromptModalState, 'resolve'>) => Promise<string | null>;
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
+  /** Take note of a creation under way, which a change of conception waits for. */
+  trackCreation: <T>(creation: Promise<T>) => Promise<T>;
 }
 
 /** Project-card + project-view interactions: documents, drop-to-status, step edits,
@@ -225,7 +227,9 @@ export function useProjectActions(deps: UseProjectActionsDeps): UseProjectAction
       return;
     }
     try {
-      const path = await window.condash.createProjectNote(project.path, trimmed);
+      const path = await deps.trackCreation(
+        window.condash.createProjectNote(project.path, trimmed),
+      );
       const filename = path.split('/').pop() ?? path;
       deps.flashToast(`Created ${filename}.`, 'success');
       // Open the new note in the in-app modal editor straight away.

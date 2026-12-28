@@ -12,19 +12,13 @@ import { Button } from '../actions';
 export function RecentConceptionsSection(props: {
   /** Switches the whole app, unsaved text asked about first. */
   onOpen: (path: string) => void;
+  onError: (err: unknown) => void;
 }): JSX.Element {
   const [version, setVersion] = createSignal(0);
   const [recents] = createResource(version, () => window.condash.getRecentConceptionPaths());
 
-  const handleRemove = async (path: string): Promise<void> => {
-    await window.condash.removeRecentConceptionPath(path);
-    setVersion((v) => v + 1);
-  };
-
-  const handleClear = async (): Promise<void> => {
-    await window.condash.clearRecentConceptionPaths();
-    setVersion((v) => v + 1);
-  };
+  const readAfter = (change: Promise<void>): void =>
+    void change.then(() => setVersion((v) => v + 1), props.onError);
 
   return (
     <SectionShell
@@ -65,7 +59,7 @@ export function RecentConceptionsSection(props: {
                   type="button"
                   variant="default"
                   class="settings-recents-remove"
-                  onClick={() => void handleRemove(path)}
+                  onClick={() => readAfter(window.condash.removeRecentConceptionPath(path))}
                   title="Remove from recents"
                   aria-label={`Remove ${path} from recents`}
                 >
@@ -76,7 +70,11 @@ export function RecentConceptionsSection(props: {
           </For>
         </ul>
         <div class="settings-recents-actions">
-          <Button type="button" variant="default" onClick={() => void handleClear()}>
+          <Button
+            type="button"
+            variant="default"
+            onClick={() => readAfter(window.condash.clearRecentConceptionPaths())}
+          >
             Clear all
           </Button>
         </div>

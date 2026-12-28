@@ -10,11 +10,13 @@
 
 import { createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import type { AutoSyncSettings, AutoSyncStatus } from '@shared/types';
-import { type RawConfig } from './data';
+import type { BindTextFn, RawConfig } from './data';
+import { NumberField } from './fields';
 import { SectionShell } from './section-shell';
 import { Button } from '../actions';
 
 interface SyncSectionProps {
+  bindText: BindTextFn;
   /** Draft-aware getter for the global file. */
   parsed: () => RawConfig;
   /** Stage a mutation to the global draft. */
@@ -99,38 +101,30 @@ export function SyncSection(props: SyncSectionProps): JSX.Element {
 
         <label>
           <span>Commit interval (minutes)</span>
-          <input
-            type="number"
-            min="1"
-            max="120"
+          <NumberField
+            id="global.autoSync.intervalMinutes"
+            bindText={props.bindText}
+            value={() => autoSync().intervalMinutes}
+            save={(intervalMinutes) => void update({ intervalMinutes })}
+            min={1}
+            max={120}
             placeholder="10"
-            value={autoSync().intervalMinutes ?? ''}
-            onChange={(e) =>
-              void update({
-                intervalMinutes: e.currentTarget.value ? Number(e.currentTarget.value) : undefined,
-              })
-            }
           />
           <small class="settings-field-hint">
-            How often to sweep and commit. Clamped to 1–120. Default 10.
+            How often to sweep and commit. From 1 to 120. Default 10.
           </small>
         </label>
 
         <label>
           <span>Quiet period (seconds)</span>
-          <input
-            type="number"
-            min="0"
-            max="3600"
+          <NumberField
+            id="global.autoSync.quietPeriodSeconds"
+            bindText={props.bindText}
+            value={() => autoSync().quietPeriodSeconds}
+            save={(quietPeriodSeconds) => void update({ quietPeriodSeconds })}
+            min={0}
+            max={3600}
             placeholder="90"
-            value={autoSync().quietPeriodSeconds ?? ''}
-            onChange={(e) =>
-              void update({
-                quietPeriodSeconds: e.currentTarget.value
-                  ? Number(e.currentTarget.value)
-                  : undefined,
-              })
-            }
           />
           <small class="settings-field-hint">
             A file edited more recently than this is left for the next sweep — the guard against

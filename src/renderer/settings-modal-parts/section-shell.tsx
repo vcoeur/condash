@@ -4,8 +4,16 @@
  * one device that makes ownership legible — it names the file a section writes
  * to, replacing the old inheritance-badge vocabulary.
  */
-import { Show, type JSX } from 'solid-js';
-import { SCOPE_FILE, SCOPE_LABEL, type Section, type SettingsScope } from './data';
+import { createContext, Show, useContext, type JSX } from 'solid-js';
+import { SCOPE_FILE, SCOPE_LABEL, SECTION_KEYS, type Section, type SettingsScope } from './data';
+import type { FileState } from './file-state';
+
+/** The state of the file of each scope. */
+export const FileStateContext = createContext(
+  (_scope: SettingsScope): FileState => ({
+    status: 'reading',
+  }),
+);
 
 /** Pill naming a section's home file. Accent (indigo) for Personal, project
  *  green for This conception; the colour is the legend the eye learns once. */
@@ -28,7 +36,7 @@ export function ScopeChip(props: { scope: SettingsScope }): JSX.Element {
 }
 
 /** Section wrapper: scoped left-edge accent, head (title + chip), optional
- *  hint, then the section's fields. */
+ *  hint, then the section's fields, out of reach until their file is ready. */
 export function SectionShell(props: {
   id: Section;
   title: string;
@@ -36,8 +44,16 @@ export function SectionShell(props: {
   hint?: JSX.Element;
   children: JSX.Element;
 }): JSX.Element {
+  const fileOf = useContext(FileStateContext);
+  const isEditable = (): boolean =>
+    SECTION_KEYS[props.id].length === 0 || fileOf(props.scope).status === 'ready';
   return (
-    <section id={`settings-section-${props.id}`} class="settings-section" data-scope={props.scope}>
+    <section
+      id={`settings-section-${props.id}`}
+      class="settings-section"
+      data-scope={props.scope}
+      inert={!isEditable()}
+    >
       <div class="settings-section-head">
         <h2>{props.title}</h2>
         <ScopeChip scope={props.scope} />

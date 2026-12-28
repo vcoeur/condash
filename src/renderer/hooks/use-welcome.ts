@@ -1,6 +1,8 @@
 import { createEffect, createSignal } from 'solid-js';
 import type { HelpDoc } from '../help-modal';
 import { getBootstrap } from '../bootstrap';
+import { createSaveReport } from './save-report';
+import type { UseToast } from './use-toast';
 
 export interface UseWelcomeDeps {
   conceptionPath: () => string | null;
@@ -8,6 +10,7 @@ export interface UseWelcomeDeps {
   projects: () => readonly unknown[];
   knowledgeIsEmpty: () => boolean;
   setHelpDoc: (doc: HelpDoc | null) => void;
+  flashToast: UseToast['flashToast'];
 }
 
 export interface UseWelcome {
@@ -47,12 +50,17 @@ export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
     })
     .catch((err) => console.error('hydration: getWelcomeDismissed failed', err));
 
+  const reportSave = createSaveReport(
+    deps.flashToast,
+    'Could not save that the welcome screen was seen',
+  );
+
   // One-shot persistence: the moment the welcome renders after a template
   // init, write the "shown" marker so later launches skip it. Fire-and-forget
   // and idempotent — a welcome that remounts writes the same value again.
   createEffect(() => {
     if (welcomeInitPending() && shouldShowWelcome()) {
-      void window.condash.setWelcomeInitShown(true);
+      reportSave(window.condash.setWelcomeInitShown(true));
     }
   });
 
@@ -89,7 +97,7 @@ export function useWelcome(deps: UseWelcomeDeps): UseWelcome {
 
   const handleWelcomeDismiss = (): void => {
     setWelcomeDismissed(true);
-    void window.condash.setWelcomeDismissed(true);
+    reportSave(window.condash.setWelcomeDismissed(true));
   };
 
   const handleTemplateInit = (): void => {

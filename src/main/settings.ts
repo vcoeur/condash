@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { LayoutState, Settings } from '../shared/types';
+import { parseJson } from '../shared/parse-json';
 import { DEFAULT_PROJECTS_SPLIT } from '../shared/types';
 import { atomicWrite } from './atomic-write';
 import { migrateRawSettings } from './config-migrate';
@@ -163,17 +164,136 @@ export function invalidateSettingsMemo(): void {
   settingsMemo = null;
 }
 
+/** settings.json is there and holds no JSON object: a hand edit, a save half written. */
+class BrokenSettingsError extends Error {
+  /**
+   * @param path Absolute path of the file.
+   * @param detail What is wrong with it, never what it holds: Electron prints every field
+   *   of an error, and the file can hold API keys.
+   */
+  constructor(
+    path: string,
+    readonly detail: string,
+  ) {
+    super(`${FILE_NAME} is broken (${detail}). Nothing is written to it until you repair ${path}`);
+    this.name = 'BrokenSettingsError';
+  }
+}
+
 /**
- * Move a corrupt `settings.json` aside so the next boot starts clean, logging
+ * The object that the text of settings.json holds.
+ *
+ * @throws BrokenSettingsError when it holds none.
+ */
+export function parseSettings(path: string, content: string): Record<string, unknown> {
+  if (content === '') throw new BrokenSettingsError(path, 'the file is empty');
+  let parsed: unknown;
+  try {
+    parsed = parseJson(content);
+  } catch (err) {
+    throw new BrokenSettingsError(path, (err as Error).message);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new BrokenSettingsError(path, 'it is not a JSON object');
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/** The good text that this process last read or wrote, with its file. */
+let lastGood: { path: string; content: string } | null = null;
+
+/** The text of settings.json; null when there is no file, which also ends what was known of it. */
+export async function readSettingsFile(path: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    lastGood = null;
+    return null;
+  }
+}
+
+/** Write a good text to settings.json. Every writer uses it, inside `withSettingsQueue`. */
+export async function writeSettingsFile(path: string, content: string): Promise<void> {
+  await atomicWrite(path, content);
+  lastGood = { path, content };
+}
+
+function parseAndKeep(path: string, content: string | null): Record<string, unknown> {
+  if (content === null) return {};
+  const settings = parseSettings(path, content);
+  lastGood = { path, content };
+  return settings;
+}
+
+/**
+ * What settings.json holds, for a change that starts from it; empty when there is no file.
+ *
+ * @throws BrokenSettingsError when it is broken: a write from anything else would lose it.
+ */
+export async function readSettingsStrictly(path: string): Promise<Record<string, unknown>> {
+  return parseAndKeep(path, await readSettingsFile(path));
+}
+
+/**
+ * The text of settings.json for Settings, which checks it itself; empty when there is no
+ * file. So a file that is there and empty, which may be half written, is an error.
+ */
+export async function readSettingsText(): Promise<string> {
+  const content = await readSettingsFile(settingsPath());
+  if (content === '') throw new Error('the file is empty');
+  return content ?? '';
+}
+
+/** The last broken content reported, so that each is reported once. */
+let reportedContent: string | null = null;
+
+/**
+ * What settings.json holds, for a reader. While it is broken, what this process last read
+ * well or wrote, else nothing. The file stays as it is: the user may be editing it.
+ */
+export async function readSettingsLeniently(path: string): Promise<Record<string, unknown>> {
+  const content = await readSettingsFile(path);
+  try {
+    return parseAndKeep(path, content);
+  } catch (err) {
+    if (!(err instanceof BrokenSettingsError)) throw err;
+    const known = lastGood?.path === path ? lastGood.content : null;
+    if (content !== reportedContent) {
+      reportedContent = content;
+      process.stderr.write(
+        `condash: ${err.message} — using ${known === null ? 'defaults' : 'the last settings read'}\n`,
+      );
+    }
+    return known === null ? {} : parseSettings(path, known);
+  }
+}
+
+/**
+ * Move a broken settings.json aside, so that the app starts with defaults and can save.
+ * Only the start of the app calls this, once, before its first read: later, the file is
+ * one that the user is editing.
+ */
+export async function setBrokenSettingsAside(): Promise<void> {
+  const path = settingsPath();
+  try {
+    await readSettingsStrictly(path);
+  } catch (err) {
+    if (!(err instanceof BrokenSettingsError)) throw err;
+    await quarantineCorruptSettings(path, err.detail);
+  }
+}
+
+/**
+ * Move a corrupt `settings.json` aside so this boot starts clean, logging
  * what happened. Best-effort: a rename failure (permissions, cross-device) is
  * logged and swallowed — booting with defaults still beats not booting.
  *
  * @param path Absolute path of the corrupt settings file.
- * @param err The `JSON.parse` SyntaxError that flagged the corruption.
+ * @param detail What is wrong with it.
  */
-export async function quarantineCorruptSettings(path: string, err: unknown): Promise<void> {
+async function quarantineCorruptSettings(path: string, detail: string): Promise<void> {
   const asidePath = `${path}.corrupt-${Date.now()}`;
-  const detail = (err as Error).message;
   try {
     await fs.rename(path, asidePath);
     process.stderr.write(
@@ -187,19 +307,12 @@ export async function quarantineCorruptSettings(path: string, err: unknown): Pro
   }
 }
 
-/** Build the typed `Settings` view from settings.json's raw text. Shared by the
- *  memoised reader; assumes the file has already been stat'd. */
-function buildSettings(raw: string): Settings {
-  const rawParsed: unknown = JSON.parse(raw);
-  // A degenerate root (`null`, a string, an array) must not crash boot —
-  // fall back to defaults, same guard as effective-config's reader.
-  if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
-    return { ...empty };
-  }
+/** Build the typed `Settings` view from the object that settings.json holds. */
+function buildSettings(raw: Record<string, unknown>): Settings {
   // Normalise legacy shapes (leftView 'outputs', dropped terminal keys, …)
   // before the typed view is built, so e.g. getLayout never surfaces an
   // unmigrated value to the renderer.
-  const parsed = migrateRawSettings(rawParsed) as Record<string, unknown>;
+  const parsed = migrateRawSettings(raw) as Record<string, unknown>;
   const { lastConceptionPath, recentConceptionPaths } = migrateLegacyShape(parsed);
   // Strip the legacy key from the parsed view so the spread below doesn't
   // re-add it to the in-memory Settings shape.
@@ -227,6 +340,7 @@ async function readSettingsFromDisk(): Promise<Settings> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       settingsMemo = null;
+      lastGood = null;
       return { ...empty };
     }
     throw err;
@@ -235,32 +349,9 @@ async function readSettingsFromDisk(): Promise<Settings> {
   if (memo && memo.mtimeMs === stat.mtimeMs && memo.size === stat.size) {
     return memo.settings;
   }
-  try {
-    const raw = await fs.readFile(path, 'utf8');
-    const settings = buildSettings(raw);
-    settingsMemo = { mtimeMs: stat.mtimeMs, size: stat.size, settings };
-    return settings;
-  } catch (err) {
-    // TOCTOU: the file may have been removed between stat and read.
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      settingsMemo = null;
-      return { ...empty };
-    }
-    // A corrupt file — a hand-edit, a half-written external save, disk
-    // corruption — makes `buildSettings`' JSON.parse throw a SyntaxError. This
-    // read is on the un-caught `whenReady` chain (index.ts), so rethrowing here
-    // would leave `createWindow` un-run and, on Linux, the process lingering
-    // headless. Rescue boot instead: move the corrupt file aside and return
-    // defaults. Losing `lastConceptionPath` beats not starting (B1). No dialog:
-    // settings.ts is on the CLI (plain-Node) read path and must not import
-    // electron — the stderr line is the surfaced signal.
-    if (err instanceof SyntaxError) {
-      await quarantineCorruptSettings(path, err);
-      settingsMemo = null;
-      return { ...empty };
-    }
-    throw err;
-  }
+  const settings = buildSettings(await readSettingsLeniently(path));
+  settingsMemo = { mtimeMs: stat.mtimeMs, size: stat.size, settings };
+  return settings;
 }
 
 /** The conception the running app is on. Undefined in the CLI, and until the app has
@@ -334,7 +425,7 @@ async function writeSettingsRaw(next: Settings): Promise<void> {
     ...next,
     recentConceptionPaths: pruneRecents(next.recentConceptionPaths ?? []),
   };
-  await atomicWrite(path, JSON.stringify(persisted, null, 2) + '\n');
+  await writeSettingsFile(path, JSON.stringify(persisted, null, 2) + '\n');
 }
 
 /**
@@ -345,12 +436,19 @@ async function writeSettingsRaw(next: Settings): Promise<void> {
  * settings queue — deliberately *without* the conception of the session that
  * `readSettings` lays over it, so a mutation keeps the `lastConceptionPath` of
  * the file, edited by hand or not. Only a switch sets it.
+ *
+ * @param prepare Slow work of the change, done before the read, so that a file broken from
+ *   outside meanwhile is refused and not replaced.
+ * @throws BrokenSettingsError, with nothing written, when the file is broken.
  */
 export async function updateSettings(
   mutator: (current: Settings) => Settings | Promise<Settings>,
+  prepare?: () => Promise<void>,
 ): Promise<Settings> {
   return withSettingsQueue(async () => {
-    const current = await readSettingsFromDisk();
+    await prepare?.();
+    // Never from the memo, which holds older settings while the file is broken.
+    const current = buildSettings(await readSettingsStrictly(settingsPath()));
     const next = await mutator(current);
     await writeSettingsRaw(next);
     return next;
@@ -369,35 +467,16 @@ export async function updateSettings(
  * parent directory is created on write.
  *
  * @param mutator mutates the parsed JSON object in place
+ * @throws BrokenSettingsError, with nothing written, when the file is broken.
  */
 export async function mutateSettingsJson(
   mutator: (current: Record<string, unknown>) => void | Promise<void>,
 ): Promise<void> {
   return withSettingsQueue(async () => {
     const path = settingsPath();
-    let current: Record<string, unknown> = {};
-    try {
-      const raw = await fs.readFile(path, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        current = parsed as Record<string, unknown>;
-      }
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') {
-        // Missing file reads as an empty object; the mutator will create it.
-      } else if (err instanceof SyntaxError) {
-        // A corrupt file — hand-edit, external tool, disk truncation — would
-        // otherwise brick CLI `config set --global` and the Settings modal raw
-        // save. Recover the same way the boot reader does: quarantine the bad
-        // file and start from `{}` so the mutator writes a valid replacement.
-        await quarantineCorruptSettings(path, err);
-      } else {
-        throw err;
-      }
-    }
+    const current = await readSettingsStrictly(path);
     await mutator(current);
     await fs.mkdir(dirname(path), { recursive: true });
-    await atomicWrite(path, JSON.stringify(current, null, 2) + '\n');
+    await writeSettingsFile(path, JSON.stringify(current, null, 2) + '\n');
   });
 }

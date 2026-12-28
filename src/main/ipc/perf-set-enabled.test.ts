@@ -84,6 +84,21 @@ afterEach(async () => {
 });
 
 describe('perfSetEnabled', () => {
+  it('is refused while the file is broken, and keeps a block edited since the last read', async () => {
+    const good = await fs.readFile(settingsPathValue, 'utf8');
+    await fs.writeFile(settingsPathValue, good.slice(0, -5));
+    await expect(handlers.perfSetEnabled(trustedEvent, true)).rejects.toThrow(settingsPathValue);
+    expect(await fs.readFile(settingsPathValue, 'utf8')).toBe(good.slice(0, -5));
+
+    await fs.writeFile(settingsPathValue, good.replace('/usr/bin/fish', '/usr/bin/zsh'));
+    await handlers.perfSetEnabled(trustedEvent, true);
+    expect((await readSettingsFile()).terminal).toEqual({
+      ...EXISTING_TERMINAL,
+      shell: '/usr/bin/zsh',
+      perf: { enabled: true },
+    });
+  });
+
   it('persists the flag without clobbering the rest of the terminal block', async () => {
     await handlers.perfSetEnabled(trustedEvent, true);
 

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
-import { DEFAULT_LAYOUT, readSettings } from './settings';
+import { DEFAULT_LAYOUT, readSettings, setBrokenSettingsAside } from './settings';
 import { setOpenConception } from './open-conception';
 import { setWatchedConception } from './watcher';
 import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
@@ -594,11 +594,16 @@ app.whenReady().then(async () => {
   // Begin per-tab memory sampling so the terminal meter tracks each scoped
   // tab's cgroup usage. Cheap + unref'd; inert on hosts without memory scopes.
   startMemorySampling();
+  // Before the first read, and never again while the app runs.
+  await setBrokenSettingsAside();
   // One-shot: copy any pre-existing terminal block out of configuration.json
   // and into settings.json. Idempotent — does nothing once settings owns
   // the data. Runs before window creation so the renderer's first
   // termGetPrefs always sees the post-migration state.
-  await migrateTerminalFromConfigIfNeeded();
+  // It writes, which a broken file that could not be set aside refuses: start anyway.
+  await migrateTerminalFromConfigIfNeeded().catch((err) =>
+    process.stderr.write(`condash terminal migration: ${(err as Error).message}\n`),
+  );
   const settings = await readSettings();
   const conceptionPath = settings.lastConceptionPath;
   cachedConceptionPath = conceptionPath;

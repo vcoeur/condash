@@ -781,7 +781,8 @@ async function openFromSearch({ app, window }: BootedApp, query: string): Promis
   await sendMenu(app, 'search');
   await window.locator('.search-modal-input').fill(query);
   await window.locator('.search-row', { hasText: query }).first().click();
-  await expect(window.locator('.search-modal')).toHaveCount(0);
+  // Still there while the note that would be replaced asks.
+  await expect(window.locator('.search-modal')).toBeHidden();
 }
 const titledNote = (title: string, content = '') =>
   `<!doctype html>\n<meta charset="utf-8">\n<title>${title}</title>\n<h1>${title}</h1>${content}`;
@@ -839,12 +840,19 @@ test('the question about unsaved answers shows above the windows opened over the
     await openFromSearch(booted, 'Curlew');
     await expect(window.locator('.note-modal')).toBeVisible();
     await openFromSearch(booted, 'Magpie');
+    await expect(window.locator('.note-modal')).toBeHidden();
     await cancel.click();
+    await window.keyboard.press('Escape');
+    await expect(window.locator('.search-modal')).toHaveCount(0);
+    await expect(window.locator('.note-modal')).toBeVisible();
+    await window.keyboard.press('Escape');
 
     await modal.getByRole('link', { name: 'picture' }).click();
     await expect(window.locator('.image-modal')).toBeVisible();
     await openFromSearch(booted, 'Magpie');
+    await expect(window.locator('.image-modal')).toBeHidden();
     await cancel.click();
+    await expect(window.locator('.image-modal')).toBeVisible();
     await expect(modal.locator('textarea')).toHaveValue('typed');
   } finally {
     await booted.cleanup();
@@ -886,27 +894,25 @@ test('a save that fails after its note was left shows no error on the next note'
   }
 });
 
-test('quitting warns about unsaved answers, those without a question included', async () => {
+test('quitting asks about answers without a question, until they are dismissed', async () => {
   const booted = await bootWithNotes({ 'changing.note.html': noteWith(textQuestion('old')) });
   const { app, window, conceptionDir } = booted;
   try {
+    await app.evaluate(({ ipcMain }) => {
+      const probe = globalThis as { quits?: number };
+      probe.quits = 0;
+      ipcMain.removeHandler('quitApp');
+      ipcMain.handle('quitApp', () => void (probe.quits! += 1));
+    });
+    const quits = () => app.evaluate(() => (globalThis as { quits?: number }).quits);
     const modal = await openResource(booted, 'changing.note.html');
-    const prompt = window.getByRole('alertdialog', { name: 'Quit Condash?' });
-    const warning = prompt.getByText('Unsaved answers in the open note will also be lost.');
-    const askToQuit = async () => {
+    const question = modal.locator('.modal-confirm');
+    const quit = async () => {
       await sendMenu(app, 'request-quit');
-      await expect(prompt).toBeVisible();
+      const prompt = window.getByRole('alertdialog', { name: 'Quit Condash?' });
+      await prompt.getByRole('button', { name: 'Quit', exact: true }).click();
     };
-    const cancel = prompt.getByRole('button', { name: 'Cancel' });
-    await askToQuit();
-    await expect(warning).toHaveCount(0);
-    await cancel.click();
-
     await modal.locator('textarea').fill('typed');
-    await askToQuit();
-    await expect(warning).toBeVisible();
-    await cancel.click();
-
     await writeFile(
       join(conceptionDir, 'resources', 'changing.note.html'),
       noteWith(textQuestion('new')),
@@ -915,13 +921,15 @@ test('quitting warns about unsaved answers, those without a question included', 
     await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
     await expect(modal.locator('.html-note-lost')).toBeVisible();
     await expect(modal.locator('.modal-dirty')).toHaveCount(0);
-    await askToQuit();
-    await expect(warning).toBeVisible();
-    await cancel.click();
+    await quit();
+    await expect(question).toContainText('1 answer has no place in the note any more.');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    expect(await quits()).toBe(0);
 
     await modal.getByRole('button', { name: 'Dismiss' }).click();
-    await askToQuit();
-    await expect(warning).toHaveCount(0);
+    await quit();
+    await expect.poll(quits).toBe(1);
+    await expect(question).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

@@ -91,16 +91,24 @@ function App() {
 
   // --- Toast first so every downstream hydration call can surface a
   //     failure to the user as soon as the IPC resolves ---
-  const { toast, flashToast } = useToast();
+  const { toast, flashToast, keepToast, dismissToast } = useToast();
 
   // --- Conception path (early so downstream stores can pick it up as a
   //     dep without circular hand-shakes) ---
-  const [conceptionPath, setConceptionPath] = createSignal<string | null>(null);
+  const [conceptionPath, applyConceptionPath] = createSignal<string | null>(null);
+  // A switch can end before the first load does, whose answer is then out of date.
+  let hasSwitched = false;
+  const setConceptionPath = (path: string | null): void => {
+    hasSwitched = true;
+    applyConceptionPath(path);
+  };
   // Seed the conception path from the one-shot boot bundle rather than a
   // dedicated getConceptionPath hop — the same bundle feeds every mount-time
   // settings store below, so the whole boot costs one IPC round-trip (S6).
   void getBootstrap()
-    .then((boot) => setConceptionPath(boot.conceptionPath))
+    .then((boot) => {
+      if (!hasSwitched) applyConceptionPath(boot.conceptionPath);
+    })
     .catch((err) =>
       flashToast(`Could not load conception path: ${(err as Error).message}`, 'error'),
     );
@@ -119,6 +127,7 @@ function App() {
     conceptionChanging,
     guardWindow,
     leaveWindowsThen,
+    leavePlacesThen,
     isAskingForWindow,
     answerForWindow,
     closeWindows,
@@ -135,8 +144,7 @@ function App() {
     setMdxPath,
     htmlNotePath,
     setHtmlNotePath,
-    setHtmlNoteGuard,
-    hasUnsavedAnswers,
+    documentOrder,
     heightModalOpen,
     windowModalOpen,
     helpDoc,
@@ -153,10 +161,10 @@ function App() {
     setAboutOpen,
     quitConfirmOpen,
     setQuitConfirmOpen,
+    quitAnyway,
+    askToQuitAnyway,
     shortcutsOpen,
     setShortcutsOpen,
-    noteDirty,
-    setNoteDirty,
     initConfirmState,
     setInitConfirmState,
     forceStopState,
@@ -164,7 +172,7 @@ function App() {
     logsOpenRequest,
     setLogsOpenRequest,
     nextLogsOpenNonce,
-  } = useModals();
+  } = useModals({ flashToast });
 
   // A search-open request belongs to its original conception, not a later Logs mount.
   createEffect(
@@ -443,7 +451,12 @@ function App() {
 
   // --- Modal router + terminal bridge -----------------------------------
   let terminalHandle: TerminalPaneHandle | null = null;
-  const router = createModalRouter({ modal, setModal, setPdfPath });
+  const router = createModalRouter({
+    modal,
+    setModal,
+    setPdfPath,
+    leaveModalThen: (leave) => leavePlacesThen(['markdown'], leave),
+  });
   const bridge = createTerminalBridge({
     terminalHandle: () => terminalHandle,
     ensureTerminalOpen,
@@ -473,6 +486,14 @@ function App() {
     }
   };
 
+  // The notes and folders being created. A change of conception waits for them, so that
+  // a new note opens in the conception it was asked in, and closes with it.
+  let creations: Promise<unknown> = Promise.resolve();
+  const trackCreation = <T,>(creation: Promise<T>): Promise<T> => {
+    creations = Promise.allSettled([creations, creation]);
+    return creation;
+  };
+
   // --- Tree actions (createMd / mkdir / importFile + open handlers) -----
   const {
     treeMutations,
@@ -500,6 +521,7 @@ function App() {
     setSettingsOpen,
     bridge,
     flashToast,
+    trackCreation,
   });
 
   // --- Tree-events handler (wires watcher pushes to store reloads) ------
@@ -532,6 +554,7 @@ function App() {
     setHtmlNotePath,
     openPrompt,
     flashToast,
+    trackCreation,
   });
   const {
     activeProjectBranches,
@@ -548,7 +571,12 @@ function App() {
     handleToggleStar,
   } = projectActions;
 
-  const nextChange = useNextChange({ mutate, conceptionPath, flashToast });
+  const nextChange = useNextChange({
+    mutate,
+    conceptionPath,
+    flashToast,
+    leaveNextWindowThen: (open) => leavePlacesThen(['next'], open),
+  });
 
   // Open a deliverable by kind: wikilinks navigate within condash; file/URL
   // links route through the type-aware opener (PDF/HTML modal, browser, …).
@@ -654,6 +682,7 @@ function App() {
     projects,
     knowledgeIsEmpty,
     setHelpDoc,
+    flashToast,
   });
 
   // Keep the Projects-pane PR badges in sync with the project list — but only
@@ -683,7 +712,13 @@ function App() {
       setPromptState(null);
     },
     closeProjects: projectTabs.closeAll,
-    saveOpenStep: projectTabs.saveOpenStep,
+    finishWrites: async (tell) => {
+      tell('a step is still being saved');
+      await projectTabs.saveOpenStep();
+      tell('a note or a folder is still being created');
+      await creations;
+    },
+    askToQuitAnyway,
     departProjects: projectsStore.depart,
     conceptionPath,
     setConceptionPath,
@@ -697,6 +732,7 @@ function App() {
     reloadLogs: () => setLogsRefreshTick((n) => n + 1),
     setInitConfirmState,
     flashToast,
+    keepToast,
     onInitSuccess: handleTemplateInit,
   });
 
@@ -737,7 +773,7 @@ function App() {
   return (
     <div class="app" classList={{ 'conception-changing': conceptionChanging() }}>
       <Show when={conceptionPath()}>
-        <header class="status-bar">
+        <header class="status-bar" inert={conceptionChanging()}>
           <button
             type="button"
             class="nav-toggle"
@@ -758,6 +794,7 @@ function App() {
             conceptionPath={conceptionPath}
             skills={skillsStatus}
             onSkillsChange={setSkillsStatus}
+            conceptionChanging={conceptionChanging}
             onInstallSkills={() =>
               bridge.runShellCommand('condash skills install', 'skills install')
             }
@@ -1099,7 +1136,11 @@ function App() {
                   <Show when={paneOnScreen() === 'diagnostics'}>
                     <section class="pane pane-working">
                       <Show when={paneConception()} keyed>
-                        <PerfView sessions={allSessions} title="Terminal diagnostics" />
+                        <PerfView
+                          sessions={allSessions}
+                          title="Terminal diagnostics"
+                          flashToast={flashToast}
+                        />
                       </Show>
                     </section>
                   </Show>
@@ -1160,7 +1201,6 @@ function App() {
         router={router}
         modal={modal}
         setModal={setModal}
-        setNoteDirty={setNoteDirty}
         isDark={isDark}
         helpDoc={helpDoc}
         setHelpDoc={setHelpDoc}
@@ -1180,11 +1220,12 @@ function App() {
         setMdxPath={setMdxPath}
         htmlNotePath={htmlNotePath}
         setHtmlNotePath={setHtmlNotePath}
-        setHtmlNoteGuard={setHtmlNoteGuard}
+        documentOrder={documentOrder}
+        leavePlacesThen={leavePlacesThen}
+        leftStepField={projectTabs.leftStepField}
         guardWindow={guardWindow}
         isAskingForWindow={isAskingForWindow}
         answerForWindow={answerForWindow}
-        hasUnsavedAnswers={hasUnsavedAnswers}
         searchModalOpen={searchModalOpen}
         setSearchModalOpen={setSearchModalOpen}
         showSessionLog={showSessionLog}
@@ -1209,8 +1250,8 @@ function App() {
         flashToast={flashToast}
         quitConfirmOpen={quitConfirmOpen}
         setQuitConfirmOpen={setQuitConfirmOpen}
-        noteDirty={noteDirty}
         handleConfirmQuit={handleConfirmQuit}
+        quitAnyway={quitAnyway}
         forceStopState={forceStopState}
         setForceStopState={setForceStopState}
         runForceStop={runForceStop}
@@ -1218,6 +1259,7 @@ function App() {
         setInitConfirmState={setInitConfirmState}
         runInit={runInit}
         toast={toast}
+        dismissToast={dismissToast}
       />
     </div>
   );

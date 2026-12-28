@@ -174,13 +174,21 @@ test('the header is short: Waits for is on the row of the facts, the steps are i
     const set = await headerOf(page);
     expect(set.height).toBe(unset.height);
     expect(set.next!.left).toBe(unset.next!.left);
+
+    // Its short text needs no row of its own in a narrow pane either.
+    await writeItem(conceptionDir, 'plain');
+    await expect(button).toHaveText('Waits for…', { timeout: 10_000 });
+    await setRightSide(page, 620);
+    const narrow = await headerOf(page);
+    expect(narrow.next!.top).toBeLessThan(narrow.day.bottom);
+    expect(narrow.next!.left).toBeGreaterThan(narrow.day.right);
   } finally {
     await cleanup();
   }
 });
 
 test('a long reason starts beside the facts and shows whole, at any width', async () => {
-  const { page, cleanup } = await boot();
+  const { page, conceptionDir, cleanup } = await boot();
   try {
     await open(page, 'waiting');
     await expect(page.locator('.project-next-button')).toContainText(LONG_REASON);
@@ -188,6 +196,8 @@ test('a long reason starts beside the facts and shows whole, at any width', asyn
     expect(wide.next!.top).toBeLessThan(wide.day.bottom);
     expect(wide.next!.left).toBeGreaterThan(wide.day.right);
     expect(wide.outside).toEqual([]);
+    // The padding of the button is beyond the text: only its hover shows it.
+    expect(wide.right - wide.next!.right).toBeCloseTo(4, 0);
     // Too many steps for segments: one bar, still the edge.
     await expect(page.locator('.project-beam-plain')).toBeVisible();
     expect(wide.beam!.bottom).toBe(wide.bottom);
@@ -207,11 +217,26 @@ test('a long reason starts beside the facts and shows whole, at any width', asyn
     await setRightSide(page, NARROW);
     const narrow = await headerOf(page);
     expect(narrow.outside).toEqual([]);
+    expect(narrow.next!.top).toBeGreaterThanOrEqual(narrow.day.bottom - 2);
+    // The outline of the focus stays inside: around, it cuts the letters above.
+    await page.locator('.project-next-button').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.project-next-button')).toBeFocused();
+    await expect(page.locator('.project-next-button')).toHaveCSS('outline-offset', '-2px');
     expect(narrow.beam!.bottom).toBe(narrow.bottom);
     const reasonCut = await page
       .locator('.project-next-button')
       .evaluate((element) => element.scrollHeight > element.clientHeight);
     expect(reasonCut).toBe(false);
+
+    const longWord = 'w'.repeat(300);
+    await writeItem(conceptionDir, 'waiting', { extra: `next: user\nnext_reason: ${longWord}\n` });
+    await expect(page.locator('.project-next-button')).toContainText(longWord, { timeout: 10_000 });
+    for (const width of [NARROW, 700, 1000]) {
+      await setRightSide(page, width);
+      expect((await headerOf(page)).outside, `${width}px`).toEqual([]);
+    }
   } finally {
     await cleanup();
   }

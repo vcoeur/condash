@@ -45,6 +45,8 @@ interface StatusBarIndicatorsProps {
    *  and answers false when it never got there. */
   onInstallSkills: () => Promise<boolean>;
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
+  /** The bar cannot be used while the conception changes, nor what it opened. */
+  conceptionChanging: () => boolean;
 }
 
 export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
@@ -293,6 +295,9 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     popoverRef: () => popRef,
     triggerRefs: () => [pillRef],
     onClose: () => popover.setOpen(false),
+  });
+  createEffect(() => {
+    if (props.conceptionChanging()) popover.setOpen(false);
   });
   const toggleCommits = (): void => {
     if (popover.open()) {

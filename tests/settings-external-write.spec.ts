@@ -72,11 +72,9 @@ test('a staged edit survives an external write to settings.json', async () => {
 
 test('a corrupted settings.json fails the save loudly instead of rebasing onto nothing', async () => {
   test.setTimeout(60_000);
-  // The rebase reads the file's new content through `parseRawConfig`, which
-  // falls back to `{}` on a parse failure. Merging against `{}` would read every
-  // key the user did NOT touch as deleted on disk, so a Save would silently
-  // reduce the file to the staged keys alone — worse than the conflict it
-  // replaced, which at least failed visibly.
+  // A rebase onto `{}` would read every key the user did NOT touch as deleted on
+  // disk, so a Save would silently reduce the file to the staged keys alone —
+  // worse than the conflict it replaced, which at least failed visibly.
   const booted = await bootApp({ globalConfig: { theme: 'light', pdf_viewer: ['zathura'] } });
   const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
   try {

@@ -1,6 +1,7 @@
 import { onCleanup } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { LayoutState, WorkingSurface } from '@shared/types';
+import { errorMessage } from './error-message';
 import type { HelpDoc } from './help-modal';
 
 export interface MenuRouterDeps {
@@ -95,7 +96,7 @@ export function createMenuRouter(deps: MenuRouterDeps): void {
 
   const offMenuClearRecents = window.condash.onMenuClearRecents(() => {
     void window.condash.clearRecentConceptionPaths().catch((err) => {
-      deps.flashToast(`Clear recents failed: ${(err as Error).message}`, 'error');
+      deps.flashToast(`Clear recents failed: ${errorMessage(err)}`, 'error');
     });
   });
   onCleanup(offMenuClearRecents);

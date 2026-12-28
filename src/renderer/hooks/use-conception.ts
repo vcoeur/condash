@@ -2,8 +2,19 @@ import { batch } from 'solid-js';
 import type { OpenedConception, SkillNode } from '@shared/types';
 import type { createTreeStore } from '../tree-store';
 import { closeMenus } from '../dropdown-menu';
-import { focusedField, isFocusRestorePending, placeLostFocus } from '../modal-helpers';
-import type { WindowGuards } from './window-guards';
+import { errorMessage } from '../error-message';
+import {
+  focusedField,
+  isFocusOnTerminalStrip,
+  isFocusRestorePending,
+  placeLostFocus,
+} from '../modal-helpers';
+import type { UseModals } from './use-modals';
+import type { UseToast } from './use-toast';
+import type { ReportFailedSave, WindowGuards } from './window-guards';
+
+/** How long what is being written may take before the user is told what is waited for. */
+const SLOW_WRITE_MS = 1500;
 
 export interface UseConceptionDeps {
   conceptionPath: () => string | null;
@@ -13,8 +24,10 @@ export interface UseConceptionDeps {
   leaveWindowsThen: WindowGuards['leaveWindowsThen'];
   closeWindows: () => void;
   closeProjects: () => void;
-  /** Leave the step being edited, which saves it. */
-  saveOpenStep: () => Promise<void>;
+  /** Leave the step being edited, which saves it, and wait for the notes being created.
+   *  @param tell Told what is waited for, as a clause, each time it changes. */
+  finishWrites: (tell: (unfinished: string) => void) => Promise<void>;
+  askToQuitAnyway: UseModals['askToQuitAnyway'];
   departProjects: () => void;
   knowledgeStore: { reload: () => Promise<void> };
   resourcesStore: { reload: () => Promise<void> };
@@ -28,7 +41,8 @@ export interface UseConceptionDeps {
    *  createResource, so refresh is push-via-signal rather than a reload fn). */
   reloadLogs: () => void;
   setInitConfirmState: (next: { path: string; missing: string[] } | null) => void;
-  flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
+  flashToast: UseToast['flashToast'];
+  keepToast: UseToast['keepToast'];
   /** Called after a successful template init (welcome one-shot marker). */
   onInitSuccess: () => void;
 }
@@ -50,9 +64,7 @@ export interface UseConception {
   handlePick: () => Promise<void>;
   openRecent: (path: string) => Promise<void>;
   runInit: (path: string) => Promise<void>;
-  /** The quit confirmation (a ConfirmModal) already surfaces the noteDirty
-   *  warning inline, so by the time the user clicks Quit they've accepted
-   *  both stakes. No second confirm. */
+  /** Quit, once every window with unsaved text has been asked about it. */
   handleConfirmQuit: () => void;
 }
 
@@ -95,7 +107,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
   };
 
   const reportFailedOpen = (error: unknown): void =>
-    deps.flashToast(`Open failed: ${(error as Error).message}`, 'error');
+    deps.flashToast(`Open failed: ${errorMessage(error)}`, 'error');
 
   /** The windows and projects close in the update that shows the new conception, not
    *  before: a change that does not happen gives them back with their text.
@@ -109,23 +121,41 @@ export function useConception(deps: UseConceptionDeps): UseConception {
       deps.setConceptionPath(path);
     });
 
-  /** Every change of conception starts here, before main hears of it. */
+  /** A new note must open in the conception it was asked in: there is no way round. */
+  const waitToSwitch: UseModals['askToQuitAnyway'] = async (writes, unfinished) => {
+    const closeToast = deps.keepToast(`Conception not changed yet: ${unfinished}.`);
+    try {
+      await writes;
+    } finally {
+      closeToast();
+    }
+    return true;
+  };
+
+  /** Every change of conception starts here, before main hears of it, and so does quitting.
+   *  @param waitLonger What to do when the writes take long. Resolves to whether to go on. */
   const leaveThen = async (
     change: (focused: HTMLElement | null) => Promise<unknown>,
+    reportFailedSave: ReportFailedSave = (name) =>
+      deps.flashToast(`Conception not changed: could not save ${name}.`, 'error'),
+    waitLonger = waitToSwitch,
   ): Promise<void> => {
     // They are drawn outside the workspace, which is inert during the change.
     closeMenus();
     // A step that is saved drops the focus.
     const focused = focusedField() ?? (document.activeElement as HTMLElement | null);
-    await deps.saveOpenStep();
-    deps.leaveWindowsThen(
-      () => {
-        // One may have been opened while the step was saved.
-        closeMenus();
-        void change(focused);
-      },
-      (name) => deps.flashToast(`Conception not changed: could not save ${name}.`, 'error'),
-    );
+    let unfinished = '';
+    const writes = deps.finishWrites((what) => (unfinished = what));
+    const isSlow = await Promise.race([
+      writes.then(() => false),
+      new Promise<boolean>((resolve) => setTimeout(resolve, SLOW_WRITE_MS, true)),
+    ]);
+    if (isSlow && !(await waitLonger(writes, unfinished))) return;
+    deps.leaveWindowsThen(() => {
+      // One may have been opened while the step was saved.
+      closeMenus();
+      void change(focused);
+    }, reportFailedSave);
   };
 
   /** @param focused What had the focus before the change, and has it again after. */
@@ -163,7 +193,8 @@ export function useConception(deps: UseConceptionDeps): UseConception {
     } finally {
       const isLost = (): boolean =>
         document.activeElement === document.body && !isFocusRestorePending();
-      if (focused && focused !== document.body && isLost()) {
+      // `Tab` pressed meanwhile stops there: nothing else on the page takes the focus.
+      if (focused && focused !== document.body && (isLost() || isFocusOnTerminalStrip())) {
         focused.focus({ preventScroll: true });
         if (isLost()) placeLostFocus();
       }
@@ -211,9 +242,12 @@ export function useConception(deps: UseConceptionDeps): UseConception {
 
   const handlePick = (): Promise<void> => leaveThen(pickConception);
 
-  const handleConfirmQuit = (): void => {
-    void window.condash.quitApp();
-  };
+  const handleConfirmQuit = (): void =>
+    void leaveThen(
+      () => window.condash.quitApp(),
+      (name) => deps.flashToast(`Not quitting: could not save ${name}.`, 'error'),
+      deps.askToQuitAnyway,
+    );
 
   return { reloadAll, handleRefresh, handlePick, openRecent, runInit, handleConfirmQuit };
 }

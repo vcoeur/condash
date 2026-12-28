@@ -58,7 +58,7 @@ export function MdxModal(props: {
   onOpenPdf: (path: string) => void;
   onOpenMdx: (path: string) => void;
   onOpenHtmlNote: (path: string) => void;
-  /** A change of conception asks about unsaved answers first. */
+  /** What takes the note away asks about unsaved answers first. */
   guardWindow: GuardWindow;
 }) {
   const [mode, setMode] = createSignal<MdxMode>('rendered');
@@ -258,6 +258,7 @@ export function MdxModal(props: {
     } else if (drafts() === answered) closeQuestionAndLeave();
   };
   props.guardWindow({
+    place: 'mdx',
     element: () => bodyRef,
     hasUnsaved: dirty,
     question: {

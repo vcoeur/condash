@@ -6,9 +6,9 @@ export interface DeliverableOpenSetters {
   setPdfPath: Setter<string | null>;
   setHtmlPath: Setter<string | null>;
   setImagePath: Setter<string | null>;
-  setMdxPath: Setter<string | null>;
+  setMdxPath: (path: string | null) => void;
   setHtmlNotePath: (path: string | null) => void;
-  setModal: Setter<ModalState>;
+  setModal: (next: ModalState) => void;
 }
 
 /**

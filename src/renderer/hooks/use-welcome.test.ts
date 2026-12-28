@@ -29,6 +29,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 const setWelcomeInitShown = vi.fn();
+const flashToast = vi.fn();
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -40,7 +41,7 @@ beforeEach(() => {
   // can flip the pending signal in these tests.
   getBootstrap.mockResolvedValue({ welcomeDismissed: false, welcomeInitShown: true });
   vi.stubGlobal('window', {
-    condash: { setWelcomeInitShown, setWelcomeDismissed: vi.fn() },
+    condash: { setWelcomeInitShown, setWelcomeDismissed: vi.fn().mockResolvedValue(undefined) },
   });
 });
 
@@ -55,6 +56,7 @@ function bootWelcome(loaded = true) {
       projects: () => [],
       knowledgeIsEmpty: () => true,
       setHelpDoc: () => {},
+      flashToast,
     });
     return disposeRoot;
   });
@@ -96,6 +98,20 @@ describe('useWelcome — handleTemplateInit sequences the marker writes', () => 
     // won't persist) — and the effect then attempts the true-write.
     expect(setWelcomeInitShown).toHaveBeenCalledWith(false);
     expect(setWelcomeInitShown).toHaveBeenCalledWith(true);
+    expect(flashToast).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+});
+
+describe('useWelcome — a dismissal that is not saved', () => {
+  it('stays on screen for the session, and is reported', async () => {
+    const { welcome, dispose } = bootWelcome();
+    await flushEffects();
+    vi.mocked(window.condash.setWelcomeDismissed).mockRejectedValue(new Error('broken file'));
+    welcome.handleWelcomeDismiss();
+    await flushEffects();
+    expect(welcome.shouldShowWelcome()).toBe(false);
+    expect(flashToast).toHaveBeenCalledWith(expect.stringContaining('broken file'), 'error');
     dispose();
   });
 });

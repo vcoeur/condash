@@ -273,6 +273,17 @@
   border-bottom: none;
 }
 
+/* Its file is not read: dimmed only after a moment, so that a normal read shows nothing. */
+.settings-section[inert] {
+  animation: settings-section-wait 150ms 400ms forwards;
+}
+
+@keyframes settings-section-wait {
+  to {
+    opacity: 0.5;
+  }
+}
+
 .settings-section h2 {
   margin: 0 0 14px;
   font-family: var(--font-display);

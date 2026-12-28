@@ -36,7 +36,7 @@
   padding: 24px;
 }
 
-/* A window that asks about its unsaved text before the conception changes shows alone:
+/* A window that asks about its unsaved text before something takes it away shows alone:
  * the windows drawn over it come back if the answer is no. */
 .modal-backdrop[data-asking] ~ .modal-backdrop,
 body:has(.modal-backdrop[data-asking])

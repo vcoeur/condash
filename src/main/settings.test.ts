@@ -2,13 +2,14 @@
  * Unit tests for the settings.json read/write layer: the session-only
  * `CONDASH_CONCEPTION_PATH` override and the conception of the running app
  * (neither must ever persist to disk),
- * the read-path legacy migration, and the degenerate-JSON-root guard.
+ * the read-path legacy migration, and what a broken file does to reads and writes.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { inspect } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 let tmp: string;
 let settingsFile: string;
@@ -198,76 +199,206 @@ describe('a settings.json from a version with the Automations pane', () => {
   });
 });
 
-describe('degenerate settings.json roots', () => {
-  it.each([
-    ['null', 'null'],
-    ['a string', '"hello"'],
-    ['an array', '[1, 2]'],
-  ])('falls back to defaults when the root is %s', async (_label, body) => {
-    await fs.writeFile(settingsFile, body);
-    const { readSettings, DEFAULT_LAYOUT } = await loadSettingsModule();
-    const settings = await readSettings();
-    expect(settings.lastConceptionPath).toBeNull();
-    expect(settings.recentConceptionPaths).toEqual([]);
-    expect(settings.layout).toEqual(DEFAULT_LAYOUT);
-  });
+describe('a broken settings.json', () => {
+  const BROKEN = [
+    ['with a JSON mistake', '{ "theme": "dark", '],
+    ['empty, as an editor leaves it before it writes', ''],
+    ['whose root is null', 'null'],
+    ['whose root is a number', '5'],
+    ['whose root is an array', '[]'],
+  ];
+  let stderr: MockInstance<typeof process.stderr.write>;
+  const reports = (): string[] =>
+    stderr.mock.calls.map(([line]) => String(line)).filter((line) => /broken/.test(line));
+  const expectOnly = async (content: string): Promise<void> => {
+    expect(await fs.readdir(tmp)).toEqual(['settings.json']);
+    expect(await fs.readFile(settingsFile, 'utf8')).toBe(content);
+  };
 
-  it('a mutation on a degenerate root still writes a valid file', async () => {
-    await fs.writeFile(settingsFile, 'null');
-    const { updateSettings } = await loadSettingsModule();
-    await updateSettings((cur) => ({ ...cur, theme: 'light' }));
-    const onDisk = JSON.parse(await fs.readFile(settingsFile, 'utf8')) as Record<string, unknown>;
-    expect(onDisk.theme).toBe('light');
+  beforeEach(() => {
+    stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   });
-});
+  afterEach(() => stderr.mockRestore());
 
-describe('corrupt settings.json recovery (B1)', () => {
-  it('boots with defaults and renames the corrupt file aside on a parse error', async () => {
-    // A truncated / hand-broken JSON body — JSON.parse throws a SyntaxError.
-    await fs.writeFile(settingsFile, '{ "theme": "dark", ');
-    const { readSettings, DEFAULT_LAYOUT } = await loadSettingsModule();
-    const settings = await readSettings();
-    // Degrades to defaults rather than rethrowing into the boot chain.
-    expect(settings.lastConceptionPath).toBeNull();
-    expect(settings.theme).toBe('system');
-    expect(settings.layout).toEqual(DEFAULT_LAYOUT);
-    // The original path is cleared…
-    await expect(fs.access(settingsFile)).rejects.toThrow();
-    // …and a `.corrupt-<ts>` sibling now holds the bad content.
-    const entries = await fs.readdir(tmp);
-    const aside = entries.filter((e) => e.startsWith('settings.json.corrupt-'));
-    expect(aside).toHaveLength(1);
-    expect(await fs.readFile(join(tmp, aside[0]), 'utf8')).toBe('{ "theme": "dark", ');
-  });
-
-  it('a subsequent write after recovery produces a valid file', async () => {
-    await fs.writeFile(settingsFile, 'not json at all');
-    const { readSettings, updateSettings } = await loadSettingsModule();
-    // Recovery renames the corrupt file aside and returns defaults.
-    await readSettings();
-    await updateSettings((cur) => ({ ...cur, theme: 'light' }));
-    const onDisk = JSON.parse(await fs.readFile(settingsFile, 'utf8')) as Record<string, unknown>;
-    expect(onDisk.theme).toBe('light');
-  });
-});
-
-describe('mutateSettingsJson corrupt-file recovery (C2)', () => {
-  it('quarantines a corrupt settings.json and writes a valid replacement', async () => {
-    await fs.writeFile(settingsFile, '{ "theme": "dark", ');
-    const { mutateSettingsJson } = await loadSettingsModule();
-    await mutateSettingsJson((current) => {
-      current.theme = 'light';
+  describe.each(BROKEN)('%s', (_name, broken) => {
+    it('is left as it is by reads, which give the defaults when none went well', async () => {
+      await fs.writeFile(settingsFile, broken);
+      const { readSettings, DEFAULT_LAYOUT } = await loadSettingsModule();
+      for (let i = 0; i < 2; i++) {
+        expect(await readSettings()).toMatchObject({
+          lastConceptionPath: null,
+          recentConceptionPaths: [],
+          theme: 'system',
+          layout: DEFAULT_LAYOUT,
+        });
+      }
+      await expectOnly(broken);
     });
-    // The corrupt file was moved aside…
-    const entries = await fs.readdir(tmp);
-    const aside = entries.filter((e) => e.startsWith('settings.json.corrupt-'));
-    expect(aside).toHaveLength(1);
-    expect(await fs.readFile(join(tmp, aside[0]), 'utf8')).toBe('{ "theme": "dark", ');
-    // …and a fresh, valid file holds the mutation.
-    const onDisk = JSON.parse(await fs.readFile(settingsFile, 'utf8')) as Record<string, unknown>;
-    expect(onDisk.theme).toBe('light');
+
+    it('gives the last settings read well, and its own once repaired', async () => {
+      await fs.writeFile(settingsFile, JSON.stringify({ theme: 'dark' }));
+      const { readSettings } = await loadSettingsModule();
+      const { getEffectiveConceptionConfig } = await import('./effective-config');
+      await readSettings();
+      await fs.writeFile(settingsFile, broken);
+      expect((await readSettings()).theme).toBe('dark');
+      expect((await getEffectiveConceptionConfig(join(tmp, 'tree'))).theme).toBe('dark');
+      await expectOnly(broken);
+      await fs.writeFile(settingsFile, JSON.stringify({ theme: 'light' }));
+      expect((await readSettings()).theme).toBe('light');
+      expect((await getEffectiveConceptionConfig(join(tmp, 'tree'))).theme).toBe('light');
+    });
+
+    it('refuses every write, naming the file, and accepts them once repaired', async () => {
+      await fs.writeFile(settingsFile, JSON.stringify({ theme: 'dark' }));
+      const { mutateSettingsJson, readSettings, updateSettings } = await loadSettingsModule();
+      const { writeNote } = await import('./write-config');
+      const { partitionSettingsScopes } = await import('./scope-partition-migrate');
+      await readSettings();
+      await fs.writeFile(settingsFile, broken);
+      // The memo now holds the last settings read well: no write may start from it.
+      await readSettings();
+      const mutator = vi.fn((cur) => cur);
+      for (const write of [
+        () => updateSettings(mutator),
+        () => mutateSettingsJson(mutator),
+        () => writeNote(settingsFile, broken, '{}'),
+        () => partitionSettingsScopes(join(tmp, 'tree')),
+      ]) {
+        await expect(write()).rejects.toThrow(settingsFile);
+      }
+      expect(mutator).not.toHaveBeenCalled();
+      await expectOnly(broken);
+
+      await fs.writeFile(settingsFile, JSON.stringify({ theme: 'dark', pdf_viewer: ['viewer'] }));
+      await updateSettings((cur) => ({ ...cur, theme: 'light' }));
+      expect(JSON.parse(await fs.readFile(settingsFile, 'utf8'))).toMatchObject({
+        theme: 'light',
+        pdf_viewer: ['viewer'],
+      });
+    });
+
+    it('is set aside at the start of the app, which can then save', async () => {
+      await fs.writeFile(settingsFile, broken);
+      const { readSettings, setBrokenSettingsAside, updateSettings } = await loadSettingsModule();
+      await setBrokenSettingsAside();
+      const [aside, ...others] = await fs.readdir(tmp);
+      expect(others).toEqual([]);
+      expect(aside).toMatch(/^settings\.json\.corrupt-\d+$/);
+      expect(await fs.readFile(join(tmp, aside), 'utf8')).toBe(broken);
+      expect((await readSettings()).theme).toBe('system');
+      await updateSettings((cur) => ({ ...cur, theme: 'light' }));
+      expect(JSON.parse(await fs.readFile(settingsFile, 'utf8')).theme).toBe('light');
+    });
   });
 
+  it.each([
+    ['far from the mistake', '{ "voice": { "openrouterApiKey": "sk-fake" }, oops'],
+    ['at the mistake', '{ "voice": { "openrouterApiKey": sk-fake } }'],
+  ])('shows no key it holds, %s', async (_name, broken) => {
+    const { mutateSettingsJson, readSettings, updateSettings } = await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    await fs.writeFile(settingsFile, broken);
+    await readSettings();
+    for (const write of [
+      () => updateSettings((cur) => cur),
+      () => mutateSettingsJson(() => undefined),
+      () => writeNote(settingsFile, broken, '{}'),
+    ]) {
+      const error = await write().catch((err: unknown) => err);
+      expect(String(error)).toContain(settingsFile);
+      expect(inspect(error, { showHidden: true })).not.toMatch(/sk-|fake/);
+    }
+    expect(reports()).toHaveLength(1);
+    expect(reports()[0]).not.toMatch(/sk-|fake/);
+  });
+
+  it('gives the settings that condash wrote last', async () => {
+    const { mutateSettingsJson, readSettings, updateSettings } = await loadSettingsModule();
+    const { writeNote } = await import('./write-config');
+    const { partitionSettingsScopes } = await import('./scope-partition-migrate');
+    const good = '{"theme":"light"}';
+    for (const write of [
+      () => updateSettings((cur) => ({ ...cur, theme: 'dark' })),
+      () => mutateSettingsJson((cur) => void (cur.theme = 'dark')),
+      () => writeNote(settingsFile, good, '{"theme":"dark"}'),
+    ]) {
+      await fs.writeFile(settingsFile, good);
+      await write();
+      await fs.writeFile(settingsFile, '{ oops');
+      expect((await readSettings()).theme).toBe('dark');
+    }
+    // The migrator moves the key of a conception out of the file.
+    await fs.writeFile(settingsFile, '{"theme":"light","workspace_path":"/tmp/workspace"}');
+    await partitionSettingsScopes(join(tmp, 'tree'));
+    await fs.writeFile(settingsFile, '{ oops');
+    expect(await readSettings()).not.toHaveProperty('workspace_path');
+  });
+
+  it('gives the defaults when the file was deleted before', async () => {
+    const { readSettings, readSettingsText } = await loadSettingsModule();
+    const { getEffectiveConceptionConfig } = await import('./effective-config');
+    for (const read of [
+      readSettings,
+      readSettingsText,
+      () => getEffectiveConceptionConfig(join(tmp, 'tree')),
+    ]) {
+      await fs.writeFile(settingsFile, '{"theme":"dark"}');
+      expect((await readSettings()).theme).toBe('dark');
+      await fs.rm(settingsFile);
+      await read();
+      await fs.writeFile(settingsFile, '{ oops');
+      expect((await readSettings()).theme).toBe('system');
+    }
+  });
+
+  it('is not replaced when it breaks while a save loads the schema', async () => {
+    const good = '{"theme":"light"}';
+    await fs.writeFile(settingsFile, good);
+    vi.doMock('./config-schema', async () => {
+      await fs.writeFile(settingsFile, '{ being edited');
+      return vi.importActual('./config-schema');
+    });
+    const { writeNote } = await import('./write-config');
+    await expect(writeNote(settingsFile, good, '{"theme":"dark"}')).rejects.toThrow(settingsFile);
+    vi.doUnmock('./config-schema');
+    await expectOnly('{ being edited');
+  });
+
+  it('is reported once for each broken content', async () => {
+    const { readSettings, invalidateSettingsMemo } = await loadSettingsModule();
+    for (const broken of ['{ one', '{ one', '{ another']) {
+      await fs.writeFile(settingsFile, broken);
+      invalidateSettingsMemo();
+      await readSettings();
+      await readSettings();
+    }
+    expect(reports()).toHaveLength(2);
+    expect(reports()[0]).toContain(settingsFile);
+  });
+
+  it('is told from no file by the text that Settings reads', async () => {
+    const { readSettingsText } = await loadSettingsModule();
+    expect(await readSettingsText()).toBe('');
+    await fs.writeFile(settingsFile, '');
+    await expect(readSettingsText()).rejects.toThrow('empty');
+    await fs.writeFile(settingsFile, '{ oops');
+    expect(await readSettingsText()).toBe('{ oops');
+  });
+});
+
+describe('setBrokenSettingsAside', () => {
+  it('leaves a good file alone, and none', async () => {
+    const { setBrokenSettingsAside } = await loadSettingsModule();
+    await setBrokenSettingsAside();
+    expect(await fs.readdir(tmp)).toEqual([]);
+    await fs.writeFile(settingsFile, '{}');
+    await setBrokenSettingsAside();
+    expect(await fs.readdir(tmp)).toEqual(['settings.json']);
+  });
+});
+
+describe('mutateSettingsJson', () => {
   it('creates a valid file from scratch when settings.json is missing', async () => {
     const { mutateSettingsJson } = await loadSettingsModule();
     await mutateSettingsJson((current) => {

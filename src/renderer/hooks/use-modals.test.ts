@@ -1,11 +1,35 @@
 import { createRoot, createSignal } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { useModals } from './use-modals';
-import type { WindowGuard } from './window-guards';
+import type { WindowGuard, WindowPlace } from './window-guards';
+
+/** A window that has its own question. */
+function askingWindow(hasUnsaved = true, place?: WindowPlace) {
+  const [pending, setPending] = createSignal<{ leave: () => void } | null>(null);
+  const guard: WindowGuard = {
+    place,
+    hasUnsaved: () => hasUnsaved,
+    question: { ask: (leave) => setPending({ leave }), isAsking: () => pending() !== null },
+  };
+  const agree = (): void => {
+    const { leave } = pending()!;
+    setPending(null);
+    leave();
+  };
+  return { guard, pending, agree, refuse: () => setPending(null) };
+}
+
+function openModals(...guards: WindowGuard[]) {
+  return createRoot((dispose) => {
+    const modals = useModals({ flashToast: () => {} });
+    guards.forEach(modals.guardWindow);
+    return { modals, dispose };
+  });
+}
 
 describe('working pane ownership', () => {
   it('masks the terminal for a dialog of a pane, not for the pane', () => {
-    const modals = useModals();
+    const modals = useModals({ flashToast: () => {} });
     modals.changeRightSide(() => {});
     expect(modals.heightModalOpen()).toBe(false);
     modals.setPaneDialogOpen(true);
@@ -15,7 +39,7 @@ describe('working pane ownership', () => {
   });
 
   it('owns the switch operation until completion and excludes launches, pane changes and overlapping switches', async () => {
-    const modals = useModals();
+    const modals = useModals({ flashToast: () => {} });
     let finish!: () => void;
     const changing = modals.withConceptionChange(
       () =>
@@ -43,7 +67,7 @@ describe('working pane ownership', () => {
   });
 
   it('releases switch ownership when its operation fails', async () => {
-    const modals = useModals();
+    const modals = useModals({ flashToast: () => {} });
     await expect(
       modals.withConceptionChange(async () => {
         throw new Error('fixture failure');
@@ -57,29 +81,6 @@ describe('working pane ownership', () => {
 
 describe('leaving the windows for another conception', () => {
   const noReport = (): void => {};
-
-  /** A window that has its own question. */
-  function askingWindow(hasUnsaved = true) {
-    const [pending, setPending] = createSignal<{ leave: () => void } | null>(null);
-    const guard: WindowGuard = {
-      hasUnsaved: () => hasUnsaved,
-      question: { ask: (leave) => setPending({ leave }), isAsking: () => pending() !== null },
-    };
-    const agree = (): void => {
-      const { leave } = pending()!;
-      setPending(null);
-      leave();
-    };
-    return { guard, pending, agree, refuse: () => setPending(null) };
-  }
-
-  function openModals(...guards: WindowGuard[]) {
-    return createRoot((dispose) => {
-      const modals = useModals();
-      guards.forEach(modals.guardWindow);
-      return { modals, dispose };
-    });
-  }
 
   it('leaves at once when nothing is unsaved', () => {
     const { modals, dispose } = openModals(askingWindow(false).guard);
@@ -138,6 +139,109 @@ describe('leaving the windows for another conception', () => {
     modals.closeWindows();
     expect(modals.settingsOpen()).toBe(false);
     expect(modals.htmlNotePath()).toBeNull();
+    dispose();
+  });
+});
+
+describe('a window that takes the place of another', () => {
+  it('opens once the one with unsaved text agrees', () => {
+    const settings = askingWindow(true, 'overlay');
+    const { modals, dispose } = openModals(settings.guard);
+    modals.setNewProjectOpen(true);
+    expect(modals.newProjectOpen()).toBe(false);
+    settings.refuse();
+    expect(modals.newProjectOpen()).toBe(false);
+    modals.setNewProjectOpen(true);
+    settings.agree();
+    expect(modals.newProjectOpen()).toBe(true);
+    dispose();
+  });
+
+  it('asks only the window it replaces, and none to close or to open over it', () => {
+    const note = askingWindow(true, 'markdown');
+    const { modals, dispose } = openModals(note.guard);
+    modals.setModal({ path: '/a.md' });
+    note.agree();
+    modals.setSettingsOpen(true);
+    modals.setMdxPath('/b.mdx');
+    modals.setQuitConfirmOpen(true);
+    expect(note.pending()).toBeNull();
+    expect(modals.settingsOpen()).toBe(true);
+    expect(modals.mdxPath()).toBe('/b.mdx');
+    expect(modals.quitConfirmOpen()).toBe(true);
+    modals.setModal(null);
+    expect(modals.modal()).toBeNull();
+    dispose();
+  });
+
+  it('leaves an edited note as it is when the same file is opened again', () => {
+    const { modals, dispose } = openModals(askingWindow(false, 'markdown').guard);
+    modals.setModal({ path: '/a.md' });
+    modals.setModal({ path: '/a.md', readOnly: true });
+    expect(modals.modal()?.readOnly).toBe(true);
+    dispose();
+
+    const edited = openModals({ hasUnsaved: () => true, place: 'markdown' });
+    edited.modals.setModal({ path: '/a.md' });
+    edited.modals.answerForWindow(true);
+    edited.modals.setModal({ path: '/a.md', readOnly: true });
+    expect(edited.modals.modal()).toEqual({ path: '/a.md' });
+    edited.dispose();
+  });
+
+  it('brings the document already open to the top, unsaved text or not', () => {
+    const { modals, dispose } = openModals(
+      { hasUnsaved: () => true, place: 'markdown' },
+      { hasUnsaved: () => true, place: 'htmlNote' },
+    );
+    modals.setModal({ path: '/a.md' });
+    modals.answerForWindow(true);
+    modals.setHtmlNotePath('/b.note.html');
+    modals.answerForWindow(true);
+    expect(modals.documentOrder().at(-1)).toBe('htmlNote');
+    modals.setModal({ path: '/a.md', readOnly: true });
+    expect(modals.documentOrder().at(-1)).toBe('markdown');
+    modals.setHtmlNotePath('/b.note.html');
+    expect(modals.documentOrder().at(-1)).toBe('htmlNote');
+    expect(modals.isAskingForWindow()).toBe(false);
+    dispose();
+  });
+
+  it('leaves the order as it is while the window on top is asked about', () => {
+    const note = askingWindow(true, 'markdown');
+    const { modals, dispose } = openModals(note.guard);
+    modals.setMdxPath('/b.mdx');
+    modals.setModal({ path: '/a.md' });
+    expect(modals.documentOrder().at(-1)).toBe('mdx');
+    note.agree();
+    expect(modals.documentOrder().at(-1)).toBe('markdown');
+    dispose();
+  });
+
+  it('asks each window once for an opener that sets several', () => {
+    const note = askingWindow(true, 'htmlNote');
+    const mdx = askingWindow(true, 'mdx');
+    const { modals, dispose } = openModals(note.guard, mdx.guard);
+    modals.leavePlacesThen(['htmlNote', 'mdx'], () => modals.setMdxPath('/b.mdx'));
+    [note, mdx].forEach((window) => window.agree());
+    expect(modals.mdxPath()).toBe('/b.mdx');
+    // Agreed for that time only.
+    modals.setMdxPath('/c.mdx');
+    expect(mdx.pending()).not.toBeNull();
+    expect(modals.mdxPath()).toBe('/b.mdx');
+    dispose();
+  });
+
+  it('opens nothing over unsaved text while the conception changes', async () => {
+    const note = askingWindow(true, 'markdown');
+    const { modals, dispose } = openModals(note.guard);
+    await modals.withConceptionChange(async () => {
+      modals.setModal({ path: '/a.md' });
+      modals.setMdxPath('/b.mdx');
+    });
+    expect(note.pending()).toBeNull();
+    expect(modals.modal()).toBeNull();
+    expect(modals.mdxPath()).toBe('/b.mdx');
     dispose();
   });
 });

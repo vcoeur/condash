@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
+import { parseJson } from '../shared/parse-json';
 import type { ConfigShape } from './config-walk';
 import type {
   Agent,
@@ -12,7 +13,7 @@ import type {
   UiFontPrefs,
 } from '../shared/types';
 import { conceptionConfigCandidates, condashSettingsPath, isTombstone } from './condash-dir';
-import { quarantineCorruptSettings, settingsPath } from './settings';
+import { readSettingsLeniently, settingsPath } from './settings';
 import { migrateRawSettings } from './config-migrate';
 import { atomicWrite } from './atomic-write';
 import { withFileQueue } from './mutate-shared';
@@ -119,10 +120,12 @@ export async function mutateConceptionConfig(
     let current: Record<string, unknown> = {};
     try {
       const raw = await fs.readFile(writePath, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        current = parsed as Record<string, unknown>;
+      const parsed = parseJson(raw, writePath);
+      // Written over, it would be lost.
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error(`${writePath} is broken: it is not a JSON object`);
       }
+      current = parsed as Record<string, unknown>;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
@@ -151,7 +154,7 @@ export async function readConceptionConfigRaw(
   for (const candidate of candidates) {
     try {
       const raw = await fs.readFile(candidate, 'utf8');
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseJson(raw, candidate);
       if (parsed && typeof parsed === 'object') {
         // Tombstones (left in place by the migrator) carry only `_moved_*`
         // keys. Treat them as empty so a tombstoned legacy never shadows a
@@ -172,25 +175,7 @@ export async function readConceptionConfigRaw(
  *  are normalised in-flight by `migrateRawSettings` so every consumer sees
  *  the canonical schema. */
 async function readGlobalSettingsRaw(settingsFile: string): Promise<Record<string, unknown>> {
-  try {
-    const raw = await fs.readFile(settingsFile, 'utf8');
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      return migrateRawSettings(parsed) as Record<string, unknown>;
-    }
-    return {};
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return {};
-    if (err instanceof SyntaxError) {
-      // Corrupt settings.json after boot would otherwise throw into IPC handlers
-      // and engine ticks that call getEffectiveConceptionConfig. Reuse the same
-      // quarantine + defaults recovery as the boot reader.
-      await quarantineCorruptSettings(settingsFile, err);
-      return {};
-    }
-    throw err;
-  }
+  return migrateRawSettings(await readSettingsLeniently(settingsFile)) as Record<string, unknown>;
 }
 
 const GLOBAL_ONLY_KEYS = new Set(['lastConceptionPath', 'recentConceptionPaths', 'conceptionPath']);

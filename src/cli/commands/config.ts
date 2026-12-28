@@ -1,4 +1,3 @@
-import { promises as fs } from 'node:fs';
 import {
   getEffectiveConceptionConfig,
   mutateConceptionConfig,
@@ -7,7 +6,7 @@ import {
 } from '../../main/effective-config';
 import { migrateLegacyConfig } from '../../main/condash-dir-migrate';
 import { migrateRawSettings } from '../../main/config-migrate';
-import { mutateSettingsJson, settingsPath } from '../../main/settings';
+import { mutateSettingsJson, readSettingsStrictly, settingsPath } from '../../main/settings';
 import { pickByDottedPath, setByDottedPath } from '../../shared/dotted-path';
 import { CliError, ExitCodes, emit, type OutputContext } from '../output';
 import { resolveConception } from '../conception';
@@ -78,11 +77,7 @@ export async function runConfig(
     }
     let config: unknown;
     if (useGlobal) {
-      const raw = await fs.readFile(settingsPath(), 'utf8').catch((err) => {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '{}';
-        throw err;
-      });
-      config = JSON.parse(raw);
+      config = await readSettingsStrictly(settingsPath());
     } else if (useEffective) {
       config = await getEffectiveConceptionConfig(conceptionPath);
     } else {
@@ -105,11 +100,7 @@ export async function runConfig(
     let config: unknown;
     let source: string;
     if (useGlobal) {
-      const raw = await fs.readFile(settingsPath(), 'utf8').catch((err) => {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '{}';
-        throw err;
-      });
-      config = JSON.parse(raw);
+      config = await readSettingsStrictly(settingsPath());
       source = 'settings.json';
     } else if (useEffective) {
       config = await getEffectiveConceptionConfig(conceptionPath);

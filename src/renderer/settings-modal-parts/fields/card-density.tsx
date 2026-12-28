@@ -2,6 +2,8 @@ import { For } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { CardMinWidthPrefs } from '@shared/types';
 import { DEFAULT_CARD_MIN_WIDTH } from '@shared/types';
+import type { BindTextFn } from '../data';
+import { NumberField } from './bound';
 
 /** Card-min-width fields, one per pane — shared between tabs. */
 const CARD_DENSITY_FIELDS = [
@@ -26,6 +28,7 @@ const _assertAllDensityFieldsPresent: _MissingDensityField extends never ? true 
 void _assertAllDensityFieldsPresent;
 
 export function CardDensityFields(props: {
+  bindText: BindTextFn;
   resolve: (key: keyof CardMinWidthPrefs) => number;
   onChange: (patch: CardMinWidthPrefs) => void;
 }): JSX.Element {
@@ -37,18 +40,16 @@ export function CardDensityFields(props: {
           {(field) => (
             <label>
               <span>{field.label}</span>
-              <input
-                type="number"
-                min="120"
-                max="2400"
-                step="10"
-                value={props.resolve(field.key)}
-                onChange={(e) => {
-                  const raw = e.currentTarget.value;
-                  const parsed = raw === '' ? DEFAULT_CARD_MIN_WIDTH[field.key] : Number(raw);
-                  if (!Number.isFinite(parsed)) return;
-                  props.onChange({ [field.key]: parsed });
-                }}
+              <NumberField
+                id={`global.cardMinWidth.${field.key}`}
+                bindText={props.bindText}
+                value={() => props.resolve(field.key)}
+                save={(width) =>
+                  props.onChange({ [field.key]: width ?? DEFAULT_CARD_MIN_WIDTH[field.key] })
+                }
+                min={120}
+                max={2400}
+                step={10}
               />
               <small class="settings-field-hint">
                 Min width in CSS pixels. Default {DEFAULT_CARD_MIN_WIDTH[field.key]}.

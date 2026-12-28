@@ -1,5 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { PerfVitals, TermSession } from '@shared/types';
+import { errorMessage } from '../error-message';
+import type { UseToast } from '../hooks/use-toast';
 import './perf-pane.css';
 
 /**
@@ -66,6 +68,7 @@ export interface PerfViewProps {
   sessions: () => readonly TermSession[];
   /** Contextual heading for the host surface. */
   title?: string;
+  flashToast: UseToast['flashToast'];
 }
 
 export function PerfView(props: PerfViewProps) {
@@ -91,6 +94,8 @@ export function PerfView(props: PerfViewProps) {
     setBusy(true);
     try {
       setVitals(await window.condash.perfSetEnabled(!(vitals()?.recording ?? false)));
+    } catch (err) {
+      props.flashToast(`Could not change the recording: ${errorMessage(err)}`, 'error');
     } finally {
       setBusy(false);
     }

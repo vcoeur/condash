@@ -3,6 +3,7 @@ import {
   addActionTemplate,
   buildSavePayload,
   compactRepos,
+  memorySizeProblem,
   mergeRawConfig,
   moveActionTemplate,
   patchActionTemplate,
@@ -492,5 +493,41 @@ describe('buildSavePayload — voice', () => {
     });
     expect(payload.voice).toEqual({ enabled: true, contextBias: ['condash', 'knoten'] });
     expect(globalSettingsSchema.safeParse(payload).success).toBe(true);
+  });
+});
+
+describe('memorySizeProblem', () => {
+  it('accepts what systemd does, and an empty field', () => {
+    const sizes = [
+      '',
+      '8G',
+      ' 512M ',
+      '1.5 G',
+      '4G 512M',
+      '4G512M',
+      '4 G 1.5 M',
+      '50%',
+      'infinity',
+    ];
+    for (const size of [...sizes, '100%', '0.5G', '8589934592']) {
+      expect(memorySizeProblem(size), size).toBeUndefined();
+    }
+  });
+
+  it('refuses a size that is half typed or that systemd cannot read', () => {
+    for (const size of ['8', '8.', '512', '8g', '8GB', '512M 4G', '4G 4G', '50 %', 'lots', '-1G']) {
+      expect(memorySizeProblem(size), size).toContain('unit');
+    }
+  });
+
+  it('refuses zero, except for swap, and more than everything', () => {
+    for (const size of ['0', '0G', '0%', '0.0M', '0G 0M']) {
+      expect(memorySizeProblem(size), size).toContain('above zero');
+      expect(memorySizeProblem(size, true), size).toBeUndefined();
+    }
+    for (const size of ['101%', '100.5%']) {
+      expect(memorySizeProblem(size), size).toContain('100%');
+      expect(memorySizeProblem(size, true), size).toContain('100%');
+    }
   });
 });

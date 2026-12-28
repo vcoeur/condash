@@ -39,6 +39,31 @@ describe('rail and programmatic layout changes', () => {
   });
 });
 
+describe('a layout that is not saved', () => {
+  it('stays on screen, and is reported once until a save succeeds', async () => {
+    const setLayout = vi.fn().mockRejectedValue(new Error('broken file'));
+    vi.stubGlobal('window', { condash: { setLayout } });
+    const flashToast = vi.fn();
+    const [controller, dispose] = createRoot((cleanup) => [useLayout({ flashToast }), cleanup]);
+    const move = async (projectsSplit: number): Promise<void> => {
+      controller.updateLayout({ projectsSplit });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(controller.layout().projectsSplit).toBe(projectsSplit);
+    };
+    await move(0.4);
+    await move(0.5);
+    expect(flashToast).toHaveBeenCalledTimes(1);
+    expect(flashToast).toHaveBeenCalledWith('Could not persist layout: broken file', 'error');
+    setLayout.mockResolvedValueOnce(undefined);
+    await move(0.6);
+    await move(0.7);
+    expect(flashToast).toHaveBeenCalledTimes(2);
+    dispose();
+    vi.unstubAllGlobals();
+  });
+});
+
 const base: LayoutState = {
   projects: true,
   working: 'code',

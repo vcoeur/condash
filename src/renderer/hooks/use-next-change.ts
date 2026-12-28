@@ -30,8 +30,12 @@ export function useNextChange(deps: {
   mutate: ProjectsStore['mutate'];
   conceptionPath: () => string | null;
   flashToast: UseToast['flashToast'];
+  /** Open the window once the one on screen may go. */
+  leaveNextWindowThen: (open: () => void) => void;
 }): NextChange {
   const [nextWindow, setNextWindow] = createSignal<NextWindow | null>(null);
+  const openWindow = (request: NextWindow): void =>
+    deps.leaveNextWindowThen(() => setNextWindow(request));
   const show = (path: string, fields: NextFields): void =>
     deps.mutate((items) => applyNext(items ?? [], path, fields));
 
@@ -51,7 +55,7 @@ export function useNextChange(deps: {
     const { path } = project;
     const conception = deps.conceptionPath();
     if (choice === 'user' || choice === 'blocked' || hasNextDetails(seen)) {
-      setNextWindow({ project, seen, choice, changedTo: null });
+      openWindow({ project, seen, choice, changedTo: null });
       return;
     }
     if (choice === seen.next) return;
@@ -64,7 +68,7 @@ export function useNextChange(deps: {
       deps.flashToast(`Change failed: ${result.message}`, 'error');
     } else if (result.outcome === 'changed') {
       show(path, result.current);
-      setNextWindow({ project, seen, choice, changedTo: result.current });
+      openWindow({ project, seen, choice, changedTo: result.current });
     }
   };
 
@@ -73,7 +77,7 @@ export function useNextChange(deps: {
     closeNextWindow: () => setNextWindow(null),
     editNext: (project) => {
       const seen = nextFieldsOf(project);
-      setNextWindow({ project, seen, choice: seen.next, changedTo: null });
+      openWindow({ project, seen, choice: seen.next, changedTo: null });
     },
     chooseNext,
     saveNext,
