@@ -14,7 +14,7 @@ import { basename, dirname, join } from 'node:path';
  *       settings.json          ← new canonical config (was condash.json)
  *       perf/                  ← opt-in performance records
  *       transcripts/           ← one sidecar per live terminal tab
- *       logs/                  ← written by versions up to v4.159.0, never touched now
+ *       logs/                  ← written by versions up to v4.161.0, never touched now
  *     condash.json             ← legacy primary (kept as fallback)
  *     configuration.json       ← legacy² (kept as fallback)
  *

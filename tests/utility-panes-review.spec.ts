@@ -56,6 +56,11 @@ async function failAfterMainSwitch(app: ElectronApplication, channel: string) {
   }, channel);
 }
 
+async function seedResource(root: string, title: string) {
+  await mkdir(join(root, 'resources'), { recursive: true });
+  await writeFile(join(root, 'resources', 'note.md'), `# ${title}\n`);
+}
+
 /** A second tree here holds no project: its Welcome screen would hide the pane. */
 const WELCOME_SEEN = { welcome: { dismissed: true } };
 
@@ -63,11 +68,15 @@ test('review: an in-flight conception switch cannot show the hidden next tree', 
   const second = await mkdtemp(join(tmpdir(), 'condash-review-next-'));
   await mkdir(join(second, '.condash'), { recursive: true });
   await writeFile(join(second, '.condash', 'settings.json'), '{}');
-  const booted = await bootApp({ globalConfig: WELCOME_SEEN });
+  await seedResource(second, 'hidden-second-tree');
+  const booted = await bootApp({
+    prepare: (root) => seedResource(root, 'visible-first-tree'),
+    globalConfig: WELCOME_SEEN,
+  });
   try {
     const { window: page, app } = booted;
-    await page.getByRole('button', { name: 'Diagnostics', exact: true }).click();
-    await expect(page.locator('.perf-view')).toBeVisible();
+    await page.getByRole('button', { name: 'Resources', exact: true }).click();
+    await expect(page.locator('.resources-card')).toContainText('visible-first-tree');
     await holdResult(app, 'openConception', []);
     await app.evaluate(({ BrowserWindow }, path) => {
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
@@ -85,9 +94,11 @@ test('review: an in-flight conception switch cannot show the hidden next tree', 
       BrowserWindow.getAllWindows()[0]?.webContents.send('menu-open-recent', path);
     }, booted.conceptionDir);
     await page
-      .getByRole('button', { name: 'Diagnostics', exact: true })
+      .getByRole('button', { name: 'Resources', exact: true })
       .evaluate((button: HTMLButtonElement) => button.click());
-    await expect(page.locator('.perf-view')).toHaveCount(0);
+    // Long enough for the next tree to arrive, if anything asked for it.
+    await page.waitForTimeout(700);
+    await expect(page.locator('.resources-card')).toContainText('visible-first-tree');
     const switchCalls = await app.evaluate(
       () => (globalThis as unknown as { reviewProbe: ReviewProbe }).reviewProbe.calls,
     );
@@ -95,7 +106,7 @@ test('review: an in-flight conception switch cannot show the hidden next tree', 
     await releaseResult(app);
     await expect(page.locator('.status-bar-path')).toHaveText(second);
     // The refused click did not hide the pane either.
-    await expect(page.locator('.perf-view')).toBeVisible();
+    await expect(page.locator('.resources-card')).toContainText('hidden-second-tree');
   } finally {
     await releaseResult(booted.app);
     await booted.cleanup();

@@ -74,7 +74,7 @@ export { migrateRawSettings };
  *     slots (`open_with`, `main_ide`, `pdf_viewer`). These read like
  *     shell/dotfile config and stay snake.
  *   - **camelCase** for app/UI preference keys — everything else
- *     (`cardMinWidth`, `leftView`, `treeExpansion`, `retentionDays`,
+ *     (`cardMinWidth`, `leftView`, `treeExpansion`,
  *     `newProjectActions`, …).
  *
  * A new key must match one of the two casings (the test guard rejects any

@@ -49,7 +49,7 @@ No language server integration, no go-to-definition, no diagnostics. Even for Ma
 
 condash keeps the output of a terminal in memory, for as long as the tab is open. It writes none of it to disk, and Search does not cover it.
 
-**Why**: condash did record terminals until `v4.159.0`, and it was not used: see [Removed features](#removed-features). Agents such as Claude Code, Codex and opencode keep their own logs, and reading those is a possible later direction, not planned.
+**Why**: condash did record terminals until `v4.161.0`, and it was not used: see [Removed features](#removed-features). Agents such as Claude Code, Codex and opencode keep their own logs, and reading those is a possible later direction, not planned.
 
 ## No multi-window UI
 
@@ -90,7 +90,8 @@ Four features were built, shipped, and then removed because they were not used. 
 | Feature | Last version |
 |---|---|
 | Dashboard, Automations | `v4.147.1` |
-| Voice, Logs | `v4.159.0` |
+| Voice | `v4.159.0` |
+| Logs | `v4.161.0` |
 
 - **The Dashboard** was the first tab of the terminal pane. A language model wrote a summary of each terminal and a title for its tab. Code: `src/main/dashboard/`, `src/renderer/panes/dashboard.tsx`. Guide: `docs/guides/dashboard.md`.
 - **Automations** was a working pane of saved agent prompts with fields to fill in, run by hand or on a schedule without a tab. Code: `src/main/tasks.ts`, `src/main/task-scheduler.ts`, `src/renderer/panes/tasks.tsx`. Guide: `docs/guides/tasks-pane.md`.

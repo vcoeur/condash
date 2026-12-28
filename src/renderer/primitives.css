@@ -13,7 +13,6 @@
  *   .file-glyph      — the file-kind chip (md / pdf / html / image / url /
  *                      wiki), one colour map for every pane.
  *   .pane-empty      — the empty-state text, on the ground like the pane.
- *   .card-reveal     — the quiet square reveal-in-file-manager side button.
  *   .section-header  — the uppercase "label · count · rule" bar that groups
  *                      a list of cards. The generic TreeView already owns
  *                      the live pane variant (.tree-dir-header in
@@ -225,39 +224,4 @@ details[open] > summary .caret-icon svg {
 .pane-empty code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-}
-
-/* Reveal-in-file-manager side button. Deliverable cards can't nest it
- * inside their open <button> (button-in-button is invalid), so it rides as a
- * sibling — a quiet square instead of a full-height slab beside the card. It
- * lies on the ground, where only its frame shows in the light theme. */
-.card-reveal {
-  flex-shrink: 0;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  font-size: var(--text-md);
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background 100ms ease,
-    color 100ms ease,
-    border-color 100ms ease;
-}
-.card-reveal:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--text-faint);
-}
-.card-reveal:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
