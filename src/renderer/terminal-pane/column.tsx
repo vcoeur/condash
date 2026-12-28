@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
+import { createMemo, createSignal, For, Show, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { Agent, TermDeath } from '@shared/types';
 import { isAbnormalDeath } from '@shared/term-death-shape';
@@ -6,7 +6,6 @@ import { RefreshIcon, TerminalIcon } from '../icons';
 import { createDropdownMenu } from '../dropdown-menu';
 import { isFocusInTerminalPane } from '../modal-helpers';
 import { SpawnDropdown } from './column-parts/spawn-dropdown';
-import { VoiceControls } from './column-parts/voice-controls';
 import type { DragDropController } from './drag-drop';
 import { linkedProjectsOf, unlinkAllForTab, unlinkProjectFromTab } from '../link-store';
 import { type Column, displayName, type Tab } from './types';
@@ -126,14 +125,6 @@ export interface TerminalColumnProps {
    *  Only reachable from a dead tab's row, which is kept on screen precisely so
    *  this is possible. */
   onRestartTab: (id: string) => void;
-  /** Surface a user-facing notice/error (wired to the app toast). Used by the
-   *  voice controls for dictation results and mic/readback errors. */
-  onNotice: (message: string) => void;
-  /** Whether voice dictation + readback is enabled (`voice.enabled`, default
-   *  off). Gates the voice controls entirely: when false they never mount, so
-   *  a disable also unmounts them and the session's onCleanup releases the
-   *  microphone in the same flush that hides the buttons. */
-  voiceEnabled: boolean;
 }
 
 /** One column of the bottom terminal pane: tab strip on top + xterm host
@@ -176,11 +167,6 @@ export function TerminalColumn(props: TerminalColumnProps) {
   const [hoveredId, setHoveredId] = createSignal<string | null>(null);
   const hovered = (): Tab | undefined => props.tabs.find((tab) => tab.id === hoveredId());
   const [hoverAt, setHoverAt] = createSignal<{ top: number; left: number } | null>(null);
-  // Live dictation partial from this column's voice controls — non-null
-  // exactly while a realtime stream is live. Rendered as the temporary
-  // caption strip under the tab row; never typed into the terminal.
-  const [voicePartial, setVoicePartial] = createSignal<string | null>(null);
-  const [voiceReport, setVoiceReport] = createSignal<{ sid: string; text: string } | null>(null);
   const popoverRelevant = (id: string): boolean => linkedProjectsOf(id).length > 0;
   const openTabPopover = (id: string, el: HTMLElement): void => {
     if (!popoverRelevant(id)) return;
@@ -434,45 +420,8 @@ export function TerminalColumn(props: TerminalColumnProps) {
           >
             Save
           </button>
-          <Show when={props.voiceEnabled}>
-            <VoiceControls
-              activeSid={props.isActiveColumn ? props.activeId : null}
-              onNotice={props.onNotice}
-              onPartial={setVoicePartial}
-              onReport={setVoiceReport}
-              isActiveColumn={props.isActiveColumn}
-            />
-          </Show>
         </div>
       </div>
-      <Show when={voicePartial() !== null}>
-        <div class="voice-caption" data-test-voice-caption>
-          <span class="voice-record-dot" aria-hidden="true" />
-          <span
-            class="voice-caption-text"
-            ref={(element) => {
-              const followTail = () => (element.scrollTop = element.scrollHeight);
-              createEffect(() => {
-                voicePartial();
-                queueMicrotask(followTail);
-              });
-              // Pane resizing can rewrap a capped caption without a new partial.
-              const resizeObserver = new ResizeObserver(followTail);
-              resizeObserver.observe(element);
-              onCleanup(() => resizeObserver.disconnect());
-            }}
-          >
-            {voicePartial() ?? ''}
-          </span>
-        </div>
-      </Show>
-      <Show
-        when={props.voiceEnabled && props.isActiveColumn && voiceReport()?.sid === props.activeId}
-      >
-        <div class="voice-action-status" role="status" data-test-voice-status>
-          {voiceReport()?.text}
-        </div>
-      </Show>
       <div class="terminal-host" ref={(el) => props.registerHost(props.col, el)} />
       {/* Right-click tab menu. Portal'd to the body so it isn't clipped by the
        *  header bounds (same reason as the spawn dropdown). */}

@@ -49,7 +49,6 @@ Every top-level key, in one place. **Scope** is the one file the key lives in: _
 | `open_with`             | global      | object       | —        | The three IDE/terminal launch slots (`main_ide`, `secondary_ide`, `terminal`). [↓](#open_with)                                                                                                                           |
 | `pdf_viewer`            | global      | array        | —        | Ordered fallback chain of external PDF viewers.                                                                                                                                                                          |
 | `terminal`              | global      | object       | —        | Shell, shortcuts, screenshot dir, `xterm` theming, `logging`, `memory` containment, project-action templates — one whole personal/per-machine key. [↓](#terminal)                                                                        |
-| `voice`                 | global      | object       | `enabled: false` | OpenRouter-only dictation + on-demand readback for terminal tabs. Default **off** — `enabled` must be true before anything records or speaks. One OpenRouter key: the env file is the default source, `openrouterApiKey` is the manual fallback. Legacy Mistral fields are accepted but ignored. Edited in **Settings → Voice**. [↓](#voice) |
 | `autoSync`              | global      | object       | —        | GUI-driven periodic committer: `{enabled, intervalMinutes, quietPeriodSeconds, push, integration}`. While a conception is open, runs `condash sync run` on a timer. Off by default; set it in **Settings → Auto-commit**. [↓](#auto-commit)                                                                                    |
 | `theme`                 | global      | enum         | `system`  | Colour theme: one of eight names, or `system` (follow the OS between Paper and Warm Gallery). [↓](#theme)                                                                     |
 | `uiFonts`               | global      | object       | —        | Per-category UI typography `{cardTitle, heading, body, code, terminal}`, each a `{family, weight, size}` object. Any field left `default` keeps the theme's value for that surface. [↓](#uifonts)                            |
@@ -130,52 +129,6 @@ A grid body is capped at **2 MB** per file. The number is derived from these ver
 **Migration from `maxFileMb` / `ansiPolicy`:** both fields were dropped from the schema in v2.23.0 when per-file rotation and ANSI stripping were retired. Settings files that still carry them (typically conceptions upgraded straight from ≤ 2.22) are scrubbed in-flight on every read and the legacy keys vanish from disk on the next settings write — no manual action.
 
 Legacy formats — JSONL event streams from condash ≤ 2.22, compressed `.txt.gz` files from 2.23–2.26 — are ignored by the new viewer and global search. They sit on disk until the janitor's age-based eviction sweeps them. To clear them immediately, delete `<conception>/.condash/logs/` and start fresh.
-
-### Voice
-
-The `voice` block configures **push-to-talk dictation and on-demand readback** in terminal tabs. It is **default-off**: until `enabled` is true, tabs show no voice controls and the handlers answer any request with a typed disabled result — nothing records, transmits, or speaks. Once enabled, two controls appear in each tab strip's header when a tab is live: **Dictate** toggles mic capture (click to start, click again to stop; or hold the push-to-talk chord); the recording is transcribed by a speech-to-text model and the transcript is inserted into that tab's PTY input exactly as typed keystrokes would be (control characters stripped, length capped at 4000 chars; an empty transcript is a visible no-op). **Read** sends the tab's recent output — recent scrollback, not a parsed "final answer" — to a text-to-speech model and plays the result; the control stays **Stop** (with a spinner while synthesizing) for the whole read, and clicking Stop cancels a synthesis still in flight so no audio plays. It never speaks unprompted. Both provider calls run in the **main process**: the renderer records audio and plays the reply, but never talks to the providers itself.
-
-With `streaming` on (the default), captions use periodic OpenRouter-native requests: non-overlapping two-second audio advances, one preview in flight, and contiguous pending windows coalesced up to eight seconds. Backlog overflow or preview failure visibly ends captions, not recording retention. Stop releases the microphone, aborts preview work, then transcribes the full recording once with the same selected model and vocabulary; final text may revise words and segment boundaries. This is not a realtime socket or a latency guarantee. Audio submission is linear: at most one preview coverage plus one full final pass. The 20 MB WAV cap fails explicitly, never transcribes only a retained prefix. A failed Stop IPC reply never triggers another upload because main may already have inserted.
-
-Dictate and Read are **OpenRouter only**, sharing one OpenRouter API key. Dictation uses `POST /api/v1/audio/transcriptions`, JSON `{model,input_audio:{data,format:'wav'}}`, response `{text}` (native STT contract checked 2026-10-16). The default model is `mistralai/voxtral-mini-transcribe`. Existing `sttModel` ids are honored unchanged; legacy audio-chat ids may fail and must be changed explicitly, never silently migrated. Read-aloud uses only OpenRouter `/api/v1/audio/speech`, default `mistralai/voxtral-mini-tts-2603`, MP3. Selected STT/TTS model and speech voice choices are preserved; missing credentials and any provider error report failure, never another provider/model/voice. The `mistralai/` namespace names models accessed through OpenRouter, not a direct Mistral connection or separate credentials. The recorder requests mono PCM16 at 16 kHz and labels WAVs with the actual capture rate.
-
-Edit it in **Settings → Voice** (under **Personal · this machine**). It is a personal/per-machine setting written to `settings.json`; it is **not** a conception key.
-
-The shared **Enable voice controls (Dictate and Read)** switch sits above Dictation,
-Credentials and Read aloud. **Draft route if saved** previews draft controls immediately,
-not saved readiness or an actual session. Credentials separately show last-checked saved
-OpenRouter key presence and source (`agents-env`, `settings`, `none`), never validity. Its env entry takes
-precedence over manual settings. This metadata-only read makes no provider request and
-returns no key material or env path; existing manual-key prefill is unchanged. Refresh is
-explicit and on modal/section open or a successful global save; pending/error marks previous
-readings stale/not checked. Unsaved keys never enter the saved snapshot. No new config key
-or migration is involved. The UI has one key field and no direct-Mistral key/voice controls.
-`MISTRAL_API_KEY` is not resolved by Voice. Legacy saved Mistral fields below remain
-accepted and untouched for backward compatibility, not as an active fallback.
-
-Actual action reports live by Dictate, session-only: capture and observed captions are
-separate from the final producer (OpenRouter native STT, none or unknown).
-Periodic captions are provisional; the full final audio pass may revise them. Unavailable captions keep
-recording with a notice that transcription follows Stop. A rejected Stop reply leaves
-insertion unconfirmed, since main may already have written; it never triggers a duplicate
-upload. The report is not persisted or inferred from draft controls/key presence.
-
-| Key                 | Type   | Default                          | Meaning                                                                                                                                                                        |
-| ------------------- | ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `enabled`           | boolean | `false`                          | Master switch. Off by default: no Dictate/Read controls in tab strips, and the voice handlers refuse work with a typed disabled result — no provider call, no microphone. Enable in **Settings → Voice**; the change applies to the running app as soon as the Settings save lands.                                                        |
-| `streaming` | boolean | `true` | Periodically transcribe non-overlapping audio for provisional captions while recording. `false` disables previews only; one complete final recording is transcribed after Stop either way. |
-| `openrouterApiKey`  | string | —                                | OpenRouter manual key fallback. **Global file only.** The `OPENROUTER_API_KEY` entry in `~/.config/agents/.env` (read-only) takes precedence when present.                                       |
-| `mistralApiKey` | string | — | **Deprecated, ignored.** Accepted only for backward-compatible settings loading; never used as credentials or shown as an active key field. Existing stored secrets are not deleted or migrated and remain covered by adapter error redaction. |
-| `sttModel` | string | `mistralai/voxtral-mini-transcribe` | Exact native OpenRouter STT model for both captions and final audio. Existing ids are not rewritten; unsupported/chat ids return errors. Model/credentials/vocabulary are snapshotted at accepted session start. |
-| `ttsModel`          | string | `mistralai/voxtral-mini-tts-2603` | Exact text-to-speech model sent only to OpenRouter; unsupported ids report errors. |
-| `ttsVoice`          | string | `en_paul_neutral`                | OpenRouter TTS voice id. Voxtral encodes language + persona + emotion in the id — `en_paul_*`, `gb_jane_*`, `fr_marie_*`.                                                          |
-| `mistralVoiceId`    | string | —                                | **Deprecated, ignored.** Accepted only to preserve legacy settings. Never sent to a provider or shown as an active voice control. |
-| `contextBias` | string[] (max 100) | `[]` | Vocabulary, one phrase per Settings line, trimmed/deduplicated and seeded with registered app handles/names/aliases. Sent through OpenRouter `provider.options.mistral.context_bias` for previews and final; other upstream providers may ignore these provider-specific hints. No accuracy guarantee. |
-| `pptShortcut`       | string | `Ctrl+Shift+Space`               | Hold-to-dictate chord (`parseShortcut` grammar). The empty string disables push-to-talk. Fires in-app only — never a system-wide hook.                                             |
-
-An empty user vocabulary can still have automatically seeded app phrases. The `mistral` vocabulary-options tag is forwarded through OpenRouter and needs no Mistral credentials. The full final audio pass runs regardless of effective vocabulary and can be billed in addition to preview requests. See the [voice guide](../guides/voice-dictation.md) for the documented provider-options contract and limitations.
-
-> **Privacy:** voice is default-off and capture requires an explicit action. Periodic WAV requests go to OpenRouter while recording. Stop/cancellation/controls disappearing release the microphone; final upload and provider processing may continue afterward. No always-on capture or persisted audio. Captions never enter the PTY; only the stopped final transcript is inserted. Provider calls and env keys stay in main, except existing manually entered Settings-key prefill; keys are never logged. Read-aloud sends recent tab text on demand, so avoid tabs displaying secrets.
 
 ### Auto-commit
 

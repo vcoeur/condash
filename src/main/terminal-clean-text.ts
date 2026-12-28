@@ -1,6 +1,6 @@
 /**
  * Turn raw PTY output (ANSI escape codes, carriage-return overwrites, stray
- * control bytes) into plain text, for voice readback and the project-mention scan.
+ * control bytes) into plain text, for the project-mention scan.
  *
  * This is deliberately NOT a faithful terminal renderer — a full-screen TUI
  * that repaints via cursor addressing (vim, htop) will read roughly. It gets

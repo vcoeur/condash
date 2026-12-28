@@ -115,8 +115,13 @@ Two spawns per parent repo were removed outright alongside it: `buildEntry` reus
 2. If the entry has a `force_stop:` configured, run it (shell). Failures are swallowed — the SIGKILL fallback covers them.
 3. Wait 500 ms.
 4. If the leader is still alive, SIGKILL the process group.
+5. Wait up to 500 ms for node-pty to report the exit, which writes the footer of the log. The report can come 200 ms after the end, when a program left behind keeps the terminal open. On Windows it comes about 1 s after the end, so the log gets no footer.
+6. Remove the tab. The interface, and a new run of the same repo, wait for nothing more.
+7. Close the log, then forget the session.
 
-`killAll` bounds aggregate runtime to ~1 s for the kill sweep, then awaits each session logger's final flush + close (bounded ~1.5 s) so quit can't drop the transcript tail or the exit footer; the quit handler `preventDefault`s and awaits it before letting Electron exit.
+The sequence runs once per session, and every later request waits for it. A quit often stops a session that its closed window is already stopping: the session stays in the map until its log is closed, so that the quit finds it and does not end the app in the middle of the write.
+
+`killAll` waits ~1 s for these sequences, then up to ~1.5 s for the logs, which it closes itself for a stop that is not over (a slow `force_stop:`), so quit can't drop the transcript tail; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
 
 The orphan-seal sweep (run at boot and on every conception pick) covers `.condash/logs/`; it skips any log whose header `sid` is still tracked in the live session map, so a quiet live tab is never stamped with a bogus recovery footer.
 
@@ -160,7 +165,7 @@ These owners fix the five reproduced stale-state races (held tree reply losing a
 
 ### 7. IPC contract
 
-`CondashApi` in `src/shared/api.ts` is the *whole* IPC surface. The preload (`src/preload/index.ts`) implements every verb as a one-line `ipcRenderer.invoke`; the main process registers one handler per verb. `src/main/index.ts:registerIpc` is a thin dispatcher that calls each per-domain module under `src/main/ipc/` — all eleven, in registration order: `bootstrap.ts`, `projects.ts`, `agents.ts`, `trees.ts`, `repos.ts`, `terminal.ts`, `voice.ts`, `logs.ts`, `auto-sync.ts`, `settings.ts`, `system.ts`. No string-mux'd actions, no implicit channels. Every main → renderer *push* (the tree + repo watchers, `termData`/`termExit`/`termSessions`, the `watcher-status` toast, and the menu) funnels through the shared `safeSend` helper (`src/main/safe-send.ts`), which delivers only to a live frame and returns whether the payload landed.
+`CondashApi` in `src/shared/api.ts` is the *whole* IPC surface. The preload (`src/preload/index.ts`) implements every verb as a one-line `ipcRenderer.invoke`; the main process registers one handler per verb. `src/main/index.ts:registerIpc` is a thin dispatcher that calls each per-domain module under `src/main/ipc/` — all ten, in registration order: `bootstrap.ts`, `projects.ts`, `agents.ts`, `trees.ts`, `repos.ts`, `terminal.ts`, `logs.ts`, `auto-sync.ts`, `settings.ts`, `system.ts`. No string-mux'd actions, no implicit channels. Every main → renderer *push* (the tree + repo watchers, `termData`/`termExit`/`termSessions`, the `watcher-status` toast, and the menu) funnels through the shared `safeSend` helper (`src/main/safe-send.ts`), which delivers only to a live frame and returns whether the payload landed.
 
 **`listProjects` projection.** `listProjects` returns the same `Project[]` shape as `getProject`, but with the potentially large `timeline[]` **emptied** on every row (`toListProjection` in `ipc/projects.ts`) — the array grows with a project's age, and multiplied across hundreds of resident projects + every reload's structured-clone it was a real long-session cost (review G1). The single timeline datum the card needs — the most recent entry's date — is precomputed at parse time as `Project.lastActivity` (kept on the row). The **open project** is the only surface that renders the full `timeline[]`, and it lazy-fetches the full project via `getProject` (a parse-cache hit, so effectively free) when it opens. The tree-events single-card patch strips the timeline the same way so the resident list stays uniformly timeline-free.
 
@@ -329,7 +334,7 @@ Two blocks beyond the terminal byte path ride the same record:
   spans also **nest** — `repoRecompute` contains `gitStatus` and `gitUpstream` —
   and concurrent same-name spans overlap, so summing them double-counts.
   `ipc.*.ms` is elapsed too, attributed to the window the handler *finished* in, and may exceed
-  `windowMs` (a voice handler waits seconds on its provider); the instrument's own `perfRendererReport`
+  `windowMs` (a handler can wait seconds on a subprocess); the instrument's own `perfRendererReport`
   channel is deliberately not timed. GC is reported as `{n, ms, maxMs}` **whenever the runtime can
   observe it** — an absent `gc` block means unobservable, `n: 0` means no collection.
 - **`renderer`** — the renderer's own event-loop delay (computed by the same shared function main

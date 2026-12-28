@@ -20,20 +20,22 @@ const saveButton = (page: Page): Locator => page.locator('.settings-save');
 const interval = (page: Page): Locator => page.getByLabel(/^Commit interval/);
 const toast = (page: Page): Locator => page.locator('.toast');
 
-/** Give the file more to lose, then break it. */
-async function breakFile(fixture: Fixture): Promise<{ good: string; broken: string }> {
+/** Give the file more to lose, then break it. `kept` is what a save keeps of the
+ *  good file: all but the settings of the removed voice, and their key. */
+async function breakFile(
+  fixture: Fixture,
+): Promise<{ good: string; kept: Record<string, unknown>; broken: string }> {
   const path = settingsPath(fixture);
   const read = JSON.parse(await readFile(path, 'utf8'));
-  const config = {
+  const kept = {
     ...read,
     agents: AGENTS,
     layout: { ...read.layout, projectsSplit: 0.5 },
-    voice: { openrouterApiKey: API_KEY },
   };
-  const good = JSON.stringify(config, null, 2) + '\n';
+  const good = JSON.stringify({ ...kept, voice: { openrouterApiKey: API_KEY } }, null, 2) + '\n';
   const broken = good.replace(',\n', '\n');
   await writeFile(path, broken);
-  return { good, broken };
+  return { good, kept, broken };
 }
 
 async function expectUntouched(fixture: Fixture, content: string): Promise<void> {
@@ -72,7 +74,7 @@ for (const [name, lookAgain] of Object.entries(WAYS)) {
     `a broken settings.json is still there, and unreadable, after ${name}`,
     withFixture(async (fixture) => {
       const { app, window: page } = fixture;
-      const { good, broken } = await breakFile(fixture);
+      const { good, kept, broken } = await breakFile(fixture);
       await sendMenu(app, 'open-settings');
       await expect(errors(page)).toContainText('Cannot read settings.json');
       await lookAgain(fixture);
@@ -89,7 +91,7 @@ for (const [name, lookAgain] of Object.entries(WAYS)) {
       await expect(saveButton(page)).toBeDisabled();
       const { autoSync, ...others } = JSON.parse(await readFile(settingsPath(fixture), 'utf8'));
       expect(autoSync).toMatchObject({ intervalMinutes: 15 });
-      expect(others).toEqual(JSON.parse(good));
+      expect(others).toEqual(kept);
     }),
   );
 }
@@ -105,7 +107,7 @@ test(
       stderr += data;
       if (/unhandledRejection|uncaughtException/.test(String(data))) unhandled.push(String(data));
     });
-    const { good, broken } = await breakFile(fixture);
+    const { good, kept, broken } = await breakFile(fixture);
 
     const moveDivider = async (by: number): Promise<number> => {
       const divider = page.locator('.top-band-splitter');
@@ -151,9 +153,9 @@ test(
     await moveDivider(30);
     await expect
       .poll(async () => JSON.parse(await readFile(settingsPath(fixture), 'utf8')).layout)
-      .not.toEqual(JSON.parse(good).layout);
+      .not.toEqual(kept.layout);
     expect(JSON.parse(await readFile(settingsPath(fixture), 'utf8'))).toEqual({
-      ...JSON.parse(good),
+      ...kept,
       layout: expect.anything(),
     });
   }),

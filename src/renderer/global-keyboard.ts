@@ -4,10 +4,6 @@ import type { LayoutState, TerminalPrefs } from '@shared/types';
 import type { TerminalPaneHandle } from './terminal-pane';
 import type { TerminalBridge } from './terminal-bridge';
 import { matchesShortcut, parseShortcut } from './keymap';
-import { acquireVoicePtt } from './terminal-pane/voice-ptt-registry';
-import type { VoiceDictationLease } from './terminal-pane/voice-session';
-import type { Shortcut } from './keymap';
-import { pttCommitMatches, resolvePttShortcut } from './ptt';
 
 export interface GlobalKeyboardDeps {
   layout: Accessor<LayoutState>;
@@ -18,47 +14,26 @@ export interface GlobalKeyboardDeps {
   bridge: TerminalBridge;
   setSearchModalOpen: (open: boolean) => void;
   setShortcutsOpen: (updater: (cur: boolean) => boolean) => void;
-  /** `voice.pptShortcut` — hold-to-dictate chord (empty disables; unset →
-   *  the Ctrl+Shift+Space default). Live-fired by the Settings modal. */
-  voicePptShortcut?: () => string | undefined;
 }
 
 /**
- * Wires the global `keydown` listener (capture phase) covering the five
+ * Wires the global `keydown` listener (capture phase) covering the four
  * top-level shortcut clusters:
  *
  *   1. Pane-toggle (`Ctrl+\``) — always wins, even from inside an input.
  *   2. Screenshot-paste — wins inside the xterm too; uses `stopPropagation`
  *      to suppress xterm.js's built-in Ctrl+Shift+V text paste.
- *   3. Push-to-talk (`Ctrl+Shift+Space` by default) — wins inside the xterm
- *      too (dictation's whole point is not touching the mouse); the chord
- *      starts the ACTIVE column's recording on keydown and commits it on
- *      the base key's keyup, ignoring modifier order.
- *   4. `?` overlay + `Ctrl+K` search — yield to text inputs / xterm.
- *   5. Terminal tab move (`Ctrl+Left` / `Ctrl+Right`) — only when the pane
+ *   3. `?` overlay + `Ctrl+K` search — yield to text inputs / xterm.
+ *   4. Terminal tab move (`Ctrl+Left` / `Ctrl+Right`) — only when the pane
  *      is open.
  *
- * Capture phase: the screenshot-paste and PTT branches need to run before
- * xterm.js's textarea keydown listener so `stopPropagation` can suppress
- * its built-in handling. Other branches don't stopPropagation, so events
- * still bubble normally to descendants when no shortcut matches.
+ * Capture phase: the screenshot-paste branch needs to run before xterm.js's
+ * textarea keydown listener so `stopPropagation` can suppress its built-in
+ * handling. Other branches don't stopPropagation, so events still bubble
+ * normally to descendants when no shortcut matches.
  */
 export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
-  let held: { chord: Shortcut; lease: VoiceDictationLease | null } | null = null;
-  const cancelHeld = (): void => {
-    const gesture = held;
-    held = null;
-    gesture?.lease?.cancel();
-  };
-  const handleVisibility = (): void => {
-    if (document.hidden) cancelHeld();
-  };
   const handleGlobalKeyDown = (event: KeyboardEvent): void => {
-    if (held && pttCommitMatches(event, held.chord)) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     // Outside a shadow root, `target` is its host: only the path names the field.
     const target = (event.composedPath()[0] ?? null) as Partial<Element> | null;
     const insideEditable = !!target?.closest?.(
@@ -87,26 +62,6 @@ export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
         event.preventDefault();
         event.stopPropagation();
         void deps.bridge.handleScreenshotPaste();
-        return;
-      }
-    }
-
-    // Only a matched physical press acquires release authority. Repeats cannot
-    // rebind a held gesture after its recording has ended or its column changed.
-    const pttChord = resolvePttShortcut(deps.voicePptShortcut?.());
-    if (pttChord && matchesShortcut(event, pttChord)) {
-      if (!held && !event.repeat) {
-        const gesture = { chord: pttChord, lease: null as VoiceDictationLease | null };
-        held = gesture;
-        const lease = acquireVoicePtt();
-        if (held === gesture) {
-          if (lease) gesture.lease = lease;
-          else held = null;
-        } else lease?.cancel();
-      }
-      if (held) {
-        event.preventDefault();
-        event.stopPropagation();
         return;
       }
     }
@@ -151,28 +106,10 @@ export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
     }
   };
 
-  // Release uses the matched press's shortcut snapshot and attempt capability;
-  // ordinary typing has neither and must never discover a click recording here.
-  const handleGlobalKeyUp = (event: KeyboardEvent): void => {
-    const gesture = held;
-    if (!gesture || !pttCommitMatches(event, gesture.chord)) return;
-    held = null;
-    event.preventDefault();
-    event.stopPropagation();
-    gesture.lease?.release();
-  };
-
   onMount(() => {
     document.addEventListener('keydown', handleGlobalKeyDown, true);
-    document.addEventListener('keyup', handleGlobalKeyUp, true);
-    window.addEventListener('blur', cancelHeld);
-    document.addEventListener('visibilitychange', handleVisibility);
   });
   onCleanup(() => {
     document.removeEventListener('keydown', handleGlobalKeyDown, true);
-    document.removeEventListener('keyup', handleGlobalKeyUp, true);
-    window.removeEventListener('blur', cancelHeld);
-    document.removeEventListener('visibilitychange', handleVisibility);
-    cancelHeld();
   });
 }

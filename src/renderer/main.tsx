@@ -58,7 +58,6 @@ import { useCardMinWidth } from './hooks/use-card-min-width';
 import { useUiFonts } from './hooks/use-ui-fonts';
 import { useLayout } from './hooks/use-layout';
 import { useConfigBindings } from './hooks/use-config-bindings';
-import { useVoiceEnabled } from './hooks/use-voice-enabled';
 import { useModals } from './hooks/use-modals';
 import { useProjectActions } from './hooks/use-project-actions';
 import { useNextChange } from './hooks/use-next-change';
@@ -126,6 +125,8 @@ function App() {
     withConceptionChange,
     conceptionChanging,
     guardWindow,
+    hasUnsaved,
+    isAsking,
     leaveWindowsThen,
     leavePlacesThen,
     isAskingForWindow,
@@ -161,8 +162,8 @@ function App() {
     setAboutOpen,
     quitConfirmOpen,
     setQuitConfirmOpen,
-    quitAnyway,
-    askToQuitAnyway,
+    leaveAnyway,
+    askToLeaveAnyway,
     shortcutsOpen,
     setShortcutsOpen,
     initConfirmState,
@@ -401,19 +402,6 @@ function App() {
   // --- Config bindings (Open With + terminal prefs) ---------------------
   const { openWithSlots, terminalPrefs, reloadConfig } = useConfigBindings({ conceptionPath });
 
-  // --- Voice master switch (global; default off) ------------------------
-  // Seeds from the boot bundle; the Settings modal live-fires a change once
-  // its global write lands. Gates the terminal-pane Dictate/Read controls.
-  const { voiceEnabled, handleVoiceEnabledChange } = useVoiceEnabled();
-
-  // Push-to-talk chord (`voice.pptShortcut`) as a renderer signal — seeded
-  // from the boot bundle and live-fired by the Settings modal alongside the
-  // master switch. Verbatim: undefined → default chord, '' → disabled.
-  const [voicePptShortcut, setVoicePptShortcut] = createSignal<string | undefined>(undefined);
-  void getBootstrap()
-    .then((boot) => setVoicePptShortcut(boot.voicePptShortcut))
-    .catch(() => undefined);
-
   // --- Agents (tab-strip spawn dropdown + action-template bindings) -----
   // The `agents` settings list, re-fetched whenever the conception changes.
   // `reloadAgents` refreshes the dropdown after a settings edit.
@@ -489,8 +477,10 @@ function App() {
   // The notes and folders being created. A change of conception waits for them, so that
   // a new note opens in the conception it was asked in, and closes with it.
   let creations: Promise<unknown> = Promise.resolve();
+  let unfinishedCreations = 0;
   const trackCreation = <T,>(creation: Promise<T>): Promise<T> => {
-    creations = Promise.allSettled([creations, creation]);
+    unfinishedCreations += 1;
+    creations = Promise.allSettled([creations, creation]).then(() => (unfinishedCreations -= 1));
     return creation;
   };
 
@@ -718,7 +708,9 @@ function App() {
       tell('a note or a folder is still being created');
       await creations;
     },
-    askToQuitAnyway,
+    hasUnfinished: () => hasUnsaved() || unfinishedCreations > 0,
+    isAsking,
+    askToLeaveAnyway,
     departProjects: projectsStore.depart,
     conceptionPath,
     setConceptionPath,
@@ -745,7 +737,6 @@ function App() {
     bridge,
     setSearchModalOpen,
     setShortcutsOpen,
-    voicePptShortcut,
   });
   createMenuRouter({
     openRecent,
@@ -1169,10 +1160,6 @@ function App() {
         cwd={conceptionPath()}
         xtermPrefs={terminalPrefs()?.xterm}
         autoRefreshOnTabSwitch={terminalPrefs()?.autoRefreshOnTabSwitch}
-        voiceEnabled={voiceEnabled()}
-        // Voice notices (dictation results, mic/transcribe errors) surface on
-        // the app toast — the pane's own onError hop would otherwise drop
-        // them, since nothing above the pane consumed it.
         onError={(message) => flashToast(message)}
         registerHandle={(handle) => {
           terminalHandle = handle;
@@ -1182,8 +1169,6 @@ function App() {
       <ModalHost
         liveViewEvents={liveViewEvents}
         settingsButton={() => settingsButton}
-        onChangeVoiceEnabled={handleVoiceEnabledChange}
-        onChangeVoicePptShortcut={setVoicePptShortcut}
         openProject={openProjectFromWindow}
         openProjectNote={openProjectNote}
         handleWikilink={handleWikilink}
@@ -1243,7 +1228,7 @@ function App() {
         quitConfirmOpen={quitConfirmOpen}
         setQuitConfirmOpen={setQuitConfirmOpen}
         handleConfirmQuit={handleConfirmQuit}
-        quitAnyway={quitAnyway}
+        leaveAnyway={leaveAnyway}
         forceStopState={forceStopState}
         setForceStopState={setForceStopState}
         runForceStop={runForceStop}

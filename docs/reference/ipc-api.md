@@ -211,7 +211,9 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 | `writeGlobalSettings(expectedContent, newContent)` | Atomic rewrite of the global `settings.json` with a full-content drift check, mirroring `writeNote`. Returns the bytes actually written (after Zod canonicalisation). |
 | `getAppInfo()` | About-modal payload: `{ name, version, electron, chrome, node, platform }`. `platform` is the Node string (`linux`/`darwin`/`win32`). |
 | `readHelpDoc(name)` | Read a bundled help doc from the asar. Allowed names: `welcome`, `quick-start`, `shortcuts`, `configuration`, `cli`, `why-markdown`. Anything else rejects. |
-| `quitApp()` | Trigger app quit. Renderer is responsible for any user confirmation; main runs `killAll` against live ptys before window close. |
+| `quitApp()` | Trigger app quit. Renderer is responsible for any user confirmation; main runs `killAll` against live ptys once the window has closed. |
+| `closeWindow()` / `reloadWindow()` | Close the window or reload its page, as the close button and **View → Reload window** do. |
+| `onLeaveRefused(cb)` | The page has just refused, in its `beforeunload`, to be closed, reloaded or quit (`'close'`, `'reload'`, `'quit'`). It asks about the unsaved text, then does the same again. |
 | `onMenuCommand(cb)` | Receive commands from the OS menu (File / View / Help). See [MenuCommand values](#menucommand-values). |
 | `onMenuOpenRecent(cb)` | Receive **File → Open Recent → \<path\>** dispatch events. If `isConceptionOpen(path)`, the renderer only reads the trees again. Otherwise it first asks about unsaved text in its windows, then calls `openConception(path)`. |
 | `onMenuClearRecents(cb)` | Receive **File → Open Recent → Clear** dispatch events. The renderer reacts by calling `clearRecentConceptionPaths()`. |

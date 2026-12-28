@@ -85,12 +85,18 @@ The sync lock is a pid-based file under the git dir (`condash-sync.lock`) — it
 
 ## Removed features
 
-Two features were built, shipped, and then removed because they were not used. **`v4.147.1` is the last version that has both.** To look at one again, read the old file from the tag: `git show v4.147.1:<path>`.
+Three features were built, shipped, and then removed because they were not used. To look at one again, read the old file from the last tag that has it: `git show <tag>:<path>`. `git ls-tree -r --name-only <tag>` lists the files of a tag.
+
+| Feature | Last version |
+|---|---|
+| Dashboard, Automations | `v4.147.1` |
+| Voice | `v4.159.0` |
 
 - **The Dashboard** was the first tab of the terminal pane. A language model wrote a summary of each terminal and a title for its tab. Code: `src/main/dashboard/`, `src/renderer/panes/dashboard.tsx`. Guide: `docs/guides/dashboard.md`.
 - **Automations** was a working pane of saved agent prompts with fields to fill in, run by hand or on a schedule without a tab. Code: `src/main/tasks.ts`, `src/main/task-scheduler.ts`, `src/renderer/panes/tasks.tsx`. Guide: `docs/guides/tasks-pane.md`.
+- **Voice** was two buttons in the terminal strip and a push-to-talk shortcut. **Dictate** recorded the microphone and typed the transcript in the terminal tab; **Read** read the recent output of the tab aloud. Both sent their data to OpenRouter. Code: `src/main/voice/`, `src/main/ipc/voice.ts`, `src/shared/voice-capture.ts`, `src/renderer/ptt.ts`, `src/renderer/terminal-pane/voice-session.ts` and `voice-recorder.ts` next to it, `src/renderer/settings-modal-parts/sections-voice.tsx`. Guide: `docs/guides/voice-dictation.md`. Rules: "Voice dictation + readback" in `AGENTS.md`.
 
-Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`) are dropped from an older file when it is read. Their files stay where they are, and condash no longer reads, changes or deletes them (auto-commit still commits `tasks/`, like any other file of the tree):
+Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`, `voice`) are dropped from an older file when it is read, and leave the file at the next save the app makes. The API keys in `dashboard` and `voice` go with them: copy a key you still need first. Voice stored no other file, and `~/.config/agents/.env`, which it only read, is untouched. The files of the other two stay where they are, and condash no longer reads, changes or deletes them (auto-commit still commits `tasks/`, like any other file of the tree):
 
 | Path in the conception | What it holds | Can be deleted |
 |---|---|---|
@@ -98,9 +104,22 @@ Their settings (`dashboard`, `taskConfig`, `cardMinWidth.tasks`) are dropped fro
 | `.condash/scheduled/<slug>/`, `.condash/manual/<slug>/` | Recorded runs of Automations | Yes |
 | `tasks/<slug>/` | Your prompts (`task.json`, `prompt.md`) | Yes, if you no longer want them |
 
-**Why**: each one cost a scheduler or a model call in the background, its own settings and its own stored files. An unused feature still has to be maintained. For a prompt you run often, use a [project action](../reference/config.md#terminalprojectactions) bound to an agent; for a schedule, use your system's timer.
+**Why**: an unused feature still has to be maintained. The Dashboard and Automations each cost a scheduler or a model call in the background, their own settings and their own stored files. Voice added cases to Settings, the keyboard, the focus and the terminal strip, and needed the microphone permission. For a prompt you run often, use a [project action](../reference/config.md#terminalprojectactions) bound to an agent; for a schedule, use your system's timer.
+
+### If voice is built again
+
+- Keep the keys and every network call in the main process, and remove keys from errors. Ask for the microphone for the app window only, never for a webview.
+- Fix the target tab when the recording starts. Insert the final text once, without Enter, and never retry a stop whose result is unknown: the text may already be there.
+- Give each recording its own owner. A key release, a late reply or a cancel acts on that recording only, and every way out (tab closed, controls gone, window left) releases the microphone.
+- Captions are a preview: show them outside the terminal, and transcribe the whole recording again at the end.
+- Never switch to another provider or model after an error. Say what failed, and whether something was inserted.
+- Keep it off by default, and test it with Chromium's fake microphone and no key, so that no test reaches a provider.
 
 ## Revision log
+
+### 2026-12-28 — Voice removed
+
+Dictate, Read and push-to-talk are gone, with their settings and the microphone permission: no page of condash can use the microphone or the camera. [Removed features](#removed-features) says where to find the code.
 
 ### 2026-12-26 — the Dashboard and Automations removed
 

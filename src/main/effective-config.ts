@@ -296,6 +296,8 @@ export async function getEffectiveConceptionConfig(
   const memo = effectiveConfigMemo;
   if (
     memo &&
+    // Without the file, the read must still forget the last good settings.
+    globalKey.path !== '' &&
     memo.conceptionPath === conceptionPath &&
     memo.settingsFile === settingsFile &&
     fileStatKeyEqual(memo.globalKey, globalKey) &&

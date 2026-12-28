@@ -39,7 +39,7 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | View ▸ Working pane | Show Knowledge / Resources / Skills | — | Show/select that working pane without changing Projects visibility. At most one is checked; none is checked when the working pane is hidden. The choice is persisted. |
 | View | Show Terminal | (no accelerator) | Toggle the Terminal pane at the bottom. `` Ctrl+` `` does the same, as a [shortcut of the terminal pane](#embedded-terminal-pane-level). |
 | View | Refresh | `F5` | Drop the git-status TTL cache and re-read every list. |
-| View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). |
+| View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). Asks first about each window with unsaved text, and so does the close button of the condash window. The terminals keep running. |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
 
 The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Logs and Diagnostics have no native View entry: use their buttons in the right bar.
@@ -193,10 +193,6 @@ When `terminal.screenshot_paste_shortcut` fires:
 3. If `terminal.screenshot_dir` is unset, or the directory is missing or empty, a transient toast surfaces the reason. So does a refusal: with no live tab in the active column — it is empty, or the tab there has exited — nothing is pasted and the toast says so. The shortcut never opens a shell for you; it is key-repeatable, and holding it would open one per repeat.
 
 See [using the embedded terminal](../guides/terminal.md#screenshot-paste).
-
-### Push-to-talk
-
-With Voice enabled, `Ctrl+Shift+Space` holds to dictate (`voice.pptShortcut`, configurable in Settings → Voice; empty disables new gestures). Matched keydown acquires the current recording or starts the active column; only its paired base-key release commits that exact attempt, regardless of modifier release order. Ordinary Space/letter typing does not stop click dictation. Repeats and stale releases never acquire or stop a replacement recording. Shortcut changes preserve the held gesture's original base key until release; window focus loss cancels only that held attempt without insertion. See [voice dictation](../guides/voice-dictation.md#push-to-talk).
 
 ## Embedded terminal — xterm-level
 

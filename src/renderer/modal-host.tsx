@@ -9,6 +9,7 @@
 import { batch, createEffect, For, on, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { isHtmlNote } from '@shared/file-category';
+import type { LeaveAction } from '@shared/api';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { NoteModal } from './note-modal';
 import { PdfModal } from './pdf-modal';
@@ -108,12 +109,6 @@ export interface ModalHostProps {
   handleCardMinWidthChange: UseCardMinWidth['handleCardMinWidthChange'];
   uiFonts: UseUiFonts['uiFonts'];
   handleUiFontsChange: UseUiFonts['handleUiFontsChange'];
-  /** Settings-modal callback: mirror a saved `voice.enabled` change into the
-   *  running UI (the modal owns the write). */
-  onChangeVoiceEnabled: (next: boolean) => void;
-  /** Settings-modal callback: mirror a saved `voice.pptShortcut` change
-   *  (verbatim — undefined → default chord, '' → disabled). */
-  onChangeVoicePptShortcut?: (next: string | undefined) => void;
   // --- New project modal ---
   newProjectOpen: UseModals['newProjectOpen'];
   setNewProjectOpen: UseModals['setNewProjectOpen'];
@@ -126,7 +121,7 @@ export interface ModalHostProps {
   quitConfirmOpen: UseModals['quitConfirmOpen'];
   setQuitConfirmOpen: UseModals['setQuitConfirmOpen'];
   handleConfirmQuit: UseConception['handleConfirmQuit'];
-  quitAnyway: UseModals['quitAnyway'];
+  leaveAnyway: UseModals['leaveAnyway'];
   // --- Force-stop confirm ---
   forceStopState: UseModals['forceStopState'];
   setForceStopState: UseModals['setForceStopState'];
@@ -139,6 +134,34 @@ export interface ModalHostProps {
   toast: UseToast['toast'];
   dismissToast: UseToast['dismissToast'];
 }
+
+/** Asked before a page is left while something is still being written. */
+const LEAVE_ANYWAY: Record<
+  LeaveAction,
+  { title: string; body: (unfinished: string) => string; confirmLabel: string }
+> = {
+  close: {
+    title: 'Close without waiting?',
+    body: (unfinished) =>
+      `Not closing yet: ${unfinished}. The window closes by itself once this is done. ` +
+      'If you close it now, it may be lost.',
+    confirmLabel: 'Close anyway',
+  },
+  reload: {
+    title: 'Reload without waiting?',
+    body: (unfinished) =>
+      `Not reloading yet: ${unfinished}. The window reloads by itself once this is done. ` +
+      'If you reload it now, it may be lost.',
+    confirmLabel: 'Reload anyway',
+  },
+  quit: {
+    title: 'Quit without waiting?',
+    body: (unfinished) =>
+      `Not quitting yet: ${unfinished}. Condash quits by itself once this is done. ` +
+      'If you quit now, it may be lost.',
+    confirmLabel: 'Quit anyway',
+  },
+};
 
 /** Render every modal / overlay / toast App composes. Each block is mounted
  *  on its own `Show` (or always-on for the prompt) exactly as it was inline in
@@ -190,8 +213,6 @@ export function ModalHost(props: ModalHostProps) {
     handleCardMinWidthChange,
     uiFonts,
     handleUiFontsChange,
-    onChangeVoiceEnabled,
-    onChangeVoicePptShortcut,
     newProjectOpen,
     setNewProjectOpen,
     reloadProjects,
@@ -394,8 +415,6 @@ export function ModalHost(props: ModalHostProps) {
           onChangeCardMinWidth={handleCardMinWidthChange}
           uiFonts={uiFonts()}
           onChangeUiFonts={handleUiFontsChange}
-          onChangeVoiceEnabled={onChangeVoiceEnabled}
-          onChangeVoicePptShortcut={onChangeVoicePptShortcut}
           settingsButton={props.settingsButton}
           onOpenConception={props.openConception}
           onClose={() => setSettingsOpen(false)}
@@ -475,16 +494,13 @@ export function ModalHost(props: ModalHostProps) {
         </Portal>
       </Show>
 
-      <Show when={props.quitAnyway()}>
+      <Show when={props.leaveAnyway()}>
         {(question) => (
           <Portal mount={document.body}>
             <ConfirmModal
-              title="Quit without waiting?"
-              body={
-                `Not quitting yet: ${question().unfinished}. ` +
-                'Condash quits by itself once this is done. If you quit now, it may be lost.'
-              }
-              confirmLabel="Quit anyway"
+              title={LEAVE_ANYWAY[question().action].title}
+              body={LEAVE_ANYWAY[question().action].body(question().unfinished)}
+              confirmLabel={LEAVE_ANYWAY[question().action].confirmLabel}
               destructive
               onCancel={() => question().answer(false)}
               onConfirm={() => question().answer(true)}

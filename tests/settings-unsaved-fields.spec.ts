@@ -43,23 +43,25 @@ interface FieldCase {
 }
 
 const FIELDS: Record<string, FieldCase> = {
-  'a text (vocabulary)': {
-    label: /^Context bias/,
-    typed: 'a typed phrase',
-    read: (config) => config.voice.contextBias,
-    value: ['a typed phrase'],
+  'a text': {
+    label: /^Font family/,
+    group: 'font',
+    typed: 'a typed font',
+    read: (config) => config.terminal.xterm?.font_family,
+    value: 'a typed font',
   },
-  'a shortcut': {
-    label: /^Push-to-talk shortcut/,
-    typed: 'Ctrl+Shift+D',
-    read: (config) => config.voice.pptShortcut,
-    value: 'Ctrl+Shift+D',
+  'a path': {
+    label: /^Screenshot directory/,
+    typed: '/tmp/typed-shots',
+    read: (config) => config.terminal.screenshot_dir,
+    value: '/tmp/typed-shots',
   },
-  'a key': {
-    label: /^OpenRouter API key/,
-    typed: 'fake-key',
-    read: (config) => config.voice.openrouterApiKey,
-    value: 'fake-key',
+  'a font weight': {
+    label: /^Bold weight/,
+    group: 'font',
+    typed: '650',
+    read: (config) => config.terminal.xterm?.font_weight_bold,
+    value: '650',
   },
   'a number': {
     label: /^Font size/,
@@ -99,7 +101,6 @@ const FIELDS: Record<string, FieldCase> = {
 /** Type in a field as a user does, and stay in it. */
 async function typeIn(fixture: Fixture, { label, group, typed }: FieldCase): Promise<Locator> {
   const { app, window: page } = fixture;
-  await addTo(globalPath(fixture), { voice: { enabled: true } });
   await sendMenu(app, 'open-settings');
   if (group) await expandGroup(page, group);
   const field = page.getByLabel(label);
@@ -132,7 +133,7 @@ for (const [name, fieldCase] of Object.entries(FIELDS)) {
   );
 }
 
-for (const name of ['a text (vocabulary)', 'a number', 'a memory size']) {
+for (const name of ['a text', 'a number', 'a memory size']) {
   test(
     `${name} still being typed in is asked about before a switch, and on Escape`,
     withFixture(async (fixture) => {
