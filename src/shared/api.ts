@@ -49,14 +49,6 @@ import type {
   TreeEvent,
   TreeExpansionPrefs,
   TreeRoot,
-  VoiceAudioClip,
-  VoiceCredentialStatus,
-  VoicePartialMessage,
-  VoiceSpeakResult,
-  VoiceStreamChunk,
-  VoiceStreamStartRequest,
-  VoiceStreamStartResult,
-  VoiceTranscribeResult,
 } from './types';
 
 export interface CondashApi {
@@ -375,50 +367,6 @@ export interface CondashApi {
    *  `terminal.perf.enabled` preference. Returns an unsubscribe function. */
   onPerfState(callback: (state: { recording: boolean }) => void): () => void;
   termWrite(id: string, data: string): Promise<void>;
-  /**
-   * Transcribe a recorded clip (push-to-talk) and insert the transcript into
-   * session `id`'s PTY input through the same terminal-service write path
-   * typed input uses. Native STT runs in main through OpenRouter only;
-   * no model/provider fallback. An optional owner consumes that start's
-   * one-use snapshot for pending/refused-start Stop. Empty transcript
-   * and dead sessions are reported no-ops — `reason` names which, so the
-   * pane can show a notice instead of writing nothing silently.
-   */
-  voiceTranscribe(
-    id: string,
-    clip: VoiceAudioClip,
-    ownerId?: string,
-  ): Promise<VoiceTranscribeResult>;
-  /** Resolve key presence/source from last-saved settings in main, without
-   *  validation, provider requests or returning key material. Takes no draft. */
-  voiceCredentialStatus(): Promise<VoiceCredentialStatus>;
-  /**
-   * Reserve an owner-bound PCM session. Main snapshots model/keys/vocabulary
-   * for periodic OpenRouter native captions and one full final WAV. The rate
-   * must describe actual capture; refusal is typed `{ok:false, reason}`.
-   */
-  voiceStreamStart(request: VoiceStreamStartRequest): Promise<VoiceStreamStartResult>;
-  /** Forward one chunk of raw s16le PCM (base64, no WAV header) from the
-   *  recording tap to the active stream. No-op when no stream is live. */
-  voiceStreamAudio(chunk: VoiceStreamChunk): Promise<void>;
-  /**
-   * Abort preview work, transcribe the full captured audio once with the
-   * snapshotted OpenRouter model and vocabulary, and insert once into the
-   * original target. Final words/boundaries can revise provisional captions.
-   */
-  voiceStreamStop(ownerId: string): Promise<VoiceTranscribeResult>;
-  /** Abort the owner's active requests, fence late results and commit nothing. */
-  voiceStreamCancel(ownerId: string): Promise<void>;
-  /** Subscribe to accumulated partial transcripts pushed while a stream is
-   *  live. Returns an unsubscribe function. */
-  onVoicePartial(callback: (msg: VoicePartialMessage) => void): () => void;
-  /**
-   * Synthesize the session's recent visible output to speech (on-demand
-   * readback — never automatic). Reads recent scrollback, not a parsed "final
-   * answer", and returns base64 MP3 for the renderer to play. Uses only
-   * OpenRouter and the selected model/voice; errors never select a fallback.
-   */
-  voiceSpeak(id: string): Promise<VoiceSpeakResult>;
   /** Read the system clipboard via the main process. Used by the terminal's
    * Ctrl+V handler, because no page has the clipboard-read permission. */
   clipboardReadText(): Promise<string>;
@@ -542,6 +490,10 @@ export interface CondashApi {
   treeImportFile(root: TreeRoot, dirRelPath: string): Promise<string | null>;
   /** Trigger app quit. Renderer is responsible for any user confirmation. */
   quitApp(): Promise<void>;
+  /** Close the window, as its close button does. */
+  closeWindow(): Promise<void>;
+  /** Reload the page, as View → Reload window does. */
+  reloadWindow(): Promise<void>;
   /** App version + bundled release metadata used by the About modal.
    *  `platform` is the Node platform string (`linux`/`darwin`/`win32`) used
    *  by the renderer to pick OS-appropriate placeholders. */
@@ -615,7 +567,12 @@ export interface CondashApi {
   /** A key that the user pressed with Ctrl, Alt or Cmd in the page of a webview, or
    *  `null` once the window has lost the keyboard. Returns an unsubscribe. */
   onPageKey(callback: (key: PageKey | null) => void): () => void;
+  /** The page has just refused to go, in its `beforeunload`. Returns an unsubscribe. */
+  onLeaveRefused(callback: (refused: LeaveAction) => void): () => void;
 }
+
+/** What takes the page of the window away. */
+export type LeaveAction = 'close' | 'reload' | 'quit';
 
 /** A key pressed in the page of a webview, as `KeyboardEvent` gives it. */
 export type PageKey = { type: 'keydown' | 'keyup' } & Pick<

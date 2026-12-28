@@ -71,6 +71,20 @@ export async function sendMenu(app: ElectronApplication, command: MenuCommand): 
   }, command);
 }
 
+/** Close the app whatever a test left typed: the page asks about unsaved text, and nobody
+ *  answers here. Does nothing when the app has ended. */
+export async function closeApp(app: ElectronApplication): Promise<void> {
+  if (app.process().exitCode !== null) return;
+  await app
+    .evaluate(({ BrowserWindow }) => {
+      for (const { webContents } of BrowserWindow.getAllWindows()) {
+        webContents.on('will-prevent-unload', (event) => event.preventDefault());
+      }
+    })
+    .catch(() => undefined);
+  await app.close();
+}
+
 /**
  * Build a tiny conception fixture (one project, one knowledge note) and launch
  * the production Electron build pointed at it.
@@ -87,7 +101,7 @@ export async function bootApp(
     extraConfig?: Record<string, unknown>;
     /** Extra keys merged into the per-machine global `settings.json` (the
      *  `XDG_CONFIG_HOME/condash/settings.json` the app boots from) — e.g.
-     *  `{ voice: { enabled: true }, layout: { terminal: true } }`. */
+     *  `{ theme: 'dark', layout: { terminal: true } }`. */
     globalConfig?: Record<string, unknown>;
     prepare?: (conceptionDir: string) => Promise<void>;
     /** Extra env vars merged into the Electron launch — e.g. the
@@ -210,6 +224,9 @@ export async function bootApp(
         await resumed.dispose();
       }
       const window = await app.firstWindow();
+      // Without a listener, Playwright answers a refused `beforeunload` itself, and fails:
+      // Electron has already answered.
+      window.on('dialog', () => undefined);
       await window.waitForLoadState('domcontentloaded');
       // The page can still be empty in this load state: a menu command sent then
       // finds no listener and is lost.
@@ -246,7 +263,7 @@ export async function bootApp(
         .catch(() => undefined);
       return { app, window };
     } catch (error) {
-      await app.close().catch(() => undefined);
+      await closeApp(app).catch(() => undefined);
       throw error;
     }
   };
@@ -265,12 +282,12 @@ export async function bootApp(
     conceptionDir,
     userDataDir,
     restart: async () => {
-      await running.app.close();
+      await closeApp(running.app);
       running = await launch();
       return running;
     },
     cleanup: async () => {
-      await running.app.close().catch(() => undefined);
+      await closeApp(running.app).catch(() => undefined);
       await rm(conceptionDir, { recursive: true, force: true });
       await rm(userDataDir, { recursive: true, force: true });
     },

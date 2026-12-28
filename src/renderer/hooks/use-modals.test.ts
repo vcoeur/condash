@@ -125,6 +125,33 @@ describe('leaving the windows for another conception', () => {
     dispose();
   });
 
+  it('tells what is unsaved, and that a question is on screen, whoever asked it', () => {
+    const window = askingWindow();
+    const { modals, dispose } = openModals(askingWindow(false).guard, window.guard);
+    expect(modals.hasUnsaved()).toBe(true);
+    expect(modals.isAsking()).toBe(false);
+    // As its own close button does.
+    window.guard.question!.ask(() => {}, noReport);
+    expect(modals.isAsking()).toBe(true);
+    window.refuse();
+    modals.setQuitConfirmOpen(true);
+    expect(modals.isAsking()).toBe(true);
+    dispose();
+  });
+
+  it('keeps one question when Quit is chosen while it is asked whether to wait', async () => {
+    const { modals, dispose } = openModals();
+    const answered = modals.askToLeaveAnyway('close', new Promise(() => {}), 'a note');
+    modals.setQuitConfirmOpen(true);
+    expect(modals.quitConfirmOpen()).toBe(false);
+    expect(modals.isAsking()).toBe(true);
+    modals.leaveAnyway()!.answer(false);
+    expect(await answered).toBe(false);
+    modals.setQuitConfirmOpen(true);
+    expect(modals.quitConfirmOpen()).toBe(true);
+    dispose();
+  });
+
   it('asks nothing while the conception changes', async () => {
     const window = askingWindow();
     const { modals, dispose } = openModals(window.guard);

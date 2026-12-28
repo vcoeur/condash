@@ -128,7 +128,7 @@ export async function runConfig(
     // a number, a quoted string, an array, an object, or the bare tokens
     // `true` / `false` / `null`. The bare tokens must become real
     // booleans/null — writing the string "true" for a boolean key like
-    // `voice.enabled` poisons the next GUI Settings save. A caller
+    // `autoSync.enabled` poisons the next GUI Settings save. A caller
     // who genuinely wants the literal string keeps quoting it
     // (`condash config set key '"true"'` → string `'true'`).
     let parsedValue: unknown = value;
@@ -317,7 +317,7 @@ function printHelp(verb: string | null): void {
           'otherwise treated as a literal string.',
           '',
           'The target file is chosen automatically by the key: personal settings',
-          '(terminal, theme, voice, open_with, agents, …) write the global',
+          '(terminal, theme, open_with, agents, …) write the global',
           '~/.config/condash/settings.json; this-tree settings (workspace_path,',
           'worktrees_path, repositories, retired_apps) write the',
           "conception's .condash/settings.json. --global is rejected for a",

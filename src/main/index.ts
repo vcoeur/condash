@@ -39,6 +39,7 @@ import { runLogJanitor } from './terminal-logger-janitor';
 import { runPerfJanitor } from './perf-log';
 import { sealOrphanLogs } from './seal-orphan-logs';
 import { getEffectiveConceptionConfig } from './effective-config';
+import { obeySignals, reportRefusedLeave } from './leaving';
 import { buildMenu, rebuildMenu, rebuildMenuFromSettings, setMenuWindow } from './menu';
 import { registerBootstrapIpc } from './ipc/bootstrap';
 import { registerAgentsIpc } from './ipc/agents';
@@ -50,7 +51,6 @@ import { registerTerminalIpc } from './ipc/terminal';
 import { registerLogsIpc } from './ipc/logs';
 import { registerTreesIpc } from './ipc/trees';
 import { registerAutoSyncIpc } from './ipc/auto-sync';
-import { registerVoiceIpc } from './ipc/voice';
 import { instrumentIpcMain } from './ipc/instrument';
 
 // Unified-binary dispatch (v2.24.0). The Linux bash wrapper at
@@ -224,21 +224,15 @@ function windowTitleFor(path: string | null): string {
   return path ? `Condash - ${path}` : 'Condash';
 }
 
-/** True only for the app's own top-level window contents — the guard behind
- *  the media permission grant. A `<webview>` guest (`type: 'webview'`),
- *  devtools, or a background page all fail the type check, so they can never
- *  open the mic through condash. */
-function isOwnWindowContents(contents: Electron.WebContents | null): boolean {
-  return contents !== null && contents.getType() === 'window';
-}
-
 function isWebview(contents: Electron.WebContents | null): contents is Electron.WebContents {
   return contents?.getType() === 'webview';
 }
 
-/** The permissions that let a page read the clipboard. No page needs them: the
- *  user's paste does not use them, and the terminal's paste reads in main. */
-const CLIPBOARD_READ_PERMISSIONS: ReadonlySet<string> = new Set([
+/** The permissions that no page gets. `media` is the microphone and the camera.
+ *  Reading the clipboard is not needed: the user's paste does not use it, and the
+ *  terminal's paste reads in main. */
+const DENIED_PERMISSIONS: ReadonlySet<string> = new Set([
+  'media',
   'clipboard-read',
   'deprecated-sync-clipboard-read',
 ]);
@@ -305,6 +299,8 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
   win.webContents.on('did-navigate', () => {
     resetFlowsForWebContents(win.webContents);
   });
+
+  reportRefusedLeave(win);
 
   win.once('ready-to-show', () => win.show());
 
@@ -403,7 +399,6 @@ function registerIpc(): void {
   registerTreesIpc();
   registerReposIpc();
   registerTerminalIpc();
-  registerVoiceIpc();
   registerLogsIpc();
   registerAutoSyncIpc();
   registerSettingsIpc({ onLayoutChange: rebuildMenu });
@@ -546,6 +541,7 @@ app.on('child-process-gone', (_event, details) => {
 });
 
 app.whenReady().then(async () => {
+  obeySignals();
   // Before the first registration: the wrapper only covers handlers registered
   // after it is installed.
   instrumentIpcMain();
@@ -553,40 +549,27 @@ app.whenReady().then(async () => {
   registerNoteAssetProtocol();
   watchFileRequests(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
-  // notifications and full screen included. `media`, for push-to-talk
-  // dictation, goes only to the app's own top-level window contents. No page
-  // may read the clipboard. Every other permission class keeps the no-handler
-  // default (auto-approve), which the app's copy buttons rely on. The OS mic
-  // prompt fires only on first use, never at boot.
+  // notifications and full screen included. No page, the app's own included,
+  // may use the microphone or the camera, or read the clipboard. Every other
+  // permission class keeps the no-handler default (auto-approve), which the
+  // app's copy buttons rely on.
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     if (isWebview(webContents)) {
       countWebviewCall(webContents);
       callback(false);
       return;
     }
-    if (CLIPBOARD_READ_PERMISSIONS.has(permission)) {
-      callback(false);
-      return;
-    }
-    if (permission !== 'media') {
-      callback(true);
-      return;
-    }
-    callback(isOwnWindowContents(webContents));
+    callback(!DENIED_PERMISSIONS.has(permission));
   });
   // The synchronous check variant Chromium consults before/alongside the
-  // request: same scoping, audio capture only (the check carries a mediaType).
-  session.defaultSession.setPermissionCheckHandler(
-    (webContents, permission, _requestingOrigin, details) => {
-      if (isWebview(webContents)) {
-        countWebviewCall(webContents);
-        return false;
-      }
-      if (CLIPBOARD_READ_PERMISSIONS.has(permission)) return false;
-      if (permission !== 'media') return true;
-      return details.mediaType === 'audio' && isOwnWindowContents(webContents);
-    },
-  );
+  // request: same rule.
+  session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+    if (isWebview(webContents)) {
+      countWebviewCall(webContents);
+      return false;
+    }
+    return !DENIED_PERMISSIONS.has(permission);
+  });
   // Warm the login-shell PATH cache so the first terminal / launcher spawn
   // doesn't pay the probe-shell latency. Fire-and-forget; resolveLoginPath
   // swallows its own failures and falls back to the inherited PATH.
@@ -710,6 +693,9 @@ app.whenReady().then(async () => {
   });
 
   app.on('activate', async () => {
+    // The last flush of a quit is under way: a window opened now could refuse the quit,
+    // and the next one would stop no terminal.
+    if (quitFlushStarted) return;
     if (BrowserWindow.getAllWindows().length === 0) {
       const settings = await readSettings();
       mainWindow = await createWindow(settings.lastConceptionPath);
@@ -731,35 +717,35 @@ app.on('window-all-closed', () => {
   if (process.platform === 'darwin') {
     // macOS: the app stays alive without windows, but the pty sessions were
     // attached to the closed window — stop them now. No quit is in flight,
-    // so the flush completes naturally; idempotent with the before-quit path.
+    // so the flush completes naturally; idempotent with the will-quit path.
     void killAll();
   } else {
-    // Other platforms: quit. The before-quit handler below intercepts the
-    // first signal and awaits killAll before letting the app exit.
+    // Other platforms: quit. The will-quit handler below awaits killAll before
+    // letting the app exit.
     app.quit();
   }
 });
 
-// Cmd-Q on macOS bypasses window-all-closed; before-quit covers it. Linux/
-// Windows funnel through here from window-all-closed's app.quit() too.
+// Every way to quit ends here, once the window has closed. Not in before-quit,
+// which comes first: the page can still refuse, and its terminals must live on.
 //
-// Electron exits as soon as before-quit returns unless we preventDefault —
+// Electron exits as soon as will-quit returns unless we preventDefault —
 // a fire-and-forget killAll would be cut off mid-flush (terminal loggers
-// lose their final write). So: on the first quit signal, hold the quit,
-// await killAll (internally bounded ~1 s), then re-issue app.quit(), which
-// passes straight through the guard.
+// lose their final write). So: hold the first quit, await killAll (internally
+// bounded ~2.5 s), then re-issue app.quit(), which passes straight through.
 let quitFlushStarted = false;
 let quitFlushDone = false;
-app.on('before-quit', (event) => {
+app.on('will-quit', (event) => {
   if (quitFlushDone) return;
   event.preventDefault();
-  if (quitFlushStarted) return; // re-entrant Cmd-Q while the flush runs
+  if (quitFlushStarted) return; // another quit while the flush runs
   quitFlushStarted = true;
   void disposeRepoWatchers();
   void setSyncConception(null);
   void killAll().finally(() => {
     quitFlushDone = true;
-    app.quit();
+    // Electron ignores a quit asked before this event has returned.
+    setImmediate(() => app.quit());
   });
 });
 

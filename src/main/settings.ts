@@ -262,7 +262,7 @@ export async function readSettingsLeniently(path: string): Promise<Record<string
     if (content !== reportedContent) {
       reportedContent = content;
       process.stderr.write(
-        `condash: ${err.message} — using ${known === null ? 'defaults' : 'the last settings read'}\n`,
+        `condash: ${err.message} — using ${known === null ? 'defaults' : 'the last settings read or written'}\n`,
       );
     }
     return known === null ? {} : parseSettings(path, known);

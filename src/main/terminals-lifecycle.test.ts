@@ -282,6 +282,7 @@ afterEach(async () => {
   killSpy = null;
   // Clear any session this test left in the module-level map. Real process.kill
   // on the out-of-range fake pids only ESRCHes, so this can't signal anything.
+  for (const pty of hoisted.spawned) pty.onExitCb?.({ exitCode: 0 });
   await killAll();
   hoisted.spawned.length = 0;
   hoisted.loggers.length = 0;
@@ -435,7 +436,8 @@ describe('terminals kill pipeline (M8c, §4)', () => {
     state.alive = true; // survives SIGTERM → grace → SIGKILL
 
     const stop = closeSession(id);
-    await vi.advanceTimersByTimeAsync(500);
+    // The grace, then the wait for an exit that is never reported.
+    await vi.advanceTimersByTimeAsync(1000);
     await stop;
 
     expect(killed).toContain('SIGTERM');
@@ -464,15 +466,83 @@ describe('terminals kill pipeline (M8c, §4)', () => {
 
   it('skips the grace and SIGKILL entirely when the group is already gone after SIGTERM', async () => {
     const wc = makeWebContents();
-    const { id } = await spawnSession(wc);
+    const { id, pty } = await spawnSession(wc);
     const { killed, state } = mockProcessKill();
     state.alive = false; // the aliveness probe ESRCHes → nothing left to SIGKILL
 
-    await closeSession(id);
+    const stop = closeSession(id);
+    pty.onExitCb!({ exitCode: 0 });
+    await stop;
 
     expect(killed.filter((s) => s === 'SIGTERM')).toHaveLength(1);
     expect(killed).not.toContain('SIGKILL');
     expect(listTerminalSessions().find((s) => s.id === id)).toBeUndefined();
+  });
+
+  it('killAll waits for the exit, which the log records, even in a stop under way', async () => {
+    vi.useFakeTimers();
+    const { id, pty } = await spawnConceptionSession(makeWebContents());
+    const [logger] = hoisted.loggers;
+    const { killed, state } = mockProcessKill();
+
+    const stop = closeSession(id);
+    // The process is gone, but node-pty has not reported it yet.
+    state.alive = false;
+    const quit = killAll();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(logger.close).not.toHaveBeenCalled();
+    pty.onExitCb!({ exitCode: 0 });
+    await Promise.all([stop, quit]);
+
+    expect(logger.close).toHaveBeenCalled();
+    expect(killed.filter((signal) => signal === 'SIGTERM')).toHaveLength(1);
+  });
+
+  it('killAll waits for the log that a stop under way is still writing, with its tab gone', async () => {
+    const { id, pty } = await spawnConceptionSession(makeWebContents());
+    const [logger] = hoisted.loggers;
+    let endWrite!: () => void;
+    logger.close.mockReturnValue(new Promise<void>((resolve) => (endWrite = resolve)));
+    const { state } = mockProcessKill();
+    state.alive = false;
+
+    const stop = closeSession(id);
+    pty.onExitCb!({ exitCode: 0 });
+    await vi.waitFor(() => expect(listTerminalSessions()).toEqual([]));
+    expect(attachTerminal(id, makeWebContents() as unknown as WebContents)).toBeNull();
+
+    let hasQuit = false;
+    const quit = killAll().then(() => (hasQuit = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(hasQuit).toBe(false);
+    endWrite();
+    await Promise.all([stop, quit]);
+    expect(trackedSessionIds().has(id)).toBe(false);
+  });
+
+  it('a log that never ends its write holds neither a new run of the repo nor a quit', async () => {
+    vi.mocked(getEffectiveConceptionConfig).mockResolvedValue({
+      repositories: [{ name: 'app', run: 'serve' }],
+    } as unknown as Awaited<ReturnType<typeof getEffectiveConceptionConfig>>);
+    const wc = makeWebContents() as unknown as WebContents;
+    const run = () => spawnTerminal('/fake/conception', wc, { side: 'code', repo: 'app' });
+    await run();
+    let endWrite!: () => void;
+    hoisted.loggers[0].close.mockReturnValue(new Promise<void>((resolve) => (endWrite = resolve)));
+    hoisted.spawned[0].onExitCb!({ exitCode: 0 });
+
+    const second = await run();
+    vi.mocked(getEffectiveConceptionConfig).mockResolvedValue({});
+    expect(listTerminalSessions().map((s) => s.id)).toEqual([second.id]);
+
+    vi.useFakeTimers();
+    const { state } = mockProcessKill();
+    state.alive = false;
+    const quit = killAll();
+    hoisted.spawned[1].onExitCb!({ exitCode: 0 });
+    await vi.advanceTimersByTimeAsync(2500);
+    await quit;
+    endWrite();
   });
 
   it('killAll SIGTERMs every session and clears the map', async () => {
@@ -482,7 +552,9 @@ describe('terminals kill pipeline (M8c, §4)', () => {
     const { killed, state } = mockProcessKill();
     state.alive = false; // fast path — no grace, no SIGKILL
 
-    await killAll();
+    const stop = killAll();
+    for (const { pty } of [a, b]) pty.onExitCb!({ exitCode: 0 });
+    await stop;
 
     expect(killed.filter((s) => s === 'SIGTERM')).toHaveLength(2);
     expect(listTerminalSessions().filter((s) => s.id === a.id || s.id === b.id)).toHaveLength(0);

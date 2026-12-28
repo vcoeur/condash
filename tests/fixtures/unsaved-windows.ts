@@ -75,7 +75,7 @@ export async function boot(isSecondInVariable = false): Promise<Fixture> {
       theme: 'light',
       layout: { projects: true, working: 'resources', terminal: false },
       welcome: { dismissed: true },
-      terminal: { shell: '/bin/sh', memory: { enabled: false } },
+      terminal: { shell: '/bin/sh', memory: { enabled: false }, logging: { enabled: true } },
     },
   });
   await booted.window.setViewportSize({ width: 1280, height: 900 });
