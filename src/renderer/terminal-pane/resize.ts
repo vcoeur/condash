@@ -4,16 +4,6 @@ import { clampPaneHeight, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO, writeLayout } from '
 /** A press on the height handle that moves less than this is a slip, not a drag. */
 const DRAG_THRESHOLD_PX = 3;
 
-/** How far one press of an arrow key moves a divider. */
-const KEY_STEP_PX = 20;
-
-/** The pixels that an arrow key moves a divider by, or 0 for any other key. */
-export function stepOfKey(event: KeyboardEvent, lessKey: string, moreKey: string): number {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return 0;
-  if (event.key === lessKey) return -KEY_STEP_PX;
-  return event.key === moreKey ? KEY_STEP_PX : 0;
-}
-
 export interface ResizeDeps {
   /** The user's chosen height, the one that is persisted. */
   savedPaneHeight: () => number;

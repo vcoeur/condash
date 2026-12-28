@@ -41,7 +41,7 @@ Three things show only when you ask for them:
 - **In the tooltip of the card**: its slug, the date of its last activity, all its apps, its branch, and the month it was closed. Commands take the slug without its date (`condash projects <verb> <slug>`), as does the `{shortSlug}` [action variable](../reference/config.md#terminalprojectactions).
 - **In the right-click menu**: every action, see [The menu of a card](#card-menu).
 
-The cards sit in **one column**, whatever the width of the pane, which is never narrower than 400px: when the window cannot hold that beside a right side of 200px, the pane gives way. The status is shown by the section header (dot and label), not on the card.
+The cards sit in **one column**, whatever the width of the pane, which is never narrower than 400px: when the window cannot hold that beside a right side of 200px, the pane gives way. Drag the line on its right to change its width, or go to it with `Tab` and press `Left` or `Right`. The status is shown by the section header (dot and label), not on the card.
 
 Clicking a card opens the item on the **right side**, in front of the pane that was there, and leaves the terminal as it is. If the right side was hidden, it comes back.
 

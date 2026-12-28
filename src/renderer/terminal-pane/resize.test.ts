@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clampPaneHeight } from './persistence';
-import { createResizeHandlers, stepOfKey } from './resize';
+import { createResizeHandlers } from './resize';
 
 const WINDOW_HEIGHT = 400;
 
@@ -62,16 +62,6 @@ describe('terminal height drag', () => {
 });
 
 describe('the arrows on a divider', () => {
-  const press = (key: string, modifiers = {}) =>
-    stepOfKey({ key, ...modifiers } as KeyboardEvent, 'ArrowDown', 'ArrowUp');
-
-  it('move by one step, and only without a modifier', () => {
-    expect(press('ArrowUp')).toBe(20);
-    expect(press('ArrowDown')).toBe(-20);
-    expect(press('ArrowLeft')).toBe(0);
-    expect(press('ArrowUp', { ctrlKey: true })).toBe(0);
-  });
-
   it('stop at the limits of the height, and keep a height that the window caps', () => {
     const { handlers, saved } = setUp(130);
     handlers.changeHeightBy(-20);

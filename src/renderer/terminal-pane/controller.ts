@@ -30,7 +30,7 @@ import {
 } from './persistence';
 import { createResizeHandlers } from './resize';
 import { createSearchController } from './search';
-import { placeAfterMove, type TabMove } from './tab-strip';
+import { placeAfterMove, tabElement, type TabMove } from './tab-strip';
 import { createTransitionBuffers } from './transition-buffers';
 import { type Column, displayName, type Tab } from './types';
 import {
@@ -751,6 +751,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
     if (toDrop.length > 0) {
       const dropped = new Set(toDrop);
+      const wasOnDroppedTab = toDrop.some((id) => tabElement(id) === document.activeElement);
       setTabs((prev) => prev.filter((t) => !dropped.has(t.id)));
       const remaining = tabs().filter((t) => t.side === 'my');
       // ONE signal write for the new active ids. Nulling the dropped ids and
@@ -763,7 +764,11 @@ export function createTerminalController(props: TerminalPaneProps) {
       setActiveIds((prev) => activeIdsAfterDrop(prev, remaining, dropped));
       leaveEmptyColumn();
       // A program that ends at once can close its tab before its terminal is ready.
-      if (!activeIdIn(activeColumn())) stopWaitingForTerminal();
+      const selectedId = activeIdIn(activeColumn());
+      if (!selectedId) stopWaitingForTerminal();
+      // No terminal takes the focus while the pane is hidden: the tab that replaces this
+      // one does, after a Restart from its menu.
+      else if (wasOnDroppedTab && !props.open) tabElement(selectedId)?.focus();
       queueMicrotask(focusActive);
     }
     // Every relation of a sid that left the roster dies with it — a closed
@@ -1380,7 +1385,8 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (!tab) return;
     if (activeIdIn(tab.column) !== id) setActiveIn(tab.column, id);
     if (activeColumn() !== tab.column) setActiveColumn(tab.column);
-    leaveFocusToTerminal();
+    // A hidden terminal would not take it, and the focus would be on nothing.
+    if (props.open) leaveFocusToTerminal();
     repaintSession(id);
   };
 

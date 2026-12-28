@@ -15,7 +15,7 @@ description: Every keyboard shortcut the dashboard and embedded terminal recogni
 | Dashboard global | 5 | no |
 | Menus | 4 | no |
 | Project cards | 6 | no |
-| Other controls of the panes | 1 | no |
+| Other controls of the panes | 2 | no |
 | Note modal | 5 | no |
 | Terminal — pane | 4 | yes (`terminal.*`) |
 | Terminal — tabs and dividers | 5 | no |
@@ -130,6 +130,8 @@ Status changes via the keyboard go through the same `setStatus` mutation as the 
 | **Run** / **Stop** on a branch | Start or stop the run. | Stays on the button, which becomes the other one |
 | **Stop** in **Active runs** | Stop the run and close its row. | On the header of the next run, else the previous one, else the **Active runs** tab |
 
+The line between Projects and the right side is a Tab stop too: `Left` / `Right` move it by 20 pixels a press, within the same limits as the mouse. The line gets thicker when it has the focus.
+
 ## Waits for window
 
 The window that says [who or what moves an item next](../guides/projects-pane.md#set-next).
@@ -187,7 +189,7 @@ The `?` overlay, `Ctrl+K`, and the two move-tab shortcuts yield to any editable 
 
 ### Tabs and dividers { #terminal-tabs }
 
-`Tab` reaches the tabs of a column as one stop, on the selected tab. These keys work only there: a focused terminal keeps all of them for its shell. A ring shows which tab has the focus.
+`Tab` reaches the tabs of a column as one stop, on the selected tab. These keys work only there: a focused terminal keeps all of them for its shell, `Tab` included. From there, press `` Ctrl+` `` first: the terminal hides, and `Tab` then reaches the tabs of both columns. A ring shows which tab has the focus.
 
 | Shortcut | Action | The focus afterwards |
 |---|---|---|
@@ -195,9 +197,9 @@ The `?` overlay, `Ctrl+K`, and the two move-tab shortcuts yield to any editable 
 | `Home` / `End` | Go to the first / last tab of the column. | On that tab |
 | `Enter` / `Space` | Show the terminal of the tab. | In the terminal |
 | `F2` | Rename the tab. `Enter` saves, `Escape` cancels. | Back on the tab |
-| `Shift+F10` / menu key | Open the menu of the tab: rename, refresh, restart a session that failed, [move the tab](../guides/terminal.md#move-a-tab), unlink a project, close. | On the tab, also after a move. After **Refresh**, in the terminal; after **Close**, on the next tab, else the previous one, else **New shell** |
+| `Shift+F10` / menu key | Open the menu of the tab: rename, refresh, restart a session that failed, [move the tab](../guides/terminal.md#move-a-tab), unlink a project, close. | On the tab, also after a move. After **Refresh** or **Restart**, in the terminal, or on the tab when the terminal is hidden; after **Close**, on the next tab, else the previous one, else **New shell**. When the right column closes with its last tab, on the selected tab of the left one |
 
-The dividers are Tab stops too: the top edge of the pane, and the line between the two columns. `Up` / `Down` change the height, `Left` / `Right` the width of the columns, by 20 pixels a press and within the same limits as the mouse.
+The dividers are Tab stops too: the top edge of the pane, and the line between the two columns. `Up` / `Down` change the height, `Left` / `Right` the width of the columns, by 20 pixels a press and within the same limits as the mouse. From a shell, `` Ctrl+` `` then `Tab` reaches the line between the columns, and `Ctrl+F` then `Tab` reaches the top edge, after the rest of the window.
 
 Hiding the terminal while the focus is in it moves the focus to the **Terminal** button, or to the window beside it.
 

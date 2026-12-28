@@ -171,6 +171,8 @@ function installGlobals(): void {
     createElement: () => fakeElement(),
     body: { hasAttribute: () => false },
     documentElement: { style: { setProperty() {} } },
+    activeElement: null,
+    querySelector: () => null,
     querySelectorAll: () => [],
   };
   g.window = {

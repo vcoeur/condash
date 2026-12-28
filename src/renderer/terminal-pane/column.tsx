@@ -91,6 +91,8 @@ export interface TerminalColumnProps {
   col: Column;
   tabs: Tab[];
   activeId: string | null;
+  /** The selected tab of the other column. */
+  otherActiveId: string | null;
   isActiveColumn: boolean;
   renamingId: string | null;
   /** Configured agents (the `agents` settings list). One menu item each, in
@@ -181,14 +183,15 @@ export function TerminalColumn(props: TerminalColumnProps) {
       if (terminalHadFocus && !openedFromTab) props.onReturnToTerminal();
       action(id);
     });
-  /** The focus stays in the strip: on the tab beside the closed one, else on New shell. */
+  /** The focus stays in the strip: on the tab beside the closed one, else on New shell. The
+   *  right column goes away with its last tab, so the focus then goes to the left one. */
   const closeFromTab = (id: string): void => {
     const ids = tabIds();
     const index = ids.indexOf(id);
-    const neighbour = ids[index + 1] ?? ids[index - 1];
-    const strip = tabElement(id)?.closest('.terminal-tabs');
-    if (neighbour) tabElement(neighbour)?.focus();
-    else strip?.querySelector<HTMLElement>('.terminal-tab-dropdown')?.focus();
+    const next =
+      ids[index + 1] ?? ids[index - 1] ?? (props.col === 'right' ? props.otherActiveId : null);
+    if (next) tabElement(next)?.focus();
+    else document.querySelector<HTMLElement>('.terminal-tab-dropdown')?.focus();
     props.onCloseTab(id);
   };
 

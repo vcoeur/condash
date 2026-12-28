@@ -35,6 +35,16 @@ async function focusStrip(page: Page): Promise<void> {
   await page.keyboard.press('Tab');
 }
 
+/** Press Tab until `control` has the focus. */
+async function tabTo(page: Page, control: Locator): Promise<void> {
+  await expect(control).toHaveCount(1);
+  for (let presses = 0; presses < 80; presses++) {
+    await page.keyboard.press('Tab');
+    if (await control.evaluate((element) => element === document.activeElement)) return;
+  }
+  await expect(control).toBeFocused();
+}
+
 /** Choose an entry of the menu of the focused tab, with the keyboard. */
 async function chooseFromMenu(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Shift+F10');
@@ -283,6 +293,67 @@ test('Close from the keyboard goes to the next tab, then to New shell', async ()
   }
 });
 
+test('Close on the last tab of the right column goes to the left one', async () => {
+  const { booted, ids } = await bootTerminals(3);
+  const { window: page } = booted;
+  try {
+    const [first, second, third] = ids;
+    await tab(page, third).focus();
+    await chooseFromMenu(page, 'Move to the right column');
+    await tab(page, second).click();
+    await tab(page, third).focus();
+    await chooseFromMenu(page, 'Close');
+    await expect(page.locator('.terminal-column')).toHaveCount(1);
+    await repaintsSettled(page);
+    await page.waitForTimeout(300);
+    await expect(tab(page, second)).toBeFocused();
+    await expect(tab(page, second)).toHaveClass(/active/);
+
+    // With no tab at all on the left, New shell is what is left.
+    await chooseFromMenu(page, 'Move to the right column');
+    await tab(page, first).focus();
+    await chooseFromMenu(page, 'Close');
+    await expect(tab(page, first)).toHaveCount(0);
+    await expect(spawnButton(page)).toBeFocused();
+    await tab(page, second).focus();
+    await chooseFromMenu(page, 'Close');
+    await expect(page.locator('.terminal-tab')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await expect(spawnButton(page)).toBeFocused();
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const shown of [true, false]) {
+  const place = shown ? 'the terminal' : 'its tab when the terminal is hidden';
+  test(`Refresh and Restart from the menu of a tab give the focus to ${place}`, async () => {
+    const { booted, ids } = await bootTerminals(2);
+    const { window: page } = booted;
+    try {
+      if (!shown) await page.keyboard.press('Control+`');
+      await tab(page, ids[0]).focus();
+      await chooseFromMenu(page, 'Refresh');
+      await page.waitForTimeout(500);
+      await expect(shown ? shell(page, ids[0]) : tab(page, ids[0])).toBeFocused();
+
+      const { id } = await page.evaluate(() =>
+        window.condash.termSpawn({ side: 'my', command: 'exit 3' }),
+      );
+      await expect(tab(page, id).locator('.terminal-tab-death')).toBeVisible();
+      await tab(page, id).focus();
+      await chooseFromMenu(page, 'Restart');
+      await expect(tab(page, id)).toHaveCount(0);
+      await page.waitForTimeout(500);
+      const restarted = (await order(column(page, 0))).at(-1)!;
+      expect(ids).not.toContain(restarted);
+      await expect(shown ? shell(page, restarted) : tab(page, restarted)).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
 test('a session that failed starts again from the menu of its tab', async () => {
   const { booted, ids } = await bootTerminals(1);
   const { window: page } = booted;
@@ -411,6 +482,45 @@ test('the dividers of the terminal move with the arrows', async () => {
     await page.reload();
     await expect.poll(leftWidth).toBeCloseTo(savedWidth, 0);
     await expect.poll(paneHeight).toBeCloseTo(savedHeight, 0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('from a shell, Tab reaches the right column and both dividers', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    const [first, second] = ids;
+    await tab(page, second).focus();
+    await chooseFromMenu(page, 'Move to the right column');
+    await page.keyboard.press('Enter');
+    await expect(shell(page, second)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(shell(page, second)).toBeFocused();
+
+    // The width and the tabs, once the terminal is hidden.
+    await page.keyboard.press('Control+`');
+    await expect(terminalButton(page)).toBeFocused();
+    await tabTo(page, tab(page, first));
+    const leftWidth = async () => (await column(page, 0).boundingBox())!.width;
+    const width = await leftWidth();
+    await tabTo(page, page.getByRole('separator', { name: 'Width of the left terminal column' }));
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(leftWidth).toBeCloseTo(width + 20, 0);
+    await tabTo(page, tab(page, second));
+    await page.keyboard.press('Enter');
+    await expect(shell(page, second)).toBeFocused();
+
+    // The height, through Find.
+    const paneHeight = async () => (await page.locator('.terminal-pane').boundingBox())!.height;
+    await repaintsSettled(page);
+    const height = await paneHeight();
+    await page.keyboard.press('Control+f');
+    await expect(page.locator('.terminal-search-input')).toBeFocused();
+    await tabTo(page, page.getByRole('separator', { name: 'Height of the terminal' }));
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(paneHeight).toBeCloseTo(height + 20, 0);
   } finally {
     await booted.cleanup();
   }

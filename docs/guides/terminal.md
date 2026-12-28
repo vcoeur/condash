@@ -39,7 +39,7 @@ The moved tab becomes the selected one, and the column it left shows another of 
 
 ### Resize
 
-Drag the top edge of the pane to change its height, or the line between the two columns to change their widths. With the keyboard, go to one of them with `Tab`, then press the arrows.
+Drag the top edge of the pane to change its height, or the line between the two columns to change their widths. With the keyboard, go to one of them with `Tab`, then press the arrows. A focused shell keeps `Tab` for itself. For the widths, press `` Ctrl+` `` first: the terminal hides, and `Tab` then reaches the tabs of both columns and the line between them. For the height, press `Ctrl+F` first: `Tab` then leaves the Find bar and goes through the rest of the window before it comes to the top edge.
 
 Each side header carries:
 
@@ -190,7 +190,7 @@ Two shortcuts show the tab before or after the active one, in the same column. T
 
 These are **global** shortcuts and they yield to a focused terminal (and to any text input) — see the note under [Power-user shortcuts](#power-user-shortcuts). Click outside the xterm first, or rebind them to a combination your shell doesn't use.
 
-`Tab` also reaches the tabs, as one stop per column: the arrows go from tab to tab, `Enter` shows the terminal, `F2` renames and `Shift+F10` opens the menu. See [Tabs and dividers](../reference/shortcuts.md#terminal-tabs).
+`Tab` also reaches the tabs, as one stop per column (from a shell, press `` Ctrl+` `` first): the arrows go from tab to tab, `Enter` shows the terminal, `F2` renames and `Shift+F10` opens the menu. See [Tabs and dividers](../reference/shortcuts.md#terminal-tabs).
 
 The shortcut syntax follows the HTML `KeyboardEvent.key` convention: `Ctrl+Shift+X`, `Alt+1`, etc. Modifiers allowed: `Ctrl`, `Shift`, `Alt`, `Meta`.
 
