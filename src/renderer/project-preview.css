@@ -5,17 +5,20 @@
   flex-direction: column;
 }
 
-/* The title, its buttons, the progress bar and the section links stay put. */
+/* The title, its buttons, the facts and the section links stay put. */
 .project-top {
   flex: none;
   padding: 0 16px;
   border-bottom: 1px solid var(--border-strong);
 }
 
-/* The one scroller. Running text caps itself at --reading-width while lists and
- * dividers keep the full width. A long word breaks rather than scroll sideways. */
+/* The progress bar is the edge instead. */
+.project-top:has(> .project-beam) {
+  border-bottom: none;
+}
+
+/* The one scroller. A long word breaks rather than scroll sideways. */
 .preview-content {
-  --reading-width: 90ch;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -26,8 +29,8 @@
 .project-header {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 0 10px;
+  gap: 4px;
+  padding: 8px 0 0;
 }
 
 /* The buttons sit beside the title, and below it once it has under 220px. */
@@ -35,7 +38,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 8px 12px;
+  gap: 4px 12px;
 }
 
 /* Matches the project card title, so it follows the Card & list titles font
@@ -107,15 +110,15 @@
 .project-facts {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 0;
-  margin: 0;
+  align-items: flex-start;
+  gap: 0 8px;
   font-size: var(--text-xs);
+  line-height: 20px;
   color: var(--text-muted);
 }
 
 .project-facts .kind-glyph {
-  margin-right: 6px;
+  height: 20px;
 }
 
 .project-fact {
@@ -125,33 +128,35 @@
 
 .project-fact + .project-fact::before {
   content: '·';
-  margin: 0 8px;
+  margin-right: 8px;
 }
 
+/* Beside the facts when it fits there or they leave it three quarters of the
+ * row, else on a row of its own: squeezed, a long reason makes the header
+ * taller. The margin gives its text the room that the button's padding takes. */
 .project-next {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  flex: 1 1 max(240px, 75%);
+  min-width: 0;
+  margin-right: -12px;
+  max-width: max-content;
   overflow-wrap: anywhere;
 }
 
-/* Its text lines up with the title, its padding shows on hover only. */
+/* Its padding shows on hover only. It is 24px high to click in a line of 20px,
+ * so it lies over the lines around it. */
 .project-next-button {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  max-width: calc(100% + 12px);
-  margin: 0 -6px;
+  max-width: 100%;
+  margin: -2px 0;
   padding: 2px 6px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
-  line-height: 20px;
   text-align: left;
   cursor: pointer;
 }
@@ -165,6 +170,11 @@
   outline: 2px solid var(--accent);
 }
 
+/* On the baseline it would make its line higher than the others. */
+.project-next-button .next-icon {
+  vertical-align: top;
+}
+
 .project-next-text {
   min-width: 0;
 }
@@ -176,7 +186,7 @@
 
 /* Under the words, past the icon. */
 .project-blockers {
-  padding-left: 26px;
+  padding-left: 32px;
 }
 
 .project-blockers > ul {
@@ -207,12 +217,12 @@
 .project-beam {
   display: flex;
   gap: 3px;
-  height: 5px;
+  height: 4px;
+  margin: 0 -16px;
 }
 
 .project-beam > span {
   flex: 1;
-  border-radius: 1px;
   background: var(--border-strong);
 }
 
@@ -223,7 +233,6 @@
 .project-beam-plain > .filled {
   display: block;
   height: 100%;
-  border-radius: inherit;
 }
 
 .project-sections {
@@ -231,7 +240,7 @@
   flex-wrap: wrap;
   gap: 0 4px;
   margin: 0 -8px;
-  padding: 4px 0;
+  padding: 2px 0 4px;
 }
 
 .project-section-link {
@@ -320,7 +329,6 @@
 
 .preview-section[data-section='goal'] > p {
   margin: 0;
-  max-width: var(--reading-width);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.55;
@@ -486,9 +494,8 @@
   color: var(--text-body);
 }
 
-/* Padding, not max-width: the text wraps early but the hairline runs on. */
 .widget-activity-entry {
-  padding: 4px max(0px, calc(100% - var(--reading-width))) 4px 0;
+  padding: 4px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -548,7 +555,6 @@
 }
 
 .readme-content {
-  max-width: var(--reading-width);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -759,7 +765,6 @@
  * override of its own. */
 
 .preview-steps .step-text-editable {
-  max-width: var(--reading-width);
   padding: 1px 4px;
 }
 
