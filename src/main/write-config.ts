@@ -4,7 +4,7 @@ import { WRITE_DRIFT_MARKER } from '../shared/ipc-channels';
 import { atomicWrite } from './atomic-write';
 import { isConceptionSettingsPath } from './condash-dir';
 import { withFileQueue } from './mutate-shared';
-import { readSettings, settingsPath, withSettingsQueue } from './settings';
+import { parseSettings, readSettings, settingsPath, withSettingsQueue } from './settings';
 
 /**
  * Generic drift-checked note writer plus the settings/config canonicalisation
@@ -45,6 +45,7 @@ export async function writeNote(
     let onDisk = '';
     try {
       onDisk = await fs.readFile(path, 'utf8');
+      if (isGlobalSettings) parseSettings(path, onDisk);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       // File doesn't exist yet — expected baseline must also be empty.

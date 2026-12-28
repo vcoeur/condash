@@ -2,6 +2,7 @@ import { batch } from 'solid-js';
 import type { OpenedConception, SkillNode } from '@shared/types';
 import type { createTreeStore } from '../tree-store';
 import { closeMenus } from '../dropdown-menu';
+import { errorMessage } from '../error-message';
 import {
   focusedField,
   isFocusOnTerminalStrip,
@@ -106,7 +107,7 @@ export function useConception(deps: UseConceptionDeps): UseConception {
   };
 
   const reportFailedOpen = (error: unknown): void =>
-    deps.flashToast(`Open failed: ${(error as Error).message}`, 'error');
+    deps.flashToast(`Open failed: ${errorMessage(error)}`, 'error');
 
   /** The windows and projects close in the update that shows the new conception, not
    *  before: a change that does not happen gives them back with their text.

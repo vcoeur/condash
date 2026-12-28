@@ -4,6 +4,7 @@ import { resolveThemePreset } from '@shared/themes';
 import { resetMermaidTheme } from '../markdown';
 import { scheduleXtermThemeRefresh } from '../xterm-registry';
 import { getBootstrap } from '../bootstrap';
+import { errorMessage } from '../error-message';
 
 export interface UseThemeDeps {
   flashToast: (msg: string, kind?: 'success' | 'error' | 'info') => void;
@@ -149,7 +150,7 @@ export function useTheme(deps: UseThemeDeps): UseTheme {
       // Without it a failed write leaves the app painted in a theme that is not
       // on disk: the toast reads as spurious because the change visibly
       // happened, and the next launch silently reverts it.
-      deps.flashToast(`Could not save theme: ${(err as Error).message}`, 'error');
+      deps.flashToast(`Could not save theme: ${errorMessage(err)}`, 'error');
 
       // Only the newest cycle may roll back, and only if nothing has moved the
       // theme since. Two fast clicks whose writes settle out of order would

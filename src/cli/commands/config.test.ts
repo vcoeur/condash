@@ -301,6 +301,26 @@ describe('config set', () => {
     expect(written.theme).toBe('light');
   });
 
+  it('neither reads nor writes a broken settings.json, and leaves it as it is', async () => {
+    const file = join(xdgTmp, 'condash', 'settings.json');
+    await fs.mkdir(join(xdgTmp, 'condash'), { recursive: true });
+    await fs.writeFile(file, '{ "theme": "dark", ');
+    const run = (verb: string, positional: string[], flags: Record<string, boolean>) =>
+      captureStdout(() =>
+        runConfig(verb, { noun: 'config', verb, positional, flags }, jsonCtx(), conceptionPath),
+      );
+    for (const { threw } of [
+      await run('set', ['theme', 'light'], {}),
+      await run('list', [], { global: true }),
+      await run('get', ['theme'], { global: true }),
+    ]) {
+      expect((threw as Error).message).toContain(file);
+    }
+    expect((await run('list', [], { effective: true })).threw).toBeUndefined();
+    expect(await fs.readdir(join(xdgTmp, 'condash'))).toEqual(['settings.json']);
+    expect(await fs.readFile(file, 'utf8')).toBe('{ "theme": "dark", ');
+  });
+
   it('USAGE when key or value is missing', async () => {
     const { threw } = await captureStdout(() =>
       runConfig(

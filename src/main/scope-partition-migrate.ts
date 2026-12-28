@@ -17,7 +17,7 @@ import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import { atomicWrite } from './atomic-write';
 import { condashSettingsPath } from './condash-dir';
-import { settingsPath, withSettingsQueue } from './settings';
+import { readSettingsStrictly, settingsPath, withSettingsQueue } from './settings';
 import { withFileQueue } from './mutate-shared';
 import { SCOPE_OF, type SettingsScope } from './config-scope';
 import { migrateRawSettings } from './config-migrate';
@@ -66,10 +66,8 @@ async function readJsonObject(path: string): Promise<Record<string, unknown>> {
   try {
     const raw = await fs.readFile(path, 'utf8');
     const parsed = migrateRawSettings(JSON.parse(raw));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-    return {};
+    if (isPlainObject(parsed)) return parsed;
+    throw new Error(`${path} is broken: it is not a JSON object`);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
     throw err;
@@ -189,7 +187,9 @@ async function partitionUnlocked(
   conceptionFile: string,
 ): Promise<ScopeMigrationResult> {
   const [globalRaw, conceptionRaw] = await Promise.all([
-    readJsonObject(globalFile),
+    readSettingsStrictly(globalFile).then(
+      (settings) => migrateRawSettings(settings) as Record<string, unknown>,
+    ),
     readJsonObject(conceptionFile),
   ]);
 

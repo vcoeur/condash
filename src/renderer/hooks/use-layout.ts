@@ -2,6 +2,7 @@ import { createMemo, createSignal } from 'solid-js';
 import type { LayoutState, WorkingSurface } from '@shared/types';
 import { DEFAULT_PROJECTS_SPLIT, MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
+import { createSaveReport } from './save-report';
 import { hasTerminalTab, leaveFocusToTerminal } from '../modal-helpers';
 
 /** Renderer-side default; mirrors the main-process `DEFAULT_LAYOUT`. Used as
@@ -134,14 +135,13 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     .then((boot) => setPersisted({ ...DEFAULT_LAYOUT, ...boot.layout }))
     .catch((err) => deps.flashToast(`Could not load layout: ${(err as Error).message}`, 'error'));
 
+  const reportSave = createSaveReport(deps.flashToast, 'Could not persist layout');
   const updateLayout = (patch: Partial<LayoutState>): void => {
     // A user-intended terminal change supersedes an active modal auto-collapse.
     if (patch.terminal !== undefined) setAutoCollapsed(false);
     const next = { ...persisted(), ...patch };
     setPersisted(next);
-    void window.condash.setLayout(next).catch((err) => {
-      deps.flashToast(`Could not persist layout: ${(err as Error).message}`, 'error');
-    });
+    reportSave(window.condash.setLayout(next));
   };
 
   const toggleTerminal = (): void => {

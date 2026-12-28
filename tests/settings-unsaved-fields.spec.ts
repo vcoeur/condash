@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { chmod, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
@@ -79,6 +79,13 @@ const FIELDS: Record<string, FieldCase> = {
     typed: '305',
     read: (config) => config.cardMinWidth?.logs,
     value: 305,
+  },
+  'the scrollback of the logs': {
+    label: /^Logged scrollback/,
+    group: 'logging',
+    typed: '200',
+    read: (config) => config.terminal.logging?.scrollback,
+    value: 200,
   },
   'a memory size': {
     label: /^Per-tab hard cap/,
@@ -167,6 +174,18 @@ const WRONG: Record<string, { of: string; typed: string; problem: string; good: 
     typed: '300.5',
     problem: 'Log cards (Logs pane): Type a whole number.',
     good: '305',
+  },
+  'a number of the logs, told from the one of the terminal': {
+    of: 'the scrollback of the logs',
+    typed: '1',
+    problem: 'Logged scrollback (lines): Type a number from 100 up.',
+    good: '200',
+  },
+  'a memory size of zero': {
+    of: 'a memory size',
+    typed: '0G',
+    problem: 'Per-tab hard cap (MemoryMax): Type a size above zero.',
+    good: '10G',
   },
   'a memory size without its unit': {
     of: 'a memory size',
@@ -318,6 +337,45 @@ test(
     await expect(field).toBeVisible();
     await expect(field).toHaveValue('1');
     await expect(field).toHaveAttribute('aria-invalid', 'true');
+  }),
+);
+
+test(
+  'the search finds a field by the name it shows',
+  withFixture(async ({ app, window: page }) => {
+    await sendMenu(app, 'open-settings');
+    const groups = page.locator('.settings-subgroup:visible h3');
+    for (const [name, group] of [
+      ['Font size', 'Font'],
+      ['per-tab hard cap', 'Memory containment'],
+      ['Logged scrollback', 'Logging'],
+      ['Screenshot directory', 'Behaviour & shortcuts'],
+      ['Bright magenta', 'Colours'],
+    ]) {
+      await page.locator('.settings-search').fill(name);
+      await expect(groups, name).toHaveText([group]);
+    }
+  }),
+);
+
+test(
+  'a conception without a settings file says so, and cannot be edited',
+  withFixture(async (fixture) => {
+    const { app, window: page } = fixture;
+    await rm(conceptionPath(fixture));
+    await sendMenu(app, 'open-settings');
+    await expect(errors(page)).toContainText(
+      'Cannot read .condash/settings.json — the file does not exist yet.',
+    );
+    await expectNoEdit(page, CONCEPTION_FILE);
+    await writeFile(conceptionPath(fixture), '{}');
+    await errors(page).getByRole('button', { name: 'Read again', exact: true }).click();
+    await expect(errors(page)).toHaveCount(0);
+    await expectSavedWithRows(
+      page,
+      { ...CONCEPTION_FILE, added: { repositories: ['delta'] } },
+      conceptionPath(fixture),
+    );
   }),
 );
 

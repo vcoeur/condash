@@ -682,6 +682,7 @@ function App() {
     projects,
     knowledgeIsEmpty,
     setHelpDoc,
+    flashToast,
   });
 
   // Keep the Projects-pane PR badges in sync with the project list — but only
@@ -1135,7 +1136,11 @@ function App() {
                   <Show when={paneOnScreen() === 'diagnostics'}>
                     <section class="pane pane-working">
                       <Show when={paneConception()} keyed>
-                        <PerfView sessions={allSessions} title="Terminal diagnostics" />
+                        <PerfView
+                          sessions={allSessions}
+                          title="Terminal diagnostics"
+                          flashToast={flashToast}
+                        />
                       </Show>
                     </section>
                   </Show>

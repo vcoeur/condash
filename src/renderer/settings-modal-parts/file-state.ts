@@ -14,7 +14,11 @@ export type FileState = { status: 'reading' } | ReadyFile | { status: 'unreadabl
 
 /** The state of a file that holds `text`; empty when there is no file yet.
  *
- * @throws SyntaxError when the text is not valid JSON. */
+ * @throws Error when the text is not a JSON object. */
 export function readyFile(text: string, path?: string): ReadyFile {
-  return { status: 'ready', path, text, config: text ? (JSON.parse(text) as RawConfig) : {} };
+  const config: unknown = text ? JSON.parse(text) : {};
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error('it is not a JSON object');
+  }
+  return { status: 'ready', path, text, config: config as RawConfig };
 }

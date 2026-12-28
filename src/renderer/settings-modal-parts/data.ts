@@ -662,6 +662,10 @@ export interface DndHandlers {
 
 export type TextField = HTMLInputElement | HTMLTextAreaElement;
 
+/** The name that a label shows: what the search matches and Save names. */
+export const nameOf = (label: Element): string | undefined =>
+  label.querySelector('span')?.textContent ?? undefined;
+
 /** Tells what is wrong with the text of a field, for the user. */
 export type FindProblem = (field: TextField) => string | undefined;
 
@@ -692,14 +696,19 @@ const MEMORY_SIZE = new RegExp(
 );
 
 /** What is wrong with a memory limit, which systemd refuses with every new tab. A small
- *  number without a unit is a size whose unit is not typed yet: `8` is eight bytes. */
-export function memorySizeProblem(text: string): string | undefined {
+ *  number without a unit is a size whose unit is not typed yet: `8` is eight bytes.
+ *
+ * @param canBeZero As it can for swap only. */
+export function memorySizeProblem(text: string, canBeZero = false): string | undefined {
   const size = text.trim();
   const isBare = /^\d+$/.test(size);
   const isSize = isBare
     ? Number(size) === 0 || Number(size) >= SMALLEST_BARE_SIZE
     : MEMORY_SIZE.test(size);
-  return isSize ? undefined : 'Type a size with its unit in capitals, such as 8G or 512M.';
+  if (!isSize) return 'Type a size with its unit in capitals, such as 8G or 512M.';
+  if (size.endsWith('%') && parseFloat(size) > 100) return 'Type a percentage up to 100%.';
+  const isZero = size.includes('0') && !/[1-9]/.test(size);
+  return isZero && !canBeZero ? 'Type a size above zero.' : undefined;
 }
 
 export function moveItem<T>(arr: T[], index: number, delta: -1 | 1): T[] {

@@ -39,7 +39,7 @@ import { parseReadmeCached } from '../parse-cache';
 import { readProjectForExport, readProjectImage } from '../project-export';
 import { getProjectForgeLink } from '../project-forge-link';
 import { requirePathUnder } from '../path-bounds';
-import { readSettings, settingsPath } from '../settings';
+import { readSettings, readSettingsText, settingsPath } from '../settings';
 import { findProjectReadmes } from '../walk';
 import { checkBranchState } from '../worktree-ops';
 import {
@@ -358,7 +358,7 @@ export function registerProjectsIpc(): void {
   // save.
   ipcMain.handle('getGlobalSettingsRaw', async (event) => {
     requireMainWindowSender(event);
-    return readNote(settingsPath());
+    return readSettingsText();
   });
 
   // Atomic CAS write to settings.json. Canonicalises through

@@ -7,6 +7,7 @@ import {
   conceptionConfigWritePath,
   getEffectiveConceptionConfig,
   invalidateEffectiveConfigMemo,
+  mutateConceptionConfig,
   readConceptionConfigRaw,
   resolveConceptionConfigPath,
 } from './effective-config';
@@ -206,21 +207,31 @@ describe('getEffectiveConceptionConfig', () => {
     expect(eff.terminal).toEqual({ shell: '/bin/bash' });
   });
 
-  it('recovers from a corrupt global settings.json by quarantining it and returning defaults', async () => {
+  it('leaves a broken settings.json as it is and does without its keys', async () => {
     const global = join(tmp, 'settings.json');
     writeFileSync(global, '{ "theme": "dark", ');
     const eff = await getEffectiveConceptionConfig(tmp, global);
-    // The corrupt global file is treated as empty: global-owned keys are absent
-    // (the effective reader has no defaulting layer) and the call does not throw.
     expect(eff.theme).toBeUndefined();
     expect(eff.terminal).toBeUndefined();
-    // The original path is cleared and a `.corrupt-<ts>` sibling holds the bad content.
-    await expect(fs.access(global)).rejects.toThrow();
-    const entries = await fs.readdir(tmp);
-    const aside = entries.filter((e) => e.startsWith('settings.json.corrupt-'));
-    expect(aside).toHaveLength(1);
-    expect(await fs.readFile(join(tmp, aside[0]), 'utf8')).toBe('{ "theme": "dark", ');
+    expect(await fs.readdir(tmp)).toEqual(['settings.json']);
+    expect(await fs.readFile(global, 'utf8')).toBe('{ "theme": "dark", ');
   });
+});
+
+describe('mutateConceptionConfig', () => {
+  it.each(['{ oops', '', 'null', '5', '[]'])(
+    'never writes over a broken file (%j)',
+    async (text) => {
+      mkdirSync(join(tmp, CONDASH_DIR));
+      writeFileSync(condashSettingsPath(tmp), text);
+      await expect(
+        mutateConceptionConfig(tmp, (config) => {
+          config.workspace_path = '/x';
+        }),
+      ).rejects.toThrow();
+      expect(await fs.readFile(condashSettingsPath(tmp), 'utf8')).toBe(text);
+    },
+  );
 });
 
 describe('getEffectiveConceptionConfig — B4 mtime+size read memo', () => {

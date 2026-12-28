@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { SkillScope, TreeRoot } from '@shared/types';
 import { getBootstrap } from './bootstrap';
+import { createSaveReport } from './hooks/save-report';
 
 export interface TreeExpansionDeps {
   /** Surface a transient toast in the renderer (used for persist failures). */
@@ -63,6 +64,8 @@ export function createTreeExpansion(deps: TreeExpansionDeps): TreeExpansion {
   const skillsSetter = (scope: SkillScope) =>
     scope === 'user' ? setSkillsUserExpanded : setSkillsConceptionExpanded;
 
+  const reportSave = createSaveReport(deps.flashToast, 'Could not persist tree expansion');
+
   /** Persist the union of every pane / scope set to settings.json.
    *  Fire-and-forget — a write failure surfaces as a toast but the
    *  in-memory state stays authoritative for the session. */
@@ -73,9 +76,7 @@ export function createTreeExpansion(deps: TreeExpansionDeps): TreeExpansion {
       skills: Array.from(skillsConceptionExpanded()),
       skillsUser: Array.from(skillsUserExpanded()),
     };
-    void window.condash.setTreeExpansion(prefs).catch((err) => {
-      deps.flashToast(`Could not persist tree expansion: ${(err as Error).message}`, 'error');
-    });
+    reportSave(window.condash.setTreeExpansion(prefs));
   };
 
   const resolveSkillsScope = (scope: SkillScope | undefined): SkillScope => scope ?? 'conception';

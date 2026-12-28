@@ -74,14 +74,16 @@ export function NumberField(
   );
 }
 
-export function MemorySizeField(props: BoundFieldProps<string>): JSX.Element {
+export function MemorySizeField(
+  props: BoundFieldProps<string> & { canBeZero?: boolean },
+): JSX.Element {
   return (
     <CheckedInput
       id={props.id}
       bindText={props.bindText}
       persisted={props.value}
       save={(text) => props.save(text.trim() || undefined)}
-      findProblem={(field) => memorySizeProblem(field.value)}
+      findProblem={(field) => memorySizeProblem(field.value, props.canBeZero)}
       attributes={{ type: 'text', placeholder: props.placeholder }}
     />
   );

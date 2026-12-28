@@ -22,6 +22,7 @@ import {
   buildSavePayload,
   type ColorEntry,
   moveActionTemplate,
+  nameOf,
   patchActionTemplate,
   pruneEmpty,
   type RawConfig,
@@ -96,7 +97,8 @@ interface BoundField {
 }
 
 function labelOf(field: TextField): string {
-  return field.labels?.[0]?.querySelector('span')?.textContent ?? 'A setting';
+  const label = field.labels?.[0];
+  return (label && nameOf(label)) ?? 'A setting';
 }
 
 export function SettingsModal(props: {
@@ -143,6 +145,12 @@ export function SettingsModal(props: {
   const writePath = `${props.conceptionPath}/.condash/settings.json`;
   const findConceptionFile = async (): Promise<string> =>
     (await window.condash.getConceptionConfigPath()) ?? writePath;
+
+  const hasConceptionFile = (): Promise<boolean> =>
+    window.condash.detectConceptionState(props.conceptionPath).then(
+      (state) => state.hasConfiguration,
+      () => true,
+    );
 
   const [section, setSection] = createSignal<Section>(props.initialSection ?? SECTIONS[0].id);
   // Captured at render time (NOT inside onMount): the parent clears the
@@ -209,7 +217,7 @@ export function SettingsModal(props: {
       // Surface it: a settings write can fail (ENOSPC, read-only home), and a
       // checkbox that silently springs back with no explanation is worse than
       // the error itself.
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     }
   };
 
@@ -245,9 +253,16 @@ export function SettingsModal(props: {
     try {
       if (scope === 'global') return readyFile(await window.condash.getGlobalSettingsRaw());
       const path = await findConceptionFile();
-      return readyFile(await window.condash.readNote(path), path);
+      const text = await window.condash.readNote(path);
+      // It may be half written: a draft started from it would replace what comes next.
+      if (text === '') throw new Error('the file is empty');
+      return readyFile(text, path);
     } catch (err) {
-      return { status: 'unreadable', error: errorMessage(err) };
+      const isMissing = scope === 'conception' && !(await hasConceptionFile());
+      return {
+        status: 'unreadable',
+        error: isMissing ? 'the file does not exist yet' : errorMessage(err),
+      };
     }
   };
   SCOPE_ORDER.forEach((scope) => void read(scope).then((file) => setFileOf(scope, file)));
@@ -650,7 +665,7 @@ export function SettingsModal(props: {
       scheduleSavedAtClear();
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorMessage(err));
       return false;
     } finally {
       setPending(false);
@@ -1055,7 +1070,10 @@ export function SettingsModal(props: {
           >
             <FileStateContext.Provider value={fileOf}>
               <SearchProvider query={searchQuery}>
-                <RecentConceptionsSection onOpen={props.onOpenConception} />
+                <RecentConceptionsSection
+                  onOpen={props.onOpenConception}
+                  onError={(err) => setError(errorMessage(err))}
+                />
 
                 <AppearanceSection
                   bindText={bindText}

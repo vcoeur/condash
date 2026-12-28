@@ -1,6 +1,7 @@
 import { createContext, createMemo, createSignal, Show, useContext } from 'solid-js';
 import type { JSX } from 'solid-js';
 import { Caret } from '../../icons';
+import { nameOf } from '../data';
 
 // --- Search context ---------------------------------------------------
 
@@ -68,21 +69,26 @@ function writeSubgroupOpen(id: string, open: boolean): void {
 }
 
 /** Collapsible subgroup with a `<h3>` heading. Participates in search:
- *  when the active query matches neither the title nor `keywords`, the
+ *  when the active query matches neither the title, a field label nor `keywords`, the
  *  subgroup is hidden, and stays mounted: a text being typed in it is kept.
  *  An active query force-opens the subgroups so the user can see what
  *  matched without an extra click. */
 export function Subgroup(props: {
   id: string;
   title: string;
-  /** Extra match text (label and hint strings from descendants). When
-   *  omitted, only the title participates in search matching. */
+  /** Extra match text, beyond the title and the labels of the fields. */
   keywords?: string;
   defaultOpen?: boolean;
   children: JSX.Element;
 }): JSX.Element {
   const search = useSearch();
-  const matchesSearch = createMemo(() => search.hasMatch(`${props.title} ${props.keywords ?? ''}`));
+  let body: HTMLDivElement | undefined;
+  // Read from the page, so that a label is found as it is shown.
+  const fieldNames = (): string =>
+    Array.from(body?.querySelectorAll('label') ?? [], nameOf).join(' ');
+  const matchesSearch = createMemo(() =>
+    search.hasMatch(`${props.title} ${props.keywords ?? ''} ${fieldNames()}`),
+  );
   const [userOpen, setUserOpen] = createSignal(
     readSubgroupOpen(props.id, props.defaultOpen ?? false),
   );
@@ -104,7 +110,9 @@ export function Subgroup(props: {
         <Caret expanded={open()} />
         <h3>{props.title}</h3>
       </summary>
-      <div class="settings-subgroup-body">{props.children}</div>
+      <div ref={body} class="settings-subgroup-body">
+        {props.children}
+      </div>
     </details>
   );
 }

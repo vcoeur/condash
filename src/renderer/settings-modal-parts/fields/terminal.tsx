@@ -70,16 +70,12 @@ export function TerminalFields(props: {
   const appScopeEnabled = (): boolean => appScope().enabled !== false;
   const idPrefix = `${props.target}.terminal`;
   const subgroupId = (suffix: string): string => `${props.target}.terminal.${suffix}`;
-  // Static keyword strings drive search matching. Concatenating field
-  // labels keeps the index in sync with the rendered content — when a
-  // field is renamed, the search behaviour updates with it.
-  const behaviourKeywords = TERMINAL_STRING_FIELDS.map((f) => f.label).join(' ');
   return (
     <>
       <Subgroup
         id={subgroupId('behaviour')}
         title="Behaviour & shortcuts"
-        keywords={`shell screenshot shortcut keybinding refresh repaint auto tab switch ${behaviourKeywords}`}
+        keywords="shell screenshot shortcut keybinding refresh repaint auto tab switch"
         defaultOpen
       >
         <div class="settings-grid">
@@ -392,7 +388,7 @@ export function TerminalFields(props: {
             </small>
           </label>
           <label>
-            <span>Scrollback (lines)</span>
+            <span>Logged scrollback (lines)</span>
             <NumberField
               id={`${idPrefix}.logging.scrollback`}
               bindText={props.bindText}
@@ -481,6 +477,7 @@ export function TerminalFields(props: {
               bindText={props.bindText}
               value={() => memory().swapMax}
               save={(swapMax) => void props.updateMemory({ swapMax })}
+              canBeZero
               placeholder="2G"
             />
             <small class="settings-field-hint">
@@ -519,6 +516,7 @@ export function TerminalFields(props: {
               bindText={props.bindText}
               value={() => appScope().swapMax}
               save={(swapMax) => void props.updateAppScopeMemory({ swapMax })}
+              canBeZero
               placeholder="2G"
             />
             <small class="settings-field-hint">

@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import { getBootstrap } from './bootstrap';
+import { createSaveReport } from './hooks/save-report';
 
 export interface BranchFilterStoreDeps {
   /** Surface a transient toast in the renderer (used for persist failures). */
@@ -57,16 +58,13 @@ export function createBranchFilterStore(deps: BranchFilterStoreDeps): BranchFilt
       deps.flashToast(`Could not load branch filter: ${(err as Error).message}`, 'error'),
     );
 
+  const reportSave = createSaveReport(deps.flashToast, 'Could not persist branch filter');
   const persistSet = (next: ReadonlySet<string>): void => {
-    void window.condash.setSelectedBranches(Array.from(next)).catch((err) => {
-      deps.flashToast(`Could not persist branch filter: ${(err as Error).message}`, 'error');
-    });
+    reportSave(window.condash.setSelectedBranches(Array.from(next)));
   };
 
   const persistSticky = (value: boolean): void => {
-    void window.condash.setBranchFilterStickyAll(value).catch((err) => {
-      deps.flashToast(`Could not persist branch filter mode: ${(err as Error).message}`, 'error');
-    });
+    reportSave(window.condash.setBranchFilterStickyAll(value));
   };
 
   const toggleBranch = (branch: string): void => {

@@ -574,7 +574,9 @@ Visual + behavioural knobs for the xterm.js renderer. All keys are optional; mis
 
 ## `settings.json` (per-user, per-machine)
 
-Lives at `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` on Linux (the matching paths on macOS and Windows are listed in [At a glance](#at-a-glance)). Not versioned. Every key is optional — a fresh install starts with the file empty (or absent) and fills it on first launch.
+Lives at `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` on Linux (the matching paths on macOS and Windows are listed in [At a glance](#at-a-glance)). Not versioned. Every key is optional — a fresh install starts without the file and fills it on first launch.
+
+A file that does not hold a JSON object is **broken**. Neither the app nor the CLI changes or moves it: reads go on with the last settings read, or the defaults, and every write fails with an error that names the file, `condash config set` included. `condash config list --global` and `get --global`, which show the file itself, fail too. Only a start of the app moves it aside, to `settings.json.corrupt-<time>`.
 
 ```json
 {
