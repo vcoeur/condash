@@ -45,7 +45,7 @@ changes; leaving the window cancels that held recording without inserting text.
 
 | Shortcut | Action |
 |---|---|
-| `Enter` / `Space` | Open the menu of the focused button, on its first entry; in the menu, choose the entry |
+| `Enter` / `Space` | Open the menu of the focused button, on its first entry; in the menu, choose the entry, or tick it with `Space` |
 | `Up` / `Down` | Previous / next entry, going round at the ends |
 | `Home` / `End` | First / last entry |
 | `Esc` / `Tab` | Close the menu |
@@ -58,6 +58,17 @@ changes; leaving the window cancels that held recording without inserting text.
 | `Enter` | Open the item; the focus stays on the card |
 | `Shift+F10` / menu key | Open the menu of the card |
 | `Ctrl+1` … `Ctrl+5` | Set the focused card's status (`now`, `review`, `later`, `backlog`, `done`) |
+
+## Other controls of the panes
+
+`Tab` reaches them, and `Enter` or `Space` acts.
+
+| Control | Action |
+|---|---|
+| Header of a section | Fold or unfold it |
+| Text of a step | Edit it; `Enter` saves, `Esc` cancels |
+| Knowledge or Skills card | Open the document |
+| **Run** / **Stop** | Start or stop the run; the focus stays there |
 
 ## Note modal
 

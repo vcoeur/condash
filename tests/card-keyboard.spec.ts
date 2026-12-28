@@ -103,7 +103,7 @@ test('a status key that takes the card out of sight leaves the focus in its list
     expect(await focusedTitle(page)).toBe('Item 0');
     await page.keyboard.press('Control+5');
     await expect(cardOf(page, 'Item 0')).toHaveCount(0);
-    const header = page.locator('.group-block[data-status="review"] .group-header');
+    const header = page.locator('.group-block[data-status="review"] .group-toggle');
     await expect(header).toBeFocused();
   } finally {
     await booted.cleanup();
@@ -187,6 +187,7 @@ const clearOfHeader = (page: Page) =>
   page.evaluate(() => {
     const focused = document.activeElement!;
     const header = focused.closest('.group-block')!.querySelector('.group-header')!;
+    if (header.contains(focused)) return 0;
     return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
   });
 
@@ -295,7 +296,7 @@ test('a focused card whose status changes on disk keeps the focus, without a scr
     // `done` is closed: `later` is empty now, so its header takes the focus.
     await write('done');
     await expect(item).toHaveCount(0, { timeout: 10_000 });
-    await expect(page.locator('.group-block[data-status="later"] .group-header')).toBeFocused();
+    await expect(page.locator('.group-block[data-status="later"] .group-toggle')).toBeFocused();
     expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(80);
 
     // A focus that is elsewhere stays there.

@@ -3,7 +3,16 @@
 // repo / branch metadata, a collapsible mini xterm (~20 lines), and a pop-out
 // button that re-sides the session to "my" so it lives in the bottom pane.
 
-import { createEffect, createSignal, createMemo, For, onCleanup, Show } from 'solid-js';
+import {
+  createComputed,
+  createEffect,
+  createSignal,
+  createMemo,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from 'solid-js';
 import type { TermSession, RepoEntry, TerminalXtermPrefs, Worktree } from '@shared/types';
 import type { MountedTerm } from './xterm-mount';
 import { rendererPerf } from './perf-renderer';
@@ -43,10 +52,34 @@ export function CodeRunRows(props: CodeRunRowsProps) {
     offExit();
   });
 
+  // A row that leaves with the focus gives it to the row that takes its place, never to
+  // the Stop button there.
+  let list: HTMLDivElement | undefined;
+  let focusedIndex = -1;
+  const rows = (): Element[] => [...(list?.children ?? [])];
+  const count = (): number => props.sessions.length;
+  createComputed(
+    on(count, () => {
+      focusedIndex = rows().findIndex((row) => row.contains(document.activeElement));
+    }),
+  );
+  createEffect(
+    on(
+      count,
+      (left) => {
+        if (focusedIndex < 0 || document.activeElement !== document.body) return;
+        const row = left > 0 ? rows()[Math.min(focusedIndex, left - 1)] : undefined;
+        const heir = row?.querySelector<HTMLElement>('.code-run-head');
+        (heir ?? document.getElementById('code-tab-runs'))?.focus();
+      },
+      { defer: true },
+    ),
+  );
+
   return (
     <Show when={props.sessions.length > 0}>
       <section class="code-runs">
-        <div class="code-runs-list card-grid">
+        <div class="code-runs-list card-grid" ref={list}>
           <For each={props.sessions}>
             {(session) => (
               <CodeRunRow
@@ -107,6 +140,11 @@ function CodeRunRow(props: {
   // header to peek in.
   const [expanded, setExpanded] = createSignal(false);
   const meta = createMemo(() => repoMeta(props.repos, props.session.repo, props.session.cwd));
+
+  const stopLabel = (): string => {
+    const branch = meta().branch;
+    return `Stop ${props.session.repo ?? 'the run'}${branch ? ` on ${branch}` : ''}`;
+  };
 
   // Build the xterm element once and re-park it under the row's host every
   // time the row is expanded. Disposing on collapse loses the live stream
@@ -298,7 +336,7 @@ function CodeRunRow(props: {
             props.onClose();
           }}
           title="Stop and close row"
-          aria-label="Stop"
+          aria-label={stopLabel()}
         >
           <StopIcon />
         </button>

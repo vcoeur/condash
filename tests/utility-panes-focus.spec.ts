@@ -725,11 +725,15 @@ for (const [holder, paneShown] of [
     const { app, window } = booted;
     try {
       await sendMenu(app, 'show-knowledge');
-      await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
-      await expect(window.locator('.note-modal')).toBeVisible();
-      if (!paneShown)
+      if (paneShown) {
+        await window.locator('article.row').first().click();
+        await window.getByRole('button', { name: 'Back to Knowledge' }).click();
+      } else {
+        await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
+        await expect(window.locator('.note-modal')).toBeVisible();
         await railButton(window, 'Knowledge').evaluate((el) => (el as HTMLElement).click());
-      await window.keyboard.press('Escape');
+        await window.keyboard.press('Escape');
+      }
       await expect(window.locator(holder)).toBeFocused();
 
       const settings = window.locator('.settings-modal');

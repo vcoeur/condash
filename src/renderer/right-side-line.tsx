@@ -3,7 +3,7 @@ import type { Project, WorkingSurface } from '@shared/types';
 import { paneTitle } from './activity-rail';
 import { ChevronIcon, IconClose, TerminalIcon } from './icons';
 import { linkedTabsOf } from './link-store';
-import { focusRightSide } from './modal-helpers';
+import { focusRightSide, PANE_TITLE_ID } from './modal-helpers';
 import type { UseProjectTabs } from './hooks/use-project-tabs';
 import './right-side-line.css';
 
@@ -63,7 +63,7 @@ export function RightSideLine(props: {
       <Show
         when={props.tabs.shown()}
         fallback={
-          <span class="right-side-home">
+          <span id={PANE_TITLE_ID} class="right-side-home">
             <ChevronIcon />
             {paneTitle(props.pane)}
           </span>
@@ -71,6 +71,7 @@ export function RightSideLine(props: {
       >
         <button
           type="button"
+          id={PANE_TITLE_ID}
           class="right-side-home"
           title={`Back to ${paneTitle(props.pane)}`}
           aria-label={`Back to ${paneTitle(props.pane)}`}

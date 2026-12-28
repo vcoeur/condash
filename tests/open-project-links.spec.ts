@@ -229,7 +229,7 @@ test('the Code pane leads with the last project, and a running app survives the 
     for (const name of ['amber', 'cedar', 'elm']) {
       await page
         .locator('.repo-row', { hasText: name })
-        .getByRole('button', { name: 'Run', exact: true })
+        .getByRole('button', { name: /^Run / })
         .first()
         .click();
     }
@@ -268,7 +268,7 @@ test('a card of the last project follows its branch, and keeps its running app',
     await expect(cedar.locator('.project-branch')).toContainText(BRANCH);
     await cedar.evaluate((element) => element.setAttribute('data-kept', ''));
 
-    await cedar.getByRole('button', { name: 'Run', exact: true }).first().click();
+    await cedar.getByRole('button', { name: /^Run / }).first().click();
     await page.getByRole('tab', { name: /^Active runs 1/ }).click();
     const run = page.locator('.code-run-row', { hasText: 'cedar' });
     await run.locator('.code-run-head').click();

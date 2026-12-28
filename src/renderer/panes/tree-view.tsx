@@ -290,7 +290,8 @@ function DirectoryHeader<TFile extends TreeViewBaseNode>(
       <button
         type="button"
         class="tree-dir-twisty"
-        aria-label={open() ? 'Collapse' : 'Expand'}
+        aria-label={props.node.relPath || label()}
+        aria-expanded={open()}
         title={open() ? 'Collapse' : 'Expand'}
         disabled={props.isRoot}
         onClick={(e) => {

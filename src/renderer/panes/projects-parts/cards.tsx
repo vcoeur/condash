@@ -59,6 +59,10 @@ export function GroupBlock(
     setUserExpanded(next);
     writeCollapseEntry(props.group.status, next);
   };
+  const buttonName = (): string => {
+    const count = props.group.items.length;
+    return `Section ${props.group.status}, ${count} ${count === 1 ? 'item' : 'items'}`;
+  };
   const headerHint = (): string | undefined => {
     if (isEmpty()) return undefined;
     if (props.forceOpen) return 'Held open by the filter';
@@ -79,15 +83,23 @@ export function GroupBlock(
       <header
         class="group-header"
         classList={{ 'held-open': !!props.forceOpen && !isEmpty() }}
-        // Takes the focus of the last card that leaves the section.
-        tabIndex={-1}
         onClick={toggle}
         title={headerHint()}
       >
-        <Caret expanded={isOpen()} />
-        <span class="dot" aria-hidden="true" />
-        <span class="name">{props.group.status}</span>
-        <span class="count">{props.group.items.length}</span>
+        {/* The header takes its click. An empty section keeps the button, for the focus
+            of the last card that leaves it. */}
+        <button
+          type="button"
+          class="group-toggle"
+          tabIndex={isEmpty() ? -1 : 0}
+          aria-expanded={isEmpty() ? undefined : isOpen()}
+          aria-label={buttonName()}
+        >
+          <Caret expanded={isOpen()} />
+          <span class="dot" aria-hidden="true" />
+          <span class="name">{props.group.status}</span>
+          <span class="count">{props.group.items.length}</span>
+        </button>
         {/* In the header so it sticks with it: the drop target stays visible in
             a section longer than the pane, and drawing it moves no card. The
             card lands where the section's sort puts it, so a line between two

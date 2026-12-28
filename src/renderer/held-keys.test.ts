@@ -63,6 +63,17 @@ describe('isHeldFromElsewhere', () => {
     expect(held.stopImmediatePropagation).toHaveBeenCalledTimes(times);
   });
 
+  it.each([
+    ['Enter', true, 1],
+    [' ', true, 1],
+    ['Tab', true, 0],
+    ['Enter', false, 0],
+  ])('stops %j held on a control (%s): %d', (key, isControl, times) => {
+    const target = { matches: () => isControl } as unknown as EventTarget;
+    expect(send('keydown', target, false, key).preventDefault).not.toHaveBeenCalled();
+    expect(send('keydown', target, true, key).preventDefault).toHaveBeenCalledTimes(times);
+  });
+
   it('takes a new press when the release was never seen', () => {
     send('keydown', button);
     expect(isIgnored(terminal, false)).toBe(false);

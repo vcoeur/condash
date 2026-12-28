@@ -46,6 +46,7 @@ function StatusMenu(props: {
         }}
         onClick={menu.toggle}
         title="Click to change status"
+        aria-label={`Status of ${props.project.title}: ${props.project.status}`}
         aria-haspopup="listbox"
         aria-expanded={menu.isOpen()}
       >

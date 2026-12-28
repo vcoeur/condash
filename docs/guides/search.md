@@ -96,7 +96,7 @@ Each result has:
 - The **item title**, with a leading icon for the **source** it came from (project, knowledge, resources, skills, logs) — click to open that item's card. Results carry no per-item kind marker, so an incident and a project look alike here; the kind glyph is a Projects-pane thing.
 - One or more **hit rows** underneath, each showing its source, the file's path, and up to three snippets with the matched terms highlighted.
 
-Click any result to close the modal and jump to the corresponding card, knowledge file, or log session. When the raw hit count exceeded 100, a *Showing 100 of N* footer tells you the list was truncated — narrow the query rather than scrolling.
+Click any result to close the modal and jump to the corresponding card, knowledge file, or log session. When you close a knowledge file whose card is on screen, the focus goes to that card. When the raw hit count exceeded 100, a *Showing 100 of N* footer tells you the list was truncated — narrow the query rather than scrolling.
 
 ## Freshness while Search is open
 

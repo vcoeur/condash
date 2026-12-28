@@ -307,7 +307,14 @@ export function SearchModal(props: {
   const openFileAndClose = (path: string, projectPath?: string, projectTitle?: string): void => {
     // A result is a new place: closing it must not lead back to where Search was opened.
     (document.activeElement as HTMLElement | null)?.blur();
+    // Unless it is on screen as a card, which the window then finds as its opener.
+    const card = document.querySelector<HTMLElement>(
+      `.pane-working [data-path="${CSS.escape(path)}"]`,
+    );
+    card?.focus();
     props.onOpenFile(path, projectPath, projectTitle);
+    // Search is still on top, so the window has not taken the focus yet.
+    card?.blur();
     props.onClose();
   };
   const openLogAndClose = (path: string): void => {
@@ -375,6 +382,7 @@ export function SearchModal(props: {
           ref={(el) => (inputEl = el)}
           class="search-input search-modal-input"
           type="search"
+          aria-label="Search"
           placeholder='Search projects, knowledge, logs — "phrases" stay together'
           value={input()}
           onInput={(e) => onInput(e.currentTarget.value)}

@@ -198,7 +198,9 @@
   border-color: var(--border-strong);
 }
 
-.tree-special-file:focus-visible {
+.tree-special-file:focus-visible,
+.tree-dir-twisty:focus-visible,
+.tree-dir-action:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
