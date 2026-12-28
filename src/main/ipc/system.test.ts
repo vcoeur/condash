@@ -153,7 +153,7 @@ describe('openConception', () => {
     const { updateSettings } = await import('../settings');
     expect(updateSettings).toHaveBeenCalled();
     const { setWatchedConception } = await import('../watcher');
-    expect(setWatchedConception).toHaveBeenCalledWith(picked);
+    expect(setWatchedConception).toHaveBeenCalledWith(picked, { isAnother: true });
     expect(onConceptionPicked).toHaveBeenCalledWith(picked);
   });
 
@@ -210,6 +210,8 @@ describe('the conception already open', () => {
     expect(await isOpen(link)).toBe(false);
     expect(await open(link)).toEqual({ path: await fs.realpath(link), isAnother: true });
     expect(await isOpen(link)).toBe(true);
+    const { setWatchedConception } = await import('../watcher');
+    expect(setWatchedConception).toHaveBeenLastCalledWith(link, { isAnother: true });
   });
 
   it('stays the one of the session when the settings cannot be written', async () => {
@@ -222,6 +224,77 @@ describe('the conception already open', () => {
 
   it('is not told to a webview', () => {
     expect(() => handlers.isConceptionOpen(webviewEvent, link)).toThrow(/not an app window/);
+  });
+});
+
+describe('a page reloaded while a switch is under way', () => {
+  let other: string;
+  const inUse = (): Promise<unknown> => handlers.getConceptionPath(trustedEvent);
+
+  beforeEach(async () => {
+    other = join(tmp, 'other');
+    mkdirSync(join(other, 'projects'), { recursive: true });
+    await handlers.openConception(trustedEvent, conception);
+    vi.clearAllMocks();
+  });
+
+  it('gives up a folder chosen in the picker of the page before', async () => {
+    const { startPage } = await import('../open-conception');
+    const { dialog } = await import('electron');
+    let choose!: (answer: unknown) => void;
+    (dialog.showOpenDialog as any).mockReturnValue(new Promise((resolve) => (choose = resolve)));
+    const picked = handlers.pickConceptionPath(trustedEvent);
+    await startPage();
+    choose({ canceled: false, filePaths: [other] });
+    expect(await picked).toBeNull();
+    expect(await inUse()).toBe(conception);
+    expect(onConceptionPicked).not.toHaveBeenCalled();
+    await expect(handlers.initConception(trustedEvent, other)).rejects.toThrow();
+  });
+
+  it('waits for a switch that has started, and starts on its conception', async () => {
+    const { startPage } = await import('../open-conception');
+    const { updateSettings } = await import('../settings');
+    let write!: () => void;
+    (updateSettings as any).mockReturnValueOnce(new Promise<void>((resolve) => (write = resolve)));
+    const opened = handlers.openConception(trustedEvent, other);
+    await vi.waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    let seen: unknown;
+    const started = startPage().then(async () => (seen = await inUse()));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seen).toBeUndefined();
+    write();
+    await Promise.all([opened, started]);
+    expect(seen).toBe(other);
+  });
+
+  it('starts after a switch that fails, and lets the next one go', async () => {
+    const { startPage } = await import('../open-conception');
+    const { updateSettings } = await import('../settings');
+    (updateSettings as any).mockRejectedValueOnce(new Error('disk full'));
+    await expect(handlers.openConception(trustedEvent, other)).rejects.toThrow('disk full');
+    await startPage();
+    expect(await inUse()).toBe(conception);
+    await handlers.openConception(trustedEvent, other);
+    expect(await inUse()).toBe(other);
+  });
+});
+
+describe('CONDASH_CONCEPTION_PATH for the processes started later', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('follows a switch when it is set', async () => {
+    vi.stubEnv('CONDASH_CONCEPTION_PATH', '/start/tree');
+    await handlers.openConception(trustedEvent, conception);
+    expect(process.env.CONDASH_CONCEPTION_PATH).toBe(conception);
+  });
+
+  it('is not added when it is not set', async () => {
+    vi.stubEnv('CONDASH_CONCEPTION_PATH', undefined);
+    await handlers.openConception(trustedEvent, conception);
+    expect('CONDASH_CONCEPTION_PATH' in process.env).toBe(false);
   });
 });
 

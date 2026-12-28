@@ -135,7 +135,7 @@ export interface CondashApi {
    * an empty array for an unknown app or a lookup that can't run. */
   listOpenPullRequests(app: string): Promise<OpenPullRequest[]>;
   openInEditor(path: string): Promise<void>;
-  /** Null when the picker is cancelled. */
+  /** Null when the picker is cancelled, or answered after the page was reloaded. */
   pickConceptionPath(): Promise<OpenedConception | null>;
   getConceptionPath(): Promise<string | null>;
   /** Switch the active conception to one of the recents. Promotes the path

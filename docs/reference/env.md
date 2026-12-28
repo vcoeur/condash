@@ -74,6 +74,8 @@ The override is **session-scoped** — it is never persisted back into `settings
 
 The app reads the variable when it starts. Opening another conception in the app switches to it for the rest of the session and saves it to `lastConceptionPath`; the variable wins again at the next launch that has it.
 
+When the variable is set, a switch also changes it for what condash starts from then on (terminals, runs, launchers, `git` and its hooks), so a `condash` command there works on the conception in use. A process already running keeps the value it started with, open terminals included. When the variable is not set, condash does not add it.
+
 The legacy name `CONDASH_CONCEPTION` is still accepted for back-compat (skills and scripts written before the rename keep working); when both are set, `CONDASH_CONCEPTION_PATH` wins. The legacy alias is **CLI-only** — the Electron app reads only `CONDASH_CONCEPTION_PATH`.
 
 ## `CLAUDE_PROJECT_DIR`
@@ -143,7 +145,7 @@ The benchmark compares the incremental grid-body flush against a pinned copy of 
 
 ## What a spawned subprocess inherits
 
-Every child condash starts inherits a copy of condash's own environment, with `PATH` replaced by the resolved login-shell PATH (above). **How much more is done to it depends on whether the child is a pty:**
+Every child condash starts inherits a copy of condash's own environment, with `PATH` replaced by the resolved login-shell PATH (above). If `CONDASH_CONCEPTION_PATH` is set there, it names the conception in use when the child starts. **How much more is done to it depends on whether the child is a pty:**
 
 | Child | Environment |
 |---|---|

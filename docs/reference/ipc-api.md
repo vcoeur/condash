@@ -28,7 +28,7 @@ Verb names are **camelCase** (e.g. `toggleStep`, `termSpawn`) on both sides of t
 
 | Verb | Returns | What it does |
 |---|---|---|
-| `bootstrap()` | `BootstrapData` | One-shot mount-time bundle: the active conception path plus every startup settings value (theme, layout, welcome flag, card min-widths, tree expansion, branch filter, skills scope, open-with slots, terminal prefs) in a single round-trip backed by one `readSettings()` in main. It first waits, for one second at most, for the settings writes already queued, so a page reloaded right after a change starts from it. The renderer calls it once at startup so its stores skip the serial `getConceptionPath` gate and the ~15 individual settings getters; the getters remain for reloads. Owned by `ipc/bootstrap.ts`. |
+| `bootstrap()` | `BootstrapData` | One-shot mount-time bundle: the active conception path plus every startup settings value (theme, layout, welcome flag, card min-widths, tree expansion, branch filter, skills scope, open-with slots, terminal prefs) in a single round-trip backed by one `readSettings()` in main. It first waits for a switch of conception that has started, and gives up one that the page before asked for and that has not started. It then waits, for one second at most, for the settings writes already queued, so a page reloaded right after a change starts from it. The renderer calls it once at startup so its stores skip the serial `getConceptionPath` gate and the ~15 individual settings getters; the getters remain for reloads. Owned by `ipc/bootstrap.ts`. |
 
 ## Tree reads
 
@@ -183,8 +183,8 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 
 | Verb | What it does |
 |---|---|
-| `pickConceptionPath()` | Open a native folder picker, switch to the choice and write it to `settings.json:lastConceptionPath`. Returns `null` on cancel, else the same answer as `openConception`. |
-| `getConceptionPath()` | Return the saved path (`null` if unset). |
+| `pickConceptionPath()` | Open a native folder picker, switch to the choice and write it to `settings.json:lastConceptionPath`. Returns `null` on cancel, or when the page was reloaded before the choice, which then changes nothing; else the same answer as `openConception`. |
+| `getConceptionPath()` | Return the path of the conception in use (`null` if none is open). It can differ from the saved `lastConceptionPath`: see [Configure the conception path](../guides/configure-conception-path.md). |
 | `getConceptionConfigPath()` | Absolute path to the active conception's per-tree config file (`.condash/settings.json`; falls back to legacy `condash.json` / `configuration.json` when one of those is the source of truth). Backs the Settings rail's **Open .condash/settings.json** button. |
 | `openConception(path)` | Switch the active conception to `path`. Validates that the folder exists and has a recognisable shape, writes `path` to `settings.json:lastConceptionPath`, promotes it to the head of `recentConceptionPaths`, and reloads every tree. Returns `{ path, isAnother }`: the path now in use, which for the conception already open is the one it was opened under, and whether it is another conception than before. Only `useConception` calls it, so that the renderer changes with main. |
 | `isConceptionOpen(path)` | Whether `path` leads to the conception already open, however it is spelled (symbolic link, trailing slash). `false` for a path that leads nowhere, and for every path once the one in use leads to another folder than when it was opened. |

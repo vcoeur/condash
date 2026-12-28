@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import type { BootstrapData, OpenWithSlots } from '../../shared/types';
 import { toPosix } from '../../shared/path';
 import { readSettings, waitForQueuedSettings } from '../settings';
+import { startPage } from '../open-conception';
 import { listOpenWith } from '../launchers';
 import { getTerminalPrefs } from '../terminals';
 import { requireMainWindowSender } from './utils';
@@ -30,6 +31,7 @@ import {
 export function registerBootstrapIpc(): void {
   ipcMain.handle('bootstrap', async (event): Promise<BootstrapData> => {
     requireMainWindowSender(event);
+    await startPage();
     await waitForQueuedSettings();
     const settings = await readSettings();
     // Raw path for the config-bound reads below (listOpenWith takes the raw form,
