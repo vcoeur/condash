@@ -26,7 +26,7 @@ export async function startCodeRun(window: Page): Promise<string> {
   await window
     .locator('.repo-row')
     .filter({ hasText: '#cedar' })
-    .getByRole('button', { name: 'Run', exact: true })
+    .getByRole('button', { name: /^Run / })
     .click();
   await window.getByRole('tab', { name: /^Active runs / }).click();
   await window.locator('.code-run-head').waitFor();

@@ -253,14 +253,17 @@ export function stopWaitingForTerminal(): void {
   if (!focusReadyTerminal()) placeLostFocus();
 }
 
+/** The title drawn over the pane, which names the pane while it has the focus. */
+export const PANE_TITLE_ID = 'pane-title';
+
 /** Give a lost focus to the right side: the tab of the project on screen, else
  *  the pane, else the whole workspace, since the terminal takes a focus left on
  *  `body`. Tab then goes to the first control inside. */
 export function focusRightSide(): void {
   const projectTab = document.querySelector<HTMLElement>('.project-tab.current .project-tab-open');
-  const container =
-    document.querySelector<HTMLElement>('.pane-working') ??
-    document.querySelector<HTMLElement>('.workspace');
+  const pane = document.querySelector<HTMLElement>('.pane-working');
+  const container = pane ?? document.querySelector<HTMLElement>('.workspace');
+  pane?.setAttribute('aria-labelledby', PANE_TITLE_ID);
   if (projectTab) projectTab.focus();
   else if (container) focusContainer(container);
 }

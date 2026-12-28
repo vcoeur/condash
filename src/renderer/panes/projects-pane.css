@@ -571,7 +571,36 @@
   flex-shrink: 0;
 }
 
-.group-header:focus-visible {
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: inherit;
+}
+
+.group-toggle:hover {
+  background: none;
+}
+
+/* The whole header folds the section: the button takes the press anywhere on it, its
+ * bottom line included, and the ring goes round it. The drop indicator comes later, so
+ * it is drawn above. */
+.group-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -1px;
+}
+
+.group-toggle:focus-visible {
+  outline: none;
+}
+
+.group-header:has(> .group-toggle:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

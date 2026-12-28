@@ -108,7 +108,7 @@ for (const theme of ['light', 'dark']) {
         await page
           .locator('.repo-row')
           .filter({ hasText: `#${name}` })
-          .getByRole('button', { name: 'Run', exact: true })
+          .getByRole('button', { name: /^Run / })
           .click();
         if (phase !== 'before') await expect(codeTab).toHaveAttribute('aria-selected', 'true');
       }
@@ -270,7 +270,7 @@ for (const theme of ['light', 'dark']) {
       await page
         .locator('.code-run-row')
         .first()
-        .getByRole('button', { name: 'Stop', exact: true })
+        .getByRole('button', { name: /^Stop / })
         .click();
       await expect(runsTab).toHaveText('Active runs 5');
       const next = sessions.find((session) => session.repo === repoNames[1])!;
@@ -279,7 +279,7 @@ for (const theme of ['light', 'dark']) {
       await page
         .locator('.code-run-row')
         .first()
-        .getByRole('button', { name: 'Stop', exact: true })
+        .getByRole('button', { name: /^Stop / })
         .click();
       await expect(runsTab).toHaveText('Active runs 4');
       await expect
@@ -338,7 +338,7 @@ for (const theme of ['light', 'dark']) {
         await page
           .locator('.code-run-row')
           .first()
-          .getByRole('button', { name: 'Stop', exact: true })
+          .getByRole('button', { name: /^Stop / })
           .click();
         await expect(page.locator('.code-run-row')).toHaveCount(count - 1);
       }

@@ -32,7 +32,7 @@ Starting a run stays on Code and updates the tab count. The selected tab survive
 
 The actions live on each **branch row**, not on the card:
 
-1. **Run** / **Stop** — only when that repo has a `run:` command configured; it spawns a dev server as a PTY-owned child of condash and streams its output into a collapsible xterm in **Active runs**. See [inline dev-server runner](../reference/inline-runner.md).
+1. **Run** / **Stop** — only when that repo has a `run:` command configured; it spawns a dev server as a PTY-owned child of condash and streams its output into a collapsible xterm in **Active runs**. Pressed with the keyboard, the button keeps the focus as it changes from one to the other. See [inline dev-server runner](../reference/inline-runner.md).
 2. **Open a shell here** — spawns a condash terminal tab with its cwd in that checkout.
 3. **Open with… ▾** — a dropdown holding your configured launchers (main IDE, secondary IDE, external terminal), plus **Open in file manager**, **Pull branch**, and **Open PR #N** when `gh` finds one.
 
@@ -40,7 +40,7 @@ None of these open or edit a source file in condash itself — they hand the che
 
 ## Pinning branches across cards
 
-Click the **Branches** button at the top of the pane to open the pin selector. The popover's quick-action buttons switch between two explicit modes, and ticking an individual branch implies the third:
+Click the **Branches** button at the top of the pane to open the pin selector, or use [the keys of the menus](../reference/shortcuts.md#menus). It stays open while you choose. Its quick-action buttons switch between two explicit modes, and ticking an individual branch implies the third:
 
 - **All (sticky)** — show every branch on every card *and* auto-pin any branch that appears later (e.g. one you've just created). The default on a fresh install.
 - **None** — show only the primary row on every card.

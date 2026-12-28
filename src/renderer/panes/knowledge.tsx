@@ -66,6 +66,7 @@ export function KnowledgeView(props: {
       type="button"
       class="tree-special-file knowledge-special-file"
       data-bucket={bucketOf(dir.relPath)}
+      data-path={file.path}
       onClick={(e) => {
         e.stopPropagation();
         props.onOpen(file.path, file.title);
@@ -120,8 +121,18 @@ function KnowledgeCard(props: { node: KnowledgeNode; todayISO: string; onOpen: (
     <article
       class="knowledge-card card"
       data-bucket={bucket()}
+      data-path={props.node.path}
       title={props.node.path}
+      tabIndex={0}
+      role="button"
       onClick={() => props.onOpen()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          props.onOpen();
+        }
+      }}
     >
       <header class="knowledge-card-head">
         <span class="knowledge-card-glyph" aria-hidden="true">

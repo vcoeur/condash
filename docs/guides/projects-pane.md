@@ -50,7 +50,7 @@ Clicking a card opens the item on the **right side**, in front of the pane that 
 - **Going back.** The button at the start of that line is named after the pane you came from and returns to it, as does any button of the right bar. `Esc` does not close an item.
 - **Header.** The title, the status menu, and a **Terminal** button that goes to the terminal tab linked to this item most recently. With no linked tab the button reads **Work on** and starts work on the item. The arrow beside it lists the project actions; **More** holds *Open directory*, *README.md*, *[Export as HTML](#export)* and *Copy link*.
 - **What it waits for.** Under the apps and the branch: the state, the whole reason, and the items that block this one as links, those already done marked as such. Click the line to [change it](#set-next). An item that says nothing shows a **Waits for…** button there, a `done` item nothing at all.
-- **Steps.** Click a step to edit it; `Enter` or a click elsewhere saves, `Esc` cancels. If the README changes meanwhile, the field stays on its step. When that step was rewritten or removed, a message says so and your text is not saved until you choose **Replace with mine** or **Add as a new step**; **Cancel** drops it.
+- **Steps.** Click a step to edit it, or press `Enter` when it has the focus; `Enter` or a click elsewhere saves, `Esc` cancels. Both keys give the focus back to the step. If the README changes meanwhile, the field stays on its step. When that step was rewritten or removed, a message says so and your text is not saved until you choose **Replace with mine** or **Add as a new step**; **Cancel** drops it.
 - **Sections.** The **Goal** comes first, then the steps, files, subprojects, activity, deliverables and the rest of the README. The links under the header name them in the same order with their counts and jump to their section; the one you are reading is in bold. The header and the links stay in place while the sections scroll; **Files** and **Activity** are always listed, the others only when they have content.
 
 A document opens in a window over the item; closing it returns you to the same place, with the focus on what opened it.
@@ -69,7 +69,7 @@ The menu closes when the list scrolls under it.
 
 ### With the keyboard { #card-keyboard }
 
-`Up` and `Down` go from card to card, `Enter` opens the item and leaves the focus on its card, and `Tab` also stops on the buttons. See [the shortcuts](../reference/shortcuts.md#project-cards).
+`Up` and `Down` go from card to card, `Enter` opens the item and leaves the focus on its card, and `Tab` also stops on the buttons. `Tab` reaches the header of each section that has cards too, where `Enter` or `Space` folds it. See [the shortcuts](../reference/shortcuts.md#project-cards).
 
 ### Who moves the project next { #next }
 

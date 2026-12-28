@@ -84,6 +84,8 @@ The explorer shows the tree's top level as tiles, with subdirectories as collaps
 
 Click a card to open the file. Click a folder header to expand it; the folder's `index.md` (if any) renders as an `INDEX`-badged summary row at the top of that level. Each directory header carries the count of `.md` files **directly** inside it — `INTERNAL 3`, `TOPICS 3`, `TOPICS · OPS 2` in the shot above. The tree root itself has no header and no total: what you see is the top level's contents, not a summary of them.
 
+With the keyboard, `Tab` reaches the cards and the arrows of the folders, and `Enter` or `Space` acts on them. Closing a file gives the focus back to its card.
+
 A card carries a bucket-coloured stripe (general / internal / topics / external, derived from the top-level directory), the file's title, and its first-paragraph summary.
 
 ### Open-document freshness

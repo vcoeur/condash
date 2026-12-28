@@ -29,7 +29,14 @@ const GROUPS: ShortcutGroup[] = [
   },
   {
     title: 'Panes',
-    entries: [{ keys: 'Ctrl + `', description: 'Toggle Terminal' }],
+    entries: [
+      { keys: 'Ctrl + `', description: 'Toggle Terminal' },
+      { keys: 'Tab', description: 'Move to the next control' },
+      {
+        keys: 'Enter or Space',
+        description: 'Fold a section, edit a step, open a card, run or stop',
+      },
+    ],
   },
   {
     title: 'Menus',
