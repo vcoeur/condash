@@ -14,6 +14,14 @@ export async function repaintsSettled(page: Page): Promise<void> {
     .toBe(true);
 }
 
+export async function moveToRightColumn(page: Page, id: string): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await tab(page, id).dispatchEvent('dragstart', { dataTransfer });
+  await page.locator('.terminal-split-dropzone').dispatchEvent('drop', { dataTransfer });
+  await expect(page.locator('.terminal-column')).toHaveCount(2);
+  await repaintsSettled(page);
+}
+
 /** Boot with `count` terminals that echo what is typed; the last one is active. */
 export async function bootTerminals(
   count: number,

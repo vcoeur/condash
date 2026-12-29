@@ -322,6 +322,13 @@ const inPage = <Result>({ app }: BootedApp, script: string): Promise<Result> =>
     script,
   );
 
+/** Whether the open webview hears the keys, even before its page has come. */
+const guestHasKeys = ({ app }: BootedApp): Promise<boolean> =>
+  app.evaluate(
+    ({ webContents }) =>
+      !!webContents.getAllWebContents().find((one) => one.getType() === 'webview')?.focusedFrame,
+  );
+
 /** Wait until the open page has come and can hear the keys. */
 async function pageHearsKeys({ app, window }: BootedApp): Promise<void> {
   await expect(window.locator('webview')).toBeFocused();
@@ -438,7 +445,14 @@ test('page.html: a page that comes late leaves the focus where the user put it',
     await expect(terminal).toHaveCount(1);
     const preview = window.locator('.html-modal');
     for (const [elsewhere, go] of [
-      [preview.locator('button').first(), () => pressAnywhere(booted, 'Tab')],
+      [
+        preview.locator('button').first(),
+        async () => {
+          // A Tab pressed before the empty page has the keys is lost.
+          await expect.poll(() => guestHasKeys(booted)).toBe(true);
+          await pressAnywhere(booted, 'Tab');
+        },
+      ],
       [terminal, () => pressThroughMain(booted, '`', ['control'])],
     ] as const) {
       const release = await holdFile(booted, 'page.html');

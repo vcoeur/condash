@@ -215,7 +215,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       if (!handle) return false;
       // The switch-replay burst — the largest single write on the switch path,
       // and the span the renderer instrument added `timeWrite` for.
-      rendererPerf.timeWrite(handle.term, data, 'transitionReplay');
+      rendererPerf.timeWrite(handle.mounted, data, 'transitionReplay');
       return true;
     });
   };
@@ -284,6 +284,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       return;
     }
     if (action === 'giveup') {
+      if (handle.kept) return; // hidden: it is fitted when it is shown
       // The host never resolved a usable box within the budget. The grid stays at
       // whatever it was (the 80×24 default for a fresh mount), which is a pty
       // describing a screen the user cannot see — better than committing the 2×1
@@ -351,11 +352,23 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  promise to avoid interleaving demote/promote races for the same session. */
   let visibilityChain: Promise<void> = Promise.resolve();
 
-  /** Ensure the only live DOM Terminals are the active tabs; every other tab is
-   *  owned by a headless worker Terminal. Promoting a tab pulls a serialized
-   *  snapshot from the worker and hydrates a fresh DOM Terminal; demoting a tab
-   *  serializes the DOM Terminal, seeds the worker, and disposes the DOM. */
-  const syncVisibility = async (): Promise<void> => {
+  /** Whether a hidden terminal must stay, because a snapshot would lose its image or
+   *  the end of its replay. Once kept, it stays until all its output is parsed too, so
+   *  that nothing is lost when it goes to the worker. */
+  const mustKeep = (h: XtermHandle): boolean => {
+    const wouldLose = (): boolean => h.restoring || h.mounted.holdsImage();
+    const mayGo = (): boolean => !wouldLose() && !h.mounted.hasUnparsed();
+    if (wouldLose()) h.kept ??= h.term.onWriteParsed(() => mayGo() && releaseKept());
+    return !!h.kept && !mayGo();
+  };
+
+  /** Ensure the only live DOM Terminals are the active tabs, and the hidden ones that
+   *  `mustKeep` holds back; every other tab is owned by a headless worker Terminal.
+   *  Promoting a tab pulls a serialized snapshot from the worker and hydrates a
+   *  fresh DOM Terminal; demoting a tab serializes the DOM Terminal, seeds the
+   *  worker, and disposes the DOM. The active terminal then takes the focus, unless
+   *  `movesFocus` is false. */
+  const syncVisibility = async (movesFocus = true): Promise<void> => {
     if (!props.open) {
       // Pane closed: release GPU contexts, but do not dispose the terminals so the
       // buffer stays live. A closing window gives the focus back before the next
@@ -480,7 +493,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     // Demote DOM tabs that should be hidden.
     for (const tid of plan.toDemote) {
       const h = xterms.get(tid);
-      if (!h) continue;
+      if (!h || mustKeep(h)) continue;
       const demoteColumn = h.column;
       beginTransition(tid, demoteColumn);
       try {
@@ -522,15 +535,28 @@ export function createTerminalController(props: TerminalPaneProps) {
       if (!h) continue;
       h.element.style.display = visible ? 'flex' : 'none';
       h.mounted.setVisible(visible);
+      if (visible && h.kept) {
+        h.kept.dispose();
+        h.kept = undefined;
+        // It never left the pty: the automatic repaint has nothing to correct, and its
+        // resize would parse all that waits at once.
+        exactHydrates.set(tid, { cols: h.term.cols, rows: h.term.rows });
+      }
     }
 
-    focusActiveDom();
+    if (movesFocus) focusActiveDom();
   };
 
   /** Public sync entry used by search and handle methods that need the active
    *  terminal focused after a UI change. */
   const focusActive = (): void => {
     visibilityChain = visibilityChain.then(() => syncVisibility()).catch(() => undefined);
+  };
+
+  /** Give the worker the kept terminals that may go. The user asked for nothing, so the
+   *  focus stays where it is. */
+  const releaseKept = (): void => {
+    visibilityChain = visibilityChain.then(() => syncVisibility(false)).catch(() => undefined);
   };
 
   /** The user is back in the terminal, which takes the focus from whatever has it. */
@@ -652,7 +678,7 @@ export function createTerminalController(props: TerminalPaneProps) {
         attachedEpochs.set(s.id, attach.epoch);
         transitionBuffers.dropBefore(s.id, attach.epoch);
       }
-      await mountForSession(mountCtx, s.id, column, attach?.output, geometry ?? undefined);
+      await mountForSession(mountCtx, s.id, column, attach?.output, geometry ?? undefined, true);
       flushTransitionBuffer(s.id, 'dom');
       // A restore hydrates the raw pty tail into a grid built at the pty's own
       // winsize, with nothing resized since — the same claim the promote path
@@ -895,7 +921,7 @@ export function createTerminalController(props: TerminalPaneProps) {
       // so bracketing the call measured the enqueue and reported ~0. When bytes
       // are already parked they must go through the buffer first to keep order;
       // that path's write is timed inside `flushTransitionBuffer`.
-      if (!parked) rendererPerf.timeWrite(xterms.get(id)!.term, data, 'termWrite');
+      if (!parked) rendererPerf.timeWrite(xterms.get(id)!.mounted, data, 'termWrite');
       else {
         transitionBuffers.buffer(id, data, epoch);
         flushTransitionBuffer(id, 'dom');

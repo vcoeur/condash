@@ -59,6 +59,12 @@ export interface MountedTerm {
    * pool keeps visible terminals GPU-rendered and evicts long-hidden ones'
    * contexts (review F1 — the ~16-tab GPU-context cliff). Idempotent. */
   setVisible(visible: boolean): void;
+  /** Write output, and count it until xterm has parsed it. */
+  write(data: string, done?: () => void): void;
+  /** Whether output given to `write` is still to be parsed. */
+  hasUnparsed(): boolean;
+  /** Whether it holds an image, which the serialize addon cannot write. */
+  holdsImage(): boolean;
   /** Tear down the xterm. Idempotent — safe to call from both onCleanup and
    * an explicit detach (e.g. when re-siding a session). */
   dispose(): void;
@@ -257,8 +263,9 @@ export function mountXterm(
   }
 
   // Inline image protocols (sixel + iTerm).
+  const images = new ImageAddon();
   try {
-    term.loadAddon(new ImageAddon());
+    term.loadAddon(images);
   } catch {
     /* image addon optional */
   }
@@ -529,6 +536,7 @@ export function mountXterm(
     term.options.theme = buildTheme(activePrefs, themeFromCss());
   };
 
+  let unparsed = 0;
   let disposed = false;
   const mounted: MountedTerm = {
     term,
@@ -559,6 +567,16 @@ export function mountXterm(
       if (visible) webglPool.show(webglSlot);
       else webglPool.hide(webglSlot);
     },
+    write(data, done) {
+      term.write(data, () => {
+        unparsed--;
+        done?.();
+      });
+      // After the write: xterm throws when it refuses the data.
+      unparsed++;
+    },
+    hasUnparsed: () => unparsed > 0,
+    holdsImage: () => images.storageUsage > 0,
     dispose() {
       if (disposed) return;
       disposed = true;
