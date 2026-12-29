@@ -207,3 +207,42 @@ describe('setProjectStar / getStarredProjects', () => {
     await expect(setStar('', true)).rejects.toThrow(/setProjectStar/);
   });
 });
+
+describe('writeNote on a conception without .condash/settings.json', () => {
+  const save = (expected: string, next: Record<string, unknown>): Promise<unknown> =>
+    handlers.writeNote(trustedEvent, conceptionConfigPathValue, expected, JSON.stringify(next));
+
+  it('creates the file', async () => {
+    await save('', { workspace_path: '/tmp/src' });
+    expect(await readConceptionConfig()).toEqual({ workspace_path: '/tmp/src' });
+  });
+
+  it('moves the old condash.json first, so that a save made without it is refused', async () => {
+    const legacyPath = join(tmp, 'condash.json');
+    const legacy = JSON.stringify({ workspace_path: '/tmp/old', worktrees_path: '/tmp/kept' });
+    await fs.writeFile(legacyPath, legacy);
+    await expect(save('', { worktrees_path: '/tmp/trees' })).rejects.toThrow('reload');
+    expect(await fs.readFile(conceptionConfigPathValue, 'utf8')).toBe(legacy);
+    expect(JSON.parse(await fs.readFile(legacyPath, 'utf8'))).toHaveProperty('_moved_to');
+    await save(legacy, { workspace_path: '/tmp/new', worktrees_path: '/tmp/kept' });
+    expect(await readConceptionConfig()).toEqual({
+      workspace_path: '/tmp/new',
+      worktrees_path: '/tmp/kept',
+    });
+  });
+
+  it('still refuses a path outside, and a missing file that is no settings file', async () => {
+    const outside = join(tmp, '..', '.condash', 'settings.json');
+    for (const path of [outside, join(tmp, 'missing.md')]) {
+      await expect(handlers.writeNote(trustedEvent, path, '', '{}')).rejects.toThrow();
+    }
+    const elsewhere = mkdtempSync(join(tmpdir(), 'condash-elsewhere-'));
+    try {
+      await fs.symlink(elsewhere, join(tmp, '.condash'));
+      await expect(save('', {})).rejects.toThrow('outside');
+      expect(await fs.readdir(elsewhere)).toEqual([]);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});

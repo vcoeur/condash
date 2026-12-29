@@ -501,7 +501,9 @@ Visual + behavioural knobs for the xterm.js renderer. All keys are optional; mis
 
 Lives at `${XDG_CONFIG_HOME:-~/.config}/condash/settings.json` on Linux (the matching paths on macOS and Windows are listed in [At a glance](#at-a-glance)). Not versioned. Every key is optional — a fresh install starts without the file and fills it on first launch.
 
-A file that does not hold a JSON object is **broken**. Neither the app nor the CLI changes or moves it: reads go on with the last settings read or written, or the defaults, and every write fails with an error that names the file, `condash config set` included. The error gives the line and column of the mistake when they are known, and never quotes the file, which can hold API keys. `condash config list --global` and `get --global`, which show the file itself, fail too. Only a start of the app moves it aside, to `settings.json.corrupt-<time>`.
+A file that does not hold a JSON object is **broken**. Neither the app nor the CLI changes or moves it by itself: reads go on with the last settings read or written, or the defaults, and every write fails with an error that names the file, `condash config set` included. The error gives the line and column of the mistake when they are known, and never quotes the file, which can hold API keys. `condash config list --global` and `get --global`, which show the file itself, fail too. A start of the app on a broken file, or on one it cannot read, asks first: start with the defaults, which renames the file to `settings.json.corrupt-<time>`, or quit, which changes nothing. The CLI never asks and never renames it.
+
+Two condash can run at once on the same files. Each save starts from what the file holds at that moment, so one keeps what the other saved; when both change the same setting, the last save wins.
 
 ```json
 {

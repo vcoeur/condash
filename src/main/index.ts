@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
 import { createExternalAddressGate, describeAddress } from './external-address';
-import { DEFAULT_LAYOUT, readSettings, setBrokenSettingsAside } from './settings';
+import { DEFAULT_LAYOUT, readSettings } from './settings';
+import { canStart } from './settings-start';
 import { setOpenConception } from './open-conception';
 import { setWatchedConception } from './watcher';
 import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
@@ -529,6 +530,14 @@ app.on('child-process-gone', (_event, details) => {
 
 app.whenReady().then(async () => {
   obeySignals();
+  // First of all: what follows reads settings.json, and writes to it.
+  const mayStart = await canStart(
+    async (question) => (await dialog.showMessageBox(question)).response,
+  );
+  if (!mayStart) {
+    app.quit();
+    return;
+  }
   // Before the first registration: the wrapper only covers handlers registered
   // after it is installed.
   instrumentIpcMain();
@@ -564,13 +573,11 @@ app.whenReady().then(async () => {
   // Begin per-tab memory sampling so the terminal meter tracks each scoped
   // tab's cgroup usage. Cheap + unref'd; inert on hosts without memory scopes.
   startMemorySampling();
-  // Before the first read, and never again while the app runs.
-  await setBrokenSettingsAside();
   // One-shot: copy any pre-existing terminal block out of configuration.json
   // and into settings.json. Idempotent — does nothing once settings owns
   // the data. Runs before window creation so the renderer's first
   // termGetPrefs always sees the post-migration state.
-  // It writes, which a broken file that could not be set aside refuses: start anyway.
+  // It writes, which can fail: start anyway.
   await migrateTerminalFromConfigIfNeeded().catch((err) =>
     process.stderr.write(`condash terminal migration: ${(err as Error).message}\n`),
   );

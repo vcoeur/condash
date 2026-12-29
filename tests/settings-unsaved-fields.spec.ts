@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { chmod, copyFile, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import { conception, withFixture, type Fixture } from './fixtures/unsaved-windows';
@@ -234,8 +234,9 @@ for (const [name, { of, typed, problem, good }] of Object.entries(WRONG)) {
       await page.keyboard.press('Control+A');
       await page.keyboard.type(good);
       await saveButton(page).click();
+      // Save is also disabled while it writes.
+      await expect.poll(async () => String(FIELDS[of].read(JSON.parse(await saved())))).toBe(good);
       await expect(saveButton(page)).toBeDisabled();
-      expect(String(FIELDS[of].read(JSON.parse(await saved())))).toBe(good);
     }),
   );
 }
@@ -285,11 +286,11 @@ for (const [name, { of, old, keys }] of Object.entries(OLD_VALUES)) {
 
       await page.getByLabel(FIELDS['a number of Auto-commit'].label).fill('15');
       await saveButton(page).click();
+      const saved = async () => JSON.parse(await readFile(globalPath(fixture), 'utf8'));
+      await expect.poll(async () => (await saved()).autoSync?.intervalMinutes).toBe(15);
+      expect(FIELDS[of].read(await saved())).toBe(old);
       await expect(saveButton(page)).toBeDisabled();
       await expect(errors(page)).toHaveCount(0);
-      const saved = JSON.parse(await readFile(globalPath(fixture), 'utf8'));
-      expect(FIELDS[of].read(saved)).toBe(old);
-      expect(saved.autoSync.intervalMinutes).toBe(15);
     }),
   );
 }
@@ -353,24 +354,43 @@ test(
   }),
 );
 
+for (const folder of ['with', 'without'] as const) {
+  test(
+    `the first save creates the settings file of a conception ${folder} a .condash folder`,
+    withFixture(async (fixture) => {
+      const { app, window: page } = fixture;
+      const path = conceptionPath(fixture);
+      await rm(folder === 'with' ? path : dirname(path), { recursive: true });
+      await sendMenu(app, 'open-settings');
+      await expectSavedWithRows(
+        page,
+        { ...CONCEPTION_FILE, added: { repositories: ['delta'] } },
+        path,
+      );
+    }),
+  );
+}
+
 test(
-  'a conception without a settings file says so, and cannot be edited',
+  'the first save moves the old condash.json, and loses nothing that it holds',
   withFixture(async (fixture) => {
-    const { app, window: page } = fixture;
-    await rm(conceptionPath(fixture));
+    const { app, window: page, conceptionDir } = fixture;
+    const legacyPath = join(conceptionDir, 'condash.json');
+    await rm(dirname(conceptionPath(fixture)), { recursive: true });
+    // `open_with` is personal now: a file of an old version can still hold it.
+    const old = { workspace_path: '/tmp/old', repositories: REPOSITORIES, open_with: OPEN_WITH };
+    await writeFile(legacyPath, JSON.stringify(old));
     await sendMenu(app, 'open-settings');
-    await expect(errors(page)).toContainText(
-      'Cannot read .condash/settings.json — the file does not exist yet.',
-    );
-    await expectNoEdit(page, CONCEPTION_FILE);
-    await writeFile(conceptionPath(fixture), '{}');
-    await errors(page).getByRole('button', { name: 'Read again', exact: true }).click();
-    await expect(errors(page)).toHaveCount(0);
-    await expectSavedWithRows(
-      page,
-      { ...CONCEPTION_FILE, added: { repositories: ['delta'] } },
-      conceptionPath(fixture),
-    );
+    await expectSavedWithRows(page, CONCEPTION_FILE, conceptionPath(fixture));
+    expect(JSON.parse(await readFile(conceptionPath(fixture), 'utf8'))).toMatchObject({
+      workspace_path: '/tmp/old',
+    });
+    expect(JSON.parse(await readFile(globalPath(fixture), 'utf8'))).toMatchObject({
+      open_with: OPEN_WITH,
+    });
+    expect(JSON.parse(await readFile(legacyPath, 'utf8'))).toMatchObject({
+      _moved_to: '.condash/settings.json',
+    });
   }),
 );
 
@@ -408,9 +428,12 @@ async function expectNoEdit(page: Page, { addButton }: ListFile): Promise<void> 
 async function expectSavedWithRows(page: Page, file: ListFile, path: string): Promise<void> {
   await file.add(page);
   await saveButton(page).click();
+  // No file is there before the first save.
+  await expect
+    .poll(async () => JSON.parse(await readFile(path, 'utf8').catch(() => '{}')))
+    .toMatchObject(file.added);
   await expect(saveButton(page)).toBeDisabled();
   await expect(errors(page)).toHaveCount(0);
-  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject(file.added);
 }
 
 async function addRepository(page: Page): Promise<void> {
@@ -550,11 +573,10 @@ test(
     await page.waitForTimeout(300);
     await expect(field).toHaveValue('/tmp/typed');
     await saveButton(page).click();
+    await expect
+      .poll(async () => JSON.parse(await readFile(path, 'utf8')))
+      .toMatchObject({ workspace_path: '/tmp/typed', repositories: REPOSITORIES });
     await expect(saveButton(page)).toBeDisabled();
-    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
-      workspace_path: '/tmp/typed',
-      repositories: REPOSITORIES,
-    });
   }),
 );
 

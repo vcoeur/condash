@@ -136,12 +136,6 @@ export function SettingsModal(props: {
   const findConceptionFile = async (): Promise<string> =>
     (await window.condash.getConceptionConfigPath()) ?? writePath;
 
-  const hasConceptionFile = (): Promise<boolean> =>
-    window.condash.detectConceptionState(props.conceptionPath).then(
-      (state) => state.hasConfiguration,
-      () => true,
-    );
-
   const [section, setSection] = createSignal<Section>(props.initialSection ?? SECTIONS[0].id);
   // Captured at render time (NOT inside onMount): the parent clears the
   // one-shot `settingsSection` request as soon as the modal is up, so a
@@ -242,16 +236,18 @@ export function SettingsModal(props: {
     try {
       if (scope === 'global') return readyFile(await window.condash.getGlobalSettingsRaw());
       const path = await findConceptionFile();
-      const text = await window.condash.readNote(path);
+      const text = await window.condash.readNote(path).catch(async (err) => {
+        const isMissing = (await window.condash.locateInConception(path)) === 'missing';
+        if (!isMissing) throw err;
+        return null;
+      });
+      // The first save creates it.
+      if (text === null) return readyFile('');
       // It may be half written: a draft started from it would replace what comes next.
       if (text === '') throw new Error('the file is empty');
-      return readyFile(text, path);
+      return readyFile(text);
     } catch (err) {
-      const isMissing = scope === 'conception' && !(await hasConceptionFile());
-      return {
-        status: 'unreadable',
-        error: isMissing ? 'the file does not exist yet' : errorMessage(err),
-      };
+      return { status: 'unreadable', error: errorMessage(err) };
     }
   };
   SCOPE_ORDER.forEach((scope) => void read(scope).then((file) => setFileOf(scope, file)));
@@ -629,12 +625,12 @@ export function SettingsModal(props: {
           writeTreeDraft(
             cd,
             treeFile.config,
-            // Read from a legacy file, it is not at its canonical path yet.
-            treeFile.path === writePath ? treeFile.text : '',
+            // Also when read from a legacy file: the save moves it to `writePath` first.
+            treeFile.text,
             () => window.condash.readNote(writePath),
             (text, next) => window.condash.writeNote(writePath, text, next),
             (written) => {
-              setConceptionFile({ ...written, path: writePath });
+              setConceptionFile(written);
               savedTexts.clear();
               setConceptionDraft((draft) => draftAfterWrite(draft, cd, written.config));
             },

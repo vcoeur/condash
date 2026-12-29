@@ -375,6 +375,8 @@ for (const { title, add, rows, field } of [
     const { booted, window, modal } = await openSettings();
     try {
       const addButton = modal.getByRole('button', { name: add, exact: true });
+      // Settings opens before it has read its files.
+      await expect(rows(modal)).not.toHaveCount(0);
       const count = await rows(modal).count();
       await addButton.click();
       const added = rows(modal).nth(count);

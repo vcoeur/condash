@@ -4,7 +4,6 @@ import type { RawConfig } from './data';
 /** What Settings holds of a file it has read. */
 export interface ReadyFile {
   status: 'ready';
-  path?: string;
   text: string;
   config: RawConfig;
 }
@@ -16,10 +15,10 @@ export type FileState = { status: 'reading' } | ReadyFile | { status: 'unreadabl
 /** The state of a file that holds `text`; empty when there is no file yet.
  *
  * @throws Error when the text is not a JSON object. */
-export function readyFile(text: string, path?: string): ReadyFile {
+export function readyFile(text: string): ReadyFile {
   const config: unknown = text ? parseJson(text) : {};
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error('it is not a JSON object');
   }
-  return { status: 'ready', path, text, config: config as RawConfig };
+  return { status: 'ready', text, config: config as RawConfig };
 }

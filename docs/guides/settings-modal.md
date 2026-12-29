@@ -61,9 +61,9 @@ Closing the modal with staged edits — `Esc`, the `×`, or a backdrop click —
 
 A text counts as unsaved from the first key, before you leave its field. A number out of its limits, or a memory size that systemd refuses (`8` for `8G`, a zero for anything but swap, more than `100%`; `1.5G` and `4G 512M` are sizes too), is marked and never written: **Save** writes nothing until you correct it, and says which field is wrong. **Discard** gives the saved value back, and so does typing it again. A search that hides the field keeps its text.
 
-If one of the two files cannot be read, or does not hold a JSON object, Settings says so at the top and shows its settings as empty. They cannot be changed until the file is read, because a change would replace its lists. Repair the file, then press **Read again**. The settings of the other file work as usual. A conception that has no settings file yet says that instead.
+If one of the two files cannot be read, or does not hold a JSON object, Settings says so at the top and shows its settings as empty. They cannot be changed until the file is read, because a change would replace its lists. Repair the file, then press **Read again**. The settings of the other file work as usual. A conception that has no settings file yet can be edited like any other: the first **Save** creates it, or moves there what an old `condash.json` holds.
 
-While `settings.json` is broken, condash leaves it as it is: it goes on with the last settings it read or wrote, and refuses to save a theme, a layout or anything else there, saying so, until you repair the file. Only the next start of the app moves a file that is still broken aside, to `settings.json.corrupt-<time>` next to it, and starts with the defaults.
+While `settings.json` is broken, condash leaves it as it is: it goes on with the last settings it read or wrote, and refuses to save a theme, a layout or anything else there, saying so, until you repair the file. If the file is still broken at the next start, or cannot be read, condash asks before it opens: **Start with the defaults** keeps the file next to the new one, under the name that the question gives (`settings.json.corrupt-<time>`), and **Quit** changes nothing, so that you can repair it. When the file can neither be read nor renamed, the choices are **Try again** and **Quit**.
 
 ## What it does *not* edit
 
