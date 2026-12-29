@@ -1,11 +1,15 @@
 import type {
   CodeAnnotation,
+  ColumnsData,
   FileTreeEntry,
   KitNode,
   PlanBlock,
+  PlanDocument,
   Question,
+  QuestionFormData,
 } from '@shared/plan-blocks/schemas';
 import { escapeHtml } from '../escape-html';
+import { changedSpans } from '../text-difference';
 
 /**
  * Pure logic for the plan/review viewer blocks: line-range parsing, diff row
@@ -294,210 +298,121 @@ export function serializeLiteral(value: unknown): string {
   return 'null';
 }
 
-/** Index of the `>` closing a self-closing tag whose attributes begin at
- *  `from`, tracking balanced braces/brackets and strings so a `/>` inside an
- *  attribute value never ends the tag early. -1 when unbalanced. */
-function scanSelfCloseEnd(source: string, from: number): number {
-  let depth = 0;
-  let quote: string | null = null;
-  for (let i = from; i < source.length; i += 1) {
-    const ch = source[i];
-    if (quote !== null) {
-      if (ch === '\\') i += 1;
-      else if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
-    else if (ch === '{' || ch === '[') depth += 1;
-    else if (ch === '}' || ch === ']') depth -= 1;
-    else if (ch === '/' && source[i + 1] === '>' && depth === 0) return i + 1;
-  }
-  return -1;
-}
-
-/** Whether a `<QuestionForm …/>` element's text declares the given `id` —
- *  matches `id="x"`, `id='x'`, or `id={"x"}` / `id={'x'}`. */
-function elementDeclaresId(element: string, id: string): boolean {
-  const match = /\bid\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(["'])([^"']*)\3\s*\})/.exec(element);
-  if (!match) return false;
-  return (match[1] ?? match[2] ?? match[4]) === id;
-}
-
-/** Char ranges covered by fenced code blocks (``` or ~~~), fence lines
- *  included. A `<QuestionForm>` literal inside a fence is documentation, not an
- *  element the parser turns into a block, so span-scanning skips it — otherwise
- *  a quoted example desyncs the span order from the parsed block order. */
-function fencedRanges(source: string): { start: number; end: number }[] {
-  const ranges: { start: number; end: number }[] = [];
-  const fence = /^\s{0,3}(`{3,}|~{3,})/;
-  let open: { start: number; char: string; length: number } | null = null;
-  let offset = 0;
-  for (const line of source.split('\n')) {
-    const lineLength = line.length + 1; // + the '\n' that split() consumed
-    const match = fence.exec(line);
-    if (open === null) {
-      if (match) open = { start: offset, char: match[1][0], length: match[1].length };
-    } else if (match && match[1][0] === open.char && match[1].length >= open.length) {
-      ranges.push({ start: open.start, end: offset + lineLength });
-      open = null;
-    }
-    offset += lineLength;
-  }
-  if (open !== null) ranges.push({ start: open.start, end: source.length });
-  return ranges;
-}
-
-/** All self-closing `<QuestionForm …/>` spans in the document, in order,
- *  skipping any inside a fenced code block. */
-function questionFormSpans(source: string): { start: number; end: number }[] {
-  const fenced = fencedRanges(source);
-  const inFence = (index: number): boolean =>
-    fenced.some((range) => index >= range.start && index < range.end);
-  const spans: { start: number; end: number }[] = [];
-  const tag = '<QuestionForm';
-  let from = 0;
-  for (;;) {
-    const start = source.indexOf(tag, from);
-    if (start === -1) break;
-    if (inFence(start)) {
-      from = start + tag.length;
-      continue;
-    }
-    const gt = scanSelfCloseEnd(source, start + tag.length);
-    if (gt === -1) break;
-    spans.push({ start, end: gt + 1 });
-    from = gt + 1;
-  }
-  return spans;
-}
-
-/** Every question-form block in document order, each with the ordinal the
- *  source scanner uses. Recurses into `columns`/`tabs` containers so the
- *  ordinals match the `<QuestionForm …/>` span order `questionFormSpans`
- *  scans, even for forms that carry no explicit `id=` in the source. */
-export function collectQuestionForms(
-  blocks: readonly PlanBlock[] | undefined,
-): { block: PlanBlock; ordinal: number }[] {
-  const found: { block: PlanBlock; ordinal: number }[] = [];
-  const walk = (list: readonly PlanBlock[]): void => {
-    for (const block of list) {
-      if (block.type === 'question-form') found.push({ block, ordinal: found.length });
-      const data = block.data as { columns?: unknown; tabs?: unknown };
-      for (const group of [data.columns, data.tabs]) {
-        if (!Array.isArray(group)) continue;
-        for (const holder of group as { blocks?: unknown }[]) {
-          if (Array.isArray(holder?.blocks)) walk(holder.blocks as PlanBlock[]);
-        }
-      }
-    }
-  };
-  walk(blocks ?? []);
-  return found;
+/** The question forms whose answers can be saved, in the order of the document, those in
+ *  columns included. */
+export function collectQuestionForms(blocks: readonly PlanBlock[]): PlanBlock[] {
+  return blocks.flatMap((block) => {
+    if (block.type === 'question-form') return block.place ? [block] : [];
+    if (block.type !== 'columns') return [];
+    return (block.data as unknown as ColumnsData).columns.flatMap((column) =>
+      collectQuestionForms(column.blocks),
+    );
+  });
 }
 
 /** A block with a key that it keeps when the document changes around it. Its id may not:
  *  without one in the file, it is its position. */
 export type KeyedBlock = PlanBlock & { key: number };
 
+/** What a block says, without the ids and places of the blocks in it, which change with
+ *  what stands above them. */
+const contentOf = ({ type, data }: PlanBlock): string =>
+  JSON.stringify([type, data], (name, value) =>
+    type === 'columns' && name === 'blocks' && Array.isArray(value)
+      ? value.map((block) => [block?.type, block?.data])
+      : value,
+  );
+
 /**
- * Give each block the key of the one it was in the last state of the document. The equal
- * blocks at the start and at the end are the same; between them, those of the same type at
- * the same place are taken for changed ones.
+ * Give each block the key of the one it was in the last state of the document. Those that
+ * did not change keep theirs; between them, a block takes the key of the next one of its type
+ * that went.
  */
 export function keyBlocks(
   previous: readonly KeyedBlock[],
   blocks: readonly PlanBlock[],
 ): KeyedBlock[] {
-  const textOf = ({ type, data }: PlanBlock): string => JSON.stringify([type, data]);
-  const oldTexts = previous.map(textOf);
-  const newTexts = blocks.map(textOf);
-  const most = Math.min(oldTexts.length, newTexts.length);
-  let start = 0;
-  while (start < most && oldTexts[start] === newTexts[start]) start += 1;
-  let end = 0;
-  while (end < most - start && oldTexts.at(-1 - end) === newTexts.at(-1 - end)) end += 1;
-
-  const startOfEnd = blocks.length - end;
-  const changed = previous.slice(start, previous.length - end);
+  const newTexts = blocks.map(contentOf);
   const keys = new Map<number, number>();
-  if (changed.length === 1) {
-    // A block written in the middle of a text cuts it in parts: the longest one keeps the key.
-    const parts = [...blocks.keys()]
-      .slice(start, startOfEnd)
-      .filter((index) => blocks[index].type === changed[0].type)
-      .sort((one, other) => newTexts[other].length - newTexts[one].length);
-    if (parts.length > 0) keys.set(parts[0], changed[0].key);
-  } else {
-    changed.forEach(({ type, key }, offset) => {
-      const index = start + offset;
-      if (index < startOfEnd && blocks[index].type === type) keys.set(index, key);
-    });
+  let place = 0;
+  let nextPlace = 0;
+  const keepUntil = (end: number): void => {
+    while (place < end) keys.set(nextPlace++, previous[place++].key);
+  };
+  for (const { from, to, nextFrom, nextTo } of changedSpans(previous.map(contentOf), newTexts)) {
+    keepUntil(from);
+    const gone = previous.slice(from, to);
+    let added = [...blocks.keys()].slice(nextFrom, nextTo);
+    if (gone.length === 1) {
+      // A block written in the middle of a text cuts it in parts: the longest one keeps the key.
+      added.sort((one, other) => newTexts[other].length - newTexts[one].length);
+    }
+    for (const { type, key } of gone) {
+      const at = added.findIndex((index) => blocks[index].type === type);
+      if (at < 0) continue;
+      keys.set(added[at], key);
+      added = added.slice(at + 1);
+    }
+    [place, nextPlace] = [to, nextTo];
   }
+  keepUntil(previous.length);
   let lastKey = Math.max(-1, ...previous.map(({ key }) => key));
-  return blocks.map((block, index) => {
-    let key = keys.get(index);
-    if (index < start) key = previous[index].key;
-    if (index >= startOfEnd) key = previous[previous.length - blocks.length + index].key;
-    return { ...block, key: key ?? (lastKey += 1) };
-  });
+  return blocks.map((block, index) => ({ ...block, key: keys.get(index) ?? (lastKey += 1) }));
 }
 
-/** Doc-order index of the question-form block `id` among **all** question-form
- *  blocks, or -1 when absent. See `collectQuestionForms`. */
-export function questionFormOrdinal(blocks: readonly PlanBlock[] | undefined, id: string): number {
-  return collectQuestionForms(blocks).find((form) => form.block.id === id)?.ordinal ?? -1;
+/** The answers of one form, by question id: an option id, option ids, or free text. An
+ *  empty one clears the answer. */
+export interface PendingFormAnswers {
+  form: PlanBlock;
+  answers: Record<string, string | string[]>;
 }
 
-/** Char span of the `<QuestionForm …/>` element to write, or null when it can't
- *  be located. Prefers the element that declares `id` (an authored id, or one a
- *  prior save wrote in); otherwise takes the `ordinal`-th form in document order
- *  (`questionFormOrdinal`); otherwise the lone form. Null when still ambiguous,
- *  so the caller surfaces a failure instead of writing the wrong element. */
-export function findQuestionFormSpan(
-  source: string,
-  id: string,
-  ordinal?: number,
-): { start: number; end: number } | null {
-  const spans = questionFormSpans(source);
-  const byId = spans.find((span) => elementDeclaresId(source.slice(span.start, span.end), id));
-  if (byId) return byId;
-  if (ordinal !== undefined && ordinal >= 0 && ordinal < spans.length) return spans[ordinal];
-  return spans.length === 1 ? spans[0] : null;
-}
+const questionFormOf = (form: PlanBlock): QuestionFormData =>
+  form.data as unknown as QuestionFormData;
 
-/** Write `answers` into the target `<QuestionForm>` element's `questions` and
- *  return the new document source, or null when the element can't be located
- *  (so the caller surfaces a failure instead of a silent no-op). Each answer
- *  keys by question id: an option id (single), option ids (multi), or free text
- *  (freeform); an empty value clears that question's `answer`. `ordinal` (the
- *  block's position among the document's question-forms) disambiguates when
- *  several forms share no explicit source `id=`. Pure — no IO. */
-export function applyAnswers(
-  source: string,
-  blockId: string,
-  questions: readonly Question[],
-  submitLabel: string | undefined,
-  answers: Record<string, string | string[]>,
-  ordinal?: number,
-): string | null {
-  const span = findQuestionFormSpan(source, blockId, ordinal);
-  if (!span) return null;
-  const nextQuestions = questions.map((question) => {
+/** The text of a form with its answers. It gives its id, so that it keeps it. */
+function writeForm({ form, answers }: PendingFormAnswers): string {
+  const { questions, submitLabel } = questionFormOf(form);
+  const answered = questions.map(({ answer: _, ...question }): Question => {
     const value = answers[question.id];
-    const filled =
-      typeof value === 'string' ? value.trim() !== '' : Array.isArray(value) && value.length > 0;
-    const next: Question = { ...question };
-    if (filled) next.answer = value;
-    else delete next.answer;
-    return next;
+    const isFilled = typeof value === 'string' ? value.trim() !== '' : (value ?? []).length > 0;
+    return isFilled ? { ...question, answer: value } : question;
   });
-  const parts = [
-    `id={${JSON.stringify(blockId)}}`,
-    `questions={${serializeLiteral(nextQuestions)}}`,
-  ];
+  const parts = [`id={${JSON.stringify(form.id)}}`, `questions={${serializeLiteral(answered)}}`];
   if (submitLabel !== undefined) parts.push(`submitLabel={${JSON.stringify(submitLabel)}}`);
-  const replacement = `<QuestionForm ${parts.join(' ')} />`;
-  return source.slice(0, span.start) + replacement + source.slice(span.end);
+  return `<QuestionForm ${parts.join(' ')} />`;
+}
+
+/**
+ * Write the answers of all the forms into the text of the document.
+ *
+ * @param source The text that the forms were read from.
+ * @param parse The parser of the documents, which is loaded on demand.
+ * @returns The new text, or the form whose place holds something else: nothing is written
+ *   then, since its answers would erase what is there.
+ */
+export function applyAllAnswers(
+  source: string,
+  pending: readonly PendingFormAnswers[],
+  parse: (text: string) => PlanDocument,
+): { ok: true; source: string } | { ok: false; blockId: string } {
+  const questionsOf = (form: PlanBlock): string => JSON.stringify(questionFormOf(form).questions);
+  let next = source;
+  // From the end, so that the places before stay right.
+  const byPlace = [...pending].sort(
+    (one, other) => other.form.place!.start - one.form.place!.start,
+  );
+  for (const one of byPlace) {
+    const { start, end } = one.form.place!;
+    const [found, ...others] = parse(source.slice(start, end)).blocks;
+    const isSame =
+      found?.type === 'question-form' &&
+      others.length === 0 &&
+      questionsOf(found) === questionsOf(one.form);
+    if (!isSame) return { ok: false, blockId: one.form.id };
+    next = next.slice(0, start) + writeForm(one) + next.slice(end);
+  }
+  return { ok: true, source: next };
 }
 
 /** The answers a freshly-parsed form starts from — the `answer` already written
@@ -531,41 +446,4 @@ export function answersEqual(
     if (left.length !== right.length || left.some((item, i) => item !== right[i])) return false;
   }
   return true;
-}
-
-/** One form's pending answers, as `applyAllAnswers` consumes them. */
-export interface PendingFormAnswers {
-  blockId: string;
-  questions: readonly Question[];
-  submitLabel?: string;
-  answers: Record<string, string | string[]>;
-  ordinal?: number;
-}
-
-/**
- * Write every pending form's answers into one new document source, so a single
- * note write persists the whole document's answers instead of one form's.
- * Each step re-scans the source it is handed, and rewriting a form never adds
- * or removes a `<QuestionForm>` element, so the ordinals stay valid across the
- * chain. All-or-nothing: a form that can't be located aborts with its id rather
- * than writing a partial document. Pure — no IO.
- */
-export function applyAllAnswers(
-  source: string,
-  pending: readonly PendingFormAnswers[],
-): { ok: true; source: string } | { ok: false; blockId: string } {
-  let next = source;
-  for (const form of pending) {
-    const applied = applyAnswers(
-      next,
-      form.blockId,
-      form.questions,
-      form.submitLabel,
-      form.answers,
-      form.ordinal,
-    );
-    if (applied === null) return { ok: false, blockId: form.blockId };
-    next = applied;
-  }
-  return { ok: true, source: next };
 }

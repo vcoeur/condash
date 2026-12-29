@@ -66,7 +66,7 @@ Each in-app viewer (PDF, HTML, image) carries the same reveal + open-in-OS escap
 
 When a file changes while it is open, its viewer shows the new version:
 
-- **HTML** — the page is loaded again and scrolls back to where it was. What you typed in it, and the scroll of a part inside it, are lost. A change of a style sheet, a script or an image next to the page does not load it again.
+- **HTML** — the page is loaded again and scrolls back to where it was. What you typed in it, and the scroll of a part inside it, are lost. A change of a style sheet, a script or an image next to the page does not load it again. A file that becomes empty is most often being written: the page stays until the next change, or until you press **Reload**.
 - **PDF** — loaded again, from page 1 and with the default zoom: the PDF viewer keeps them to itself.
 - **Image** — replaced once the new version is complete. Until then, the last one stays and the header says **Changed on disk**.
 

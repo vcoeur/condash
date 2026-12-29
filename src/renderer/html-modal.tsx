@@ -1,7 +1,7 @@
 import { createResource, createSignal, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
-import { createDiskState, DiskNotice, readDisk } from './disk-state';
+import { createDiskState, DiskNotice, isBeingWritten, readDisk } from './disk-state';
 import { GuestPage, reloadGuestPage } from './guest-page';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
 import type { TreeEvent } from '@shared/types';
@@ -59,12 +59,19 @@ export function HtmlModal(props: {
       return text;
     },
   );
+  let isReloadAsked = false;
   const followDisk = async (): Promise<void> => {
     const { path } = props;
+    const isAsked = isReloadAsked;
+    isReloadAsked = false;
     const text = await readDisk(path);
     if (path !== props.path) return;
     if (text === null) {
       setDiskState('deleted');
+      return;
+    }
+    if (!isAsked && isBeingWritten(text, source() ?? undefined)) {
+      setDiskState('changed');
       return;
     }
     setDiskState('same');
@@ -79,6 +86,11 @@ export function HtmlModal(props: {
     mayRead: () => !source.loading,
     read: followDisk,
   });
+
+  const reload = (): void => {
+    isReloadAsked = true;
+    markOutOfDate();
+  };
 
   // highlight.js is lazy-loaded (out of the boot chunk); resource, not memo.
   const [sourceHtml] = createResource(
@@ -97,7 +109,7 @@ export function HtmlModal(props: {
       shows={source.loading ? undefined : url()}
       headExtra={
         <>
-          <DiskNotice state={diskState()} onReload={markOutOfDate} />
+          <DiskNotice state={diskState()} onReload={reload} />
           <div class="modal-seg" role="tablist" aria-label="HTML view mode">
             <Button
               type="button"
