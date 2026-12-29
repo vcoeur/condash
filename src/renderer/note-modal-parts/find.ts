@@ -76,3 +76,28 @@ export function focusFindMatch(container: HTMLElement, index: number): void {
   target.classList.add(FIND_CURRENT_CLASS);
   target.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
 }
+
+/** Where the match being read is, in characters from the start of the text. */
+export function placeOfCurrentMatch(container: HTMLElement): number | null {
+  const current = container.querySelector(`.${FIND_CURRENT_CLASS}`);
+  if (!current) return null;
+  const range = document.createRange();
+  range.setStart(container, 0);
+  range.setEndBefore(current);
+  return range.toString().length;
+}
+
+/** The number of the first match at or after a place, or of the last match. */
+export function matchFrom(container: HTMLElement, place: number): number {
+  const hits = [...container.querySelectorAll(`.${FIND_HIGHLIGHT_CLASS}`)];
+  const range = document.createRange();
+  range.setStart(container, 0);
+  let length = 0;
+  const index = hits.findIndex((hit) => {
+    range.setEndBefore(hit);
+    length += range.toString().length;
+    range.setStartBefore(hit);
+    return length >= place;
+  });
+  return index === -1 ? hits.length - 1 : index;
+}

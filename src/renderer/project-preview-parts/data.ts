@@ -17,6 +17,22 @@ export function stepProgress(counts: StepCounts): {
   return { resolved, total, segmented: total < PLAIN_BAR_FROM };
 }
 
+export type Keyed<T> = T & { key: string };
+
+/** Give each item its text as a key, numbered for the items that say the same. */
+export function withKeys<T extends object>(
+  items: readonly T[],
+  textOf: (item: T) => string,
+): Keyed<T>[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const text = textOf(item);
+    const count = (seen.get(text) ?? 0) + 1;
+    seen.set(text, count);
+    return { ...item, key: `${count} ${text}` };
+  });
+}
+
 /** The day a dated slug starts with, short: the year only when it is not this one. */
 export function projectDay(slug: string, today: Date = new Date()): string {
   const [year, month, day] = slug.slice(0, 10).split('-').map(Number);
@@ -140,45 +156,4 @@ export function buildFileTree(entries: readonly ProjectFileEntry[]): FileTreeNod
 
   sortTree(roots, 0);
   return roots;
-}
-
-/** Own-field equality — everything but `children`, which
- * {@link reconcileLevel} compares recursively. */
-function sameNodeFields(a: FileTreeNode, b: FileTreeNode): boolean {
-  return a.name === b.name && a.relPath === b.relPath && a.path === b.path && a.kind === b.kind;
-}
-
-/** Reconcile one sibling level, keyed by `relPath`. Returns `previous`
- * itself when every position resolves to the same node object. */
-function reconcileLevel(previous: FileTreeNode[], next: FileTreeNode[]): FileTreeNode[] {
-  const prevByRelPath = new Map(previous.map((node) => [node.relPath, node]));
-  const out = next.map((nextNode) => {
-    const prevNode = prevByRelPath.get(nextNode.relPath);
-    if (!prevNode) return nextNode;
-    const children = reconcileLevel(prevNode.children, nextNode.children);
-    if (children === prevNode.children && sameNodeFields(prevNode, nextNode)) return prevNode;
-    // The subtree changed: keep the fresh node, but graft the reconciled
-    // children so untouched grandchild subtrees still keep identity.
-    nextNode.children = children;
-    return nextNode;
-  });
-  const unchanged =
-    out.length === previous.length && out.every((node, index) => node === previous[index]);
-  return unchanged ? previous : out;
-}
-
-/**
- * Reconcile a freshly built tree against the previous render's tree,
- * reusing the previous node object for every subtree that is structurally
- * identical (same name / relPath / path / kind and recursively identical
- * children). An unchanged tree returns `previous` itself. This keeps node
- * identity stable across files refetches so the widget's reference-keyed
- * `<For>` only remounts rows whose subtree actually changed.
- */
-export function reconcileFileTree(
-  previous: FileTreeNode[] | undefined,
-  next: FileTreeNode[],
-): FileTreeNode[] {
-  if (!previous) return next;
-  return reconcileLevel(previous, next);
 }

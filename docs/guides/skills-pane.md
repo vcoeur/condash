@@ -5,7 +5,7 @@ description: Browse the markdown skills condash ships — the conception's .agen
 
 # The Skills pane
 
-An open skill is a snapshot with explicit **Reload**. Exact changes under the watched conception skills root show **Changed on disk** without replacing its content. User-scope files are outside that watcher: Reload works there too, but no automatic notice is promised. See [Open-document freshness](knowledge-tree.md#open-document-freshness) for scroll/find and ownership rules.
+An open skill of the conception updates by itself when its file changes. Those of the User scope are not watched: use **Reload** in the header. See [Open-document freshness](knowledge-tree.md#open-document-freshness).
 
 > **Audience.** Daily user.
 

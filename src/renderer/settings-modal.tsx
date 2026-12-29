@@ -123,6 +123,8 @@ export function SettingsModal(props: {
   /** Commit a partial per-category UI-font patch. The renderer applies the new
    *  CSS variables and persists. */
   onChangeUiFonts: (patch: UiFontPrefs) => void;
+  /** Called once the global file, which is not watched, is written. */
+  onGlobalSaved: () => void;
   /** The button that opens Settings: takes the focus on close when the opener cannot. */
   settingsButton: () => HTMLElement | undefined;
   onOpenConception: (path: string) => void;
@@ -613,6 +615,7 @@ export function SettingsModal(props: {
               if (g.theme && g.theme !== props.theme) props.onChangeTheme(g.theme);
               if (g.uiFonts) props.onChangeUiFonts(g.uiFonts);
               if (g.cardMinWidth) props.onChangeCardMinWidth(g.cardMinWidth);
+              props.onGlobalSaved();
               setGlobalDraft((draft) => draftAfterWrite(draft, gd, g));
             },
           ),

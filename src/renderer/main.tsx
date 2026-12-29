@@ -921,10 +921,10 @@ function App() {
                           style={{ display: projectTabs.shown() === path ? undefined : 'none' }}
                         >
                           <ProjectPreview
-                            conceptionPath={conceptionPath()}
+                            treeEvents={liveViewEvents()}
                             flashToast={flashToast}
                             project={project()}
-                            shown={projectTabs.shown() === path}
+                            shown={projectTabs.shown() === path && layout().working !== 'none'}
                             stepEdits={projectTabs.stepEdits}
                             covered={anyHeightModalOpen()}
                             allProjects={projects}
@@ -1139,6 +1139,7 @@ function App() {
 
       <ModalHost
         liveViewEvents={liveViewEvents}
+        reloadConfig={reloadConfig}
         settingsButton={() => settingsButton}
         openProject={openProjectFromWindow}
         openProjectNote={openProjectNote}

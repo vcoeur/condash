@@ -1,10 +1,14 @@
 import { For } from 'solid-js';
 import type { JSX } from 'solid-js';
+import { type Keyed, withKeys } from './data';
 
-export interface ReadmeSection {
+interface ParsedSection {
   heading: string;
   blocks: Block[];
 }
+
+/** A list keeps its element when its items change, another block does not. */
+export type ReadmeSection = Keyed<{ heading: string; blocks: Keyed<Block>[] }>;
 
 type Block =
   | { kind: 'h3'; text: string }
@@ -18,8 +22,8 @@ const SKIP_SECTIONS = new Set(['goal', 'steps', 'timeline', 'notes']);
  * `Steps`, `Timeline`, `Notes`). Returns the remaining sections with their
  * content broken into paragraphs, `### ` subheadings, and list blocks. */
 export function parseReadmeSections(content: string): ReadmeSection[] {
-  const sections: ReadmeSection[] = [];
-  let current: ReadmeSection | null = null;
+  const sections: ParsedSection[] = [];
+  let current: ParsedSection | null = null;
   let paragraphLines: string[] = [];
 
   function flushParagraph() {
@@ -73,7 +77,17 @@ export function parseReadmeSections(content: string): ReadmeSection[] {
     sections.push(current);
   }
 
-  return sections.filter((s) => !SKIP_SECTIONS.has(s.heading.toLowerCase()));
+  return withKeys(
+    sections
+      .filter((section) => !SKIP_SECTIONS.has(section.heading.toLowerCase()))
+      .map(({ heading, blocks }) => ({
+        heading,
+        blocks: withKeys(blocks, (block) =>
+          block.kind === 'ul' ? 'ul' : `${block.kind} ${block.text}`,
+        ),
+      })),
+    (section) => section.heading,
+  );
 }
 
 type InlineNode =
