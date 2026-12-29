@@ -14,7 +14,6 @@ import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import type { MountedEditor } from './editor';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { parseJson } from '@shared/parse-json';
-import { toPosix } from '@shared/path';
 import type { ModalState } from './modal-types';
 import { DiscardEditsModal, type DiscardVerb } from './confirm-modal';
 import type { GuardWindow } from './hooks/window-guards';
@@ -27,10 +26,14 @@ import {
   clearFindHighlights,
   focusFindMatch,
   highlightFindMatches,
+  matchFrom,
+  placeOfCurrentMatch,
   FIND_HIGHLIGHT_CLASS,
   FIND_CURRENT_CLASS,
 } from './note-modal-parts/find';
+import { RenderedHtml } from './note-modal-parts/rendered-html';
 import { OutsideBanner } from './outside-banner';
+import { followPath } from './path-changes';
 import { ConfigSummaryPanel } from './note-modal-parts/config-summary';
 import { buildNotePdfHtml } from './note-modal-parts/export-pdf';
 import './note-modal.css';
@@ -62,6 +65,8 @@ export function NoteModal(props: {
   conceptionPath?: string | null;
   treeEvents?: TreeEvent[];
   state: ModalState;
+  /** Those the README on show lists now. */
+  deliverables?: Deliverable[];
   onClose: () => void;
   onOpenInEditor: (path: string) => void;
   onOpenDeliverable: (deliverable: Deliverable) => void;
@@ -117,15 +122,13 @@ export function NoteModal(props: {
   const [dirty, setDirty] = createSignal(false);
   const [reloading, setReloading] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
-  const [changedOnDisk, setChangedOnDisk] = createSignal(false);
+  /** The file against the text it was opened with. A deleted one keeps that text on screen. */
+  const [diskState, setDiskState] = createSignal<'same' | 'changed' | 'deleted'>('same');
   let disposed = false;
   let owner = 0;
   let requestGeneration = 0;
   let draftRevision = 0;
-  let diskRevision = 0;
   let reseeding = false;
-  let restorePreview: { owner: number; request: number; draft: number; scroll: number } | null =
-    null;
   const [error, setError] = createSignal<string | null>(null);
   const [savedAt, setSavedAt] = createSignal<number | null>(null);
   const [findOpen, setFindOpen] = createSignal(false);
@@ -207,9 +210,7 @@ export function NoteModal(props: {
     owner++;
     requestGeneration++;
     draftRevision++;
-    diskRevision = 0;
-    restorePreview = null;
-    setChangedOnDisk(false);
+    setDiskState('same');
     setReloading(false);
     setSaving(false);
     setPendingDirtyAction(null);
@@ -236,6 +237,16 @@ export function NoteModal(props: {
 
   const readContent = (path: string, kind?: string) =>
     kind === 'skill' ? window.condash.readSkillFile(path) : window.condash.readNote(path);
+  /** Null when the file is gone, which reads as an empty text. */
+  const readDisk = async (path: string, kind?: string): Promise<string | null> => {
+    const isMissing = async (): Promise<boolean> =>
+      (await window.condash.locateInConception(path)) === 'missing';
+    const text = await readContent(path, kind).catch(async (error) => {
+      if (await isMissing()) return '';
+      throw error;
+    });
+    return text === '' && (await isMissing()) ? null : text;
+  };
   const [content, { mutate: mutateContent }] = createResource(
     () => {
       resetDocument();
@@ -262,28 +273,6 @@ export function NoteModal(props: {
   // Read view for a non-markdown file: syntax-highlight the source by extension.
   const [codeHtml] = createResource(content, async (text) =>
     text == null ? '' : highlightCode(text, props.state?.path ?? ''),
-  );
-
-  createEffect(
-    on(
-      () => props.treeEvents,
-      (events) => {
-        const path = props.state?.path;
-        if (!path) return;
-        const matching = events?.some((event) => {
-          if (event.kind === 'project')
-            return toPosix(event.changedPath ?? event.path) === toPosix(path);
-          if (event.kind === 'knowledge' || event.kind === 'resources' || event.kind === 'skills')
-            return toPosix(event.path) === toPosix(path);
-          return false;
-        });
-        if (matching) {
-          diskRevision++;
-          setChangedOnDisk(true);
-        }
-      },
-      { defer: true },
-    ),
   );
 
   // Mount / unmount the CodeMirror editor when entering / leaving edit mode.
@@ -401,7 +390,6 @@ export function NoteModal(props: {
     const query = findQuery();
     const navigate = query !== lastFindQuery;
     lastFindQuery = query;
-    if (navigate) restorePreview = null;
     void findOpen();
     void html();
     void codeHtml();
@@ -412,23 +400,6 @@ export function NoteModal(props: {
     findTimer = setTimeout(() => {
       findTimer = null;
       runFind(navigate);
-      const restore = restorePreview;
-      if (
-        restore &&
-        !disposed &&
-        owner === restore.owner &&
-        requestGeneration === restore.request &&
-        draftRevision === restore.draft &&
-        !html.loading &&
-        !codeHtml.loading &&
-        bodyRef
-      ) {
-        bodyRef.scrollTop = Math.min(
-          restore.scroll,
-          Math.max(0, bodyRef.scrollHeight - bodyRef.clientHeight),
-        );
-        restorePreview = null;
-      }
     }, 100);
   });
   onCleanup(() => {
@@ -437,6 +408,7 @@ export function NoteModal(props: {
 
   const runFind = (navigate = true) => {
     if (!bodyRef) return;
+    const place = navigate ? null : placeOfCurrentMatch(bodyRef);
     clearFindHighlights(bodyRef);
     const query = findQuery();
     if (!findOpen() || query.length === 0) {
@@ -444,7 +416,9 @@ export function NoteModal(props: {
       return;
     }
     const total = highlightFindMatches(bodyRef, query);
-    const index = navigate ? 0 : Math.min(findMatch()?.index ?? 0, Math.max(0, total - 1));
+    // The match the reader is on, which may have another number now.
+    const same = place === null ? (findMatch()?.index ?? 0) : matchFrom(bodyRef, place);
+    const index = navigate ? 0 : Math.min(same, Math.max(0, total - 1));
     setFindMatch({ index, total });
     if (total > 0) {
       if (navigate) focusFindMatch(bodyRef, index);
@@ -481,7 +455,6 @@ export function NoteModal(props: {
     const saveOwner = owner;
     const saveRequest = ++requestGeneration;
     const saveDraft = draftRevision;
-    const saveDisk = diskRevision;
     const path = props.state.path;
     const expected = content() ?? '';
     const next = draft();
@@ -501,9 +474,9 @@ export function NoteModal(props: {
       await window.condash.writeNote(path, expected, next);
       if (disposed || saveOwner !== owner || saveRequest !== requestGeneration) return false;
       mutateContent(next);
+      setDiskState('same');
       const stillSubmitted = saveDraft === draftRevision && draft() === next;
       setDirty(!stillSubmitted);
-      if (saveDisk === diskRevision) setChangedOnDisk(false);
       setSavedAt(Date.now());
       // Snap the saved-at flag back after a moment so the indicator is
       // transient. Track the timer ID and clear in onCleanup so a modal
@@ -584,66 +557,76 @@ export function NoteModal(props: {
     setPendingViewSwitch(false);
   };
 
+  /** @param isUndoable The editor's undo can bring the text before back. */
+  const showText = (text: string, isUndoable: boolean): void => {
+    reseeding = true;
+    try {
+      mutateContent(text);
+      editor?.setValue(text, { isUndoable, scroller: bodyRef });
+    } finally {
+      reseeding = false;
+    }
+    setDraft(text);
+    draftRevision++;
+    setDirty(false);
+  };
+
   const reload = async () => {
     if (!props.state || disposed || reloading() || saving()) return;
     const reloadOwner = owner;
     const request = ++requestGeneration;
     const revision = draftRevision;
-    const noticeRevision = diskRevision;
     const { path, readWith } = props.state;
     setError(null);
     setReloading(true);
     try {
-      const text = await readContent(path, readWith);
+      const text = await readDisk(path, readWith);
       if (disposed || owner !== reloadOwner || requestGeneration !== request) return;
-      if (draftRevision !== revision) {
-        setChangedOnDisk(true);
-        return;
+      if (text === null) setDiskState('deleted');
+      else if (draftRevision !== revision) setDiskState('changed');
+      else {
+        setDiskState('same');
+        showText(text, true);
       }
-      const scroll = bodyRef?.scrollTop ?? 0;
-      const view = editor?.view;
-      const editorScroll = view?.scrollDOM.scrollTop ?? 0;
-      const selection = view?.state.selection.main;
-      reseeding = true;
-      mutateContent(text);
-      editor?.setValue(text);
-      setDraft(text);
-      draftRevision++;
-      setDirty(false);
-      reseeding = false;
-      if (diskRevision === noticeRevision) setChangedOnDisk(false);
-      if (view && selection) {
-        view.dispatch({
-          selection: {
-            anchor: Math.min(selection.anchor, text.length),
-            head: Math.min(selection.head, text.length),
-          },
-        });
-        view.requestMeasure({
-          read: () => editorScroll,
-          write: () => {
-            if (
-              disposed ||
-              owner !== reloadOwner ||
-              requestGeneration !== request ||
-              draftRevision !== revision + 1
-            )
-              return;
-            view.scrollDOM.scrollTop = editorScroll;
-            if (mode() === 'edit' && bodyRef) bodyRef.scrollTop = scroll;
-          },
-        });
-      }
-      restorePreview = { owner: reloadOwner, request, draft: draftRevision, scroll };
-      if (bodyRef) bodyRef.scrollTop = scroll;
     } catch (error) {
       if (!disposed && owner === reloadOwner && requestGeneration === request)
         setError((error as Error).message);
     } finally {
-      reseeding = false;
       if (!disposed && owner === reloadOwner && requestGeneration === request) setReloading(false);
     }
   };
+
+  /** Show what is on disk now, or only say so over unsaved edits. */
+  const followDisk = async (): Promise<void> => {
+    if (!props.state) return;
+    const readOwner = owner;
+    const request = requestGeneration;
+    // When it cannot be read, Reload tells why.
+    const text = await readDisk(props.state.path, props.state.readWith).catch(() => undefined);
+    if (disposed || owner !== readOwner) return;
+    if (requestGeneration !== request) {
+      // A save or a Reload started meanwhile: this answer may be older than its result.
+      markOutOfDate();
+    } else if (text === null) setDiskState('deleted');
+    else if (text === content()) setDiskState('same');
+    else if (text === undefined || dirty()) setDiskState('changed');
+    else {
+      setDiskState('same');
+      showText(text, false);
+    }
+  };
+  const markOutOfDate = followPath({
+    events: () => props.treeEvents,
+    // The watcher knows nothing of a file outside the conception.
+    path: () => (props.state?.outsideText === undefined ? (props.state?.path ?? null) : null),
+    mayRead: () => !content.loading && !content.error && !saving() && !reloading(),
+    read: followDisk,
+  });
+  createEffect(
+    on(dirty, (isDirty) => {
+      if (!isDirty && diskState() === 'changed') markOutOfDate();
+    }),
+  );
   const requestReload = (): void => {
     if (reloading() || saving() || pendingDirtyAction()) return;
     const reloadOwner = owner;
@@ -761,9 +744,15 @@ export function NoteModal(props: {
             </span>
           </Show>
           <span class="modal-head-spacer" />
-          <Show when={changedOnDisk()}>
-            <span class="modal-banner--warn" role="status">
-              Changed on disk
+          <Show when={diskState() !== 'same'}>
+            <span
+              class="modal-banner--warn"
+              role="status"
+              title={
+                diskState() === 'deleted' ? 'The window keeps the last text it had' : undefined
+              }
+            >
+              {diskState() === 'deleted' ? 'Deleted on disk' : 'Changed on disk'}
             </span>
           </Show>
           <Show when={props.state?.outsideText === undefined}>
@@ -944,9 +933,6 @@ export function NoteModal(props: {
           ref={(el) => (bodyRef = el)}
           tabIndex={mode() === 'view' ? 0 : -1}
           onClick={handleBodyClick}
-          onScroll={(event) => {
-            if (restorePreview) restorePreview.scroll = event.currentTarget.scrollTop;
-          }}
         >
           <Show when={props.state && isConceptionConfig(props.state.path)}>
             <ConfigSummaryPanel onOpenFullDoc={() => props.onOpenHelp?.('configuration')} />
@@ -971,11 +957,11 @@ export function NoteModal(props: {
               isMarkdown(props.state.path)
             }
           >
-            <Show when={(props.state?.deliverables?.length ?? 0) > 0}>
+            <Show when={(props.deliverables?.length ?? 0) > 0}>
               <section class="deliverables-strip">
                 <h3>Deliverables</h3>
                 <ul>
-                  <For each={props.state!.deliverables!}>
+                  <For each={props.deliverables!}>
                     {(d) => (
                       <li>
                         <button
@@ -994,7 +980,7 @@ export function NoteModal(props: {
                 </ul>
               </section>
             </Show>
-            <article class="md-rendered" innerHTML={html() ?? ''} />
+            <RenderedHtml class="md-rendered" html={html() ?? ''} />
           </Show>
           <Show
             when={
@@ -1005,7 +991,7 @@ export function NoteModal(props: {
               !isMarkdown(props.state.path)
             }
           >
-            <div class="md-rendered raw-code" innerHTML={codeHtml() ?? ''} />
+            <RenderedHtml class="md-rendered raw-code" html={codeHtml() ?? ''} />
           </Show>
           <Show when={!content.loading && !content.error && mode() === 'edit'}>
             <div class="cm-host" ref={(el) => (editorParent = el)} />

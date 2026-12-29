@@ -38,6 +38,7 @@ import type { UseTheme } from './hooks/use-theme';
 import type { UseCardMinWidth } from './hooks/use-card-min-width';
 import type { UseUiFonts } from './hooks/use-ui-fonts';
 import type { UseConception } from './hooks/use-conception';
+import type { UseConfigBindings } from './hooks/use-config-bindings';
 import type { UseRepoActions } from './hooks/use-repo-actions';
 import type { UseToast } from './hooks/use-toast';
 import type { UseProjectTabs } from './hooks/use-project-tabs';
@@ -49,6 +50,7 @@ import type { UsePromptModal } from './hooks/use-prompt-modal';
  *  reuse the owning hook / store interfaces so the surface stays exact. */
 export interface ModalHostProps {
   liveViewEvents: () => TreeEvent[];
+  reloadConfig: UseConfigBindings['reloadConfig'];
   settingsButton: () => HTMLElement | undefined;
   /** Close the window on screen and open a project, by its README path, in a tab
    *  of the right side, which takes the focus. */
@@ -255,6 +257,11 @@ export function ModalHost(props: ModalHostProps) {
           conceptionPath={conceptionPath()}
           treeEvents={props.liveViewEvents()}
           state={modal()}
+          deliverables={
+            modal()?.deliverables &&
+            (props.projects().find((project) => project.path === modal()?.path)?.deliverables ??
+              modal()?.deliverables)
+          }
           onClose={() => router.closeChildModal(() => setModal(null))}
           onOpenInEditor={handleOpenInEditor}
           onOpenDeliverable={openDeliverable}
@@ -426,6 +433,7 @@ export function ModalHost(props: ModalHostProps) {
           onChangeCardMinWidth={handleCardMinWidthChange}
           uiFonts={uiFonts()}
           onChangeUiFonts={handleUiFontsChange}
+          onGlobalSaved={() => void props.reloadConfig()}
           settingsButton={props.settingsButton}
           onOpenConception={props.openConception}
           onClose={() => setSettingsOpen(false)}

@@ -1,4 +1,4 @@
-import { EditorState, Compartment, type Extension } from '@codemirror/state';
+import { EditorState, Compartment, Transaction, type Extension } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -11,6 +11,7 @@ import { searchKeymap } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching } from '@codemirror/language';
+import { differenceOf } from './text-difference';
 
 export type EditorLanguage = 'markdown' | 'json';
 
@@ -28,7 +29,10 @@ export interface MountOptions {
 export interface MountedEditor {
   view: EditorView;
   destroy: () => void;
-  setValue: (next: string) => void;
+  /** Change the text to `next`, only where it differs: the caret, and the line at the top
+   *  of `scroller`, stay on the same text.
+   *  @param isUndoable Whether undo brings the text before back. */
+  setValue: (next: string, options: { isUndoable: boolean; scroller?: HTMLElement }) => void;
   setDark: (dark: boolean) => void;
 }
 
@@ -91,10 +95,21 @@ export function mountEditor(opts: MountOptions): MountedEditor {
   return {
     view,
     destroy: () => view.destroy(),
-    setValue: (next: string) => {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: next },
-      });
+    setValue: (next, { isUndoable, scroller }) => {
+      const changes = view.state.changes(
+        differenceOf(view.state.doc.toString(), next.replace(/\r\n?/g, '\n')),
+      );
+      const scrollTop = scroller?.scrollTop ?? 0;
+      const topLine =
+        scroller &&
+        scrollTop > 0 &&
+        view.lineBlockAtHeight(scroller.getBoundingClientRect().top - view.documentTop);
+      view.dispatch({ changes, annotations: Transaction.addToHistory.of(isUndoable) });
+      if (topLine) {
+        // Not relative to the scroll now: CodeMirror moves it too, while it has the focus.
+        const moved = view.lineBlockAt(changes.mapPos(topLine.from, 1));
+        scroller.scrollTop = scrollTop + moved.top - topLine.top;
+      }
     },
     setDark: (dark: boolean) => {
       view.dispatch({

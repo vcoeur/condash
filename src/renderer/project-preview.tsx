@@ -1,6 +1,6 @@
 import {
+  createComputed,
   createEffect,
-  createMemo,
   createResource,
   createSignal,
   For,
@@ -9,7 +9,8 @@ import {
   onMount,
   Show,
 } from 'solid-js';
-import type { Deliverable, Project, Step } from '@shared/types';
+import { createStore, reconcile } from 'solid-js/store';
+import type { Deliverable, Project, Step, TimelineEntry, TreeEvent } from '@shared/types';
 import { compareByStatusThenSlug } from '@shared/projects';
 import { Button } from './actions';
 import { FilesWidget } from './project-preview-parts/file-tree';
@@ -21,8 +22,13 @@ import {
 } from './project-preview-parts/header';
 import { ProjectSteps } from './project-preview-parts/steps';
 import type { StepEditing } from './project-preview-parts/step-editing';
-import { parseReadmeSections, ReadmeSections } from './project-preview-parts/readme';
-import { listedFiles, stepProgress } from './project-preview-parts/data';
+import {
+  parseReadmeSections,
+  type ReadmeSection,
+  ReadmeSections,
+} from './project-preview-parts/readme';
+import { type Keyed, listedFiles, stepProgress, withKeys } from './project-preview-parts/data';
+import { followPath } from './path-changes';
 
 /** How far a page key goes: the browser keeps the same overlap in what it scrolls. */
 const PAGE_SHARE = 0.875;
@@ -37,9 +43,9 @@ export interface ProjectPreviewProps extends Omit<
   ProjectHeaderProps,
   'project' | 'forgeLink' | 'onScreen'
 > {
-  conceptionPath: string | null;
   /** Null while the list does not hold it: a project just created, for instance. */
   project: Project | null;
+  treeEvents: TreeEvent[];
   /** Its tab is the one on screen. */
   shown: boolean;
   onToggleStep: (project: Project, step: Step) => void;
@@ -63,52 +69,39 @@ export interface ProjectPreviewProps extends Omit<
 export function ProjectPreview(props: ProjectPreviewProps) {
   const [activityExpanded, setActivityExpanded] = createSignal(false);
   const [deliverablesExpanded, setDeliverablesExpanded] = createSignal(false);
-  const [forgeLink, setForgeLink] = createSignal<string | null>(null);
-  createEffect(() => {
-    const path = props.project?.path;
-    const root = props.conceptionPath;
-    let disposed = false;
-    setForgeLink(null);
-    onCleanup(() => {
-      disposed = true;
-    });
-    if (path && root) {
-      void window.condash
-        .getProjectForgeLink(path)
-        .then((link) => {
-          if (!disposed) setForgeLink(link);
-        })
-        .catch(() => {
-          if (!disposed) setForgeLink(null);
-        });
-    }
-  });
-
-  const [files, { refetch: refetchFiles }] = createResource(
-    () => props.project?.path ?? null,
-    async (path) => (path ? await window.condash.listProjectFiles(path) : []),
-  );
-
-  // The resident list drops `timeline[]` (G1 projection), so fetch the full
-  // project for the Timeline pane. Cheap — `getProject` is served from the
-  // main-process parse-cache (a hit right after `listProjects` populated it).
-  const [fullProject] = createResource(
-    () => props.project?.path ?? null,
-    async (path) => (path ? await window.condash.getProject(path) : null),
-  );
-
-  const [readmeContent] = createResource(
-    () => props.project?.path ?? null,
-    async (path) => (path ? await window.condash.readNote(path) : ''),
-  );
+  const readmePath = (): string | null => props.project?.path ?? null;
+  /** A part of the project that the list does not hold. It stays as it is when it cannot
+   *  be read again. */
+  const createPart = <T,>(read: (path: string) => Promise<T>) =>
+    createResource<T | undefined, string>(readmePath, (path, { value }) =>
+      read(path).catch(() => value),
+    );
+  const [forgeLink, { refetch: refetchForgeLink }] = createPart(window.condash.getProjectForgeLink);
+  const [files, { refetch: refetchFiles }] = createPart(window.condash.listProjectFiles);
+  // For the timeline, which the list leaves out.
+  const [fullProject, { refetch: refetchProject }] = createPart(window.condash.getProject);
+  const [readmeContent, { refetch: refetchReadme }] = createPart(window.condash.readNote);
 
   const fileCount = (): number | undefined => {
     const entries = files();
     return entries && listedFiles(entries).length;
   };
 
-  const extraSections = createMemo(() => parseReadmeSections(readmeContent() ?? ''));
-  const timeline = () => (fullProject() ?? props.project)?.timeline ?? [];
+  // Stores, so that what did not change keeps its elements, with the focus and the selection.
+  const [extraSections, setExtraSections] = createStore<ReadmeSection[]>([]);
+  createComputed(() =>
+    setExtraSections(reconcile(parseReadmeSections(readmeContent() ?? ''), { key: 'key' })),
+  );
+  const [timeline, setTimeline] = createStore<Keyed<TimelineEntry>[]>([]);
+  createComputed(() => {
+    const entries = fullProject()?.timeline ?? [];
+    setTimeline(
+      reconcile(
+        withKeys(entries, ({ date, text }) => `${date} ${text}`),
+        { key: 'key' },
+      ),
+    );
+  });
 
   // One link per section that has something to show, with its live count.
   const sectionLinks = (): SectionLink[] => {
@@ -126,15 +119,15 @@ export function ProjectPreview(props: ProjectPreviewProps) {
         label: 'Subprojects',
         count: String(subprojects().length),
       });
-    links.push({ id: 'activity', label: 'Activity', count: String(timeline().length) });
+    links.push({ id: 'activity', label: 'Activity', count: String(timeline.length) });
     if (current.deliverables.length > 0)
       links.push({
         id: 'deliverables',
         label: 'Deliverables',
         count: String(current.deliverables.length),
       });
-    if (extraSections().length > 0)
-      links.push({ id: 'readme', label: 'README', count: String(extraSections().length) });
+    if (extraSections.length > 0)
+      links.push({ id: 'readme', label: 'README', count: String(extraSections.length) });
     return links;
   };
 
@@ -144,6 +137,13 @@ export function ProjectPreview(props: ProjectPreviewProps) {
   // the project is on screen, which a window that opened another one delays.
   let placeBeforeWindow: number | null = null;
   const onScreen = (): boolean => props.shown && !props.covered;
+  followPath({
+    events: () => props.treeEvents,
+    path: () => readmePath()?.replace(/[\\/]README\.md$/i, '') ?? null,
+    mayRead: onScreen,
+    read: () =>
+      Promise.all([refetchFiles(), refetchProject(), refetchReadme(), refetchForgeLink()]),
+  });
   createEffect(() => {
     if (props.covered && content?.clientHeight) placeBeforeWindow ??= content.scrollTop;
     if (!onScreen()) {
@@ -264,7 +264,7 @@ export function ProjectPreview(props: ProjectPreviewProps) {
             <ProjectHeader
               project={project()}
               onScreen={onScreen()}
-              forgeLink={forgeLink()}
+              forgeLink={forgeLink() ?? null}
               projectActions={props.projectActions}
               allProjects={props.allProjects}
               onOpenProject={props.onOpenProject}
@@ -378,11 +378,11 @@ export function ProjectPreview(props: ProjectPreviewProps) {
             <section class="preview-section" data-section="activity">
               <div class="preview-section-head">
                 <h3 class="preview-section-title">Activity</h3>
-                <span class="preview-section-count">{timeline().length}</span>
+                <span class="preview-section-count">{timeline.length}</span>
               </div>
               <div class="widget-activity">
                 {(() => {
-                  const entries = timeline;
+                  const entries = () => timeline;
                   const visible = () =>
                     activityExpanded() || entries().length <= 3 ? entries() : entries().slice(0, 3);
                   return (
@@ -465,13 +465,13 @@ export function ProjectPreview(props: ProjectPreviewProps) {
               </section>
             </Show>
 
-            <Show when={extraSections().length > 0}>
+            <Show when={extraSections.length > 0}>
               <section class="preview-section" data-section="readme">
                 <div class="preview-section-head">
                   <h3 class="preview-section-title">README</h3>
-                  <span class="preview-section-count">{extraSections().length}</span>
+                  <span class="preview-section-count">{extraSections.length}</span>
                 </div>
-                <ReadmeSections sections={extraSections()} />
+                <ReadmeSections sections={extraSections} />
               </section>
             </Show>
           </div>

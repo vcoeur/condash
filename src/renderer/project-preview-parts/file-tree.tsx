@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { For, Show, createComputed, createSignal } from 'solid-js';
+import { createStore, reconcile } from 'solid-js/store';
 import type { JSX } from 'solid-js';
 import type { ProjectFileEntry } from '@shared/types';
 import { Button, IconButton } from '../actions';
@@ -10,7 +11,6 @@ import {
   buildFileTree,
   defaultExpanded,
   isLocalScratch,
-  reconcileFileTree,
   type FileTreeNode,
 } from './data';
 
@@ -61,13 +61,10 @@ export function FilesWidget(props: {
     setDraftError(null);
   };
 
-  // Memo (one build per files-refetch, not per access), reconciled against
-  // the previous tree so unchanged rows keep object identity — otherwise the
-  // reference-keyed <For> remounts every row on refetch, killing a visible
-  // inline-create draft input mid-typing.
-  const tree = createMemo<FileTreeNode[]>((prev) =>
-    reconcileFileTree(prev, buildFileTree(props.files() ?? [])),
-  );
+  // A store, so that a folder keeps its row, and the name being typed in it, when a
+  // file comes or goes there.
+  const [tree, setTree] = createStore<FileTreeNode[]>([]);
+  createComputed(() => setTree(reconcile(buildFileTree(props.files() ?? []), { key: 'relPath' })));
 
   const isExpanded = (node: FileTreeNode, depth: number): boolean =>
     overrides().get(node.relPath) ?? defaultExpanded(node, depth);
@@ -276,23 +273,24 @@ export function FilesWidget(props: {
 
   const TreeLevel = (levelProps: { nodes: FileTreeNode[]; depth: number }) => (
     <For each={levelProps.nodes}>
-      {(node) =>
-        node.kind === 'dir' ? (
+      {(node) => (
+        <Show
+          when={node.kind === 'dir'}
+          fallback={<FileRow node={node} depth={levelProps.depth} />}
+        >
           <DirRow node={node} depth={levelProps.depth} />
-        ) : (
-          <FileRow node={node} depth={levelProps.depth} />
-        )
-      }
+        </Show>
+      )}
     </For>
   );
 
   return (
     <div class="widget-files">
-      <Show when={tree().length === 0 && !draft()}>
+      <Show when={tree.length === 0 && !draft()}>
         <p class="preview-empty">No files besides README.md yet.</p>
       </Show>
       <ul class="file-tree">
-        <TreeLevel nodes={tree()} depth={0} />
+        <TreeLevel nodes={tree} depth={0} />
         <Show when={draft()?.dirRelPath === ''}>
           <DraftRow depth={0} />
         </Show>

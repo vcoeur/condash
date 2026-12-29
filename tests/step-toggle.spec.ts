@@ -174,7 +174,8 @@ test('same-marker authoritative watcher publication defeats a held stale repair'
     await expect(
       booted.window.locator('.step').filter({ hasText: 'First step authoritative snapshot' }),
     ).toHaveClass(/step-marker-doing/);
-    await expect.poll(reads.count).toBe(2);
+    // The repair, the row of the list and the activity of the open project.
+    await expect.poll(reads.count).toBe(3);
     await reads.releaseWithOriginal(0);
     await expectFailure(booted, 0);
     await expect(

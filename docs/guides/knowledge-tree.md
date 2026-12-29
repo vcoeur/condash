@@ -90,9 +90,14 @@ A card carries a bucket-coloured stripe (general / internal / topics / external,
 
 ### Open-document freshness
 
-Notes and skill documents remain the content initially read until you choose **Reload** in their header. An exact watched-file change shows **Changed on disk** without replacing the preview or editor. Dirty Reload requires **Discard changes** or **Cancel** through the unsaved-edits guard. Typing during a held Reload wins over the reply; Save and Reload cannot overlap, and successful Reload reseeds the existing editor rather than remounting it. Read failures or a newer disk event retain the notice. Accepted replacement keeps the mode, find query/active match, selection and actual scroll position where the new content permits.
+An open note, skill or text file follows its file:
 
-Only exact file events can show the notice: a pathless ancestor-directory removal does not infer all affected children. User-scope skills outside the watched conception skills root still offer manual Reload, but receive no automatic notice. Navigation, close and conception changes invalidate late replies.
+- **Without unsaved edits**, it updates by itself. The paragraph you are reading, the selection, the caret and the search in the note stay where they are, as long as their text is still there. A file without formatting, such as a `.txt`, keeps its scroll position instead: lines added above move the text down.
+- **With unsaved edits**, nothing is overwritten. The header says **Changed on disk**, and **Reload** takes the version on disk, after asking whether to discard your edits. If you undo your edits instead, the note updates.
+- **When the file is deleted**, the header says **Deleted on disk** and the window keeps the last text. If the file comes back, the note follows it again.
+- **When the file cannot be read again**, the header says **Changed on disk**; **Reload** shows the reason.
+
+This holds for the files of the conception, except those of `resources/local/`. These and the skills of the User scope are not watched: use **Reload**.
 
 ### Verification stamps
 

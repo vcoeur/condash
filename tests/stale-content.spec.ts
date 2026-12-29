@@ -1,0 +1,635 @@
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TreeEvent } from '../src/shared/types';
+import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { holdFirstCalls } from './fixtures/ipc-hold';
+
+/** What is on screen follows the disk by itself, and the reader keeps their place. */
+
+const projectDir = (root: string): string => join(root, 'projects', '2026-04', '2026-04-26-sample');
+const otherDir = (root: string): string => join(root, 'projects', '2026-04', '2026-04-25-other');
+const readmePath = (root: string): string => join(projectDir(root), 'README.md');
+const notePath = (root: string): string => join(root, 'knowledge', 'long.md');
+
+const README = (extra = '', timeline = ''): string =>
+  '# Sample project\n\n**Status**: now\n**Kind**: project\n\n## Goal\n\nSample goal.\n\n' +
+  '## Steps\n\n- [ ] First step\n- [ ] Second step\n\n' +
+  `## Scope\n\nScope text.\n\n- [A link](https://example.com/kept)\n\n${extra}` +
+  `## Timeline\n\n- 2026-04-26 — Created.\n${timeline}`;
+
+const paragraphs = (count: number, word = 'line'): string =>
+  Array.from({ length: count }, (_, index) => `${word} number ${index}.\n`).join('\n');
+const LONG_NOTE = `# Long note\n\n${paragraphs(120)}`;
+
+const DRAWN_NOTE = (item: string): string =>
+  `# Drawn note\n\n\`\`\`mermaid\ngraph LR\n  A --> B\n\`\`\`\n\n- first item\n- ${item}\n- third item\n`;
+
+function withApp(
+  body: (booted: BootedApp) => Promise<void>,
+  options: Parameters<typeof bootApp>[0] = {},
+): () => Promise<void> {
+  return async () => {
+    const booted = await bootApp({
+      ...options,
+      globalConfig: { autoSync: { enabled: false }, ...options.globalConfig },
+      prepare: async (root) => {
+        await writeFile(readmePath(root), README());
+        await mkdir(join(projectDir(root), 'notes'), { recursive: true });
+        await writeFile(join(projectDir(root), 'notes', '01-first.md'), '# First\n\nfirst text\n');
+        await mkdir(otherDir(root), { recursive: true });
+        await writeFile(
+          join(otherDir(root), 'README.md'),
+          '# Other project\n\n**Status**: now\n**Kind**: project\n',
+        );
+        await writeFile(notePath(root), LONG_NOTE);
+        await options.prepare?.(root);
+      },
+    });
+    try {
+      await body(booted);
+    } finally {
+      await booted.cleanup();
+    }
+  };
+}
+
+const preview = (page: Page): Locator => page.locator('.project-preview:visible');
+const section = (page: Page, id: string): Locator =>
+  preview(page).locator(`[data-section="${id}"]`);
+const noteWindow = (page: Page): Locator => page.locator('.note-modal');
+const rendered = (page: Page): Locator => noteWindow(page).locator('.md-rendered');
+const body = (page: Page): Locator => noteWindow(page).locator('.modal-body');
+const editor = (page: Page): Locator => noteWindow(page).locator('.cm-content');
+
+async function openProject(page: Page, title = 'Sample project'): Promise<void> {
+  await page.locator('.row .title-text', { hasText: title }).click();
+  await expect(preview(page).locator('.project-title')).toHaveText(title);
+}
+
+async function openNote({ app, window: page }: BootedApp, title = 'Long note'): Promise<void> {
+  await sendMenu(app, 'show-knowledge');
+  await page.locator('.knowledge-card', { hasText: title }).click();
+  await expect(rendered(page)).toContainText(title);
+}
+
+async function edit(page: Page): Promise<void> {
+  await noteWindow(page).getByRole('button', { name: 'Switch to edit mode' }).click();
+  await expect(editor(page)).toBeVisible();
+}
+
+/** Send events as the watcher does, and wait until the window has them. */
+async function sendEvents(
+  app: ElectronApplication,
+  page: Page,
+  batches: TreeEvent[][],
+): Promise<void> {
+  const received = page.evaluate(
+    (count) =>
+      new Promise<void>((resolve) => {
+        let left = count;
+        const stop = window.condash.onTreeEvents((events) => {
+          if (!events.some((event) => 'path' in event && event.path.endsWith('README.md'))) return;
+          left -= 1;
+          if (left > 0) return;
+          stop();
+          resolve();
+        });
+        document.documentElement.dataset.listening = 'yes';
+      }),
+    batches.length,
+  );
+  await page.locator('html[data-listening]').waitFor({ state: 'attached' });
+  await app.evaluate(({ BrowserWindow }, all) => {
+    for (const events of all) {
+      BrowserWindow.getAllWindows()[0].webContents.send('tree-events', events);
+    }
+  }, batches);
+  await received;
+  await page.evaluate(() => delete document.documentElement.dataset.listening);
+}
+
+/** How far a text is below the top of what scrolls. */
+const placeOf = (scroller: Locator, text: string): Promise<number> =>
+  scroller.evaluate((element, wanted) => {
+    const line = [...element.querySelectorAll('p, .cm-line')].find((other) =>
+      other.textContent?.includes(wanted),
+    );
+    return line
+      ? Math.round(line.getBoundingClientRect().top - element.getBoundingClientRect().top)
+      : NaN;
+  }, text);
+
+const settled = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+
+test.describe('the open project', () => {
+  test(
+    'shows a new file',
+    withApp(async ({ window: page, conceptionDir: root }) => {
+      await openProject(page);
+      await expect(section(page, 'files')).toContainText('01-first.md');
+      await writeFile(join(projectDir(root), 'notes', '02-second.md'), '# Second\n');
+      await expect(section(page, 'files')).toContainText('02-second.md');
+    }),
+  );
+
+  test(
+    'shows a new activity entry',
+    withApp(async ({ window: page, conceptionDir: root }) => {
+      await openProject(page);
+      await expect(section(page, 'activity')).toContainText('Created.');
+      await writeFile(readmePath(root), README('', '- 2026-04-27 — Something happened.\n'));
+      await expect(section(page, 'activity')).toContainText('Something happened');
+    }),
+  );
+
+  test(
+    'shows a new README section',
+    withApp(async ({ window: page, conceptionDir: root }) => {
+      await openProject(page);
+      await expect(section(page, 'readme')).toContainText('Scope text');
+      await writeFile(readmePath(root), README('## Risks\n\nA new risk.\n\n'));
+      await expect(section(page, 'readme')).toContainText('A new risk');
+    }),
+  );
+
+  test(
+    'has the address of its folder once there is one',
+    withApp(
+      async ({ window: page, conceptionDir: root }) => {
+        await openProject(page);
+        const more = preview(page).getByRole('button', { name: 'More', exact: true });
+        await more.click();
+        await expect(page.getByRole('menuitem', { name: 'README.md', exact: true })).toBeVisible();
+        const copyLink = page.getByRole('menuitem', { name: 'Copy link', exact: true });
+        await expect(copyLink).toHaveCount(0);
+        execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'git@github.com:o/r.git']);
+        await writeFile(join(projectDir(root), 'notes', '02-second.md'), '# Second\n');
+        await expect(copyLink).toBeVisible();
+      },
+      {
+        prepare: async (root) => {
+          execFileSync('git', ['-C', root, 'init', '-b', 'main']);
+        },
+      },
+    ),
+  );
+
+  test(
+    'keeps a name being typed, a step being typed, an open menu and the focus on a link',
+    withApp(async ({ window: page, conceptionDir: root }) => {
+      await openProject(page);
+      const files = section(page, 'files');
+      await files.getByRole('button', { name: 'notes', exact: true }).hover();
+      await files.getByRole('button', { name: 'New file in notes', exact: true }).click();
+      const name = files.locator('.file-tree-input');
+      await name.pressSequentially('half');
+      await writeFile(join(projectDir(root), 'notes', '02-second.md'), '# Second\n');
+      await expect(files).toContainText('02-second.md');
+      await expect(name).toBeFocused();
+      await name.pressSequentially('-typed');
+      await expect(name).toHaveValue('half-typed');
+      await name.press('Escape');
+
+      const step = section(page, 'steps').locator('.step-text', { hasText: 'Second step' });
+      await step.click();
+      const field = section(page, 'steps').locator('li .step-edit-input');
+      await field.press('End');
+      await field.pressSequentially(' and more');
+      await writeFile(join(projectDir(root), 'notes', '03-third.md'), '# Third\n');
+      await expect(files).toContainText('03-third.md');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('Second step and more');
+      await field.press('Escape');
+
+      await preview(page).getByRole('button', { name: 'More', exact: true }).click();
+      const item = page.getByRole('menuitem', { name: 'README.md', exact: true });
+      await item.focus();
+      await writeFile(readmePath(root), README('## Risks\n\nA new risk.\n\n'));
+      await expect(section(page, 'readme')).toContainText('A new risk');
+      await expect(item).toBeFocused();
+      await page.keyboard.press('Escape');
+
+      const link = section(page, 'readme').getByRole('link', { name: 'A link' });
+      await link.focus();
+      await writeFile(
+        readmePath(root),
+        README().replace('Scope text.', 'Another scope.\n\nScope text.'),
+      );
+      await expect(section(page, 'readme')).toContainText('Another scope');
+      await expect(link).toBeFocused();
+    }),
+  );
+
+  test(
+    'keeps what is read in place when something comes in above it',
+    withApp(async ({ window: page, conceptionDir: root }) => {
+      await writeFile(readmePath(root), README(`## Long\n\n${paragraphs(80)}\n`));
+      await openProject(page);
+      const content = preview(page).locator('.preview-content');
+      await expect(content).toContainText('line number 79');
+      await content.evaluate((element) => (element.scrollTop = 1200));
+      await settled(page);
+      const text = await content.evaluate((element) => {
+        const top = element.getBoundingClientRect().top;
+        return [...element.querySelectorAll('p')].find(
+          (line) => line.getBoundingClientRect().top > top,
+        )!.textContent!;
+      });
+      const before = await placeOf(content, text);
+      for (const name of ['02-b.md', '03-c.md', '04-d.md']) {
+        await writeFile(join(projectDir(root), 'notes', name), '# More\n');
+      }
+      await expect(section(page, 'files')).toContainText('04-d.md');
+      await settled(page);
+      expect(Math.abs((await placeOf(content, text)) - before)).toBeLessThanOrEqual(1);
+    }),
+  );
+
+  test(
+    'reads nothing while hidden, and once when it is back',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      await openProject(page);
+      await expect(section(page, 'files')).toContainText('01-first.md');
+      const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
+      const change: TreeEvent = {
+        kind: 'project',
+        op: 'change',
+        path: readmePath(root),
+        changedPath: join(projectDir(root), 'notes', '01-first.md'),
+      };
+      const twenty = Array.from({ length: 20 }, () => [change]);
+
+      // Behind another project, then behind a window.
+      await openProject(page, 'Other project');
+      expect(await reads.count()).toBe(1);
+      await sendEvents(app, page, twenty);
+      expect(await reads.count()).toBe(1);
+      await openProject(page);
+      await expect.poll(reads.count).toBe(2);
+
+      await files(page).getByRole('button', { name: '01-first.md', exact: true }).click();
+      await expect(rendered(page)).toContainText('first text');
+      await writeFile(join(projectDir(root), 'notes', '02-second.md'), '# Second\n');
+      await sendEvents(app, page, twenty);
+      expect(await reads.count()).toBe(2);
+      await page.keyboard.press('Escape');
+      await expect(section(page, 'files')).toContainText('02-second.md');
+
+      // On screen, a burst costs the read under way and one more; another project, none.
+      await reads.uninstall();
+      const held = await holdFirstCalls(app, 'listProjectFiles', 1);
+      await sendEvents(app, page, twenty);
+      expect(await held.count()).toBe(1);
+      await writeFile(join(projectDir(root), 'notes', '03-third.md'), '# Third\n');
+      await expect(section(page, 'steps')).toContainText('Second step');
+      await held.releaseWithValue(0, []);
+      await expect(section(page, 'files')).toContainText('03-third.md');
+      await sendEvents(app, page, [
+        [{ kind: 'project', op: 'change', path: join(otherDir(root), 'README.md') }],
+      ]);
+      expect(await held.count()).toBeLessThanOrEqual(3);
+    }),
+  );
+
+  test(
+    'does not show a first answer that comes after a newer one',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const reads = await holdFirstCalls(app, 'listProjectFiles', 1);
+      await openProject(page);
+      await expect.poll(reads.count).toBe(1);
+      await writeFile(join(projectDir(root), 'notes', '02-second.md'), '# Second\n');
+      await expect(section(page, 'files')).toContainText('02-second.md');
+      await reads.releaseWithValue(0, []);
+      await settled(page);
+      await expect(section(page, 'files')).toContainText('02-second.md');
+    }),
+  );
+});
+
+const files = (page: Page): Locator => section(page, 'files');
+
+test.describe('a note without unsaved edits', () => {
+  test(
+    'updates by itself and keeps the paragraph being read and the selection',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      await openNote(booted);
+      await body(page).evaluate((element) => (element.scrollTop = 1500));
+      await settled(page);
+      await rendered(page).evaluate((element) => {
+        const line = [...element.querySelectorAll('p')].find((other) =>
+          other.textContent!.includes('number 60.'),
+        )!;
+        getSelection()!.selectAllChildren(line);
+      });
+      const before = await placeOf(body(page), 'number 60.');
+      await writeFile(
+        notePath(root),
+        LONG_NOTE.replace('line number 3.', `line number 3.\n\n${paragraphs(15, 'added')}`),
+      );
+      await expect(rendered(page)).toContainText('added number 14');
+      await settled(page);
+      expect(Math.abs((await placeOf(body(page), 'number 60.')) - before)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => getSelection()!.toString())).toContain('number 60.');
+      await expect(noteWindow(page).getByText('Changed on disk')).toHaveCount(0);
+    }),
+  );
+
+  test(
+    'keeps the selection in a text file and in a list, and a diagram that is drawn',
+    withApp(
+      async (booted) => {
+        const { app, window: page, conceptionDir: root } = booted;
+        const select = (text: string): Promise<void> =>
+          noteWindow(page)
+            .locator('.md-rendered')
+            .evaluate((article, wanted) => {
+              const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+              while (!walker.nextNode()!.textContent!.includes(wanted));
+              const from = walker.currentNode.textContent!.indexOf(wanted);
+              getSelection()!.setBaseAndExtent(
+                walker.currentNode,
+                from,
+                walker.currentNode,
+                from + wanted.length,
+              );
+            }, text);
+        const selected = (): Promise<string> => page.evaluate(() => getSelection()!.toString());
+
+        await openNote(booted, 'Drawn note');
+        await expect(rendered(page).locator('pre.mermaid svg')).toBeVisible();
+        await rendered(page)
+          .locator('pre.mermaid svg')
+          .evaluate((drawing: SVGElement) => (drawing.dataset.probe = 'same'));
+        await select('third item');
+        await writeFile(join(root, 'knowledge', 'drawn.md'), DRAWN_NOTE('changed item'));
+        await expect(rendered(page)).toContainText('changed item');
+        expect(await selected()).toBe('third item');
+        await expect(rendered(page).locator('pre.mermaid svg')).toHaveAttribute(
+          'data-probe',
+          'same',
+        );
+        await page.keyboard.press('Escape');
+
+        await sendMenu(app, 'show-projects');
+        await openProject(page);
+        await files(page).getByRole('button', { name: 'list.txt', exact: true }).click();
+        await expect(rendered(page)).toContainText('second line');
+        await select('second line');
+        await writeFile(
+          join(projectDir(root), 'list.txt'),
+          'added line\nfirst line\nsecond line\n',
+        );
+        await expect(rendered(page)).toContainText('added line');
+        expect(await selected()).toBe('second line');
+      },
+      {
+        prepare: async (root) => {
+          await writeFile(join(root, 'knowledge', 'drawn.md'), DRAWN_NOTE('second item'));
+          await writeFile(join(projectDir(root), 'list.txt'), 'first line\nsecond line\n');
+        },
+      },
+    ),
+  );
+
+  test(
+    'keeps the match a search is on',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      await openNote(booted);
+      await page.keyboard.press('Control+f');
+      await page.locator('.find-input').fill('number 5');
+      const count = noteWindow(page).locator('.find-count');
+      await expect(count).toHaveText('1 / 11');
+      await page.locator('.find-input').press('Enter');
+      await expect(count).toHaveText('2 / 11');
+      await writeFile(
+        notePath(root),
+        LONG_NOTE.replace('# Long note', '# Long note\n\nadded number 5, number 5.'),
+      );
+      await expect(count).toHaveText('4 / 13');
+      await expect(page.locator('.find-input')).toBeFocused();
+      await expect(noteWindow(page).locator('.find-current')).toHaveCount(1);
+    }),
+  );
+
+  test(
+    'updates the open editor under the caret, and undo keeps to what was typed',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      await openNote(booted);
+      await edit(page);
+      await editor(page).locator('.cm-line', { hasText: 'number 2.' }).click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' typed');
+      await page.keyboard.press('Control+s');
+      await expect.poll(() => readFile(notePath(root), 'utf8')).toContain('number 2. typed');
+      await body(page).evaluate((element) => (element.scrollTop = 100));
+      await settled(page);
+
+      const before = await placeOf(body(page), 'number 2. typed');
+      const saved = await readFile(notePath(root), 'utf8');
+      await writeFile(notePath(root), saved.replace('# Long note', '# Long note\n\nadded above'));
+      await expect(editor(page)).toContainText('added above');
+      await settled(page);
+      expect(Math.abs((await placeOf(body(page), 'number 2. typed')) - before)).toBeLessThanOrEqual(
+        1,
+      );
+      await page.keyboard.type('!');
+      await expect(editor(page)).toContainText('number 2. typed!');
+      await page.keyboard.press('Control+z');
+      await page.keyboard.press('Control+z');
+      await expect(editor(page)).not.toContainText('typed');
+      await expect(editor(page)).toContainText('added above');
+    }),
+  );
+
+  test(
+    'keeps the place in an open editor that does not have the focus',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      await openNote(booted);
+      await edit(page);
+      await noteWindow(page).getByRole('button', { name: 'Reload', exact: true }).focus();
+      await body(page).evaluate((element) => (element.scrollTop = 1000));
+      await settled(page);
+      const text = await body(page).evaluate((element) => {
+        const top = element.getBoundingClientRect().top;
+        return [...element.querySelectorAll('.cm-line')].find(
+          (line) => line.textContent && line.getBoundingClientRect().top > top + 40,
+        )!.textContent!;
+      });
+      const before = await placeOf(body(page), text);
+      await writeFile(
+        notePath(root),
+        LONG_NOTE.replace('# Long note', `# Long note\n\n${paragraphs(10, 'added')}`),
+      );
+      await expect
+        .poll(() => body(page).evaluate((element) => element.scrollTop))
+        .toBeGreaterThan(1000);
+      await settled(page);
+      expect(Math.abs((await placeOf(body(page), text)) - before)).toBeLessThanOrEqual(1);
+    }),
+  );
+
+  test(
+    'says that its file was deleted, keeps the text, and follows the file when it is back',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      await openNote(booted);
+      await unlink(notePath(root));
+      await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
+      await expect(rendered(page)).toContainText('number 119.');
+      await noteWindow(page).getByRole('button', { name: 'Reload', exact: true }).click();
+      await expect(noteWindow(page).getByRole('button', { name: 'Reload' })).toBeEnabled();
+      await expect(rendered(page)).toContainText('number 119.');
+      await writeFile(notePath(root), '# Long note\n\nback again\n');
+      await expect(rendered(page)).toContainText('back again');
+      await expect(noteWindow(page).getByText('Deleted on disk')).toHaveCount(0);
+    }),
+  );
+
+  test(
+    'is read again after a change that came during its first read',
+    withApp(async (booted) => {
+      const { app, window: page, conceptionDir: root } = booted;
+      await sendMenu(app, 'show-knowledge');
+      const reads = await holdFirstCalls(app, 'readNote', 1);
+      await page.locator('.knowledge-card', { hasText: 'Long note' }).click();
+      await expect.poll(reads.count).toBe(1);
+      await page.evaluate((path) => {
+        window.condash.onTreeEvents((events) => {
+          if (events.some((event) => 'path' in event && event.path === path)) {
+            document.documentElement.dataset.changed = 'yes';
+          }
+        });
+      }, notePath(root));
+      await writeFile(notePath(root), '# Long note\n\nthe newer text\n');
+      await expect(page.locator('html[data-changed]')).toBeAttached();
+      await reads.releaseWithValue(0, LONG_NOTE);
+      await expect(rendered(page)).toContainText('the newer text');
+    }),
+  );
+});
+
+test(
+  'a note with unsaved edits is not overwritten, and updates once they are undone',
+  withApp(async (booted) => {
+    const { window: page, conceptionDir: root } = booted;
+    await openNote(booted);
+    await edit(page);
+    await editor(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('mine ');
+    await writeFile(notePath(root), '# Long note\n\ntheirs\n');
+    await expect(noteWindow(page).getByText('Changed on disk')).toBeVisible();
+    await expect(editor(page)).toContainText('mine # Long note');
+    await expect(editor(page)).not.toContainText('theirs');
+    await page.keyboard.press('Control+z');
+    await expect(editor(page)).toContainText('theirs');
+    await expect(noteWindow(page).getByText('Changed on disk')).toHaveCount(0);
+  }),
+);
+
+test(
+  'a save made in the window neither says that the file changed nor moves the caret',
+  withApp(async (booted) => {
+    const { window: page, conceptionDir: root } = booted;
+    await openNote(booted);
+    await edit(page);
+    await editor(page).evaluate((element) => (element.dataset.probe = 'same'));
+    await page.evaluate(() => {
+      window.condash.onTreeEvents(() => (document.documentElement.dataset.event = 'yes'));
+      new MutationObserver(() => {
+        if (/on disk/.test(document.querySelector('.note-modal .modal-head')?.textContent ?? '')) {
+          document.documentElement.dataset.flashed = 'yes';
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await editor(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('one ');
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => readFile(notePath(root), 'utf8')).toContain('one # Long');
+    // The event of the save comes while the typing goes on.
+    await page.keyboard.type('two ');
+    await expect(page.locator('html[data-event]')).toBeAttached();
+    await page.keyboard.type('three ');
+    await expect(editor(page)).toContainText('one two three # Long note');
+    await expect(editor(page)).toHaveAttribute('data-probe', 'same');
+    await settled(page);
+    await expect(page.locator('html[data-flashed]')).toHaveCount(0);
+  }),
+);
+
+test.describe('the names under Open with', () => {
+  const OPEN_WITH = { main_ide: { label: 'Old name', command: 'true' } };
+  const options = {
+    extraConfig: { workspace_path: '/nonexistent/workspace', repositories: [{ name: 'site' }] },
+    globalConfig: { open_with: OPEN_WITH },
+  };
+
+  async function expectName({ app, window: page }: BootedApp, name: string): Promise<void> {
+    await sendMenu(app, 'show-code');
+    await page.locator('.repo-row button[aria-label="Open with…"]').first().click();
+    await expect(page.locator('.branch-action-menu')).toContainText(name);
+    await page.keyboard.press('Escape');
+  }
+
+  async function saveName({ app, window: page }: BootedApp, name: string): Promise<void> {
+    await sendMenu(app, 'open-settings');
+    await page.locator('input[placeholder="Open in main ide" i]').fill(name);
+    await page.locator('.settings-save').click();
+    await expect(page.locator('.settings-save')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.settings-modal')).toHaveCount(0);
+  }
+
+  test(
+    'follow a save in Settings, and are not the old ones after a switch and back',
+    withApp(async (booted) => {
+      const { app, window: page, conceptionDir: root } = booted;
+      await expectName(booted, 'Old name');
+      await saveName(booted, 'New name');
+      await expectName(booted, 'New name');
+
+      const second = await mkdtemp(join(tmpdir(), 'condash-stale-second-'));
+      try {
+        await mkdir(join(second, 'projects'), { recursive: true });
+        await mkdir(join(second, '.condash'));
+        await writeFile(join(second, '.condash', 'settings.json'), '{}\n');
+        for (const path of [second, root]) {
+          await app.evaluate(({ BrowserWindow }, target) => {
+            BrowserWindow.getAllWindows()[0].webContents.send('menu-open-recent', target);
+          }, path);
+          await expect(page.locator('.status-bar-path')).toHaveText(path);
+        }
+        await expectName(booted, 'New name');
+      } finally {
+        await rm(second, { recursive: true, force: true });
+      }
+    }, options),
+  );
+
+  test(
+    'the terminal settings follow a save too',
+    withApp(async ({ app, window: page, userDataDir }) => {
+      const reads = await holdFirstCalls(app, 'termGetPrefs', 0);
+      await sendMenu(app, 'open-settings');
+      await page.getByLabel(/^Screenshot directory/).fill('/tmp/typed-shots');
+      await page.locator('.settings-save').click();
+      await expect.poll(reads.count).toBe(1);
+      const saved = await readFile(join(userDataDir, 'condash', 'settings.json'), 'utf8');
+      expect(JSON.parse(saved).terminal.screenshot_dir).toBe('/tmp/typed-shots');
+    }, options),
+  );
+});
