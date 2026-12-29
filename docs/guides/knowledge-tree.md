@@ -92,9 +92,9 @@ A card carries a bucket-coloured stripe (general / internal / topics / external,
 
 An open note, skill or text file follows its file:
 
-- **Without unsaved edits**, it updates by itself. The paragraph you are reading, the selection, the caret and the search in the note stay where they are, as long as their text is still there. A file without formatting, such as a `.txt`, keeps its scroll position instead: lines added above move the text down.
+- **Without unsaved edits**, it updates by itself. The paragraph you are reading, the selection, the caret and the search in the note stay where they are, as long as their text is still there, also when one save changes several places. After a very large change (more than 1000 places, or 100 in a file without formatting), the place can be lost. A file without formatting, such as a `.txt`, keeps its scroll position instead: lines added above move the text down.
 - **With unsaved edits**, nothing is overwritten. The header says **Changed on disk**, and **Reload** takes the version on disk, after asking whether to discard your edits. If you undo your edits instead, the note updates.
-- **When the file is deleted**, the header says **Deleted on disk** and the window keeps the last text. If the file comes back, the note follows it again.
+- **When the file is deleted**, the header says **Deleted on disk** and the window keeps the last text. With unsaved edits, a message says that they cannot be saved: copy your text before you close the window. **Reload** is off until the file is back. If the file comes back, the note follows it again.
 - **When the file cannot be read again**, the header says **Changed on disk**; **Reload** shows the reason.
 
 This holds for the files of the conception. The files of `resources/local/` and the skills of the User scope are not watched: they are checked when the condash window gets the focus, or with **Reload**. A document outside the conception is read once and does not follow its file.

@@ -237,15 +237,15 @@ export function NoteModal(props: {
 
   const readContent = (path: string, kind?: string) =>
     kind === 'skill' ? window.condash.readSkillFile(path) : window.condash.readNote(path);
+  const isMissing = async (path: string): Promise<boolean> =>
+    (await window.condash.locateInConception(path)) === 'missing';
   /** Null when the file is gone, which reads as an empty text. */
   const readDisk = async (path: string, kind?: string): Promise<string | null> => {
-    const isMissing = async (): Promise<boolean> =>
-      (await window.condash.locateInConception(path)) === 'missing';
     const text = await readContent(path, kind).catch(async (error) => {
-      if (await isMissing()) return '';
+      if (await isMissing(path)) return '';
       throw error;
     });
-    return text === '' && (await isMissing()) ? null : text;
+    return text === '' && (await isMissing(path)) ? null : text;
   };
   const [content, { mutate: mutateContent }] = createResource(
     () => {
@@ -484,8 +484,14 @@ export function NoteModal(props: {
       scheduleSavedAtClear();
       return stillSubmitted;
     } catch (err) {
-      if (!disposed && owner === saveOwner && requestGeneration === saveRequest)
-        setError((err as Error).message);
+      const isGone = await isMissing(path).catch(() => false);
+      if (!disposed && owner === saveOwner && requestGeneration === saveRequest) {
+        if (isGone) setDiskState('deleted');
+        else {
+          if (diskState() === 'deleted') setDiskState('changed');
+          setError((err as Error).message);
+        }
+      }
       return false;
     } finally {
       if (!disposed && owner === saveOwner && requestGeneration === saveRequest) setSaving(false);
@@ -627,6 +633,8 @@ export function NoteModal(props: {
       if (!isDirty && diskState() === 'changed') markOutOfDate();
     }),
   );
+  /** The edits have no file to go to, and Reload has none to read. */
+  const isDeletedUnderEdits = (): boolean => dirty() && diskState() === 'deleted';
   const requestReload = (): void => {
     if (reloading() || saving() || pendingDirtyAction()) return;
     const reloadOwner = owner;
@@ -760,7 +768,7 @@ export function NoteModal(props: {
               variant="default"
               class="btn--modal-head btn--modal-head-text"
               onClick={requestReload}
-              disabled={reloading() || saving() || content.loading}
+              disabled={reloading() || saving() || content.loading || isDeletedUnderEdits()}
               aria-label="Reload"
               title="Reload from disk"
             >
@@ -885,6 +893,11 @@ export function NoteModal(props: {
 
         <Show when={error()}>
           <div class="modal-error">{error()}</div>
+        </Show>
+        <Show when={isDeletedUnderEdits()}>
+          <div class="modal-error" role="alert">
+            The file was deleted, so it cannot be saved. Copy your text first.
+          </div>
         </Show>
 
         <Show when={props.state?.outsideText !== undefined}>

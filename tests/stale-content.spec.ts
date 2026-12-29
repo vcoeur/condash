@@ -27,6 +27,11 @@ const LONG_NOTE = `# Long note\n\n${paragraphs(120)}`;
 const DRAWN_NOTE = (item: string): string =>
   `# Drawn note\n\n\`\`\`mermaid\ngraph LR\n  A --> B\n\`\`\`\n\n- first item\n- ${item}\n- third item\n`;
 
+/** What an agent does in one save: a change near the top, and one at the end. */
+const changeBothEnds = (text: string): string =>
+  text.replace('line number 3.', `line number 3.\n\n${paragraphs(10, 'added')}`) +
+  '\nadded at the end\n';
+
 function withApp(
   body: (booted: BootedApp) => Promise<void>,
   options: Parameters<typeof bootApp>[0] = {},
@@ -402,6 +407,109 @@ test.describe('a note without unsaved edits', () => {
   );
 
   test(
+    'keeps the place, the selection, the focus and a diagram when both ends change',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      const text = LONG_NOTE.replace(
+        'line number 60.',
+        '```mermaid\ngraph LR\n  A --> B\n```\n\n[a link](https://example.com/x) line number 60.',
+      );
+      await writeFile(notePath(root), text);
+      await openNote(booted);
+      const diagram = rendered(page).locator('pre.mermaid svg');
+      await expect(diagram).toBeVisible();
+      await diagram.evaluate((drawing: SVGElement) => (drawing.dataset.probe = 'same'));
+      await rendered(page).evaluate((element) => {
+        const lineOf = (wanted: string): Element =>
+          [...element.querySelectorAll('p')].find((line) => line.textContent!.includes(wanted))!;
+        lineOf('number 60.').scrollIntoView({ block: 'center' });
+        element.querySelector('a')!.focus({ preventScroll: true });
+        getSelection()!.selectAllChildren(lineOf('number 61.'));
+      });
+      await settled(page);
+      const before = await placeOf(body(page), 'number 60.');
+      await writeFile(notePath(root), changeBothEnds(text));
+      await expect(rendered(page)).toContainText('added at the end');
+      await settled(page);
+      expect(Math.abs((await placeOf(body(page), 'number 60.')) - before)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => getSelection()!.toString())).toContain('number 61.');
+      await expect(rendered(page).getByRole('link', { name: 'a link' })).toBeFocused();
+      await expect(diagram).toHaveAttribute('data-probe', 'same');
+    }),
+  );
+
+  test(
+    'keeps the selection in a text file when both ends change',
+    withApp(
+      async ({ window: page, conceptionDir: root }) => {
+        await openProject(page);
+        await files(page).getByRole('button', { name: 'list.txt', exact: true }).click();
+        await expect(rendered(page)).toContainText('second line');
+        await rendered(page).evaluate((article) => {
+          const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+          while (!walker.nextNode()!.textContent!.includes('second line'));
+          const from = walker.currentNode.textContent!.indexOf('second line');
+          getSelection()!.setBaseAndExtent(walker.currentNode, from, walker.currentNode, from + 11);
+        });
+        await writeFile(
+          join(projectDir(root), 'list.txt'),
+          'added\nfirst line\nsecond line\nthird line\nat the end\n',
+        );
+        await expect(rendered(page)).toContainText('at the end');
+        expect(await page.evaluate(() => getSelection()!.toString())).toBe('second line');
+      },
+      {
+        prepare: (root) =>
+          writeFile(join(projectDir(root), 'list.txt'), 'first line\nsecond line\nthird line\n'),
+      },
+    ),
+  );
+
+  for (const [key, typed] of [
+    ['End', 'line number 4.TYPED'],
+    ['Home', 'TYPEDline number 4.'],
+  ]) {
+    test(
+      `keeps the caret on its line when both ends change, at the ${key} of the line`,
+      withApp(async (booted) => {
+        const { window: page, conceptionDir: root } = booted;
+        await openNote(booted);
+        await edit(page);
+        await editor(page).locator('.cm-line', { hasText: 'number 4.' }).click();
+        await page.keyboard.press(key);
+        await writeFile(notePath(root), changeBothEnds(LONG_NOTE));
+        await expect(editor(page)).toContainText('added number 9.');
+        await page.keyboard.type('TYPED');
+        await page.keyboard.press('Control+s');
+        await expect
+          .poll(() => readFile(notePath(root), 'utf8'))
+          .toBe(changeBothEnds(LONG_NOTE).replace('line number 4.', typed));
+      }),
+    );
+  }
+
+  test(
+    'puts a deleted line back at its place with undo after both ends changed',
+    withApp(async (booted) => {
+      const { window: page, conceptionDir: root } = booted;
+      await openNote(booted);
+      await edit(page);
+      await editor(page).locator('.cm-line', { hasText: 'number 8.' }).click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Shift+End');
+      await page.keyboard.press('Delete');
+      await page.keyboard.press('Control+s');
+      const cut = LONG_NOTE.replace('line number 8.', '');
+      await expect.poll(() => readFile(notePath(root), 'utf8')).toBe(cut);
+      await writeFile(notePath(root), changeBothEnds(cut));
+      await expect(editor(page)).toContainText('added number 9.');
+      await page.keyboard.press('Control+z');
+      await page.keyboard.press('Control+s');
+      await expect.poll(() => readFile(notePath(root), 'utf8')).toBe(changeBothEnds(LONG_NOTE));
+    }),
+  );
+
+  test(
     'keeps the match a search is on',
     withApp(async (booted) => {
       const { window: page, conceptionDir: root } = booted;
@@ -537,6 +645,49 @@ test(
     await page.keyboard.press('Control+z');
     await expect(editor(page)).toContainText('theirs');
     await expect(noteWindow(page).getByText('Changed on disk')).toHaveCount(0);
+  }),
+);
+
+test(
+  'a note deleted with unsaved edits says so plainly, and offers no Reload until it is back',
+  withApp(async (booted) => {
+    const { window: page, conceptionDir: root } = booted;
+    const note = noteWindow(page);
+    const problem = note.locator('.modal-error');
+    const message = 'The file was deleted, so it cannot be saved. Copy your text first.';
+    const reload = note.getByRole('button', { name: 'Reload', exact: true });
+    await openNote(booted);
+    await edit(page);
+    await editor(page).click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type('mine ');
+
+    // Deleted while Reload asks: the answer has nothing to load.
+    await reload.click();
+    const discard = page.getByRole('button', { name: /Discard/ });
+    await expect(discard).toBeVisible();
+    await unlink(notePath(root));
+    await expect(problem).toHaveText(message);
+    await discard.click();
+    await expect(discard).toHaveCount(0);
+    await expect(problem).toHaveText(message);
+    await expect(editor(page)).toContainText('mine # Long note');
+    await expect(reload).toBeDisabled();
+
+    await editor(page).click();
+    const writes = await holdFirstCalls(booted.app, 'writeNote', 0);
+    await page.keyboard.press('Control+s');
+    await expect.poll(writes.count).toBe(1);
+    await expect(note.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(problem).toHaveText(message);
+    await expect(readFile(notePath(root), 'utf8')).rejects.toThrow('ENOENT');
+
+    await writeFile(notePath(root), '# Long note\n\ntheirs\n');
+    await expect(note.getByText('Changed on disk')).toBeVisible();
+    await expect(problem).toHaveCount(0);
+    await reload.click();
+    await discard.click();
+    await expect(editor(page)).toContainText('theirs');
   }),
 );
 
