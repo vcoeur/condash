@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { saveEnded } from './fixtures/settings-window';
 
 /** What is on screen follows the disk by itself, and the reader keeps their place. */
 
@@ -759,9 +760,9 @@ test.describe('the names under Open with', () => {
 
   async function saveName({ app, window: page }: BootedApp, name: string): Promise<void> {
     await sendMenu(app, 'open-settings');
-    await page.locator('input[placeholder="Open in main ide" i]').fill(name);
+    await page.getByLabel('Main editor name in the menu').fill(name);
     await page.locator('.settings-save').click();
-    await expect(page.locator('.settings-save')).toBeDisabled();
+    await saveEnded(page);
     await page.keyboard.press('Escape');
     await expect(page.locator('.settings-modal')).toHaveCount(0);
   }
@@ -797,7 +798,7 @@ test.describe('the names under Open with', () => {
     withApp(async ({ app, window: page, userDataDir }) => {
       const reads = await holdFirstCalls(app, 'termGetPrefs', 0);
       await sendMenu(app, 'open-settings');
-      await page.getByLabel(/^Screenshot directory/).fill('/tmp/typed-shots');
+      await page.getByLabel(/^Screenshot folder/).fill('/tmp/typed-shots');
       await page.locator('.settings-save').click();
       await expect.poll(reads.count).toBe(1);
       const saved = await readFile(join(userDataDir, 'condash', 'settings.json'), 'utf8');

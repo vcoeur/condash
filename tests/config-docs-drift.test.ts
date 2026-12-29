@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { globalSettingsSchema, conceptionConfigSchema } from '../src/main/config-schema';
-import { SCOPE_OF } from '../src/main/config-scope';
+import { SCOPE_OF } from '../src/shared/config-scope';
 
 const DOCS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 
@@ -92,7 +92,7 @@ describe('docs/reference/config.md keeps up with the config schemas', () => {
       const scope = SCOPE_OF[key];
       expect(
         scope,
-        `schema key '${key}' has no entry in SCOPE_OF (src/main/config-scope.ts) — ` +
+        `schema key '${key}' has no entry in SCOPE_OF (src/shared/config-scope.ts) — ` +
           `add it there and to the config.md scope column`,
       ).toBeTruthy();
       const row = tableSection.split('\n').find((line) => line.startsWith(`| \`${key}\``));

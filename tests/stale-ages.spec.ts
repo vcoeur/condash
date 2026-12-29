@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { listItems, openItem, saveEnded } from './fixtures/settings-window';
 import { holdFirstCalls, type IpcGate } from './fixtures/ipc-hold';
 
 /** The age of what comes from outside, and what is read again when the window gets the focus. */
@@ -240,8 +241,8 @@ test('the skills of the user are read again on focus, and only while their pane 
 test.describe('Settings', () => {
   const settings = (page: Page): Locator => page.locator('.settings-modal');
   const save = (page: Page): Locator => page.locator('.settings-save');
-  const workspacePath = (page: Page): Locator => page.getByLabel('Workspace path');
-  const shotsPath = (page: Page): Locator => page.getByLabel(/^Screenshot directory/);
+  const workspacePath = (page: Page): Locator => page.getByLabel('Repositories folder');
+  const shotsPath = (page: Page): Locator => page.getByLabel(/^Screenshot folder/);
   const conceptionFile = ({ conceptionDir }: BootedApp): string =>
     join(conceptionDir, '.condash', 'settings.json');
   const globalFile = ({ userDataDir }: BootedApp): string =>
@@ -361,7 +362,7 @@ test.describe('Settings', () => {
       await expect.poll(reads.count).toBe(1);
       await shotsPath(page).fill('/tmp/typed-shots');
       await save(page).click();
-      await expect(save(page)).toBeDisabled();
+      await saveEnded(page);
       await expect(shotsPath(page)).toHaveValue('/tmp/typed-shots');
       const before = await reads.count();
       await reads.releaseWithOriginal(0);
@@ -377,10 +378,10 @@ test.describe('Settings', () => {
     withApp(async (booted) => {
       const { window: page } = booted;
       await openSettings(booted);
-      const first = settings(page).locator('#settings-section-repositories input').first();
+      const first = listItems(page, 'repositories').first();
       await workspacePath(page).fill('/tmp/typed-workspace');
       await workspacePath(page).blur();
-      await first.evaluate((element) => {
+      await first.evaluate((element: HTMLElement) => {
         element.dataset.probe = 'same';
         const scroller = document.querySelector('.settings-scroll')!;
         scroller.scrollTop -= 40;
@@ -388,7 +389,7 @@ test.describe('Settings', () => {
       });
       const event = await nextConfigEvent(page);
       await save(page).click();
-      await expect(save(page)).toBeDisabled();
+      await saveEnded(page);
       await page.evaluate(() => {
         new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
           document.querySelector('.settings-scroll')!,
@@ -408,12 +409,9 @@ test.describe('Settings', () => {
     }, options),
   );
 
-  const rows = (page: Page): Locator =>
-    page.locator('#settings-section-repositories .settings-repo-row');
+  const rows = (page: Page): Locator => listItems(page, 'repositories');
   const rowNames = (page: Page): Promise<string[]> =>
-    page
-      .locator('#settings-section-repositories .settings-repo-name')
-      .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value));
+    rows(page).locator('.settings-item-head b').allTextContents();
   const drag = (page: Page, index: number, type: string): Promise<void> =>
     rows(page)
       .nth(index)
@@ -555,11 +553,13 @@ test(
       };
       await expect.poll(names).toEqual(['New shell', 'Old agent']);
       await sendMenu(app, 'open-settings');
-      const field = page.locator('#settings-section-agents input[type="text"]').first();
+      const agent = listItems(page, 'agents').first();
+      await openItem(agent);
+      const field = agent.getByLabel('Label');
       await expect(field).toHaveValue('Old agent');
       await field.fill('New agent');
       await page.locator('.settings-save').click();
-      await expect(page.locator('.settings-save')).toBeDisabled();
+      await saveEnded(page);
       await page.keyboard.press('Escape');
       await expect(page.locator('.settings-modal')).toHaveCount(0);
       await expect.poll(names).toEqual(['New shell', 'New agent']);

@@ -1,7 +1,9 @@
-import { Show } from 'solid-js';
+import { createSignal, For } from 'solid-js';
 import type { JSX } from 'solid-js';
-import type { TerminalXtermPrefs } from '@shared/types';
-import { type BindTextFn, type ColorEntry } from '../data';
+import type { CatalogSetting, SettingsLine } from '@shared/settings-catalog';
+import type { TerminalXtermColors } from '@shared/types';
+import { useSettings } from '../settings-context';
+import { SettingInput } from './bound';
 
 /** Best-effort CSS colour validation. Accepts hex (`#rgb` / `#rrggbb` /
  *  `#rrggbbaa`), `color-mix(`/`rgb(`/`hsl(` functional notations, and any
@@ -19,77 +21,89 @@ function isValidCssColor(value: string | undefined): boolean {
   return /^[a-z][a-z0-9-]*$/i.test(trimmed);
 }
 
-/** ANSI colour input with a live swatch and native colour-picker overlay.
- *  Replaces the plain `<input type="text">` for the 21 terminal colour
- *  fields. The swatch reflects whatever the user types (any CSS colour
- *  string). Clicking the swatch opens an invisible `<input type="color">`
- *  which writes a hex string back through the same save path. Invalid
- *  values surface a red border + inline message without blocking save. */
-export function ColorField(props: {
-  entry: ColorEntry;
-  idPrefix: string;
-  value: () => string | undefined;
-  bindText: BindTextFn;
-  onChange: (next: string) => void;
-}): JSX.Element {
-  let pickerRef: HTMLInputElement | undefined;
-  const swatchColor = (): string => {
-    const v = props.value();
-    return v && v.trim().length > 0 && isValidCssColor(v) ? v : 'transparent';
+/** A colour as a text, with a swatch that opens the colour picker of the system. */
+function ColorField(props: { setting: CatalogSetting }): JSX.Element {
+  const { valueOf } = useSettings();
+  let cell!: HTMLDivElement;
+  let picker!: HTMLInputElement;
+  const color = (): string => ((valueOf(props.setting) as string | undefined) ?? '').trim();
+  /** As if it were typed and the field left: it replaces a text that is wrong. */
+  const type = (value: string): void => {
+    const field = cell.querySelector<HTMLInputElement>('input[type="text"]')!;
+    field.value = value;
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    field.dispatchEvent(new FocusEvent('blur'));
   };
-  const invalid = (): boolean => !isValidCssColor(props.value());
   return (
-    <label class="settings-color">
-      <span>{props.entry.label}</span>
+    <div ref={cell} class="settings-color">
+      <span aria-hidden="true">{props.setting.name}</span>
       <span class="settings-color-input">
         <button
           type="button"
           class="settings-color-swatch"
-          style={{ background: swatchColor() }}
-          title={`Pick ${props.entry.label.toLowerCase()}`}
-          aria-label={`Open colour picker for ${props.entry.label}`}
-          onClick={() => pickerRef?.click()}
+          style={{ background: color() && isValidCssColor(color()) ? color() : 'transparent' }}
+          title={`Pick ${props.setting.name.toLowerCase()}`}
+          aria-label={`Open colour picker for ${props.setting.name}`}
+          onClick={() => picker.click()}
+        />
+        <SettingInput
+          setting={props.setting}
+          findProblem={(field) =>
+            isValidCssColor(field.value) ? undefined : 'Not a recognised CSS colour.'
+          }
+          parse={(text) => text.trim()}
+          attributes={{ placeholder: 'From the theme' }}
         />
         <input
-          type="text"
-          placeholder="—"
-          classList={{ 'settings-input--invalid': invalid() }}
-          aria-invalid={invalid()}
-          {...props.bindText(
-            `${props.idPrefix}.xterm.colors.${props.entry.key}`,
-            props.value,
-            (v) => {
-              props.onChange(v);
-              return Promise.resolve();
-            },
-          )}
-        />
-        <input
-          ref={(el) => (pickerRef = el)}
+          ref={picker}
           type="color"
           class="settings-color-picker"
           aria-hidden="true"
           tabIndex={-1}
-          value={(() => {
-            const v = props.value();
-            return v && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim() : '#000000';
-          })()}
-          onInput={(e) => props.onChange(e.currentTarget.value)}
+          value={/^#[0-9a-f]{6}$/i.test(color()) ? color() : '#000000'}
+          onInput={(event) => type(event.currentTarget.value)}
         />
       </span>
-      <Show when={invalid()}>
-        <small class="settings-field-error">Not a recognised CSS colour.</small>
-      </Show>
-    </label>
+    </div>
+  );
+}
+
+/** The 21 colours of the terminal, folded behind a button. */
+export function TerminalColors(props: { line: SettingsLine }): JSX.Element {
+  const { configOf, drafts } = useSettings();
+  const [isOpen, setOpen] = createSignal(false);
+  const hasProblem = (): boolean =>
+    drafts
+      .unsavedChanges()
+      .some(({ line, values }) => line === props.line && values.some(({ problem }) => problem));
+  const isShown = (): boolean => isOpen() || hasProblem();
+  return (
+    <>
+      <button
+        type="button"
+        class="btn btn--default btn--sm"
+        aria-expanded={isShown()}
+        onClick={() => setOpen(!isShown())}
+      >
+        Edit colours…
+      </button>
+      {/* Hidden, never unmounted: a text being typed stays in its field. */}
+      <div class="settings-colors" hidden={!isShown()}>
+        <div class="settings-color-grid">
+          <For each={props.line.settings}>{(setting) => <ColorField setting={setting} />}</For>
+        </div>
+        <TerminalColorPreview colors={configOf('global').terminal?.xterm?.colors ?? {}} />
+      </div>
+    </>
   );
 }
 
 /** Tiny fake terminal that picks up whatever CSS colour vars are set by
  *  the live xterm.colors values. Updates as the user types — no IPC needed
  *  because the draft tree is reactive. Useful sanity check before saving. */
-export function TerminalColorPreview(props: { xterm: () => TerminalXtermPrefs }): JSX.Element {
+function TerminalColorPreview(props: { colors: TerminalXtermColors }): JSX.Element {
   const styleVars = (): Record<string, string> => {
-    const colors = props.xterm().colors ?? {};
+    const { colors } = props;
     const vars: Record<string, string> = {};
     if (colors.background) vars['--preview-bg'] = colors.background;
     if (colors.foreground) vars['--preview-fg'] = colors.foreground;

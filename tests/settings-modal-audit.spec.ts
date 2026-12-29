@@ -3,13 +3,14 @@ import type { Locator, Page } from '@playwright/test';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { bootApp, type BootedApp } from './fixtures/electron-app';
+import { listItems, openGroup, openItem, settingLine } from './fixtures/settings-window';
 
 /**
  * Representative audit of the scope-partitioned Settings modal (project
  * 2026-06-27-settings-scope-revamp). The old two-tab + inheritance-badge UI is
  * gone: every setting has exactly one home file, every section renders once on
  * a single scrolling surface with a flat id (`settings-section-<id>`), and the
- * file a section writes is named by its scope chip.
+ * file a setting writes is told by its scope chip.
  *
  * This spec keeps one representative field per file/section, drives the UI to
  * set a known value, and polls the matching on-disk file until the value lands.
@@ -37,6 +38,7 @@ const SECTIONS: { id: string; scope: 'global' | 'conception' }[] = [
   { id: 'auto-sync', scope: 'global' },
   { id: 'workspace', scope: 'conception' },
   { id: 'repositories', scope: 'conception' },
+  { id: 'retired', scope: 'conception' },
 ];
 
 interface Finding {
@@ -114,18 +116,6 @@ async function commitSave(page: Page): Promise<void> {
   if (await saveBtn.isEnabled().catch(() => false)) {
     await saveBtn.click({ timeout: 3000 }).catch(() => undefined);
   }
-}
-
-/** Expand a collapsible terminal subgroup so its fields become interactable.
- *  "Behaviour & shortcuts" ships open; the others start
- *  collapsed. */
-async function expandSubgroup(modal: Locator, title: string): Promise<void> {
-  const summary = modal.locator('summary.settings-subgroup-summary', { hasText: title }).first();
-  if ((await summary.count()) === 0) return;
-  const isOpen = await summary
-    .evaluate((el) => (el.parentElement as HTMLDetailsElement).open)
-    .catch(() => true);
-  if (!isOpen) await summary.click().catch(() => undefined);
 }
 
 async function auditText(opts: {
@@ -300,7 +290,7 @@ test('settings modal: representative fields render and round-trip to the right f
     for (const s of SECTIONS) {
       await expect(modal.locator(`section#settings-section-${s.id}`)).toHaveCount(1);
       await expect(
-        modal.locator(`#settings-section-${s.id} .settings-scope-chip--${s.scope}`),
+        modal.locator(`#settings-section-${s.id} .settings-scope-chip--${s.scope}`).first(),
       ).toBeVisible();
     }
 
@@ -329,45 +319,37 @@ test('settings modal: representative fields render and round-trip to the right f
     // Appearance · card density (representative panes — an original and a
     // late-added one, the pair that previously shipped unsavable).
     {
-      const density: { label: string; key: string; value: number }[] = [
-        { label: 'Code cards', key: 'cardMinWidth.code', value: 360 },
-        { label: 'Deliverable cards', key: 'cardMinWidth.deliverables', value: 480 },
+      await openGroup(booted.window, 'Card sizes');
+      const density: { key: string; value: number }[] = [
+        { key: 'cardMinWidth.code', value: 360 },
+        { key: 'cardMinWidth.deliverables', value: 480 },
       ];
       // The Projects pane is always one column, so it has no width to set.
       await expect(
-        modal.locator('#settings-section-appearance label', { hasText: 'Project cards' }),
+        modal.locator('#settings-section-appearance label', { hasText: 'Project' }),
       ).toHaveCount(0);
-      for (const d of density) {
-        const input = modal
-          .locator('#settings-section-appearance label', { hasText: d.label })
-          .first()
-          .locator('input[type="number"]')
-          .first();
+      for (const { key, value } of density) {
         await auditNumber({
           scope: 'global',
           section: 'Appearance',
-          field: `Card density: ${d.label}`,
-          expectedKey: d.key,
+          field: `Card density: ${key}`,
+          expectedKey: key,
           filePath: settingsPath,
-          input,
-          value: d.value,
+          input: settingLine(booted.window, key).locator('input[type="number"]'),
+          value,
         });
       }
     }
 
-    // Terminal · Behaviour & shortcuts (ships open). The two path/text fields
+    // Terminal · Behaviour, Shortcuts (ship open). The two path/text fields
     // round-trip; the four shortcut fields render as capture buttons.
     {
       const textFields: { field: string; key: string }[] = [
         { field: 'Shell', key: 'shell' },
-        { field: 'Screenshot directory', key: 'screenshot_dir' },
+        { field: 'Screenshot folder', key: 'screenshot_dir' },
       ];
       for (const sf of textFields) {
-        const input = modal
-          .locator('#settings-section-terminal label', { hasText: sf.field })
-          .first()
-          .locator('input[type="text"]')
-          .first();
+        const input = modal.getByLabel(sf.field, { exact: true });
         await auditText({
           scope: 'global',
           section: 'Terminal',
@@ -384,13 +366,9 @@ test('settings modal: representative fields render and round-trip to the right f
     }
 
     // Terminal · Font (collapsed — expand first).
-    await expandSubgroup(modal, 'Font');
+    await openGroup(booted.window, 'Font');
     {
-      const familyInput = modal
-        .locator('#settings-section-terminal label', { hasText: 'Font family' })
-        .first()
-        .locator('input[type="text"]')
-        .first();
+      const familyInput = modal.getByLabel('Font family', { exact: true });
       await auditText({
         scope: 'global',
         section: 'Terminal · Font',
@@ -400,11 +378,7 @@ test('settings modal: representative fields render and round-trip to the right f
         input: familyInput,
         value: 'Audit Mono, monospace',
       });
-      const sizeInput = modal
-        .locator('#settings-section-terminal label', { hasText: 'Font size' })
-        .first()
-        .locator('input[type="number"]')
-        .first();
+      const sizeInput = modal.getByLabel('Font size', { exact: true });
       await auditNumber({
         scope: 'global',
         section: 'Terminal · Font',
@@ -416,13 +390,10 @@ test('settings modal: representative fields render and round-trip to the right f
       });
     }
 
-    // Terminal · Cursor & buffer (collapsed — expand first).
-    await expandSubgroup(modal, 'Cursor & buffer');
+    // Terminal · Cursor and history (collapsed — expand first).
+    await openGroup(booted.window, 'Cursor and history');
     {
-      const cursorSelect = modal
-        .locator('#settings-section-terminal label', { hasText: 'Cursor style' })
-        .first()
-        .locator('select');
+      const cursorSelect = modal.getByLabel('Cursor style', { exact: true });
       await auditSelect({
         scope: 'global',
         section: 'Terminal · Cursor',
@@ -432,10 +403,7 @@ test('settings modal: representative fields render and round-trip to the right f
         select: cursorSelect,
         value: 'underline',
       });
-      const blink = modal
-        .locator('#settings-section-terminal label.settings-checkbox', { hasText: 'Cursor blink' })
-        .first()
-        .locator('input[type="checkbox"]');
+      const blink = modal.getByRole('switch', { name: 'Blinking cursor' });
       await auditCheckbox({
         scope: 'global',
         section: 'Terminal · Cursor',
@@ -448,18 +416,15 @@ test('settings modal: representative fields render and round-trip to the right f
     }
 
     // Terminal · Colours (collapsed — expand first; representative entries).
-    await expandSubgroup(modal, 'Colours');
+    await openGroup(booted.window, 'Colours');
+    await modal.getByRole('button', { name: 'Edit colours' }).click();
     {
       const colours: { label: string; key: string; value: string }[] = [
         { label: 'Foreground', key: 'foreground', value: '#abcdef' },
         { label: 'Background', key: 'background', value: '#102030' },
       ];
       for (const c of colours) {
-        const input = modal
-          .locator('#settings-section-terminal label.settings-color', { hasText: c.label })
-          .first()
-          .locator('input[type="text"]')
-          .first();
+        const input = modal.getByLabel(c.label, { exact: true });
         await auditText({
           scope: 'global',
           section: 'Terminal · Colours',
@@ -473,14 +438,9 @@ test('settings modal: representative fields render and round-trip to the right f
     }
 
     // Terminal · Performance recording (collapsed — expand first).
-    await expandSubgroup(modal, 'Performance recording');
+    await openGroup(booted.window, 'Performance recording');
     {
-      const enabled = modal
-        .locator('#settings-section-terminal label.settings-checkbox', {
-          hasText: 'Record main-process performance counters',
-        })
-        .first()
-        .locator('input[type="checkbox"]');
+      const enabled = modal.getByRole('switch', { name: 'Record performance figures' });
       await auditCheckbox({
         scope: 'global',
         section: 'Terminal · Performance recording',
@@ -495,14 +455,14 @@ test('settings modal: representative fields render and round-trip to the right f
     // Open with — now a personal (global) setting. One slot, command then
     // label (the modal drops the slot when its command is empty).
     {
-      const block = modal.locator('#settings-section-open-with .settings-open-with').first();
+      const block = settingLine(booted.window, 'open_with.main_ide');
       await auditText({
         scope: 'global',
         section: 'Open with',
         field: 'main_ide · command',
         expectedKey: 'open_with.main_ide.command',
         filePath: settingsPath,
-        input: block.locator('input[type="text"]').nth(1),
+        input: block.getByLabel('Main editor command'),
         value: 'audit-main {path}',
       });
       await auditText({
@@ -511,27 +471,23 @@ test('settings modal: representative fields render and round-trip to the right f
         field: 'main_ide · label',
         expectedKey: 'open_with.main_ide.label',
         filePath: settingsPath,
-        input: block.locator('input[type="text"]').nth(0),
+        input: block.getByLabel('Main editor name in the menu'),
         value: 'Audit IDE',
       });
     }
 
     // =================== CONCEPTION — .condash/settings.json ===================
 
-    // Workspace block — two path fields.
+    // Folders — two path fields.
     {
       const workspace = modal.locator('#settings-section-workspace');
       await safeScroll(workspace);
       const fields: { label: string; key: string; value: string }[] = [
-        { label: 'Workspace path', key: 'workspace_path', value: '/tmp/audit-workspace' },
-        { label: 'Worktrees path', key: 'worktrees_path', value: '/tmp/audit-worktrees' },
+        { label: 'Repositories folder', key: 'workspace_path', value: '/tmp/audit-workspace' },
+        { label: 'Worktrees folder', key: 'worktrees_path', value: '/tmp/audit-worktrees' },
       ];
       for (const wf of fields) {
-        const input = workspace
-          .locator('.settings-field-with-badge', { hasText: wf.label })
-          .first()
-          .locator('input[type="text"]')
-          .first();
+        const input = workspace.getByLabel(wf.label, { exact: true });
         await auditText({
           scope: 'conception',
           section: 'Workspace',
@@ -548,9 +504,10 @@ test('settings modal: representative fields render and round-trip to the right f
     {
       const reposSection = modal.locator('#settings-section-repositories');
       await safeScroll(reposSection);
-      await reposSection.locator('button.btn', { hasText: '+ Add repo' }).click();
-      await booted.window.waitForTimeout(150);
-      const nameInput = reposSection.locator('.settings-repo-row input.settings-repo-name').first();
+      await reposSection.getByRole('button', { name: '+ Add repository' }).click();
+      const added = listItems(booted.window, 'repositories').first();
+      await openItem(added);
+      const nameInput = added.getByLabel('Name', { exact: true });
       await auditText({
         scope: 'conception',
         section: 'Repositories',
@@ -563,6 +520,7 @@ test('settings modal: representative fields render and round-trip to the right f
     }
 
     await persistFindings();
+    expect(findings.filter(({ status }) => status !== 'ok')).toEqual([]);
 
     // ---- Hard round-trips proving the scope partition --------------------
     // Theme is global; workspace path is conception. Neither bleeds into the

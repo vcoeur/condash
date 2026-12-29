@@ -107,52 +107,45 @@ export function ThemePicker(props: {
   };
 
   return (
-    <div class="settings-field">
-      <span class="settings-field-label">Theme</span>
-      <div class="theme-picker" role="radiogroup" aria-label="Theme">
-        <For each={GROUPS}>
-          {(group) => (
-            <div
-              class="theme-group"
-              role={group.label ? 'group' : undefined}
-              aria-label={group.label ?? undefined}
-            >
-              <Show when={group.label}>
-                <span class="theme-group-label" aria-hidden="true">
-                  {group.label}
-                </span>
-              </Show>
-              <For each={group.cards}>
-                {(card) => {
-                  const index = CARDS.indexOf(card);
-                  return (
-                    <button
-                      type="button"
-                      ref={(el) => (cardRefs[index] = el)}
-                      role="radio"
-                      aria-checked={props.current === card.value}
-                      tabindex={tabStopIndex() === index ? 0 : -1}
-                      class="theme-card"
-                      data-theme-id={card.value}
-                      classList={{ 'is-active': props.current === card.value }}
-                      onClick={() => select(card.value)}
-                      onKeyDown={(event) => onKeyDown(event, index)}
-                    >
-                      <Swatch value={card.value} />
-                      <span class="theme-card-label">{card.label}</span>
-                      <span class="theme-card-desc">{card.description}</span>
-                    </button>
-                  );
-                }}
-              </For>
-            </div>
-          )}
-        </For>
-      </div>
-      <p class="settings-field-hint">
-        Selecting a theme applies it straight away. Save to keep it — closing without saving puts
-        the current theme back.
-      </p>
+    <div class="theme-picker" role="radiogroup" aria-label="Theme">
+      <For each={GROUPS}>
+        {(group) => (
+          <div
+            class="theme-group"
+            role={group.label ? 'group' : undefined}
+            aria-label={group.label ?? undefined}
+          >
+            <Show when={group.label}>
+              <span class="theme-group-label" aria-hidden="true">
+                {group.label}
+              </span>
+            </Show>
+            <For each={group.cards}>
+              {(card) => {
+                const index = CARDS.indexOf(card);
+                return (
+                  <button
+                    type="button"
+                    ref={(el) => (cardRefs[index] = el)}
+                    role="radio"
+                    aria-checked={props.current === card.value}
+                    tabindex={tabStopIndex() === index ? 0 : -1}
+                    class="theme-card"
+                    data-theme-id={card.value}
+                    classList={{ 'is-active': props.current === card.value }}
+                    onClick={() => select(card.value)}
+                    onKeyDown={(event) => onKeyDown(event, index)}
+                  >
+                    <Swatch value={card.value} />
+                    <span class="theme-card-label">{card.label}</span>
+                    <span class="theme-card-desc">{card.description}</span>
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+        )}
+      </For>
     </div>
   );
 }

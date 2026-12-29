@@ -112,7 +112,7 @@ describe('writeNote config dispatch by directory (B4)', () => {
     const legacyPath = join(conceptionDir, 'configuration.json');
     // Config path: the strict schema rejects the unknown key and throws.
     await expect(writeNote(legacyPath, '', UNKNOWN_KEY_BODY)).rejects.toThrow(
-      /totallyUnknownKey123/,
+      /^configuration\.json: .*totallyUnknownKey123/,
     );
   });
 
@@ -143,7 +143,7 @@ describe('writeNote config dispatch by directory (B4)', () => {
     await fs.mkdir(join(conceptionDir, '.condash'), { recursive: true });
     // Config path: the strict schema rejects the unknown key and throws.
     await expect(writeNote(canonicalPath, '', UNKNOWN_KEY_BODY)).rejects.toThrow(
-      /totallyUnknownKey123/,
+      /^\.condash\/settings\.json: .*totallyUnknownKey123/,
     );
   });
 

@@ -1,13 +1,11 @@
-import { createSignal } from 'solid-js';
 import type {
   ResolvedUiFonts,
   UiFont,
   UiFontCategory,
-  UiFontPrefs,
   UiFontSize,
   UiFontWeight,
 } from '@shared/types';
-import { DEFAULT_UI_FONT_CATEGORY, UI_FONT_CATEGORIES } from '@shared/types';
+import { UI_FONT_CATEGORIES } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
 
 /** The font stack each family choice maps to. `default` is `null` — no CSS
@@ -102,45 +100,18 @@ function applyUiFonts(fonts: ResolvedUiFonts): void {
   }
 }
 
-/** A fresh, mutable all-`default` record for the signal seed. */
-function defaultFonts(): ResolvedUiFonts {
-  return Object.fromEntries(
-    UI_FONT_CATEGORIES.map((category) => [category, { ...DEFAULT_UI_FONT_CATEGORY }]),
-  ) as ResolvedUiFonts;
-}
-
 export interface UseUiFonts {
-  uiFonts: () => ResolvedUiFonts;
-  /** Refresh the live `--ui-*` variables. The Settings modal commits through
-   *  here so the UI restyles without a reload; the modal itself persists via
-   *  patchSettings, so this callback is UI-only (mirrors
-   *  `handleCardMinWidthChange`). Accepts a partial per-category patch. */
-  handleUiFontsChange: (patch: UiFontPrefs) => void;
+  /** Show other fonts, which the caller saves. */
+  handleUiFontsChange: (fonts: ResolvedUiFonts) => void;
 }
 
 export function useUiFonts(): UseUiFonts {
-  const [uiFonts, setUiFonts] = createSignal<ResolvedUiFonts>(defaultFonts());
-  applyUiFonts(uiFonts());
   void getBootstrap()
-    .then((boot) => {
-      setUiFonts(boot.uiFonts);
-      applyUiFonts(boot.uiFonts);
-    })
-    // A failed bootstrap must not leave an unhandled rejection: the all-default
-    // fonts applied above stay in effect. This hook has no toast channel, so
-    // log for the console like use-card-min-width.
+    .then((boot) => applyUiFonts(boot.uiFonts))
+    // A failed bootstrap must not leave an unhandled rejection: without variables, the
+    // fonts of the theme stay in effect. This hook has no toast channel, so log for the
+    // console like use-card-min-width.
     .catch((err) => console.error('hydration: ui fonts bootstrap failed', err));
 
-  const handleUiFontsChange = (patch: UiFontPrefs): void => {
-    const current = uiFonts();
-    const next: ResolvedUiFonts = { ...current };
-    for (const category of UI_FONT_CATEGORIES) {
-      const categoryPatch = patch[category];
-      if (categoryPatch) next[category] = { ...current[category], ...categoryPatch };
-    }
-    setUiFonts(next);
-    applyUiFonts(next);
-  };
-
-  return { uiFonts, handleUiFontsChange };
+  return { handleUiFontsChange: applyUiFonts };
 }

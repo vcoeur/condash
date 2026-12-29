@@ -126,7 +126,7 @@ type Theme = 'light' | 'dark';
 
 /**
  * The personal / per-machine half of the demo. These keys are global-owned
- * (`GLOBAL_ONLY_KEYS` in `src/main/config-scope.ts`), so they cannot live in
+ * (`GLOBAL_ONLY_KEYS` in `src/shared/config-scope.ts`), so they cannot live in
  * the fixture's `.condash/settings.json` — a conception tree never describes
  * an agent list or a shell. Seeded straight into the throwaway XDG
  * `settings.json` instead, which is where a real install keeps them.

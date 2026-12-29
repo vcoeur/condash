@@ -25,7 +25,7 @@ After the first launch, **File → Open…** (shortcut `Ctrl+O`) reopens the sam
 
 Once you have opened more than one tree, **File → Open Recent** carries a live submenu of the trees you've used, each labelled `<basename> — <parent path>` so two trees with the same directory name stay distinguishable. The currently open one is check-marked. A **Clear menu** entry at the bottom empties the list.
 
-The same list is surfaced inside the app as the **Recent conceptions** section at the top of the Settings modal. It's backed by `recentConceptionPaths` in the per-machine `settings.json` — the app maintains it for you; it has no editable form fields. Click a path there to switch to it.
+The same list is surfaced inside the app as the **Recent conceptions** section of the Settings modal. It's backed by `recentConceptionPaths` in the per-machine `settings.json` — the app maintains it for you. Click a path there to switch to it, or take it off the list, which applies at once.
 
 ### What happens to open windows
 

@@ -71,7 +71,7 @@ The `writeNote` verb takes `(path, expectedContent, newContent)`. If `expectedCo
 
 ## Config edits
 
-**There is no in-modal JSON editor.** **File → Settings** is one scrolling surface of typed form controls; each section stages a draft and **Save** flushes it through an atomic CAS write — `writeGlobalSettings` for `settings.json`, `writeNote` for `.condash/settings.json` — schema-validated by the strict zod schemas before the bytes hit disk. The rail also carries **Open settings.json** / **Open .condash/settings.json** buttons if you'd rather hand-edit in your own editor. See [Editing from the dashboard](config.md#editing-from-the-dashboard) for the section list. Legacy `condash.json` / `configuration.json` are read but never written.
+**There is no in-modal JSON editor.** **File → Settings** is one scrolling surface of typed form controls; each section stages a draft and **Save** flushes it through an atomic CAS write — `writeGlobalSettings` for `settings.json`, `writeNote` for `.condash/settings.json` — schema-validated by the strict zod schemas before the bytes hit disk. The rail also carries **Open machine file** / **Open conception file** buttons if you'd rather hand-edit in your own editor. See [Editing from the dashboard](config.md#editing-from-the-dashboard) for the section list. Legacy `condash.json` / `configuration.json` are read but never written.
 
 Beyond the modal, these verbs each write one narrow key of the per-machine `settings.json`:
 
@@ -91,7 +91,7 @@ Beyond the modal, these verbs each write one narrow key of the per-machine `sett
 | `perfSetEnabled` | `terminal.perf.enabled` (merged over the current block) |
 | `writeGlobalSettings` | the whole file, CAS-checked |
 
-On the conception side, the modal's **Workspace & paths** and **Repositories** sections write their keys.
+On the conception side, the modal's **Folders and branches** and **Repositories** sections write their keys.
 
 A `.condash/settings.json` change fires a `config` event on `tree-events`, the renderer bumps `refreshKey`, and most changes reload live. The per-machine `settings.json` lives outside the conception, so the watcher never sees it — a hand-edit there is picked up on the next conception open, not immediately. Structural changes (`workspace_path`, `worktrees_path`, the `repositories` list shape) require a restart for paths to be re-resolved either way.
 

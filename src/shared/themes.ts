@@ -105,6 +105,8 @@ export type ThemePresetId = (typeof THEME_PRESETS)[number]['id'];
  *  between the two `SYSTEM_PAIR` presets. */
 export type Theme = ThemePresetId | 'system';
 
+export const DEFAULT_THEME: Theme = 'system';
+
 /** Which presets `system` resolves to. The OS preference is a binary, so it can
  *  only ever choose between one light and one dark theme: these two. */
 export const SYSTEM_PAIR: { readonly light: ThemePresetId; readonly dark: ThemePresetId } = {

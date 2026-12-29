@@ -6,6 +6,7 @@ import type {
   AppScopeMemoryPrefs,
   AutoSyncSettings,
   LayoutState,
+  OpenWithSlot,
   Theme,
   TerminalMemoryPrefs,
   TerminalPerfPrefs,
@@ -28,7 +29,7 @@ import {
   type ConceptionOnlyKey,
   type GlobalOnlyKey,
   type PathTrackingKey,
-} from './config-scope';
+} from '../shared/config-scope';
 
 // `SCOPE_OF` / `SettingsScope` now live in the zod-free `config-scope.ts` so the
 // boot-path scope-partition migrator can import them without constructing the
@@ -221,7 +222,7 @@ const openWithSlot = z
   .object({
     label: z.string().optional(),
     command: z.string().min(1),
-  })
+  } satisfies Record<keyof OpenWithSlot, z.ZodTypeAny>)
   .strict();
 
 const xtermColors = z
@@ -616,17 +617,22 @@ export function parseCommittedAppsRegistry(json: string): CommittedAppsRegistry 
 // `config-migrate.ts` so read-path importers don't construct the schemas above.
 
 /**
- * Parse → validate → re-serialise a conception's `condash.json` (or its
- * legacy `configuration.json`) body. Used by the renderer's NoteModal save
- * path so the bytes that hit disk are always schema-canonical.
+ * Parse → validate → re-serialise the settings of a conception, so the bytes that hit
+ * disk are always schema-canonical.
+ *
+ * @param json The text to save.
+ * @param file What an error names: an older conception may still have a legacy file.
  */
-export function validateAndCanonicaliseConceptionConfig(json: string): string {
-  const parsed = migrateRawSettings(parseJson(json, 'condash.json'));
+export function validateAndCanonicaliseConceptionConfig(
+  json: string,
+  file = '.condash/settings.json',
+): string {
+  const parsed = migrateRawSettings(parseJson(json, file));
   const result = conceptionConfigSchema.safeParse(parsed);
   if (!result.success) {
     const issue = result.error.issues[0];
     const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-    throw new Error(`condash.json: ${where} — ${issue.message}`);
+    throw new Error(`${file}: ${where} — ${issue.message}`);
   }
   return JSON.stringify(result.data, null, 2) + '\n';
 }

@@ -61,6 +61,19 @@ describe('writeTreeDraft', () => {
     });
   });
 
+  it('keeps a repository added outside while another one is edited', async () => {
+    const { result, disk } = await save(
+      { repositories: ['app'] },
+      { repositories: [{ name: 'app', run: 'make' }] },
+      textOf({ repositories: ['app', { handle: 'api', path: '/src/api' }] }),
+    );
+    expect(result).toBe(true);
+    expect(JSON.parse(disk.text).repositories).toMatchObject([
+      { name: 'app', run: 'make' },
+      { handle: 'api', path: '/src/api' },
+    ]);
+  });
+
   it('writes nothing when the outside change is the same as the edit', async () => {
     const { result, write, onWritten } = await save(
       { theme: 'light' },
@@ -115,6 +128,22 @@ describe('draftAfterWrite', () => {
     const onDisk: RawConfig = { theme: 'dark', lastConceptionPath: '/tree' };
     const left = draftAfterWrite({ theme: 'dark', agents: [] }, submitted, onDisk);
     expect(left).toEqual({ theme: 'dark', lastConceptionPath: '/tree', agents: [] });
+  });
+
+  it('does not double or bring back a row that the write stored in a shorter form', () => {
+    const nameless = { name: '', run: 'make', label: '' };
+    const named = { ...nameless, name: 'app' };
+    const stored = { repositories: [{ name: '', run: 'make' }] };
+    expect(
+      draftAfterWrite({ repositories: [named] }, { repositories: [nameless] }, stored),
+    ).toEqual({ repositories: [named] });
+
+    const submitted: RawConfig = { repositories: [{ name: 'app' }, { name: 'api', label: '' }] };
+    expect(
+      draftAfterWrite({ repositories: [{ name: 'app' }] }, submitted, {
+        repositories: ['app', 'api', 'site'],
+      }),
+    ).toEqual({ repositories: ['app', 'site'] });
   });
 
   it('shares nothing with the content of the file', () => {

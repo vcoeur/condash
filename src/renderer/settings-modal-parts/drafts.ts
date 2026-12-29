@@ -1,19 +1,33 @@
-import { batch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
-import type { CardMinWidthPrefs, Theme, TreeEvent, UiFontPrefs } from '@shared/types';
+import { batch, createEffect, createMemo, createSignal, on, onCleanup } from 'solid-js';
+import { pickByDottedPath } from '@shared/dotted-path';
+import type { CatalogSetting, SettingsLine } from '@shared/settings-catalog';
+import { DEFAULT_THEME } from '@shared/themes';
+import {
+  type CardMinWidthPrefs,
+  DEFAULT_CARD_MIN_WIDTH,
+  DEFAULT_UI_FONT_CATEGORY,
+  type ResolvedUiFonts,
+  type Theme,
+  type TreeEvent,
+  UI_FONT_CATEGORIES,
+} from '@shared/types';
 import { errorMessage } from '../error-message';
 import { followPath } from '../path-changes';
 import {
   type BindTextFn,
+  buildSavePayload,
   type FindProblem,
-  nameOf,
   type RawConfig,
   SCOPE_FILE,
   SCOPE_ORDER,
   type SettingsScope,
+  stableEqual,
   type TextField,
 } from './data';
 import { type FileState, type ReadyFile, readyFile } from './file-state';
 import { draftAfterWrite, writeTreeDraft } from './save-draft';
+import { ownValue, removeValues, scopeOf, setValue, type SettingsTrees } from './setting-values';
+import { findUnsavedChanges, isFieldOf, restoreSaved, type UnsavedChange } from './unsaved-changes';
 
 /** The text typed in a field and not staged yet. */
 interface TextDraft {
@@ -21,17 +35,14 @@ interface TextDraft {
   field: TextField;
   /** What is wrong with it: it is not staged until it is corrected. */
   problem?: string;
+  /** Whether the field holds something that is no number. `text` is then the one before. */
+  isUnreadable?: boolean;
 }
 
 /** What the text of a field on the page belongs to. */
 interface BoundField {
   persisted: () => string | undefined;
   save: (value: string) => Promise<void>;
-}
-
-function labelOf(field: TextField): string {
-  const label = field.labels?.[0];
-  return (label && nameOf(label)) ?? 'A setting';
 }
 
 /** The parts of the props of Settings that its drafts need. */
@@ -41,15 +52,15 @@ interface SettingsDraftsProps {
   treeEvents: TreeEvent[];
   theme: Theme;
   onChangeTheme: (theme: Theme) => void;
-  /** Commit a partial card-min-width patch. The renderer applies the new
-   *  CSS variables and persists. */
-  onChangeCardMinWidth: (patch: CardMinWidthPrefs) => void;
-  /** Commit a partial per-category UI-font patch. The renderer applies the new
-   *  CSS variables and persists. */
-  onChangeUiFonts: (patch: UiFontPrefs) => void;
+  /** Show the saved card widths in the app. */
+  onChangeCardMinWidth: (widths: Required<CardMinWidthPrefs>) => void;
+  /** Show the saved fonts in the app. */
+  onChangeUiFonts: (fonts: ResolvedUiFonts) => void;
   /** Called once the global file, which is not watched, is written. */
   onGlobalSaved: () => void;
 }
+
+export type SettingsDrafts = ReturnType<typeof createSettingsDrafts>;
 
 /** The two files of Settings, what is edited in them and not saved yet, and the save. */
 export function createSettingsDrafts(props: SettingsDraftsProps) {
@@ -75,25 +86,13 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   const [globalDraft, setGlobalDraft] = createSignal<RawConfig | null>(null);
   const [conceptionDraft, setConceptionDraft] = createSignal<RawConfig | null>(null);
   const [textDrafts, setTextDrafts] = createSignal<Record<string, TextDraft>>({});
-  /** The field typed in since it got the focus. It has no draft when its text is back at the
-   *  saved one, and the next key may still come. */
+  /** The field typed in since it got the focus. It has no draft when its text is staged by
+   *  Enter or is back at the saved one, and the next key may still come. */
   const [typedField, setTypedField] = createSignal<string | null>(null);
   const [isDraggingRepo, setDraggingRepo] = createSignal(false);
 
   const isDirty = (): boolean =>
     globalDraft() !== null || conceptionDraft() !== null || Object.keys(textDrafts()).length > 0;
-
-  const wrongText = (): TextDraft | undefined =>
-    Object.values(textDrafts()).find((draft) => draft.problem);
-  /** Whether a Save was refused because of a wrong text that is still there. */
-  const [isHeldBack, setHeldBack] = createSignal(false);
-  createEffect(() => {
-    if (!wrongText()) setHeldBack(false);
-  });
-  const heldBackMessage = (): string | null => {
-    const wrong = isHeldBack() ? wrongText() : undefined;
-    return wrong ? `Nothing saved yet. ${labelOf(wrong.field)}: ${wrong.problem}` : null;
-  };
 
   const [globalFile, setGlobalFile] = createSignal<FileState>({ status: 'reading' });
   const [conceptionFile, setConceptionFile] = createSignal<FileState>({ status: 'reading' });
@@ -108,15 +107,18 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     return file.status === 'unreadable' ? file.error : null;
   };
 
+  /** The text of a file of the conception, or null when it is not there. */
+  const readIfThere = (path: string): Promise<string | null> =>
+    window.condash.readNote(path).catch(async (err) => {
+      const isMissing = (await window.condash.locateInConception(path)) === 'missing';
+      if (!isMissing) throw err;
+      return null;
+    });
+
   const read = async (scope: SettingsScope): Promise<FileState> => {
     try {
       if (scope === 'global') return readyFile(await window.condash.getGlobalSettingsRaw());
-      const path = await findConceptionFile();
-      const text = await window.condash.readNote(path).catch(async (err) => {
-        const isMissing = (await window.condash.locateInConception(path)) === 'missing';
-        if (!isMissing) throw err;
-        return null;
-      });
+      const text = await readIfThere(await findConceptionFile());
       // The first save creates it.
       if (text === null) return readyFile('');
       // It may be half written: a draft started from it would replace what comes next.
@@ -131,14 +133,35 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   const [refreshErrors, setRefreshErrors] = createSignal<Partial<Record<SettingsScope, string>>>(
     {},
   );
+  const setRefreshError = (scope: SettingsScope, error?: string): void =>
+    void setRefreshErrors((errors) => ({ ...errors, [scope]: error }));
   /** A file that is not ready holds no edit. */
   const mayReplace = (scope: SettingsScope): boolean =>
     fileOf(scope).status !== 'ready' || (!isDirty() && typedField() === null && !isDraggingRepo());
 
+  /** A file said to be unreadable is read during an edit too, to know when it is back. */
+  const mayRead = (scope: SettingsScope): boolean =>
+    mayReplace(scope) || refreshErrors()[scope] !== undefined;
+
   /** The rest of the app takes the theme of the file that Settings shows: it would come back
    *  to the old one when Settings closes and drops its preview. */
   const adoptTheme = ({ config }: ReadyFile): void => {
-    if (config.theme && config.theme !== props.theme) props.onChangeTheme(config.theme);
+    const theme = config.theme ?? DEFAULT_THEME;
+    if (theme !== props.theme) props.onChangeTheme(theme);
+  };
+  /** Show the saved look in the app, with the default of what the file does not hold. */
+  const adoptLook = (file: ReadyFile): void => {
+    const { uiFonts, cardMinWidth } = file.config;
+    adoptTheme(file);
+    props.onChangeUiFonts(
+      Object.fromEntries(
+        UI_FONT_CATEGORIES.map((category) => [
+          category,
+          { ...DEFAULT_UI_FONT_CATEGORY, ...uiFonts?.[category] },
+        ]),
+      ) as ResolvedUiFonts,
+    );
+    props.onChangeCardMinWidth({ ...DEFAULT_CARD_MIN_WIDTH, ...cardMinWidth });
   };
   const showFile = (scope: SettingsScope, file: FileState): void => {
     setFileOf(scope, file);
@@ -150,18 +173,17 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   const refresh = async (scope: SettingsScope): Promise<void> => {
     const shown = fileOf(scope);
     let file = await read(scope);
-    if (fileOf(scope) !== shown || !mayReplace(scope)) {
-      markOutOfDate[scope]();
-      return;
-    }
-    if (shown.status === 'ready') {
+    if (shown.status === 'ready' && fileOf(scope) === shown) {
       if (shown.text && file.status === 'ready' && !file.text) {
         file = { status: 'unreadable', error: 'the file was deleted' };
       }
       // The last settings stay on screen: a save cannot replace the file, and says so.
-      const error = file.status === 'unreadable' ? file.error : undefined;
-      setRefreshErrors((errors) => ({ ...errors, [scope]: error }));
+      setRefreshError(scope, file.status === 'unreadable' ? file.error : undefined);
       if (file.status !== 'ready' || file.text === shown.text) return;
+    }
+    if (fileOf(scope) !== shown || !mayReplace(scope)) {
+      markOutOfDate[scope]();
+      return;
     }
     if (shown.status === 'unreadable' && file.status === 'ready') setError(null);
     showFile(scope, file);
@@ -170,13 +192,13 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     global: followPath({
       events: () => undefined,
       path: () => null,
-      mayRead: () => mayReplace('global'),
+      mayRead: () => mayRead('global'),
       read: () => refresh('global'),
     }),
     conception: followPath({
       events: () => props.treeEvents,
       path: () => writePath,
-      mayRead: () => mayReplace('conception'),
+      mayRead: () => mayRead('conception'),
       read: () => refresh('conception'),
     }),
   };
@@ -212,7 +234,14 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   const parsed = createMemo<RawConfig>(() => conceptionDraft() ?? diskConception());
   const globalParsed = createMemo<RawConfig>(() => globalDraft() ?? diskGlobal());
 
+  const savedTrees = (): SettingsTrees => ({
+    global: diskGlobal(),
+    conception: diskConception(),
+  });
+
   // --- Stage (draft-tree mutators) -----------------------------------
+
+  let writing: Promise<boolean> | null = null;
 
   /** Mutate the tree draft of a ready file, lazily seeding from disk on first
    *  stage. Synchronous; returns Promise<void> for call-site compatibility. */
@@ -225,8 +254,19 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
         mutator(base);
         return base;
       });
+      if (!writing) dropSettledDraft(scope);
     }
     return Promise.resolve();
+  };
+
+  /** A draft equal to its file is no edit: it would hold back the changes of the file. A
+   *  write under way still compares with it. */
+  const dropSettledDraft = (scope: SettingsScope): void => {
+    const draft = scope === 'global' ? globalDraft() : conceptionDraft();
+    if (!draft) return;
+    if (!stableEqual(buildSavePayload(draft), buildSavePayload(savedTrees()[scope]))) return;
+    if (scope === 'global') setGlobalDraft(null);
+    else setConceptionDraft(null);
   };
 
   /** Stage a mutation to the conception (.condash/settings.json) draft. */
@@ -236,6 +276,39 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   /** Stage a mutation to the global (settings.json) draft. */
   const patchSettings = (mutator: (settings: RawConfig) => void): Promise<void> =>
     stage('global', mutator);
+
+  /** Stage the value of a setting. An empty one leaves the file, as the default one does. What
+   *  means the same as in the file keeps its form: no list and an empty list are equal. */
+  const changeValue = (setting: CatalogSetting, value: unknown): void => {
+    const scope = scopeOf(setting);
+    void stage(scope, (config) => {
+      setValue(config, setting.key, value);
+      const next = ownValue(setting, config);
+      const saved = savedTrees()[scope];
+      if (stableEqual(next, ownValue(setting, saved))) {
+        setValue(config, setting.key, structuredClone(pickByDottedPath(saved, setting.key)));
+      } else if (next === undefined || stableEqual(next, setting.default)) {
+        setValue(config, setting.key, undefined);
+      }
+    });
+  };
+
+  // The theme may also be chosen in the top bar, which writes the file: the last choice is
+  // the one shown, over an edit too.
+  createEffect(
+    on(
+      () => props.theme,
+      (theme) => {
+        const file = globalFile();
+        if (file.status !== 'ready' || (file.config.theme ?? DEFAULT_THEME) === theme) return;
+        batch(() => {
+          setGlobalFile({ ...file, config: { ...file.config, theme } });
+          if (globalDraft()) void patchSettings((config) => void (config.theme = theme));
+        });
+      },
+      { defer: true },
+    ),
+  );
 
   // --- Draft-buffered text input -------------------------------------
 
@@ -314,6 +387,8 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       value: value(),
       onInput: ({ currentTarget: field }) => {
         setTypedField(id);
+        // Now, not once the field is left: the page would move under the click that leaves it.
+        setHeldBack(false);
         // A text that is no number reads as empty, and binding that would erase it.
         const isReadable = !field.validity.badInput;
         if (isReadable && field.value === (persisted() ?? '')) {
@@ -323,15 +398,18 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
         const isPutBack = isReadable && field.value === savedTexts.get(id);
         const problem = isPutBack ? undefined : findProblem?.(field);
         const text = isReadable ? field.value : value();
-        setTextDrafts((drafts) => ({ ...drafts, [id]: { text, field, problem } }));
+        const draft = { text, field, problem, isUnreadable: !isReadable };
+        setTextDrafts((drafts) => ({ ...drafts, [id]: draft }));
       },
-      onChange: endTyping,
+      // Also sent by Enter, which leaves the field focused: the next key may still come.
+      onChange: () => stageTextDraft(id),
       // The browser sends no `change` for a text that ends as it began.
       onBlur: endTyping,
     };
   };
   const bindText: BindTextFn = Object.assign(bindField, {
     problemOf: (id: string) => textDrafts()[id]?.problem,
+    isTyped: (id: string) => id in textDrafts() || typedField() === id,
   });
 
   /** Stage what is typed in a field that was not left. First step of any flush. */
@@ -339,7 +417,6 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     batch(() => Object.keys(textDrafts()).forEach(stageTextDraft));
   };
 
-  let writing: Promise<boolean> | null = null;
   /** Persist what is staged at this moment, or once the write under way has ended: its
    *  result is what the next one starts from. Resolves to whether nothing failed. */
   const flushDrafts = async (): Promise<boolean> => {
@@ -352,12 +429,24 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     }
   };
 
+  /** Read the file of the conception again, which another program has changed. */
+  const rereadConception = async (): Promise<string> => {
+    const text = await readIfThere(writePath);
+    if (text !== null) return text;
+    throw new Error(`${SCOPE_FILE.conception} was deleted. Put it back, then save again`);
+  };
+  const showWritten = (scope: SettingsScope, written: ReadyFile): void => {
+    setFileOf(scope, written);
+    setRefreshError(scope);
+    savedTexts.clear();
+  };
+
   /** Writes proceed in parallel across the two files but each goes through its own
    *  CAS guard. */
   const writeDrafts = async (): Promise<boolean> => {
     drainTextDrafts();
     setError(null);
-    if (wrongText()) {
+    if (wrongValue()) {
       setHeldBack(true);
       return false;
     }
@@ -369,7 +458,7 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     setPending(true);
     try {
       const tasks: Promise<unknown>[] = [];
-      // Copies: some edits change the rows of a draft in place.
+      // Copies: an edit made during the write is told from what is written.
       const gd = structuredClone(globalDraft());
       const ownFile = globalFile();
       if (gd && ownFile.status === 'ready') {
@@ -381,16 +470,10 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
             () => window.condash.getGlobalSettingsRaw(),
             (text, next) => window.condash.writeGlobalSettings(text, next),
             (written) => {
-              setGlobalFile(written);
-              savedTexts.clear();
-              // Live-fire theme + card-min-width once the global file changed,
-              // so the rest of the app picks up the new CSS variables.
-              const g = written.config;
-              adoptTheme(written);
-              if (g.uiFonts) props.onChangeUiFonts(g.uiFonts);
-              if (g.cardMinWidth) props.onChangeCardMinWidth(g.cardMinWidth);
+              showWritten('global', written);
+              adoptLook(written);
               props.onGlobalSaved();
-              setGlobalDraft((draft) => draftAfterWrite(draft, gd, g));
+              setGlobalDraft((draft) => draftAfterWrite(draft, gd, written.config));
             },
           ),
         );
@@ -404,17 +487,19 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
             treeFile.config,
             // Also when read from a legacy file: the save moves it to `writePath` first.
             treeFile.text,
-            () => window.condash.readNote(writePath),
+            rereadConception,
             (text, next) => window.condash.writeNote(writePath, text, next),
             (written) => {
-              setConceptionFile(written);
-              savedTexts.clear();
+              showWritten('conception', written);
               setConceptionDraft((draft) => draftAfterWrite(draft, cd, written.config));
             },
           ),
         );
       }
-      await Promise.all(tasks);
+      // Until both have ended: an edit made meanwhile is compared with what each one wrote.
+      const results = await Promise.allSettled(tasks);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
       setSavedAt(Date.now());
       scheduleSavedAtClear();
       return true;
@@ -422,9 +507,55 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       setError(errorMessage(err));
       return false;
     } finally {
-      setPending(false);
+      batch(() => {
+        SCOPE_ORDER.forEach(dropSettledDraft);
+        setPending(false);
+      });
     }
   };
+
+  const unsavedChanges = createMemo<UnsavedChange[]>(() =>
+    findUnsavedChanges(
+      savedTrees(),
+      { global: globalParsed(), conception: parsed() },
+      textDrafts(),
+    ),
+  );
+  const wrongValue = (): UnsavedChange['values'][number] | undefined =>
+    unsavedChanges()
+      .flatMap(({ values }) => values)
+      .find(({ problem }) => problem !== undefined);
+  /** Whether a Save was refused because of a wrong value, and nothing was typed since. */
+  const [isHeldBack, setHeldBack] = createSignal(false);
+  createEffect(() => {
+    if (!wrongValue()) setHeldBack(false);
+  });
+  const heldBackMessage = (): string | null => {
+    const wrong = isHeldBack() ? wrongValue() : undefined;
+    return wrong ? `Nothing saved yet. ${wrong.setting.name}: ${wrong.problem}` : null;
+  };
+  /** What closing would lose. An edit undone while it is written is still to be saved. */
+  const hasUnsaved = (): boolean => unsavedChanges().length > 0 || (pending() && isDirty());
+
+  /** A text that is no number never was the value of its field, which still shows it. */
+  const showPersisted = (typed: [string, TextDraft][]): void =>
+    typed.forEach(([id, { field }]) => (field.value = boundFields.get(id)?.persisted() ?? ''));
+
+  /** Change a whole line, and drop what is typed in it. */
+  const changeLine = (line: SettingsLine, mutator: (config: RawConfig) => void): void => {
+    const typed = Object.entries(textDrafts()).filter(([id]) => isFieldOf(line, id));
+    batch(() => {
+      typed.forEach(([id]) => dropTextDraft(id));
+      void stage(scopeOf(line), mutator);
+    });
+    showPersisted(typed);
+  };
+  /** Put back what is saved for one line. */
+  const undoChange = ({ line, scope }: UnsavedChange): void =>
+    changeLine(line, (draft) => restoreSaved(draft, savedTrees()[scope], line));
+  /** Take a line out of its file, so that its default applies. */
+  const useDefault = (line: SettingsLine): void =>
+    changeLine(line, (draft) => removeValues(draft, line));
 
   /** Drop every staged change. The next render falls back to disk content. */
   const discardDrafts = (): void => {
@@ -436,8 +567,7 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       setError(null);
     });
     savedTexts.clear();
-    // A text that is no number never was the value of its field, which still shows it.
-    typed.forEach(([id, { field }]) => (field.value = boundFields.get(id)?.persisted() ?? ''));
+    showPersisted(typed);
   };
 
   return {
@@ -447,13 +577,12 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     savedAt,
     pending,
     setDraggingRepo,
+    hasUnsaved,
     isDirty,
     heldBackMessage,
     fileOf,
     readErrorOf,
     refreshErrors,
-    diskGlobal,
-    diskConception,
     parsed,
     globalParsed,
     patchConfig,
@@ -461,6 +590,10 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     readAgain,
     bindText,
     flushDrafts,
+    unsavedChanges,
+    changeValue,
+    undoChange,
+    useDefault,
     discardDrafts,
   };
 }

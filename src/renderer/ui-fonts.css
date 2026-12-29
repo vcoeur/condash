@@ -41,11 +41,9 @@
 :root[data-ui-weight-heading] .settings-section h2 {
   font-weight: var(--ui-weight-heading);
 }
-:root[data-ui-size-heading] .about-app-name {
-  font-size: calc(var(--text-2xl) * var(--ui-size-heading));
-}
+:root[data-ui-size-heading] .about-app-name,
 :root[data-ui-size-heading] .settings-section h2 {
-  font-size: calc(var(--text-xl) * var(--ui-size-heading));
+  font-size: calc(var(--text-2xl) * var(--ui-size-heading));
 }
 
 /* ---- Body & UI ----

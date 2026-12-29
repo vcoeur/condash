@@ -177,7 +177,7 @@ Put that call in a wrapper (`kimi-kimi` above) or directly in the agent's `comma
 
 ## Register it as a condash agent
 
-Agents are a flat list under the top-level `agents` key — a **personal** setting, so it lives once in the per-machine `settings.json` (identical across every conception). Edit it in the **Settings** modal → **Launchers** section (under **Personal · this machine**), where each agent is a card with **Label**, **Command**, and **Id** fields (in that order), two checkboxes, and move / remove controls; **+ Add agent** appends a blank row. Or edit `settings.json` directly:
+Agents are a flat list under the top-level `agents` key — a **personal** setting, so it lives once in the per-machine `settings.json` (identical across every conception). Edit it in the **Settings** modal → **Launchers** section, where each agent is one line that opens on **Label**, **Id**, and **Command** fields, two checkboxes, and move / remove controls; **+ Add launcher** appends a blank row. Or edit `settings.json` directly:
 
 ```json
 {

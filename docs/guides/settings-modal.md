@@ -1,6 +1,6 @@
 ---
 title: The Settings modal · condash guide
-description: Where condash keeps its configuration — one scrolling modal, two files with disjoint schemas, and which setting lives where.
+description: Where condash keeps its configuration — one window, two files with disjoint schemas, which setting lives where, and how to find, change and undo one.
 ---
 
 # The Settings modal
@@ -11,59 +11,63 @@ description: Where condash keeps its configuration — one scrolling modal, two 
 
 Open it from the **Settings** icon in the top bar, **File → Settings**, or `Ctrl+,`. It's a full-viewport modal, not a popover. Everything it edits is plain JSON on disk — the modal is a convenience over the same two files documented in **[Config files](../reference/config.md)**; nothing here is exclusive to the UI.
 
-![Settings modal — the left rail grouped under Personal · this machine and This conception, with the Appearance section and its scope chip on the right](../assets/screenshots/settings-modal-light.png#only-light)
-![Settings modal — the left rail grouped under Personal · this machine and This conception, with the Appearance section and its scope chip on the right](../assets/screenshots/settings-modal-dark.png#only-dark)
+![Settings modal — the list of sections on the left, by file, and the settings on the right](../assets/screenshots/settings-modal-light.png#only-light)
+![Settings modal — the list of sections on the left, by file, and the settings on the right](../assets/screenshots/settings-modal-dark.png#only-dark)
 
-## One modal, two files
+## One window, two files
 
-There are no tabs. The modal is a single scrolling surface; the left rail groups its sections under two scope headers, one per file. **Every setting has exactly one home** — the two files have disjoint schemas, so a setting is never in both, and there is nothing to override or inherit. The scope header decides **which file** the sections under it write to:
+Settings is one page, with the list of its sections on the left. **Every setting has exactly one home**: the two files have disjoint schemas, so a setting is never in both, and there is nothing to override or inherit.
 
-| Scope group | Writes to | Holds |
+| Mark | Writes to | Holds |
 |-----|-----------|-------|
-| **Personal · this machine** | `settings.json` in the OS user-data directory (per-machine) | Everything personal to you and this machine — appearance, terminal, launchers, open-with — plus the active conception path and recents list. |
-| **This conception** | `<conception>/.condash/settings.json` (per-tree, per-host) | Only what describes *this* tree: its workspace / worktree paths and its repo list. |
+| **● This machine** | `settings.json` in the OS user-data directory (per-machine) | What is yours on this machine, for every conception: appearance, terminal, launchers, open-with, auto-commit, and the recent conceptions. |
+| **◆ This conception** | `<conception>/.condash/settings.json` (per-tree, per-host) | Only what describes *this* tree: its folders, its protected branches, its repositories. |
 
-Each section also carries a **scope chip** naming the file it writes. The active conception path and the recents list are personal-only — they describe your machine, not any one tree.
+Each setting carries the mark of its file. Click it to see the full path of the file and the key of the setting, to open the file or to copy the key.
+
+The list on the left ends with **Open machine file** and **Open conception file**, which hand the raw file to your **OS default editor** for that file type (not `$EDITOR`; this is `shell.openPath`, so it's whatever your desktop opens a `.json` with). In a narrow window the list is not shown: use the search and the filters.
 
 ## Which sections live where
 
-The left rail lists every section once, under its scope group:
+| Section | File | Config key(s) | Guide |
+|---------|------|---------------|-------|
+| Appearance | machine | `theme`, `uiFonts`, `cardMinWidth` | — |
+| Terminal | machine | `terminal` | [Embedded terminal](terminal.md) |
+| Launchers | machine | `agents` | [Agent CLIs and model providers](agent-clis-and-models.md) |
+| Open with | machine | `open_with` | [Repositories and open-with launchers](repositories-and-open-with.md) |
+| Auto-commit | machine | `autoSync` | [Auto-commit](auto-commit.md) |
+| Recent conceptions | machine | `recentConceptionPaths` | [Configure the conception path](configure-conception-path.md) |
+| Folders and branches | conception | `workspace_path`, `worktrees_path`, `long_lived_branches` | [Repositories and open-with launchers](repositories-and-open-with.md) |
+| Repositories | conception | `repositories` | [Repositories and open-with launchers](repositories-and-open-with.md) |
+| Retired apps | conception | `retired_apps`, shown only | [Applications and handles](applications-and-handles.md) |
 
-- **Personal · this machine** — Recent conceptions · Appearance · Terminal · Launchers · Open with · Auto-commit
-- **This conception** — Workspace & paths · Repositories
-
-Below the rail sit two buttons — **Open settings.json** and **Open .condash/settings.json** — that hand the raw file to your **OS default editor** for that file type (not `$EDITOR`; this is `shell.openPath`, so it's whatever your desktop opens a `.json` with).
-
-| Section | Scope group | Config key(s) | Guide |
-|---------|-------------|---------------|-------|
-| Recent conceptions | Personal | *(managed outside the file)* | [Configure the conception path](configure-conception-path.md) |
-| Appearance | Personal | `theme`, `uiFonts`, `cardMinWidth` | — |
-| Terminal | Personal | `terminal` | [Embedded terminal](terminal.md) |
-| Launchers | Personal | `agents` | [Agent CLIs and model providers](agent-clis-and-models.md) |
-| Open with | Personal | `open_with` | [Repositories and open-with launchers](repositories-and-open-with.md) |
-| Auto-commit | Personal | `autoSync` | [Auto-commit](auto-commit.md) |
-| Workspace & paths | This conception | `workspace_path`, `worktrees_path`, `long_lived_branches` | [Repositories and open-with launchers](repositories-and-open-with.md) |
-| Repositories | This conception | `repositories` | [Repositories and open-with launchers](repositories-and-open-with.md) |
-
-App identity (`#handle`, `retired_apps`, `aliases`) is edited inline in the **Repositories** section — see **[Applications and handles](applications-and-handles.md)**.
+The `#handle` of an app is a field of its repository; `condash applications rename` records its old names as `aliases` — see **[Applications and handles](applications-and-handles.md)**.
 
 ## Finding a setting
 
-A **Search settings…** box sits directly under the modal header, above the rail and the scrolling surface. Type into it and every field across **both** files is filtered live; a `×` on the right clears it. This is the fastest way into the modal — you rarely need to know which section owns a key, only roughly what it's called.
+The search is at the top, and `Ctrl+F` goes to it. It looks in every section at once, in the names, the descriptions, the keys and the values, whatever the capitals and the accents. What it finds is highlighted, and the list on the left counts it by section. `↓` goes from the search to the first setting found.
 
-## One home per setting — no inheritance
+Beside it, **This machine** and **This conception** keep the settings of one file, and **Changed from default** those that have another value than their default. `Esc` clears the search and the filters first, then closes Settings.
 
-Because the two files have disjoint schemas, there is no override and no inheritance: a setting reads from its one owning file, full stop. There are no inheritance badges, no **Reset to global** buttons, and no per-conception diff view — all of that went away with the scope-partition revamp. A setting written to the wrong file by an older condash is relocated to its owning file automatically the next time you open the conception (see [Config files → Scope-partition migration](../reference/config.md#scope-partition-migrator)).
+## Changing a setting
 
-A small **dirty pip** next to a section label means that section has unsaved edits. Stage as many edits as you like across both files, then **Save** to flush them to disk (each file through its own atomic CAS write) or **Discard** to drop them. The rail highlights whichever section is currently in view as you scroll.
+Each setting is one line: its name, its control, and its default when it has another value. **Use default** removes the key from the file, so a later change of the default applies to you too. So does choosing the default value again. A list of items (repositories, launchers, actions of a menu) has no **Use default**: remove its items instead.
 
-Closing the modal with staged edits — `Esc`, the `×`, or a backdrop click — raises a **Save before closing?** confirmation offering *Keep editing*, *Discard and close*, and *Save and close*. Opening another window in its place (Search, New project, Help…), quitting with **File → Quit**, closing condash with the close button of its window, **View → Reload window** and switching to another conception ask the same question. An edit made while a save is being written stays staged for the next one.
+A setting that needs another one is greyed while that one is off, and offers to turn it on. A field that holds a wrong text stays open until you correct it. A repository, a launcher or an action of a menu is one line too: click it to edit it.
 
-A text counts as unsaved from the first key, before you leave its field. A number out of its limits, or a memory size that systemd refuses (`8` for `8G`, a zero for anything but swap, more than `100%`; `1.5G` and `4G 512M` are sizes too), is marked and never written: **Save** writes nothing until you correct it, and says which field is wrong. **Discard** gives the saved value back, and so does typing it again. A search that hides the field keeps its text.
+## Saving
 
-While nothing is being edited, Settings follows its files: that of the conception as soon as it changes, `settings.json` when the condash window gets the focus. With an unsaved edit, or in the middle of typing, the page stays as it is, and **Save** adds your edits to what the file holds by then. When a file that was read becomes broken or is deleted, its last settings stay on screen, a line at the top says so, and nothing can be saved in it until it is back. A deleted file that is back is seen when the window gets the focus.
+Nothing is written until you press **Save**, which writes the edits of both files, each through its own atomic CAS write. **Discard** drops them. The top of the window counts the unsaved changes: click the count to see each one, by file, with its old and its new value, to go to it, or to **Undo** it alone. A dot in the list on the left marks the sections that hold one.
 
-If one of the two files cannot be read when Settings opens, or does not hold a JSON object, Settings says so at the top and shows its settings as empty. They cannot be changed until the file is read, because a change would replace its lists. Repair the file: Settings then reads it by itself, or press **Read again**. The settings of the other file work as usual. A conception that has no settings file yet can be edited like any other: the first **Save** creates it, or moves there what an old `condash.json` holds.
+Two things apply at once, without Save, and say so: **Record performance figures**, and what you remove from **Recent conceptions**.
+
+Closing the modal with unsaved edits — `Esc`, **Back**, or a backdrop click — raises a **Save before closing?** confirmation offering *Keep editing*, *Discard and close*, and *Save and close*. Opening another window in its place (Search, New project, Help…), quitting with **File → Quit**, closing condash with the close button of its window, **View → Reload window** and switching to another conception ask the same question. An edit made while a save is being written stays staged for the next one.
+
+A text counts as unsaved from the first key, before you leave its field. A number out of its limits, or a memory size that systemd refuses (`8` for `8G`, a zero for anything but swap, more than `100%`; `1.5G` and `4G 512M` are sizes too), is explained beside its field and never written: **Save** writes nothing until you correct it, and says which field is wrong. The same goes for a list you edited that holds a launcher without an id, a heading without a text, or a repository or sub repo with neither a name nor a path while another of its fields is filled. **Discard** gives the saved value back, and so does typing it again. A search that hides the field keeps its text.
+
+While nothing is being edited, Settings follows its files: that of the conception as soon as it changes, `settings.json` when the condash window gets the focus. With an unsaved edit, or in the middle of typing, the page stays as it is, and **Save** adds your edits to what the file holds by then. What another program wrote stays, also in a group of settings that was not in the file before, or that you have just emptied. The same goes for the list of repositories and that of launchers; the actions of a menu and the protected branches, once edited, are saved whole, as you see them. When it deleted a whole group, such as `terminal`, only the settings you edited there come back, except that a program of **Open with** whose name you edited keeps its command too. When you edited the list of repositories or of launchers, a row that another program added to it is kept only if that program did nothing else than add rows or change other fields of the existing ones, such as a command; a row that you both changed is saved as yours. Otherwise your list is saved as you see it, without the changes of that program: when it removed, moved or renamed a row, changed the path or handle of a repository or the id of a launcher, or touched a heading; when you added, removed, renamed or moved a heading; when a row is blank or a launcher has no id; and when two rows share a name, a path, a handle or an id. When a file that was read becomes broken or is deleted, its last settings stay on screen, a line at the top says so, and nothing can be saved in it until it is back. A deleted file that is back is seen when the window gets the focus.
+
+If one of the two files cannot be read when Settings opens, does not hold a JSON object, or has another kind of value where a list, an object or a text of an item is expected (`"repositories": {}`), Settings says so at the top, with the key, and shows its settings as empty. They cannot be changed until the file is read, because a change would replace its lists. Repair the file: Settings then reads it by itself, or press **Read again**. The settings of the other file work as usual. A `null` is no mistake: it counts as a setting that is not there, and goes away at the next **Save** of its file. A conception that has no settings file yet can be edited like any other: the first **Save** creates it, or moves there what an old `condash.json` holds.
 
 While `settings.json` is broken, condash leaves it as it is: it goes on with the last settings it read or wrote, and refuses to save a theme, a layout or anything else there, saying so, until you repair the file. If the file is still broken at the next start, or cannot be read, condash asks before it opens: **Start with the defaults** keeps the file next to the new one, under the name that the question gives (`settings.json.corrupt-<time>`), and **Quit** changes nothing, so that you can repair it. When the file can neither be read nor renamed, the choices are **Try again** and **Quit**.
 
@@ -73,9 +77,9 @@ Some keys are written by the app as you use it, or carried for round-trip only, 
 
 - **Layout and UI state** — `layout`, `selectedBranches`, `branchFilterStickyAll`, `treeExpansion`, `skillsActiveScope`.
 - **Welcome-screen dismissal** — `welcome`.
-- **Conception path tracking** — `lastConceptionPath` and `recentConceptionPaths` (the Recent conceptions section *shows* the list but the file is managed outside the modal).
+- **Conception path tracking** — `lastConceptionPath`. Recent conceptions can only be opened or removed.
 - **`pdf_viewer`** — present in the schema and preserved across saves, but not surfaced and not currently consumed. See [Deliverables and PDFs](deliverables.md#opening-pdfs-in-your-os-viewer).
-- **`retired_apps`** — a conception key written by `condash applications`.
+- **`retired_apps`** — shown, but written by `condash applications`.
 
 For the exhaustive key list, see **[Config files → All config keys](../reference/config.md#all-config-keys)**.
 

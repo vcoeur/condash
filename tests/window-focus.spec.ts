@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { listItems } from './fixtures/settings-window';
 
 /** Every window takes the focus, keeps it and gives it back, with real keys only. */
 
@@ -1767,22 +1768,22 @@ for (const action of ['moved', 'removed']) {
     try {
       await WINDOWS.Settings.open(booted);
       const settings = window.locator('.settings-modal');
-      const cards = settings.locator('.settings-agent-card');
+      const cards = listItems(window, 'agents');
       for (let count = 1; count <= 3; count++) {
-        await settings.getByRole('button', { name: '+ Add agent' }).press('Enter');
+        await settings.getByRole('button', { name: '+ Add launcher' }).press('Enter');
         await expect(cards).toHaveCount(count);
       }
       if (action === 'removed') {
-        await cards.nth(1).getByTitle('Remove agent').press('Enter');
+        await cards.nth(1).getByRole('button', { name: 'Remove' }).press('Enter');
         await expect(cards).toHaveCount(2);
+        await expect(cards.nth(1).locator('.settings-item-head')).toBeFocused();
       } else {
-        await cards.nth(0).getByTitle('Move down').press('Enter');
-        await expect(cards.nth(1).getByTitle('Move down')).toBeFocused();
+        await cards.nth(0).getByRole('button', { name: 'Move down' }).press('Enter');
+        await expect(cards.nth(1).getByRole('button', { name: 'Move down' })).toBeFocused();
         // At the end of the list, the button is disabled.
         await window.keyboard.press('Enter');
-        await expect(cards.nth(1).getByTitle('Move down')).not.toBeFocused();
+        await expect(cards.nth(2).getByRole('button', { name: 'Move up' })).toBeFocused();
       }
-      await expect(settings.locator('.settings-search')).toBeFocused();
     } finally {
       await booted.cleanup();
     }

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
+import { listItems } from './fixtures/settings-window';
 import { conception, withFixture, type Fixture } from './fixtures/unsaved-windows';
 
 /** A mistake in the personal settings.json, made while the app runs, loses nothing: the
@@ -20,7 +21,7 @@ const readSaved = async (fixture: Fixture) =>
 
 const errors = (page: Page): Locator => page.locator('.settings-modal .modal-error');
 const saveButton = (page: Page): Locator => page.locator('.settings-save');
-const interval = (page: Page): Locator => page.getByLabel(/^Commit interval/);
+const quietPeriod = (page: Page): Locator => page.getByLabel(/^Leave recent edits alone for/);
 const toast = (page: Page): Locator => page.locator('.toast');
 
 /** Give the file more to lose, then break it. `kept` is what a save keeps of the
@@ -48,8 +49,8 @@ async function expectUntouched(fixture: Fixture, content: string): Promise<void>
 
 /** As a user who sees fields that look empty: type, and press Save. */
 async function tryToSave(page: Page): Promise<void> {
-  await interval(page).scrollIntoViewIfNeeded();
-  await interval(page).click({ force: true });
+  await quietPeriod(page).scrollIntoViewIfNeeded();
+  await quietPeriod(page).click({ force: true });
   await page.keyboard.type('15');
   await saveButton(page).click({ force: true });
   // Long enough for a write.
@@ -88,12 +89,12 @@ for (const [name, lookAgain] of Object.entries(WAYS)) {
       await writeFile(settingsPath(fixture), good);
       await readAgain(page);
       await expect(errors(page)).toHaveCount(0);
-      await expect(page.locator('.settings-agent-card')).toHaveCount(AGENTS.length);
-      await interval(page).fill('15');
+      await expect(listItems(page, 'agents')).toHaveCount(AGENTS.length);
+      await quietPeriod(page).fill('15');
       await saveButton(page).click();
       await expect
         .poll(() => readSaved(fixture))
-        .toEqual({ ...kept, autoSync: expect.objectContaining({ intervalMinutes: 15 }) });
+        .toEqual({ ...kept, autoSync: expect.objectContaining({ quietPeriodSeconds: 15 }) });
       await expect(saveButton(page)).toBeDisabled();
     }),
   );
@@ -178,16 +179,16 @@ test(
     await readAgain(page);
     await expect(errors(page)).toHaveCount(0);
 
-    await interval(page).fill('15');
+    await quietPeriod(page).fill('15');
     await writeFile(path, '');
     await saveButton(page).click();
     await expect(errors(page)).toContainText('settings.json is broken');
     await expectUntouched(fixture, '');
-    await expect(interval(page)).toHaveValue('15');
+    await expect(quietPeriod(page)).toHaveValue('15');
     await writeFile(path, good.replace('"one"', '"changed"'));
     await saveButton(page).click();
     // Save is also disabled while it writes.
-    await expect.poll(async () => (await readSaved(fixture)).autoSync?.intervalMinutes).toBe(15);
+    await expect.poll(async () => (await readSaved(fixture)).autoSync?.quietPeriodSeconds).toBe(15);
     await expect(saveButton(page)).toBeDisabled();
     const saved = await readSaved(fixture);
     expect(saved.agents).toHaveLength(AGENTS.length);

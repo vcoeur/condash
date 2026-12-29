@@ -3,318 +3,100 @@ import type {
   Agent,
   AutoSyncSettings,
   CardMinWidthPrefs,
-  Platform,
   TerminalPrefs,
-  TerminalXtermPrefs,
   Theme,
-  UiFont,
-  UiFontCategory,
   UiFontPrefs,
-  UiFontSize,
-  UiFontWeight,
 } from '@shared/types';
+import { appHandle } from '@shared/app-color';
 import { isSectionMarker, type RawRepo, type RawSubmoduleRepo } from '@shared/config-types';
+import type { SettingsLine } from '@shared/settings-catalog';
 
-export type SettingsTab = 'global' | 'conception';
+/** Which file owns a setting: `global`, the `settings.json` of this machine; `conception`, the
+ *  `.condash/settings.json` of the open conception. Never both. */
+export type SettingsScope = 'global' | 'conception';
 
-/** Which file owns a section. `global` → personal per-machine `settings.json`;
- *  `conception` → this tree's `.condash/settings.json`. Every section has
- *  exactly one scope now — there is no inheritance or override. Alias of
- *  `SettingsTab`, named for the scope-chip vocabulary the new UI uses. */
-export type SettingsScope = SettingsTab;
+export type Section = SettingsLine['section'];
 
-/** Each setting lives in exactly one file, so each section appears exactly
- *  once (no `:global`/`:conception` duplication). */
-export type Section =
-  | 'recents'
-  | 'appearance'
-  | 'terminal'
-  | 'agents'
-  | 'open-with'
-  | 'auto-sync'
-  | 'workspace'
-  | 'repositories';
-
-export interface SectionMeta {
+interface SectionMeta {
   id: Section;
   label: string;
+  description: string;
   scope: SettingsScope;
 }
 
-/**
- * Order matters — drives the grouped left-rail and the scroll-spy that flips
- * the active section. Sections are grouped by `scope`: the personal group
- * (settings.json) first, then this-conception (.condash/settings.json). Each
- * section is rendered once, with a scope chip naming its file.
- */
-export const SECTIONS: SectionMeta[] = [
-  // Personal · this machine — settings.json.
-  { id: 'recents', label: 'Recent conceptions', scope: 'global' },
-  { id: 'appearance', label: 'Appearance', scope: 'global' },
-  { id: 'terminal', label: 'Terminal', scope: 'global' },
-  { id: 'agents', label: 'Launchers', scope: 'global' },
-  { id: 'open-with', label: 'Open with', scope: 'global' },
-  { id: 'auto-sync', label: 'Auto-commit', scope: 'global' },
-  // This conception — .condash/settings.json.
-  { id: 'workspace', label: 'Workspace & paths', scope: 'conception' },
-  { id: 'repositories', label: 'Repositories', scope: 'conception' },
+/** The sections of the window, in its order: those of the machine, then of the conception. */
+export const SECTIONS: readonly SectionMeta[] = [
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    description: 'Theme, fonts and card sizes.',
+    scope: 'global',
+  },
+  {
+    id: 'terminal',
+    label: 'Terminal',
+    description: 'Shell, shortcuts, look, menu actions and memory limits.',
+    scope: 'global',
+  },
+  {
+    id: 'agents',
+    label: 'Launchers',
+    description: 'Programs offered when you open a terminal tab.',
+    scope: 'global',
+  },
+  {
+    id: 'open-with',
+    label: 'Open with',
+    description: 'Programs that open a repository from the Code pane.',
+    scope: 'global',
+  },
+  {
+    id: 'auto-sync',
+    label: 'Auto-commit',
+    description: 'Commits and pushes the open conception on a timer.',
+    scope: 'global',
+  },
+  {
+    id: 'recents',
+    label: 'Recent conceptions',
+    description: 'Shown in File → Open Recent.',
+    scope: 'global',
+  },
+  {
+    id: 'workspace',
+    label: 'Folders and branches',
+    description: 'Where the code of this conception is.',
+    scope: 'conception',
+  },
+  {
+    id: 'repositories',
+    label: 'Repositories',
+    description: 'Apps shown in the Code pane, in this order.',
+    scope: 'conception',
+  },
+  {
+    id: 'retired',
+    label: 'Retired apps',
+    description: 'Old names that past projects may still use.',
+    scope: 'conception',
+  },
 ];
 
-/**
- * Top-level RawConfig keys each section reads/writes — drives the rail's
- * unsaved-changes pip (a section is dirty when any of its keys differ between
- * disk and the active draft). `recents` is empty: it is managed outside the
- * modal.
- */
-export const SECTION_KEYS: Record<Section, readonly (keyof RawConfig)[]> = {
-  recents: [],
-  appearance: ['theme', 'uiFonts', 'cardMinWidth'],
-  terminal: ['terminal'],
-  agents: ['agents'],
-  'open-with': ['open_with'],
-  'auto-sync': ['autoSync'],
-  workspace: ['workspace_path', 'worktrees_path', 'long_lived_branches'],
-  repositories: ['repositories'],
-};
-
-/** The on-disk file each scope writes to (shown in the scope-chip tooltip). */
+/** The file of each scope, as an error names it. */
 export const SCOPE_FILE: Record<SettingsScope, string> = {
   global: 'settings.json',
   conception: '.condash/settings.json',
 };
 
-/** Short chip label for a scope. */
 export const SCOPE_LABEL: Record<SettingsScope, string> = {
-  global: 'Personal',
+  global: 'This machine',
   conception: 'This conception',
 };
 
-export const SCOPE_ORDER: SettingsScope[] = ['global', 'conception'];
+/** Tells the scopes apart without their colour. */
+export const SCOPE_MARK: Record<SettingsScope, string> = { global: '●', conception: '◆' };
 
-/** Rail group header for a scope. */
-export const SCOPE_GROUP_LABEL: Record<SettingsScope, string> = {
-  global: 'Personal · this machine',
-  conception: 'This conception',
-};
-
-export interface ColorEntry {
-  key: keyof NonNullable<TerminalXtermPrefs['colors']>;
-  label: string;
-}
-
-export const TERMINAL_COLORS: ColorEntry[] = [
-  { key: 'foreground', label: 'Foreground' },
-  { key: 'background', label: 'Background' },
-  { key: 'cursor', label: 'Cursor' },
-  { key: 'cursor_accent', label: 'Cursor accent' },
-  { key: 'selection_background', label: 'Selection bg' },
-  { key: 'black', label: 'ANSI black' },
-  { key: 'red', label: 'ANSI red' },
-  { key: 'green', label: 'ANSI green' },
-  { key: 'yellow', label: 'ANSI yellow' },
-  { key: 'blue', label: 'ANSI blue' },
-  { key: 'magenta', label: 'ANSI magenta' },
-  { key: 'cyan', label: 'ANSI cyan' },
-  { key: 'white', label: 'ANSI white' },
-  { key: 'bright_black', label: 'Bright black' },
-  { key: 'bright_red', label: 'Bright red' },
-  { key: 'bright_green', label: 'Bright green' },
-  { key: 'bright_yellow', label: 'Bright yellow' },
-  { key: 'bright_blue', label: 'Bright blue' },
-  { key: 'bright_magenta', label: 'Bright magenta' },
-  { key: 'bright_cyan', label: 'Bright cyan' },
-  { key: 'bright_white', label: 'Bright white' },
-];
-
-export const CURSOR_STYLES: { value: 'block' | 'underline' | 'bar'; label: string }[] = [
-  { value: 'block', label: 'Block' },
-  { value: 'underline', label: 'Underline' },
-  { value: 'bar', label: 'Bar' },
-];
-
-/** Font-family choices offered for every category, in dropdown order. `default`
- *  first so the no-op choice reads as the baseline. Labels name the face; the
- *  select renders each option in the face it selects for a live preview. */
-export const UI_FONT_OPTIONS = [
-  { value: 'default', label: 'Theme default' },
-  { value: 'sans', label: 'Sans-serif (Figtree)' },
-  { value: 'serif', label: 'Serif (Cormorant)' },
-  { value: 'mono', label: 'Monospace' },
-  { value: 'system', label: 'System UI' },
-  { value: 'georgia', label: 'Georgia' },
-  { value: 'times', label: 'Times New Roman' },
-  { value: 'helvetica', label: 'Helvetica' },
-  { value: 'verdana', label: 'Verdana' },
-  { value: 'trebuchet', label: 'Trebuchet MS' },
-  { value: 'palatino', label: 'Palatino' },
-  { value: 'courier', label: 'Courier New' },
-] as const satisfies readonly { value: UiFont; label: string }[];
-
-// Compile-time completeness: every UiFont value must have a picker option here,
-// so a new font added to the enum (and forced into the hook's STACKS Record)
-// can't be silently unreachable in Settings. A missing value makes
-// `_MissingFontOption` that value (not `never`), failing this assignment — the
-// same guard shape as card-density's `_MissingDensityField`.
-type _MissingFontOption = Exclude<UiFont, (typeof UI_FONT_OPTIONS)[number]['value']>;
-const _assertAllFontOptionsPresent: _MissingFontOption extends never ? true : false = true;
-void _assertAllFontOptionsPresent;
-
-/** Font-weight choices per category, in dropdown order. */
-export const UI_FONT_WEIGHT_OPTIONS = [
-  { value: 'default', label: 'Default weight' },
-  { value: 'light', label: 'Light' },
-  { value: 'regular', label: 'Regular' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'semibold', label: 'Semibold' },
-  { value: 'bold', label: 'Bold' },
-] as const satisfies readonly { value: UiFontWeight; label: string }[];
-
-type _MissingWeightOption = Exclude<UiFontWeight, (typeof UI_FONT_WEIGHT_OPTIONS)[number]['value']>;
-const _assertAllWeightOptionsPresent: _MissingWeightOption extends never ? true : false = true;
-void _assertAllWeightOptionsPresent;
-
-/** Relative font-size choices per category, in dropdown order. */
-export const UI_FONT_SIZE_OPTIONS = [
-  { value: 'default', label: 'Default size' },
-  { value: 'xs', label: 'Smallest (85%)' },
-  { value: 'sm', label: 'Smaller (92%)' },
-  { value: 'lg', label: 'Larger (112%)' },
-  { value: 'xl', label: 'Largest (128%)' },
-] as const satisfies readonly { value: UiFontSize; label: string }[];
-
-type _MissingSizeOption = Exclude<UiFontSize, (typeof UI_FONT_SIZE_OPTIONS)[number]['value']>;
-const _assertAllSizeOptionsPresent: _MissingSizeOption extends never ? true : false = true;
-void _assertAllSizeOptionsPresent;
-
-/** The font categories shown in Settings → Appearance, in display order. Each
- *  renders one picker (from {@link UI_FONT_OPTIONS}) that restyles every element
- *  in the category at once. */
-export const UI_FONT_CATEGORY_FIELDS = [
-  {
-    key: 'cardTitle',
-    label: 'Card & list titles',
-    hint: 'Project and knowledge card titles.',
-  },
-  {
-    key: 'heading',
-    label: 'Pane & modal headings',
-    hint: 'Pane headers, section titles, and modal titles.',
-  },
-  { key: 'body', label: 'Body & UI text', hint: 'Sidebar, controls, and general interface text.' },
-  {
-    key: 'code',
-    label: 'Code & IDs',
-    hint: 'Code-pane names, deliverables, and code blocks.',
-  },
-  {
-    key: 'terminal',
-    label: 'Terminal',
-    hint: 'Terminal tab names (the terminal canvas keeps its own font in Terminal settings).',
-  },
-] as const satisfies readonly { key: UiFontCategory; label: string; hint: string }[];
-
-// Compile-time completeness: every UiFontCategory must have a field above, so a
-// new category can't ship without a picker (same guard shape as the options).
-type _MissingFontCategory = Exclude<
-  UiFontCategory,
-  (typeof UI_FONT_CATEGORY_FIELDS)[number]['key']
->;
-const _assertAllFontCategoriesPresent: _MissingFontCategory extends never ? true : false = true;
-void _assertAllFontCategoriesPresent;
-
-export const OPEN_WITH_SLOTS: { key: 'main_ide' | 'secondary_ide' | 'terminal'; label: string }[] =
-  [
-    { key: 'main_ide', label: 'Main IDE' },
-    { key: 'secondary_ide', label: 'Secondary IDE' },
-    { key: 'terminal', label: 'Terminal' },
-  ];
-
-export type TerminalStringFieldKey =
-  | 'shell'
-  | 'shortcut'
-  | 'screenshot_dir'
-  | 'screenshot_paste_shortcut'
-  | 'move_tab_left_shortcut'
-  | 'move_tab_right_shortcut';
-
-export type TerminalStringFieldKind = 'plain' | 'path' | 'shortcut';
-
-export interface TerminalStringField {
-  key: TerminalStringFieldKey;
-  label: string;
-  /** Per-OS placeholder. `default` is used when the platform is unknown. */
-  placeholder: Partial<Record<Platform | 'default', string>>;
-  hint?: string;
-  /** Drives field-specific rendering: 'path' adds an [abs] chip, 'shortcut'
-   *  swaps in a click-to-capture button. Defaults to 'plain'. */
-  kind?: TerminalStringFieldKind;
-}
-
-export const TERMINAL_STRING_FIELDS: TerminalStringField[] = [
-  {
-    key: 'shell',
-    label: 'Shell',
-    placeholder: { linux: '/bin/bash', darwin: '/bin/zsh', win32: 'cmd.exe', default: '/bin/bash' },
-    kind: 'path',
-  },
-  {
-    key: 'screenshot_dir',
-    label: 'Screenshot directory',
-    placeholder: {
-      linux: '/home/you/Pictures/Screenshots',
-      darwin: '~/Pictures/Screenshots',
-      win32: 'C:\\Users\\you\\Pictures\\Screenshots',
-      default: '~/Pictures/Screenshots',
-    },
-    kind: 'path',
-  },
-  {
-    key: 'shortcut',
-    label: 'Toggle terminal pane',
-    placeholder: { default: 'Ctrl+`' },
-    kind: 'shortcut',
-  },
-  {
-    key: 'screenshot_paste_shortcut',
-    label: 'Paste latest screenshot path',
-    placeholder: { default: 'Ctrl+Shift+V' },
-    kind: 'shortcut',
-  },
-  {
-    key: 'move_tab_left_shortcut',
-    label: 'Previous tab',
-    placeholder: { default: 'Ctrl+Left' },
-    kind: 'shortcut',
-  },
-  {
-    key: 'move_tab_right_shortcut',
-    label: 'Next tab',
-    placeholder: { default: 'Ctrl+Right' },
-    kind: 'shortcut',
-  },
-];
-
-export const WORKSPACE_PLACEHOLDER: Partial<Record<Platform | 'default', string>> = {
-  linux: '/home/you/src/vcoeur',
-  darwin: '~/src/vcoeur',
-  win32: 'C:\\Users\\you\\src\\vcoeur',
-  default: '~/src/vcoeur',
-};
-
-export const WORKTREES_PLACEHOLDER: Partial<Record<Platform | 'default', string>> = {
-  linux: '/home/you/src/worktrees',
-  darwin: '~/src/worktrees',
-  win32: 'C:\\Users\\you\\src\\worktrees',
-  default: '~/src/worktrees',
-};
-
-export function pick(
-  table: Partial<Record<Platform | 'default', string>>,
-  platform: Platform | undefined,
-): string {
-  if (platform && table[platform]) return table[platform] as string;
-  return table.default ?? '';
-}
+export const SCOPE_ORDER: readonly SettingsScope[] = ['global', 'conception'];
 
 /**
  * Subset of the two disjoint config schemas that the Settings modal reads +
@@ -466,8 +248,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  *
  * Two deliberate asymmetries:
  *
- * - **Arrays and scalars are leaves.** Merging `repositories[]` element-wise
- *   would need a per-element identity the settings format does not carry, so a
+ * - **Arrays and scalars are leaves**, except the lists of `ROW_IDENTITIES`, merged row by
+ *   row when the outside change is clear. The rows of another list have no identity, and a
  *   half-merged array is a worse outcome than picking a side.
  * - **On a genuine leaf conflict, `ours` wins.** The staged value is the one
  *   the user is looking at and about to Save; silently substituting the disk
@@ -476,21 +258,119 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Keys the user deleted stay deleted: absent in `ours` but present in `base` is
  * a change like any other, so `ours` (undefined) wins over a `theirs` that
  * still carries it.
+ *
+ * **A missing block or list counts as an empty one**, on every side. So a block that another
+ * program deleted keeps only what is edited here, and one that is emptied here keeps what
+ * the other program added.
  */
 export function mergeRawConfig(base: RawConfig, ours: RawConfig, theirs: RawConfig): RawConfig {
   return mergeValue(base, ours, theirs) as RawConfig;
 }
 
-function mergeValue(base: unknown, ours: unknown, theirs: unknown): unknown {
-  if (stableEqual(ours, base)) return theirs;
-  if (stableEqual(theirs, base)) return ours;
-  if (isPlainObject(base) && isPlainObject(ours) && isPlainObject(theirs)) {
-    const merged: Record<string, unknown> = {};
-    for (const key of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
-      const value = mergeValue(base[key], ours[key], theirs[key]);
-      if (value !== undefined) merged[key] = value;
+/** What identifies a row. Two rows that share a sign may be the same one; a row without
+ *  any cannot be told from another. */
+type SignsOf<Row> = (row: Row) => string[];
+
+function signsOfRepo(repo: RawRepo): string[] {
+  if (typeof repo === 'string') return signsOfRepo({ name: repo });
+  if (isSectionMarker(repo)) return [`section ${repo.section}`];
+  const { name, handle } = repo;
+  const path = repo.path || name;
+  const app = handle || name || path;
+  const signs = [name && `name ${name}`, path && `path ${path}`, app && `handle ${appHandle(app)}`];
+  return signs.filter((sign): sign is string => Boolean(sign));
+}
+
+const ROW_IDENTITIES: Record<string, SignsOf<never>> = {
+  repositories: signsOfRepo,
+  agents: (agent: Agent) => (agent.id ? [agent.id] : []),
+};
+
+/** The rows under each heading, which comes first; those above any heading are group 0. */
+function groupsOf<Row extends RawRepo | Agent>(rows: Row[]): Row[][] {
+  const groups: Row[][] = [[]];
+  for (const row of rows) {
+    if (isSectionMarker(row as RawRepo)) groups.push([]);
+    groups[groups.length - 1].push(row);
+  }
+  return groups;
+}
+
+/**
+ * Add to `ours` the rows that `theirs` added or changed. Only when that is all `theirs` did,
+ * under the same headings, and each row can be told from the others: a wrong guess would
+ * double a row or bring a deleted one back, so any doubt keeps `ours` whole.
+ */
+function mergeRows<Row extends RawRepo | Agent>(
+  base: Row[],
+  ours: Row[],
+  theirs: Row[],
+  signsOf: SignsOf<Row>,
+): Row[] {
+  const idOf = (row: Row): string => signsOf(row).join('\n');
+  const headingsOf = (rows: Row[]): string[] =>
+    rows.filter((row) => isSectionMarker(row as RawRepo)).map(idOf);
+  const areDistinct = (rows: Row[]): boolean => {
+    const signs = rows.flatMap(signsOf);
+    return rows.every((row) => signsOf(row).length > 0) && new Set(signs).size === signs.length;
+  };
+
+  const baseIds = base.map(idOf);
+  const isKnown = (row: Row): boolean => baseIds.includes(idOf(row));
+  const known = theirs.filter(isKnown);
+  const added = theirs.filter((row) => !isKnown(row));
+  const isClear =
+    stableEqual(known.map(idOf), baseIds) &&
+    stableEqual(headingsOf(ours), headingsOf(theirs)) &&
+    areDistinct(theirs) &&
+    areDistinct([...ours, ...added]);
+  if (!isClear) return ours;
+
+  const latest = (row: Row): Row => {
+    const index = baseIds.indexOf(idOf(row));
+    return index >= 0 && stableEqual(row, base[index]) ? known[index] : row;
+  };
+  const theirGroups = groupsOf(theirs);
+  return groupsOf(ours).flatMap((group, index) => {
+    const merged = group.map(latest);
+    let place = 0;
+    for (const row of theirGroups[index]) {
+      if (isKnown(row)) {
+        place = merged.findIndex((other) => idOf(other) === idOf(row)) + 1 || place;
+      } else {
+        merged.splice(place, 0, row);
+        place += 1;
+      }
     }
     return merged;
+  });
+}
+
+function mergeValue(
+  base: unknown,
+  ours: unknown,
+  theirs: unknown,
+  signsOf?: SignsOf<never>,
+): unknown {
+  if (stableEqual(ours, base)) return theirs;
+  if (stableEqual(theirs, base)) return ours;
+  const sides = [base, ours, theirs];
+  const lists = sides.map((side) => side ?? []);
+  if (signsOf && lists.every(Array.isArray)) {
+    const [baseRows, ourRows, theirRows] = lists as never[][];
+    const rows = mergeRows(baseRows, ourRows, theirRows, signsOf);
+    return rows.length > 0 ? rows : ours;
+  }
+  const blocks = sides.map((side) => side ?? {});
+  if (blocks.every(isPlainObject)) {
+    const [baseBlock, ourBlock, theirBlock] = blocks;
+    const merged: Record<string, unknown> = {};
+    for (const key of new Set([...Object.keys(ourBlock), ...Object.keys(theirBlock)])) {
+      const value = mergeValue(baseBlock[key], ourBlock[key], theirBlock[key], ROW_IDENTITIES[key]);
+      if (value !== undefined) merged[key] = value;
+    }
+    // The name of a program of "Open with" is refused without its command.
+    return 'label' in merged && !('command' in merged) ? ours : merged;
   }
   return ours;
 }
@@ -625,23 +505,7 @@ export function usableActionTemplates(arr: ActionTemplate[]): ActionTemplate[] {
   return arr.filter((a) => a.label.trim().length > 0 && a.template.trim().length > 0);
 }
 
-/** Shared drag-and-drop callback bundle. The owning parent (e.g.
- *  `RepositoriesSection`) holds the dragging-state signals; rows just emit
- *  events and read flags. */
-export interface DndHandlers {
-  onDragStart: (index: number) => void;
-  onDragOver: (index: number) => void;
-  onDrop: (index: number) => void;
-  onDragEnd: () => void;
-  isDragging: (index: number) => boolean;
-  isDropTarget: (index: number) => boolean;
-}
-
 export type TextField = HTMLInputElement | HTMLTextAreaElement;
-
-/** The name that a label shows: what the search matches and Save names. */
-export const nameOf = (label: Element): string | undefined =>
-  label.querySelector('span')?.textContent ?? undefined;
 
 /** Tells what is wrong with the text of a field, for the user. */
 export type FindProblem = (field: TextField) => string | undefined;
@@ -662,6 +526,8 @@ export interface BindTextFn {
   };
   /** What is wrong with the text typed in a field. */
   problemOf: (id: string) => string | undefined;
+  /** Whether a field holds a text that is not staged, or may still get its next key. */
+  isTyped: (id: string) => boolean;
 }
 
 const SMALLEST_BARE_SIZE = 1024 ** 2;
@@ -695,57 +561,4 @@ export function moveItem<T>(arr: T[], index: number, delta: -1 | 1): T[] {
   const [removed] = next.splice(index, 1);
   next.splice(target, 0, removed);
   return next;
-}
-
-/**
- * Pure-function helpers for the Settings modal's dynamic action-template lists.
- * Both `projectActions` and `newProjectActions` share the `ActionTemplate`
- * shape. Each returns `undefined` when the resulting array is empty so the
- * caller can omit the key entirely from the saved config.
- */
-
-export function patchActionTemplate(
-  prev: ActionTemplate[] | undefined,
-  index: number,
-  patch: Partial<ActionTemplate>,
-): ActionTemplate[] | undefined {
-  const existing = (prev ?? []).map((a) => ({ ...a }));
-  if (index < 0) return prev;
-  if (index >= existing.length) {
-    existing.push({ label: '', template: '', ...patch });
-  } else {
-    existing[index] = { ...existing[index], ...patch };
-  }
-  // Only a patch that clears both fields drops its row. An edit of one field keeps every
-  // row, blank ones included: the user is still filling them, and the menus skip them.
-  const isCleared = patch.label?.trim() === '' && patch.template?.trim() === '';
-  return isCleared ? removeActionTemplate(existing, index) : existing;
-}
-
-export function addActionTemplate(prev: ActionTemplate[] | undefined): ActionTemplate[] {
-  return [...(prev ?? []), { label: '', template: '' }];
-}
-
-export function removeActionTemplate(
-  prev: ActionTemplate[] | undefined,
-  index: number,
-): ActionTemplate[] | undefined {
-  const existing = prev ?? [];
-  if (index < 0 || index >= existing.length) return prev;
-  const next = existing.filter((_, i) => i !== index);
-  return next.length > 0 ? next : undefined;
-}
-
-export function moveActionTemplate(
-  prev: ActionTemplate[] | undefined,
-  index: number,
-  delta: -1 | 1,
-): ActionTemplate[] | undefined {
-  const arr = prev ?? [];
-  const target = index + delta;
-  if (target < 0 || target >= arr.length) return prev;
-  const next = arr.slice();
-  const [removed] = next.splice(index, 1);
-  next.splice(target, 0, removed);
-  return next.length > 0 ? next : undefined;
 }

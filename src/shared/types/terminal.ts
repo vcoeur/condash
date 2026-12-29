@@ -42,6 +42,19 @@ export interface TerminalXtermPrefs {
   colors?: TerminalXtermColors;
 }
 
+export const DEFAULT_XTERM_PREFS = {
+  font_family: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+  font_size: 12,
+  line_height: 1,
+  letter_spacing: 0,
+  font_weight: 'normal',
+  font_weight_bold: 'bold',
+  cursor_style: 'block',
+  cursor_blink: true,
+  scrollback: 5000,
+  ligatures: false,
+} as const satisfies Required<Omit<TerminalXtermPrefs, 'colors'>>;
+
 /** One user-configurable action template. Substituted at click time and
  *  typed into the focused terminal. */
 export interface ActionTemplate {
@@ -119,6 +132,13 @@ export interface TerminalPrefs {
    *  to restrict auto-refresh to alternate-buffer tabs only. */
   autoRefreshOnTabSwitch?: boolean;
 }
+
+export const DEFAULT_TERMINAL_SHORTCUTS = {
+  shortcut: 'Ctrl+`',
+  screenshot_paste_shortcut: 'Ctrl+Shift+V',
+  move_tab_left_shortcut: 'Ctrl+Left',
+  move_tab_right_shortcut: 'Ctrl+Right',
+} as const satisfies TerminalPrefs;
 
 /** Per-tab memory containment. When enabled — and the host supports it (Linux
  * with a reachable systemd **user** manager and cgroup v2) — each terminal tab's

@@ -275,7 +275,7 @@ Every write condash is capable of is enumerated in **[Mutation model](../referen
 
 Four ways to change an item's status: **drag its card** to another section, press **`Ctrl`/`Cmd`+`1`…`5`** with the card focused, right-click the card and pick one, or click the status pill in the open item's header. All four rewrite the README's `status:` line.
 
-**Code** (right) lists the git repos this tree cares about, each with its branches, a `N dirty` pill you can click for the file list, and per-branch **Run** / **open a shell here** / **Open with…** actions. It is empty until you set `workspace_path` and `repositories` — Settings → **Workspace & paths** + **Repositories**, or `.condash/settings.json` directly. See **[The Code pane](../guides/code-pane.md)**.
+**Code** (right) lists the git repos this tree cares about, each with its branches, a `N dirty` pill you can click for the file list, and per-branch **Run** / **open a shell here** / **Open with…** actions. It is empty until you set `workspace_path` and `repositories` — Settings → **Folders and branches** + **Repositories**, or `.condash/settings.json` directly. See **[The Code pane](../guides/code-pane.md)**.
 
 **Terminal** (bottom) is a real shell session — your `$SHELL` — in the same window. Toggle it with `` Ctrl+` `` or **View → Show Terminal**; the **New shell ▼** dropdown in its header opens more tabs and any agent CLI you've configured. See **[Use the embedded terminal](../guides/terminal.md)**.
 
