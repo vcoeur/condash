@@ -208,7 +208,7 @@ The sub-file vocabulary is fixed so a reader can predict the layout:
 - **`icons.tsx`** — pane-specific SVG glyphs (only genuinely local ones; shared glyphs live in `src/renderer/icons.tsx`).
 - **One presentational `.tsx` per sub-component**, named for what it renders (`day-session-grid.tsx`, `session-card.tsx`, `badges.tsx`).
 
-Existing `-parts/` dirs: `panes/projects-parts/`, `panes/code-parts/`, `settings-modal-parts/`, `note-modal-parts/`, `project-preview-parts/`. A sub-component that *is* a modal renders through the shared `<Modal>` shell (invariant 10) — it does not hand-roll a backdrop/header. `settings-modal.tsx` is the one pane still over the threshold with a richer split owed (its Esc/save contract keeps it off the shared shell); decompose it further when next substantially touched.
+Existing `-parts/` dirs: `panes/projects-parts/`, `panes/code-parts/`, `settings-modal-parts/`, `note-modal-parts/`, `project-preview-parts/`. A sub-component that *is* a modal renders through the shared `<Modal>` shell (invariant 10) — it does not hand-roll a backdrop/header. `settings-modal.tsx` is the one pane still over the threshold with a richer split owed (its Esc/save contract keeps it off the shared shell); its drafts and the save are in `settings-modal-parts/drafts.ts` and `save-draft.ts`, the rest is to be decomposed when next substantially touched.
 
 ### 13. Terminal WebGL contexts are pooled { #webgl-pool }
 
