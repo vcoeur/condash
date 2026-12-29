@@ -159,12 +159,28 @@ describe('getSyncStatusSnapshot on a repository with an upstream', () => {
     ['no upstream', () => git('branch', '--unset-upstream')],
     ['a detached HEAD', () => git('checkout', '--detach')],
     ['a branch without a commit', () => git('checkout', '--orphan', 'fresh')],
+    ['a HEAD on no branch', () => git('symbolic-ref', 'HEAD', 'refs/remotes/origin/main')],
     ['an upstream that is gone', () => git('update-ref', '-d', 'refs/remotes/origin/main')],
     ['an upstream that is not fetched', () => git('config', 'branch.main.merge', 'refs/other/x')],
   ])('still counts the changes with %s', async (_name, prepare) => {
     writeFileSync(join(repo, 'changed.txt'), 'text');
     await prepare();
     expect(await getSyncStatusSnapshot(repo)).toMatchObject({
+      pendingCount: 1,
+      ahead: 0,
+      hasUpstream: false,
+      readAt: expect.any(Number),
+    });
+  });
+
+  it('still counts the changes of a clone made empty, once it has fetched', async () => {
+    await exec('git', ['init', '--bare', '-b', 'main', 'empty.git'], { cwd: work });
+    await exec('git', ['clone', 'empty.git', 'clone'], { cwd: work });
+    await git('push', join(work, 'empty.git'), 'main');
+    const clone = join(work, 'clone');
+    await exec('git', ['fetch'], { cwd: clone });
+    writeFileSync(join(clone, 'changed.txt'), 'text');
+    expect(await getSyncStatusSnapshot(clone)).toMatchObject({
       pendingCount: 1,
       ahead: 0,
       hasUpstream: false,

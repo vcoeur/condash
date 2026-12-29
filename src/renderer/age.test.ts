@@ -11,9 +11,12 @@ describe('relativeTime', () => {
   const HOUR = 60 * MINUTE;
   it.each([
     [59 * MINUTE, '59 min ago', 'in 59 min'],
+    [59.5 * MINUTE, '1 h ago', 'in 1 h'],
     [HOUR, '1 h ago', 'in 1 h'],
     [2 * HOUR, '2 h ago', 'in 2 h'],
     [23 * HOUR, '23 h ago', 'in 23 h'],
+    [23 * HOUR + 29 * MINUTE, '23 h ago', 'in 23 h'],
+    [23.5 * HOUR, '1 day ago', 'in 1 day'],
     [24 * HOUR, '1 day ago', 'in 1 day'],
     [72 * HOUR, '3 days ago', 'in 3 days'],
   ])('words %i ms', (distance, past, future) => {

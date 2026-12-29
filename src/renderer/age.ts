@@ -19,7 +19,8 @@ export function relativeTime(epochMs: number | null, now = Date.now()): string {
 
 function wordMinutes(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
-  if (minutes < 24 * 60) return `${Math.round(minutes / 60)} h`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h`;
   const days = Math.round(minutes / (24 * 60));
   return days === 1 ? '1 day' : `${days} days`;
 }

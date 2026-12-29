@@ -273,9 +273,11 @@ export async function readUpstream(path: string): Promise<UpstreamReading> {
   }
 }
 
+type RunGit = (...args: string[]) => Promise<string>;
+
 /** The uncached body of {@link readUpstream}. */
 async function computeUpstream(path: string): Promise<UpstreamReading> {
-  const git = async (...args: string[]): Promise<string> =>
+  const git: RunGit = async (...args) =>
     (await withGitSlot(() => exec('git', args, { cwd: path }))).stdout.trim();
   let upstreamRef: string;
   try {
@@ -284,7 +286,7 @@ async function computeUpstream(path: string): Promise<UpstreamReading> {
     const reason = String((err as { stderr?: string }).stderr);
     // Also what git says of a branch that it cannot read.
     if (reason.includes('HEAD does not point to a branch')) {
-      return (await isDetached(git)) ? 'none' : 'unreadable';
+      return (await isOnNoBranch(git)) ? 'none' : 'unreadable';
     }
     return isWithoutUpstream(reason) ? 'none' : 'unreadable';
   }
@@ -292,7 +294,8 @@ async function computeUpstream(path: string): Promise<UpstreamReading> {
     const ahead = Number.parseInt(await git('rev-list', '--count', '@{u}..HEAD'), 10);
     return { upstreamRef, ahead };
   } catch {
-    return 'unreadable';
+    // Asked only now, so that the other repositories do not pay for it.
+    return (await isWithoutCommit(git)) ? 'none' : 'unreadable';
   }
 }
 
@@ -305,9 +308,19 @@ function isWithoutUpstream(reason: string): boolean {
   );
 }
 
-/** `symbolic-ref -q` exits with 1 on a detached HEAD, and with 128 on a failure. */
-async function isDetached(git: (...args: string[]) => Promise<string>): Promise<boolean> {
+/** Whether HEAD is detached, or on a ref that is no branch. `symbolic-ref -q` exits with 1
+ *  on a detached HEAD, and with 128 on a failure. */
+async function isOnNoBranch(git: RunGit): Promise<boolean> {
   return git('symbolic-ref', '-q', 'HEAD').then(
+    (ref) => !ref.startsWith('refs/heads/'),
+    (err: { code?: unknown }) => err.code === 1,
+  );
+}
+
+/** Whether the branch has no commit yet, as in a clone made while the remote was empty. Such
+ *  a branch has nothing to push. A branch to a missing commit still gives its id here. */
+async function isWithoutCommit(git: RunGit): Promise<boolean> {
+  return git('rev-parse', '-q', '--verify', 'HEAD').then(
     () => false,
     (err: { code?: unknown }) => err.code === 1,
   );
