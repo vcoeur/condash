@@ -89,6 +89,8 @@ export const SCOPE_LABEL: Record<SettingsScope, string> = {
   conception: 'This conception',
 };
 
+export const SCOPE_ORDER: SettingsScope[] = ['global', 'conception'];
+
 /** Rail group header for a scope. */
 export const SCOPE_GROUP_LABEL: Record<SettingsScope, string> = {
   global: 'Personal · this machine',

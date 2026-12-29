@@ -468,7 +468,7 @@ export function wrapWithMemoryScope(
 const APP_SCOPE_RESERVE_BYTES = 3 * 1024 ** 3;
 /** Default app-scope swap ceiling — the lever that stops a runaway from
  * thrashing all of system swap into a global OOM (the 2026-07-05 escalation). */
-const DEFAULT_APP_SCOPE_SWAP_MAX = '2G';
+export const DEFAULT_APP_SCOPE_SWAP_MAX = '2G';
 
 /**
  * Default hard cap for condash's own app scope: physical RAM minus a reserve,

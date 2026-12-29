@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { SETTINGS_CATALOG } from '@shared/settings-catalog';
 import { globalSettingsSchema, conceptionConfigSchema } from '../../main/config-schema';
 import { RAW_CONFIG_KEYS, SECTION_KEYS } from './data';
 
@@ -91,6 +93,137 @@ describe('Settings RawConfig ↔ config-schema parity', () => {
         bucketedKeys.has(key),
         `"${key}" is now in a SECTION_KEYS bucket — drop it from RAWCONFIG_KEYS_WITHOUT_SECTION`,
       ).toBe(false);
+    }
+  });
+});
+
+// Every setting of the schemas that the catalog leaves out on purpose, down to the last one.
+const SETTINGS_NOT_IN_CATALOG = new Map<string, string>([
+  ['$schema_doc', 'documentation pointer, not a setting'],
+  ['retired_apps', 'edited via `condash applications`, not shown in Settings'],
+  ['starredProjects', 'UI-state (Projects-pane card stars), written by the card star'],
+  ['pdf_viewer', 'no section shows it and no code reads it'],
+  ['lastConceptionPath', 'path-tracking, written when a conception opens'],
+  ['layout.projects', 'UI-state (pane visibility)'],
+  ['layout.working', 'UI-state (pane of the right side)'],
+  ['layout.terminal', 'UI-state (pane visibility)'],
+  ['layout.projectsSplit', 'UI-state (place of the splitter)'],
+  ['welcome.dismissed', 'first-launch flag, set programmatically'],
+  ['welcome.initShown', 'first-launch flag, set programmatically'],
+  ['treeExpansion.knowledge', 'UI-state (expanded directories)'],
+  ['treeExpansion.resources', 'UI-state (expanded directories)'],
+  ['treeExpansion.skills', 'UI-state (expanded directories)'],
+  ['treeExpansion.skillsUser', 'UI-state (expanded directories)'],
+  ['selectedBranches', 'UI-state (Code-pane branch filter selection)'],
+  ['branchFilterStickyAll', 'UI-state (Code-pane branch filter mode)'],
+  ['skillsActiveScope', 'UI-state (Skills pane active scope)'],
+]);
+
+const SINGLE_VALUES = [z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodEnum, z.ZodArray];
+
+const isSingleValue = (value: unknown): boolean =>
+  value instanceof z.ZodUnion
+    ? value.options.every(isSingleValue)
+    : SINGLE_VALUES.some((kind) => value instanceof kind);
+
+/** The settings of a schema by their dotted path. A list is one setting. */
+function settingsOf(schema: z.ZodObject, prefix = ''): [string, z.ZodType][] {
+  return Object.entries(schema.shape).flatMap(([name, field]): [string, z.ZodType][] => {
+    const key = prefix + name;
+    let value = field as z.ZodType;
+    while (value instanceof z.ZodOptional || value instanceof z.ZodNullable) {
+      value = value.unwrap() as z.ZodType;
+    }
+    if (value instanceof z.ZodObject) return settingsOf(value, `${key}.`);
+    // An object in a wrapper or a union would pass for one setting and hide those it holds.
+    if (!isSingleValue(value)) {
+      throw new Error(`"${key}" has a kind of schema that settingsOf() does not know yet.`);
+    }
+    return [[key, value]];
+  });
+}
+
+const SCHEMA_KINDS: Record<(typeof SETTINGS_CATALOG)[number]['type'], unknown[]> = {
+  switch: [z.ZodBoolean],
+  number: [z.ZodNumber],
+  choice: [z.ZodEnum],
+  list: [z.ZodArray],
+  // A font weight is a name or a number.
+  text: [z.ZodString, z.ZodUnion],
+  path: [z.ZodString],
+  shortcut: [z.ZodString],
+  'memory-size': [z.ZodString],
+  colour: [z.ZodString],
+};
+
+describe('settings catalog ↔ config-schema parity', () => {
+  const schemaSettings = new Map([
+    ...settingsOf(globalSettingsSchema),
+    ...settingsOf(conceptionConfigSchema),
+  ]);
+  const catalogKeys = SETTINGS_CATALOG.map(({ key }) => key);
+
+  it('every setting of the schemas is in the catalog, or left out with a reason', () => {
+    const missing = [...schemaSettings.keys()].filter(
+      (key) => !catalogKeys.includes(key) && !SETTINGS_NOT_IN_CATALOG.has(key),
+    );
+    expect(
+      missing,
+      `Missing from SETTINGS_CATALOG in src/shared/settings-catalog.ts: ${missing.join(', ')}. ` +
+        `Add an entry, or a reason in SETTINGS_NOT_IN_CATALOG here.`,
+    ).toEqual([]);
+  });
+
+  it('every entry of the catalog is a setting of the schemas', () => {
+    const missing = catalogKeys.filter((key) => !schemaSettings.has(key));
+    expect(
+      missing,
+      `Missing from the schemas in src/main/config-schema.ts: ${missing.join(', ')}. ` +
+        `Add it there, or remove its entry from src/shared/settings-catalog.ts.`,
+    ).toEqual([]);
+  });
+
+  it('has one entry per setting, and no reason for one it has or that is gone', () => {
+    expect(catalogKeys).toEqual([...new Set(catalogKeys)]);
+    const stale = [...SETTINGS_NOT_IN_CATALOG.keys()].filter(
+      (key) => catalogKeys.includes(key) || !schemaSettings.has(key),
+    );
+    expect(stale, `Drop from SETTINGS_NOT_IN_CATALOG: ${stale.join(', ')}`).toEqual([]);
+  });
+
+  it('puts each setting in the section that edits it, with a default its schema accepts', () => {
+    for (const setting of SETTINGS_CATALOG) {
+      const [topKey] = setting.key.split('.');
+      // The recents are changed at once, outside the drafts that SECTION_KEYS is about.
+      if (topKey !== 'recentConceptionPaths') {
+        expect(SECTION_KEYS[setting.section], setting.key).toContain(topKey);
+      }
+      const isFixed =
+        setting.default !== null && !Object.hasOwn(Object(setting.default), 'computed');
+      if (isFixed) {
+        const result = schemaSettings.get(setting.key)?.safeParse(setting.default);
+        expect(result?.success, `The schema refuses the default of "${setting.key}"`).toBe(true);
+      }
+    }
+  });
+
+  it('gives each setting a type that its schema has', () => {
+    for (const { key, type } of SETTINGS_CATALOG) {
+      expect(SCHEMA_KINDS[type], `"${key}" is no ${type}`).toContain(
+        schemaSettings.get(key)?.constructor,
+      );
+    }
+  });
+
+  it('refuses a union that hides the settings of an object', () => {
+    const union = z.union([z.string(), z.object({ hidden: z.string() })]);
+    expect(() => settingsOf(z.object({ size: union.optional() }))).toThrow('"size"');
+  });
+
+  it('names a switch of the catalog in `needs`', () => {
+    const switches = SETTINGS_CATALOG.filter(({ type }) => type === 'switch').map(({ key }) => key);
+    for (const { key, needs } of SETTINGS_CATALOG) {
+      if (needs !== undefined) expect(switches, `"${key}" needs "${needs}"`).toContain(needs);
     }
   });
 });
