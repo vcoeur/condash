@@ -24,6 +24,7 @@ import type {
   TabsData,
   WireframeData,
 } from '@shared/plan-blocks/schemas';
+import type { Answers } from './data';
 import { usePlanDoc } from './doc-context';
 import { MermaidBlock, RichTextBlock } from './prose';
 import { AnnotatedCodeBlock, CodeBlock, DiffBlock } from './code-blocks';
@@ -53,8 +54,8 @@ import {
  *  container blocks so a form nested in `columns` is as editable as a top-level
  *  one, and every form's answers land in the same place. */
 export interface AnswerBinding {
-  pending: (block: PlanBlock) => Record<string, string | string[]> | undefined;
-  onChange: (block: PlanBlock, answers: Record<string, string | string[]>) => void;
+  pending: (block: PlanBlock) => Answers | undefined;
+  onChange: (block: PlanBlock, answers: Answers) => void;
 }
 
 /** The blocks that put the document's own HTML, SVG or CSS in the page of the app. */
@@ -65,21 +66,31 @@ const BLOCKS_WITH_OWN_MARKUP: ReadonlySet<string> = new Set([
   'wireframe',
 ]);
 
-export function BlockView(props: {
+interface BlockViewProps {
   block: PlanBlock;
   baseDir: string;
   answers?: AnswerBinding;
-}): JSX.Element {
+}
+
+/** An update of the document can give a block another type under the same id. */
+export function BlockView(props: BlockViewProps): JSX.Element {
+  return (
+    <Show keyed when={props.block.type}>
+      {(type) => drawBlock(type, props)}
+    </Show>
+  );
+}
+
+function drawBlock(type: string, props: BlockViewProps): JSX.Element {
   const data = <T,>(): T => props.block.data as unknown as T;
-  if (usePlanDoc()?.isOutside && BLOCKS_WITH_OWN_MARKUP.has(props.block.type)) {
+  if (usePlanDoc()?.isOutside && BLOCKS_WITH_OWN_MARKUP.has(type)) {
     return (
       <div class="plan-block plan-muted">
-        [{props.block.type} not shown: the document is outside the conception. Its text is under
-        Source.]
+        [{type} not shown: the document is outside the conception. Its text is under Source.]
       </div>
     );
   }
-  switch (props.block.type) {
+  switch (type) {
     case 'rich-text':
       return <RichTextBlock data={data<RichTextData>()} baseDir={props.baseDir} />;
     case 'callout':
@@ -125,12 +136,12 @@ export function BlockView(props: {
         <QuestionFormBlock
           data={data<QuestionFormData>()}
           pending={
-            props.answers && props.block.type === 'question-form'
+            props.answers && type === 'question-form'
               ? props.answers.pending(props.block)
               : undefined
           }
           onChange={
-            props.answers && props.block.type === 'question-form'
+            props.answers && type === 'question-form'
               ? (answers) => props.answers!.onChange(props.block, answers)
               : undefined
           }
@@ -141,7 +152,7 @@ export function BlockView(props: {
     case 'invalid':
       return <InvalidBlock data={data<InvalidBlockData>()} />;
     default:
-      return <InvalidBlock data={{ reason: `no renderer for block type "${props.block.type}"` }} />;
+      return <InvalidBlock data={{ reason: `no renderer for block type "${type}"` }} />;
   }
 }
 
@@ -214,7 +225,8 @@ export function TabsBlock(props: { data: TabsData; baseDir: string }) {
       return { id: tab.id ?? `tab-${index}`, label: tab.label, blocks };
     }),
   );
-  const [active, setActive] = createSignal(0);
+  const [chosen, setChosen] = createSignal(0);
+  const active = (): number => Math.min(chosen(), tabs().length - 1);
   const vertical = (): boolean => props.data.orientation === 'vertical';
   return (
     <div class="plan-block plan-tabs" classList={{ 'plan-tabs-vertical': vertical() }}>
@@ -227,7 +239,7 @@ export function TabsBlock(props: { data: TabsData; baseDir: string }) {
               class="plan-tab"
               classList={{ active: active() === index() }}
               aria-selected={active() === index()}
-              onClick={() => setActive(index())}
+              onClick={() => setChosen(index())}
             >
               {tab.label}
             </button>

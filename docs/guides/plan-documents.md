@@ -92,6 +92,14 @@ only.
   those whose question is gone until you dismiss them. If a later version of the file
   asks the question again, the listed answer goes back into it, unless you have answered
   it anew. Save again to write them.
+- **Changes on disk.** The note follows its file, at the place you are reading. It waits
+  while a drawing is in full screen, answers are being pasted or an export runs. An
+  unsaved answer counts as an edit: the header says **Changed on disk**, nothing is
+  overwritten, and **Reload** shows the new text with your answers in it. If you undo the
+  answer instead, the note updates. When the file is deleted, the header says
+  **Deleted on disk** and the note stays, with your unsaved answers and a message that they
+  cannot be saved. A file that becomes empty is most often being
+  written: the note stays until the next change, or until you press **Reload**.
 - **Links.** A link to another note, a PDF, an image or an `.html` file opens in its
   viewer, a web link in the browser, and `#id` scrolls to that place. Any other file opens in its
   default program. A file outside the conception is not opened, and a message says so.
@@ -241,6 +249,9 @@ way a classic `.md` note does — no centred reading measure. Wireframe and
 diagram HTML is sanitized and themed through `--wf-*` tokens, so screens read
 correctly in light and dark.
 
+The document follows its file in the same way as an HTML note, except that **Reload**
+asks whether to discard the unsaved answers.
+
 **Export as PDF** (head button, rendered mode) prints the document you see —
 form answers as ticked, mermaid re-rendered light, inline SVG kept as vector
 — through the same hidden-window `printToPDF` path as the markdown note
@@ -260,7 +271,9 @@ answer as many forms as you like, then save once with the head Save button or
 **Ctrl+S** — every pending answer is written back into the `.mdx` in a single
 pass. A dot next to the button marks unsaved answers, and closing the viewer
 with answers still pending offers Save / Discard / Cancel rather than dropping
-them.
+them. A save changes only the `answer` of the questions you changed, and gives an
+`id` to a form that has none: comments, layout and text inside the form stay as
+they are. If that cannot be done safely, nothing is written and the viewer says so.
 
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-light.png#only-light)
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-dark.png#only-dark)

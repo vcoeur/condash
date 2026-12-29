@@ -15,6 +15,8 @@ export interface PlanDocInfo {
   isOutside?: boolean;
   /** See `RenderMarkdownOptions`. */
   linksAddressesOnly?: boolean;
+  /** Tells the window that a drawing is in full screen: it does not update under it. */
+  setFullScreen?: (isFullScreen: boolean) => void;
 }
 
 export const PlanDocContext = createContext<PlanDocInfo>();

@@ -46,6 +46,8 @@ export const EVENT_CHANNELS = {
   pageKey: 'page-key',
   /** The page refused to be closed, reloaded or quit: which of them it was. */
   leaveRefused: 'leave-refused',
+  /** The window got the focus. Its page does not hear it while a webview has the keyboard. */
+  windowFocused: 'window-focused',
 } as const;
 
 /**

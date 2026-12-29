@@ -22,6 +22,14 @@ export function drawDiagrams(page: HTMLElement): Promise<void> {
   });
 }
 
+/** The same for the blocks not drawn yet: those that an update of the note brought. */
+export function drawNewDiagrams(page: HTMLElement): Promise<void> {
+  return inTurn(async () => {
+    await runMermaidIn(page, true);
+    makeDiagramsFocusable(page);
+  });
+}
+
 /** Draw the Mermaid blocks of a page in light colours, for paper. */
 export function drawDiagramsForPrint(page: HTMLElement): Promise<void> {
   return inTurn(() => renderMermaidForExportIn(page));
