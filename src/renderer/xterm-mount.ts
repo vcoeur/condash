@@ -59,15 +59,12 @@ export interface MountedTerm {
    * pool keeps visible terminals GPU-rendered and evicts long-hidden ones'
    * contexts (review F1 — the ~16-tab GPU-context cliff). Idempotent. */
   setVisible(visible: boolean): void;
-  /** Whether a snapshot would lose an image of the normal screen: the serialize
-   *  addon knows only text. An image of the alternate screen does not count: its
-   *  program draws it again. */
-  holdsImages(): boolean;
-  /** Write output, and count it in `unparsed` until xterm has parsed it. */
+  /** Write output, and count it until xterm has parsed it. */
   write(data: string, done?: () => void): void;
-  /** What xterm has not parsed yet, in order: an image decodes asynchronously, and
-   *  the text after it waits. A snapshot does not hold it. */
-  unparsed(): readonly { data: string }[];
+  /** Whether output given to `write` is still to be parsed. */
+  hasUnparsed(): boolean;
+  /** Whether it holds an image, which the serialize addon cannot write. */
+  holdsImage(): boolean;
   /** Tear down the xterm. Idempotent — safe to call from both onCleanup and
    * an explicit detach (e.g. when re-siding a session). */
   dispose(): void;
@@ -273,25 +270,6 @@ export function mountXterm(
     /* image addon optional */
   }
 
-  // A change of screen deletes the images of the alternate one, so those left when
-  // it opens are on the normal screen, below it.
-  let imagesBelow = false;
-  term.buffer.onBufferChange(() => (imagesBelow = images.storageUsage > 0));
-
-  const unparsed: { data: string }[] = [];
-  const write = (data: string, done?: () => void): void => {
-    unparsed.push({ data });
-    try {
-      term.write(data, () => {
-        unparsed.shift();
-        done?.();
-      });
-    } catch (error) {
-      unparsed.pop(); // refused: xterm holds too much already
-      throw error;
-    }
-  };
-
   // ---- write/data wiring + clipboard copy/paste (Ctrl+C / Ctrl+V) ----
   term.attachCustomKeyEventHandler((ev) => {
     if (ev.type !== 'keydown') return true;
@@ -407,7 +385,7 @@ export function mountXterm(
     if (text) void navigator.clipboard?.writeText(text).catch(() => undefined);
     return true;
   });
-  if (options.replay) write(options.replay, () => (replaying = false));
+  if (options.replay) term.write(options.replay, () => (replaying = false));
 
   term.onData((data) => {
     void window.condash.termWrite(sessionId, data);
@@ -558,6 +536,7 @@ export function mountXterm(
     term.options.theme = buildTheme(activePrefs, themeFromCss());
   };
 
+  let unparsed = 0;
   let disposed = false;
   const mounted: MountedTerm = {
     term,
@@ -588,10 +567,16 @@ export function mountXterm(
       if (visible) webglPool.show(webglSlot);
       else webglPool.hide(webglSlot);
     },
-    holdsImages: () =>
-      images.storageUsage > 0 && (term.buffer.active.type === 'normal' || imagesBelow),
-    write,
-    unparsed: () => unparsed,
+    write(data, done) {
+      term.write(data, () => {
+        unparsed--;
+        done?.();
+      });
+      // After the write: xterm throws when it refuses the data.
+      unparsed++;
+    },
+    hasUnparsed: () => unparsed > 0,
+    holdsImage: () => images.storageUsage > 0,
     dispose() {
       if (disposed) return;
       disposed = true;

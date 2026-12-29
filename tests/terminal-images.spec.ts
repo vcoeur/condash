@@ -5,7 +5,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { bootTerminals, moveToRightColumn, repaintsSettled, tab } from './fixtures/terminal-tabs';
 
 // xterm decodes an inline image asynchronously, and the text after it waits. The
-// snapshot of a hidden tab holds only parsed text, and no image.
+// snapshot of a hidden tab holds only parsed text, and no image: a tab with an image
+// keeps its terminal while hidden.
 
 const TEXT = ['BEFORE', 'AFTER-1', 'AFTER-2', 'AFTER-3'];
 
@@ -98,6 +99,9 @@ async function bootWithImage(then = 'exec cat', shown?: string[]) {
   return { booted, page, id, open };
 }
 
+const isMounted = (page: Page, id: string): Promise<boolean> =>
+  page.evaluate((sid) => window.__condashXterms!.has(sid), id);
+
 async function reload(page: Page, id: string): Promise<void> {
   await page.reload();
   await expect(tab(page, id)).toBeVisible();
@@ -126,12 +130,51 @@ test('a hidden terminal kept for its image is released when the image is gone', 
   );
   try {
     await open('cat');
-    const live = () => page.evaluate((sid) => window.__condashXterms!.has(sid), id);
-    expect(await live()).toBe(true);
+    expect(await isMounted(page, id)).toBe(true);
     await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
-    await expect.poll(live).toBe(false);
+    await expect.poll(() => isMounted(page, id)).toBe(false);
     await tab(page, id).click();
     await expect.poll(() => textLines(page, id)).toEqual(['CLEARED']);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a hidden tab with images loses and repeats no line, before and after its images go', async () => {
+  test.setTimeout(60_000);
+  const { booted, page, id, open } = await bootWithImage('while read file; do cat "$file"; done');
+  try {
+    const others = [await open('cat'), await open('cat')];
+    const image = `\x1b]1337;File=inline=1;height=2:${magentaPng(1200, 900).toString('base64')}\x07`;
+    /** Print the lines `from` to `to` in the hidden tab while the two others are chosen in
+     *  turn, then go back to it and read its lines. */
+    const printWhileHidden = async (from: number, to: number, withImages: boolean) => {
+      const lines: string[] = [];
+      for (let line = from; line <= to; line++) {
+        lines.push(`${line}`);
+        if (withImages && line % 50 === 0) lines.push(image);
+      }
+      const file = join(booted.conceptionDir, `lines-${from}.txt`);
+      await writeFile(file, [...lines, ''].join('\r\n'));
+      await page.evaluate(([sid, path]) => window.condash.termWrite(sid, `${path}\n`), [id, file]);
+      for (let turn = 0; turn < 20; turn++) {
+        await tab(page, others[turn % 2]).click();
+        await page.waitForTimeout(50);
+      }
+      await expect.poll(() => isMounted(page, id)).toBe(withImages);
+      await tab(page, id).click();
+      const numbers = async () =>
+        (await textLines(page, id)).filter((line) => /^\d+$/.test(line)).map(Number);
+      await expect.poll(async () => (await numbers()).at(-1)).toBe(to);
+      return numbers();
+    };
+    const consecutive = (first: number, count: number) =>
+      Array.from({ length: count }, (_, index) => first + index);
+
+    expect(await printWhileHidden(1, 2000, true)).toEqual(consecutive(1, 2000));
+    const kept = await printWhileHidden(2001, 9000, false);
+    expect(kept.length).toBeGreaterThan(4000);
+    expect(kept).toEqual(consecutive(kept[0], kept.length));
   } finally {
     await booted.cleanup();
   }

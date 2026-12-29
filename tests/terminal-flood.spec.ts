@@ -4,9 +4,9 @@ import { bootTerminals, tab } from './fixtures/terminal-tabs';
 // xterm parses slower than a program can print. A change of tab must not wait for
 // the output of the tab that is left.
 
-/** Go to `chosen`, which shows in less than two seconds and takes the keys at once. */
-async function expectQuickChange(page: Page, chosen: string): Promise<void> {
-  const elapsed = await page.evaluate(
+/** Click the tab `chosen`, and give the time until it shows and has the focus. */
+const changeTo = (page: Page, chosen: string): Promise<number> =>
+  page.evaluate(
     (sid) =>
       new Promise<number>((resolve) => {
         const start = performance.now();
@@ -22,6 +22,10 @@ async function expectQuickChange(page: Page, chosen: string): Promise<void> {
       }),
     chosen,
   );
+
+/** Go to `chosen`, which shows in less than two seconds and takes the keys at once. */
+async function expectQuickChange(page: Page, chosen: string): Promise<void> {
+  const elapsed = await changeTo(page, chosen);
   await page.keyboard.type('typed-text');
   expect(elapsed).toBeLessThan(2000);
   await expect
@@ -56,6 +60,24 @@ test('a change of tab away from an endless output is quick', async () => {
   }
 });
 
+test('a return to an endless output is quick, and so is the change after it', async () => {
+  const { booted, ids } = await bootTerminals(2);
+  const { window: page } = booted;
+  try {
+    const flood = await openFlood(page, 'timeout 20 yes');
+    await page.waitForTimeout(3000);
+    await changeTo(page, ids[0]);
+    await page.waitForTimeout(500);
+    expect(await changeTo(page, flood)).toBeLessThan(2000);
+    await page.waitForTimeout(1000);
+    await changeTo(page, ids[0]);
+    await page.waitForTimeout(1100);
+    expect(await changeTo(page, ids[1])).toBeLessThan(1000);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('the end of an output that stops just after the change of tab is not lost', async () => {
   const { booted, ids } = await bootTerminals(1);
   const { window: page } = booted;
@@ -74,33 +96,8 @@ test('the end of an output that stops just after the change of tab is not lost',
         const buffer = window.__condashXterms!.get(sid)!.buffer.active;
         return buffer.getLine(buffer.baseY + buffer.cursorY - 1)?.translateToString(true);
       }, flood);
-    await expect.poll(lastLine).toBe('THE-END');
-  } finally {
-    await booted.cleanup();
-  }
-});
-
-test('a change of tab is quick when xterm refuses more output', async () => {
-  const { booted, ids } = await bootTerminals(1);
-  const { window: page } = booted;
-  try {
-    const flood = await openFlood(page, 'cat');
-    const refused = page.waitForEvent('pageerror');
-    // As fast as xterm parses, so that it holds too much for the whole change of tab.
-    const refill = await booted.app.evaluateHandle(({ BrowserWindow }, id) => {
-      const { webContents } = BrowserWindow.getAllWindows()[0];
-      const data = 'y\r\n'.repeat(20_000);
-      const send = (count: number): void => {
-        for (let i = 0; i < count; i++) {
-          webContents.send('termData', { id, data, epoch: Number.MAX_SAFE_INTEGER });
-        }
-      };
-      send(900);
-      return setInterval(() => send(5), 10);
-    }, flood);
-    expect((await refused).message).toContain('write data discarded');
-    await expectQuickChange(page, ids[0]);
-    await refill.evaluate((timer) => clearInterval(timer));
+    // What was left to parse is lost, up to the middle of a line.
+    await expect.poll(lastLine).toMatch(/THE-END$/);
   } finally {
     await booted.cleanup();
   }

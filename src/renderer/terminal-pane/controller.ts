@@ -55,14 +55,6 @@ import type {
   TerminalPaneProps,
 } from '../terminal-pane';
 
-/** How long a hidden terminal may finish parsing before its snapshot is taken. */
-const HIDDEN_PARSE_LIMIT_MS = 1000;
-
-/** Characters that a hidden terminal kept for its image may leave unparsed: one or
- *  two seconds of work for the main thread. Photos of 4 MB in a row leave 0.8 million
- *  while they decode. */
-const KEPT_UNPARSED_LIMIT = 2_000_000;
-
 /** Build the imperative + reactive controller backing a `TerminalPane`. Must be
  *  called synchronously from the component body so its reactive primitives are
  *  owned by the component root. Returns the slice of state + handlers the JSX
@@ -292,14 +284,13 @@ export function createTerminalController(props: TerminalPaneProps) {
       return;
     }
     if (action === 'giveup') {
+      if (handle.kept) return; // hidden: it is fitted when it is shown
       // The host never resolved a usable box within the budget. The grid stays at
       // whatever it was (the 80×24 default for a fresh mount), which is a pty
       // describing a screen the user cannot see — better than committing the 2×1
       // clamp floor, but not a fitted terminal. Say so once: the field reports
       // this class arrives as "sometimes", and a silent give-up is why five
-      // rounds of fixes had nothing to look at. A hidden terminal has no size: it
-      // is fitted when it is shown.
-      if (handle.element.style.display === 'none') return;
+      // rounds of fixes had nothing to look at.
       console.warn(
         '[terminal] fit gave up: host never resolved a usable size',
         id,
@@ -361,90 +352,21 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  promise to avoid interleaving demote/promote races for the same session. */
   let visibilityChain: Promise<void> = Promise.resolve();
 
-  /** Serialize a hidden DOM Terminal, seed the worker with it, and dispose it. */
-  const moveToWorker = async (id: string, h: XtermHandle, unparsed: string): Promise<void> => {
-    const column = h.column;
-    beginTransition(id, column);
-    try {
-      // The demote serialize is synchronous main-thread work over the whole
-      // scrollback — the single largest renderer frame in the 2026-07-23 CDP
-      // trace (1469 ms at 8 tabs), and until now measured only in that trace.
-      rendererPerf.count('demotes');
-      const serializeSpan = rendererPerf.startSpan();
-      const snapshot = h.serialize.serialize();
-      rendererPerf.endSpan('demoteSerialize', serializeSpan);
-      await worker.create(id, h.term.cols, h.term.rows, h.term.options.scrollback as number);
-      if (xterms.get(id) !== h || activeIdIn(h.column) === id) {
-        // Closed or chosen again meanwhile: the DOM Terminal is still complete.
-        void worker.dispose(id).catch(() => undefined);
-        flushTransitionBuffer(id, 'dom');
-        return;
-      }
-      worker.write(id, snapshot + unparsed);
-      workerSessions.add(id);
-      // Record the geometry this snapshot was taken at, so the promote can tell
-      // an exact hydrate from a plausible one.
-      workerGeometry.set(id, { cols: h.term.cols, rows: h.term.rows });
-      exactHydrates.delete(id);
-      h.detachListeners?.();
-      h.mounted.dispose();
-      h.element.remove();
-      xterms.delete(id);
-      flushTransitionBuffer(id, 'worker');
-    } finally {
-      endTransition(id, column);
-    }
+  /** Whether a hidden terminal must stay, because a snapshot would lose its image or
+   *  the end of its replay. Once kept, it stays until all its output is parsed too, so
+   *  that nothing is lost when it goes to the worker. */
+  const mustKeep = (h: XtermHandle): boolean => {
+    const wouldLose = (): boolean => h.restoring || h.mounted.holdsImage();
+    const mayGo = (): boolean => !wouldLose() && !h.mounted.hasUnparsed();
+    if (wouldLose()) h.kept ??= h.term.onWriteParsed(() => mayGo() && focusActive());
+    return !!h.kept && !mayGo();
   };
 
-  /** Move a hidden terminal to the worker once its output is parsed, or after the
-   *  limit. One that holds an image stays, since no snapshot can carry it, until
-   *  the image is gone or its output is too much for the main thread. */
-  const moveWhenParsed = (id: string, h: XtermHandle): void => {
-    if (h.cancelMove) return;
-    const hiddenAt = Date.now();
-    let lastBeforeHiding = h.mounted.unparsed().at(-1);
-    const mustMove = (): boolean => {
-      const waiting = h.mounted.unparsed().reduce((total, { data }) => total + data.length, 0);
-      if (waiting > 0 && Date.now() - hiddenAt < HIDDEN_PARSE_LIMIT_MS) return false;
-      const keep = h.mounted.holdsImages() && waiting <= KEPT_UNPARSED_LIMIT;
-      if (keep) lastBeforeHiding = undefined; // from now on nothing is given up
-      return !keep;
-    };
-    const check = (): void => {
-      if (!mustMove()) return;
-      visibilityChain = visibilityChain
-        .then(async () => {
-          // Shown again, closed, or more to parse since the check.
-          if (h.cancelMove !== cancel || xterms.get(id) !== h) return;
-          if (activeIdIn(h.column) === id || !mustMove()) return;
-          cancel();
-          // Settle any in-flight nudge before serializing, or the snapshot captures
-          // a mid-repaint frame and the worker Terminal is built one row short.
-          settleNudge(id, h);
-          // What was printed before the tab was hidden and is still not parsed is
-          // lost: up to 50 MB, which would keep the worker busy too long to show the
-          // tab again. What came since goes to the worker, like all that follows.
-          const unparsed = h.mounted.unparsed();
-          const since = unparsed.slice(unparsed.indexOf(lastBeforeHiding!) + 1);
-          await moveToWorker(id, h, since.map(({ data }) => data).join(''));
-        })
-        .catch(() => undefined);
-    };
-    // Checked between two chunks only, never by a timer: one parsed halfway, up to
-    // an image, would be in the snapshot and in what is handed over.
-    const parsed = h.term.onWriteParsed(check);
-    const cancel = (): void => {
-      parsed.dispose();
-      h.cancelMove = undefined;
-    };
-    h.cancelMove = cancel;
-    check();
-  };
-
-  /** Ensure the only visible DOM Terminals are the active tabs; every other tab is
-   *  owned by a headless worker Terminal. Promoting a tab pulls a serialized
-   *  snapshot from the worker and hydrates a fresh DOM Terminal; demoting a tab
-   *  hides its DOM Terminal at once, and moves it to the worker afterwards. */
+  /** Ensure the only live DOM Terminals are the active tabs, and the hidden ones that
+   *  `mustKeep` holds back; every other tab is owned by a headless worker Terminal.
+   *  Promoting a tab pulls a serialized snapshot from the worker and hydrates a
+   *  fresh DOM Terminal; demoting a tab serializes the DOM Terminal, seeds the
+   *  worker, and disposes the DOM. */
   const syncVisibility = async (): Promise<void> => {
     if (!props.open) {
       // Pane closed: release GPU contexts, but do not dispose the terminals so the
@@ -567,6 +489,40 @@ export function createTerminalController(props: TerminalPaneProps) {
       }
     }
 
+    // Demote DOM tabs that should be hidden.
+    for (const tid of plan.toDemote) {
+      const h = xterms.get(tid);
+      if (!h || mustKeep(h)) continue;
+      const demoteColumn = h.column;
+      beginTransition(tid, demoteColumn);
+      try {
+        // Settle any in-flight nudge before serializing, or the snapshot captures
+        // a mid-repaint frame and the worker Terminal is built one row short.
+        settleNudge(tid, h);
+        // The demote serialize is synchronous main-thread work over the whole
+        // scrollback — the single largest renderer frame in the 2026-07-23 CDP
+        // trace (1469 ms at 8 tabs), and until now measured only in that trace.
+        rendererPerf.count('demotes');
+        const serializeSpan = rendererPerf.startSpan();
+        const snapshot = h.serialize.serialize();
+        rendererPerf.endSpan('demoteSerialize', serializeSpan);
+        await worker.create(tid, h.term.cols, h.term.rows, h.term.options.scrollback as number);
+        worker.write(tid, snapshot);
+        workerSessions.add(tid);
+        // Record the geometry this snapshot was taken at, so the promote can tell
+        // an exact hydrate from a plausible one.
+        workerGeometry.set(tid, { cols: h.term.cols, rows: h.term.rows });
+        exactHydrates.delete(tid);
+        h.detachListeners?.();
+        h.mounted.dispose();
+        h.element.remove();
+        xterms.delete(tid);
+        flushTransitionBuffer(tid, 'worker');
+      } finally {
+        endTransition(tid, demoteColumn);
+      }
+    }
+
     // Update CSS visibility + WebGL pool for the remaining DOM tabs. Read the
     // active ids fresh here (not the top-of-function `desired`): the awaited
     // promote/demote round-trips above may have let a later click move the
@@ -578,15 +534,16 @@ export function createTerminalController(props: TerminalPaneProps) {
       if (!h) continue;
       h.element.style.display = visible ? 'flex' : 'none';
       h.mounted.setVisible(visible);
-      if (visible) h.cancelMove?.();
+      if (visible && h.kept) {
+        h.kept.dispose();
+        h.kept = undefined;
+        // It never left the pty: the automatic repaint has nothing to correct, and its
+        // resize would parse all that waits at once.
+        exactHydrates.set(tid, { cols: h.term.cols, rows: h.term.rows });
+      }
     }
 
     focusActiveDom();
-
-    for (const id of plan.toDemote) {
-      const h = xterms.get(id);
-      if (h) moveWhenParsed(id, h);
-    }
   };
 
   /** Public sync entry used by search and handle methods that need the active
@@ -714,7 +671,7 @@ export function createTerminalController(props: TerminalPaneProps) {
         attachedEpochs.set(s.id, attach.epoch);
         transitionBuffers.dropBefore(s.id, attach.epoch);
       }
-      await mountForSession(mountCtx, s.id, column, attach?.output, geometry ?? undefined);
+      await mountForSession(mountCtx, s.id, column, attach?.output, geometry ?? undefined, true);
       flushTransitionBuffer(s.id, 'dom');
       // A restore hydrates the raw pty tail into a grid built at the pty's own
       // winsize, with nothing resized since — the same claim the promote path

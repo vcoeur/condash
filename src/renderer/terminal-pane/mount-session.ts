@@ -4,7 +4,7 @@
 // can be unit-tested without spinning up the full Solid controller.
 
 import type { Setter } from 'solid-js';
-import type { Terminal } from '@xterm/xterm';
+import type { IDisposable, Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { SearchAddon } from '@xterm/addon-search';
 import type { SerializeAddon } from '@xterm/addon-serialize';
@@ -22,8 +22,11 @@ export interface XtermHandle {
   element: HTMLDivElement;
   column: Column;
   detachListeners?: () => void;
-  /** Set while the terminal is hidden and still to be moved to the worker. */
-  cancelMove?: () => void;
+  /** The replay of a reload is still being parsed: a snapshot would miss its end. */
+  restoring: boolean;
+  /** Set while the terminal is hidden but kept, since a snapshot would lose something.
+   *  Listens for the moment when it no longer would. */
+  kept?: IDisposable;
 }
 
 export interface MountSessionContext {
@@ -49,6 +52,8 @@ export interface MountSessionContext {
  *  alternate-screen frame that size is unrecoverable afterwards. Omitted, xterm
  *  falls back to its 80×24 default.
  *
+ *  `restoring` says that the replay comes from the pty and is nowhere else.
+ *
  *  On any failure path — including a thrown dynamic import or the post-import
  *  race bail-out — the re-entrancy guard is cleared and the created element is
  *  removed from the DOM. */
@@ -58,6 +63,7 @@ export async function mountForSession(
   column: Column,
   replay?: string,
   geometry?: { cols: number; rows: number },
+  restoring = false,
 ): Promise<void> {
   if (ctx.xterms.has(id) || ctx.pendingMounts.has(id)) return;
   ctx.pendingMounts.add(id);
@@ -88,8 +94,11 @@ export async function mountForSession(
       mounted,
       element,
       column,
+      restoring,
     };
     ctx.xterms.set(id, handleEntry);
+    // Called back once all that was written before, the replay, is parsed.
+    if (restoring) mounted.term.write('', () => (handleEntry.restoring = false));
     // Promote this tab to active when the user clicks/focuses inside the
     // xterm (otherwise typing into it works but the tab strip's "active"
     // styling stays on whichever tab last got a click).
