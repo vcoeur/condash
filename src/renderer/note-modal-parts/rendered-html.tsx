@@ -11,7 +11,7 @@ const isSameKind = (one: Node, other: Node): boolean =>
  *
  * @param rendered What `live` was made of: a diagram or a search has changed it since.
  */
-function updateContent(live: Node, rendered: Node, next: Node): void {
+export function updateContent(live: Node, rendered: Node, next: Node): void {
   const liveNodes = [...live.childNodes];
   const oldNodes = [...rendered.childNodes];
   const newNodes = [...next.childNodes];

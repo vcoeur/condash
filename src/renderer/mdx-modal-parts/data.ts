@@ -395,6 +395,53 @@ export function collectQuestionForms(
   return found;
 }
 
+/** A block with a key that it keeps when the document changes around it. Its id may not:
+ *  without one in the file, it is its position. */
+export type KeyedBlock = PlanBlock & { key: number };
+
+/**
+ * Give each block the key of the one it was in the last state of the document. The equal
+ * blocks at the start and at the end are the same; between them, those of the same type at
+ * the same place are taken for changed ones.
+ */
+export function keyBlocks(
+  previous: readonly KeyedBlock[],
+  blocks: readonly PlanBlock[],
+): KeyedBlock[] {
+  const textOf = ({ type, data }: PlanBlock): string => JSON.stringify([type, data]);
+  const oldTexts = previous.map(textOf);
+  const newTexts = blocks.map(textOf);
+  const most = Math.min(oldTexts.length, newTexts.length);
+  let start = 0;
+  while (start < most && oldTexts[start] === newTexts[start]) start += 1;
+  let end = 0;
+  while (end < most - start && oldTexts.at(-1 - end) === newTexts.at(-1 - end)) end += 1;
+
+  const startOfEnd = blocks.length - end;
+  const changed = previous.slice(start, previous.length - end);
+  const keys = new Map<number, number>();
+  if (changed.length === 1) {
+    // A block written in the middle of a text cuts it in parts: the longest one keeps the key.
+    const parts = [...blocks.keys()]
+      .slice(start, startOfEnd)
+      .filter((index) => blocks[index].type === changed[0].type)
+      .sort((one, other) => newTexts[other].length - newTexts[one].length);
+    if (parts.length > 0) keys.set(parts[0], changed[0].key);
+  } else {
+    changed.forEach(({ type, key }, offset) => {
+      const index = start + offset;
+      if (index < startOfEnd && blocks[index].type === type) keys.set(index, key);
+    });
+  }
+  let lastKey = Math.max(-1, ...previous.map(({ key }) => key));
+  return blocks.map((block, index) => {
+    let key = keys.get(index);
+    if (index < start) key = previous[index].key;
+    if (index >= startOfEnd) key = previous[previous.length - blocks.length + index].key;
+    return { ...block, key: key ?? (lastKey += 1) };
+  });
+}
+
 /** Doc-order index of the question-form block `id` among **all** question-form
  *  blocks, or -1 when absent. See `collectQuestionForms`. */
 export function questionFormOrdinal(blocks: readonly PlanBlock[] | undefined, id: string): number {
@@ -459,7 +506,9 @@ export function applyAnswers(
 export function seedAnswers(questions: readonly Question[]): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const question of questions) {
-    if (question.answer !== undefined) out[question.id] = question.answer;
+    if (question.answer === undefined) continue;
+    // A copy: an update of the document changes its lists in place.
+    out[question.id] = Array.isArray(question.answer) ? [...question.answer] : question.answer;
   }
   return out;
 }

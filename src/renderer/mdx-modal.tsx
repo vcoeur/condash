@@ -1,22 +1,31 @@
 import {
   batch,
+  createComputed,
   createEffect,
   createMemo,
   createResource,
   createSignal,
   For,
+  on,
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from 'solid-js';
+import { createStore, reconcile } from 'solid-js/store';
 import { Modal, UnsavedQuestion } from './modal';
 import { ownsKey } from './modal-helpers';
 import { Button } from './actions';
+import { DiscardEditsModal } from './confirm-modal';
+import { createDiskState, DiskNotice, readDisk } from './disk-state';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
+import { RenderedHtml } from './note-modal-parts/rendered-html';
+import { followPath } from './path-changes';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { OutsideBanner } from './outside-banner';
+import type { TreeEvent } from '@shared/types';
 import type { PlanDocument, QuestionFormData } from '@shared/plan-blocks/schemas';
 import { BlockView, type AnswerBinding } from './mdx-modal-parts/containers';
 import { PlanDocContext } from './mdx-modal-parts/doc-context';
@@ -24,7 +33,9 @@ import {
   answersEqual,
   applyAllAnswers,
   collectQuestionForms,
+  keyBlocks,
   seedAnswers,
+  type KeyedBlock,
   type PendingFormAnswers,
 } from './mdx-modal-parts/data';
 import './mdx-modal.css';
@@ -34,6 +45,12 @@ type MdxMode = 'rendered' | 'source';
 
 /** Answers the reader has typed but not yet written, keyed by block id. */
 type AnswerDrafts = Record<string, Record<string, string | string[]>>;
+
+interface OpenedDocument {
+  path: string;
+  source: string;
+  doc: PlanDocument;
+}
 
 /**
  * In-app viewer for visual-note MDX documents (`.mdx` in a project's notes).
@@ -48,9 +65,12 @@ type AnswerDrafts = Record<string, Record<string, string | string[]>>;
  * Question-form answers are owned here, not by the individual form blocks: the
  * document saves as a whole through the head Save button or Ctrl+S, so
  * answering questions in several forms and saving once keeps every answer.
+ *
+ * The document follows its file, except over unsaved answers.
  */
 export function MdxModal(props: {
   path: string;
+  treeEvents?: readonly TreeEvent[];
   onClose: () => void;
   onOpenInEditor: (path: string) => void;
   /** The text of a document outside the conception: it is shown read-only. */
@@ -72,15 +92,29 @@ export function MdxModal(props: {
   const filename = (): string => props.path.split('/').pop() ?? props.path;
   const baseDir = (): string => props.path.replace(/\/[^/]*$/, '');
 
-  const [source, { mutate: mutateSource }] = createResource(
-    () => props.path,
-    (path) => props.outsideText ?? window.condash.readNote(path),
-  );
-  const [doc] = createResource(source, async (text): Promise<PlanDocument | null> => {
-    if (text == null) return null;
+  const openDocument = async (path: string, read?: string): Promise<OpenedDocument> => {
+    const source = props.outsideText ?? read ?? (await window.condash.readNote(path));
     const { parsePlanMdx } = await import('@shared/plan-blocks/parse-mdx');
-    return parsePlanMdx(text);
-  });
+    return { path, source, doc: parsePlanMdx(source) };
+  };
+  const [loaded, { mutate: setLoaded, refetch }] = createResource(
+    () => props.path,
+    (path) => openDocument(path),
+  );
+  const opened = (): OpenedDocument | undefined =>
+    loaded.state === 'errored' ? undefined : loaded();
+  const source = (): string | undefined => opened()?.source;
+  const doc = (): PlanDocument | undefined => opened()?.doc;
+
+  /** The blocks on show. An update changes only those that differ. */
+  const [shown, setShown] = createStore<{ blocks: KeyedBlock[] }>({ blocks: [] });
+  createComputed((shownPath: string | undefined) => {
+    const current = opened();
+    const isSame = current?.path === shownPath;
+    const blocks = keyBlocks(isSame ? untrack(() => shown.blocks) : [], current?.doc.blocks ?? []);
+    setShown('blocks', isSame ? reconcile(blocks, { key: 'key' }) : blocks);
+    return current?.path;
+  }, undefined);
 
   const [drafts, setDrafts] = createSignal<AnswerDrafts>({});
   const [saving, setSaving] = createSignal(false);
@@ -97,7 +131,7 @@ export function MdxModal(props: {
     return props.path;
   });
 
-  const questionForms = createMemo(() => collectQuestionForms(doc()?.blocks));
+  const questionForms = createMemo(() => collectQuestionForms(shown.blocks));
   /** Forms whose pending answers differ from what the note already holds. A
    *  draft is kept after its save lands (the re-parse makes it match the seed),
    *  so dirtiness is a comparison, never a flag the save has to clear. */
@@ -151,27 +185,31 @@ export function MdxModal(props: {
    *  the in-memory source so the rendered document reflects what was saved.
    *  Resolves false when nothing was written, so the close gate can hold. */
   const writeAnswers = async (): Promise<boolean> => {
-    const current = source();
+    const current = opened();
     const pending = pendingSaves();
-    if (current == null || pending.length === 0) return true;
-    const applied = applyAllAnswers(current, pending);
+    if (!current || pending.length === 0) return true;
+    const applied = applyAllAnswers(current.source, pending);
     if (!applied.ok) {
       setSaveError(`Could not locate the question-form "${applied.blockId}" in the note.`);
       return false;
     }
-    if (applied.source === current) return true;
+    if (applied.source === current.source) return true;
     setSaving(true);
     setSaveError(null);
     try {
-      await window.condash.writeNote(props.path, current, applied.source);
+      await window.condash.writeNote(current.path, current.source, applied.source);
+      const written = await openDocument(current.path, applied.source);
+      if (current.path !== props.path) return true;
+      setLoaded(written);
+      setDiskState('same');
     } catch (err) {
       console.error('failed to save question-form answers', err);
-      setSaveError(err instanceof Error ? err.message : String(err));
+      setSaveError(messageOf(err));
+      markOutOfDate();
       return false;
     } finally {
       setSaving(false);
     }
-    mutateSource(applied.source);
     setSavedAt(Date.now());
     scheduleSavedAtClear();
     return true;
@@ -224,6 +262,67 @@ export function MdxModal(props: {
     }
   };
 
+  const [isFullScreen, setFullScreen] = createSignal(false);
+  const [diskState, setDiskState] = createDiskState(() => props.path);
+  /** Nothing that an update could disturb is under way. */
+  const mayRead = (): boolean =>
+    (loaded.state === 'ready' || loaded.state === 'errored') &&
+    !saving() &&
+    !exporting() &&
+    !isFullScreen();
+  /** Show what is on disk now, or only say so over unsaved answers. */
+  const followDisk = async (): Promise<void> => {
+    const { path } = props;
+    const before = source();
+    /** A save or something else started meanwhile: what was read may be older than it. */
+    const isOvertaken = (): boolean => source() !== before || !mayRead();
+    const text = await readDisk(path);
+    if (path !== props.path) return;
+    if (isOvertaken()) return void markOutOfDate();
+    if (text === null) setDiskState('deleted');
+    else if (loaded.state === 'errored') {
+      setDiskState('same');
+      await refetch();
+    } else if (text === before) setDiskState('same');
+    else if (text === undefined || dirty()) setDiskState('changed');
+    else {
+      const fresh = await openDocument(path, text);
+      if (path !== props.path) return;
+      if (isOvertaken()) markOutOfDate();
+      else if (dirty()) setDiskState('changed');
+      else
+        batch(() => {
+          // All of them are in the file, and a form may have the id that another one had.
+          setDrafts({});
+          setSaveError(null);
+          setLoaded(fresh);
+          setDiskState('same');
+        });
+    }
+  };
+  const markOutOfDate = followPath({
+    events: () => props.treeEvents,
+    // The watcher knows nothing of a file outside the conception.
+    path: () => (isOutside() ? null : props.path),
+    mayRead,
+    read: followDisk,
+  });
+  createEffect(
+    on(dirty, (isDirty) => {
+      if (!isDirty && diskState() === 'changed') markOutOfDate();
+    }),
+  );
+  const [isAskingToReload, setAskingToReload] = createSignal(false);
+  const requestReload = (): void => {
+    if (dirty()) setAskingToReload(true);
+    else markOutOfDate();
+  };
+  const discardAndReload = (): void => {
+    setAskingToReload(false);
+    setDrafts({});
+    markOutOfDate();
+  };
+
   /** What closes the document, held while the unsaved-answers gate is up. An object
    *  of its own for each request, to tell it from a later one. */
   const [pendingLeave, setPendingLeave] = createSignal<{
@@ -267,7 +366,7 @@ export function MdxModal(props: {
     hasUnsaved: dirty,
     question: {
       ask: (leave, reportFailedSave) => setPendingLeave({ leave, reportFailedSave }),
-      isAsking: () => pendingLeave() !== null,
+      isAsking: () => pendingLeave() !== null || isAskingToReload(),
     },
   });
 
@@ -305,13 +404,12 @@ export function MdxModal(props: {
   const warnings = () => (doc()?.issues ?? []).filter((i) => i.severity === 'warning');
   // A document-level syntax error yields zero blocks — reading the raw
   // source is then strictly more useful than an empty render.
-  const brokenDocument = (): boolean =>
-    doc() !== undefined && doc() !== null && doc()!.blocks.length === 0 && errors().length > 0;
+  const brokenDocument = (): boolean => doc()?.blocks.length === 0 && errors().length > 0;
 
   const [sourceHtml] = createResource(
     // Also loaded when a syntax error forces the source fallback below.
-    () => (mode() === 'source' || brokenDocument() ? source() : null),
-    (text) => (text == null ? '' : highlightCode(text, props.path)),
+    () => (mode() === 'source' || brokenDocument() ? (source() ?? null) : null),
+    (text) => highlightCode(text, props.path),
   );
 
   const handleBodyClick = (e: MouseEvent) => {
@@ -368,6 +466,7 @@ export function MdxModal(props: {
               Source
             </Button>
           </div>
+          <DiskNotice state={diskState()} isBusy={saving()} onReload={requestReload} />
           <Show when={dirty()}>
             <span class="modal-dirty" title="Unsaved answers" aria-label="Unsaved answers">
               ●
@@ -463,6 +562,11 @@ export function MdxModal(props: {
           Could not save the answers — {saveError()}
         </div>
       </Show>
+      <Show when={loaded.error}>
+        <div class="modal-error" role="alert">
+          Could not open the note: {messageOf(loaded.error)}
+        </div>
+      </Show>
       <Show when={exportError()}>
         <div class="modal-error" role="alert">
           Could not export the PDF — {exportError()}
@@ -499,7 +603,11 @@ export function MdxModal(props: {
         </Show>
         <Show
           when={mode() === 'rendered' && !brokenDocument()}
-          fallback={<div class="mdx-source md-rendered raw-code" innerHTML={sourceHtml() ?? ''} />}
+          fallback={
+            <div class="mdx-source">
+              <RenderedHtml class="md-rendered raw-code" html={sourceHtml() ?? ''} />
+            </div>
+          }
         >
           <div class="plan-doc">
             {/* A getter, not a snapshot: Solid reads the provider value once
@@ -513,9 +621,10 @@ export function MdxModal(props: {
                 get isOutside() {
                   return isOutside();
                 },
+                setFullScreen,
               }}
             >
-              <For each={doc()?.blocks ?? []}>
+              <For each={shown.blocks}>
                 {(block) => (
                   <BlockView
                     block={block}
@@ -529,6 +638,17 @@ export function MdxModal(props: {
           </div>
         </Show>
       </div>
+      <Show when={isAskingToReload()}>
+        <DiscardEditsModal
+          verb="reload"
+          onCancel={() => setAskingToReload(false)}
+          onConfirm={discardAndReload}
+        />
+      </Show>
     </Modal>
   );
+}
+
+function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
 }

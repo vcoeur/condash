@@ -11,6 +11,7 @@ import {
   computeSplitRows,
   computeUnifiedRows,
   findQuestionFormSpan,
+  keyBlocks,
   kitNodesToHtml,
   parseLineRange,
   questionFormOrdinal,
@@ -403,5 +404,36 @@ describe('whole-document answer save', () => {
     expect(answersEqual({ q: '  ' }, {})).toBe(true);
     expect(answersEqual({ q: ['x'] }, {})).toBe(false);
     expect(answersEqual({ q: ['x', 'y'] }, { q: ['y', 'x'] })).toBe(false);
+  });
+});
+
+describe('keyBlocks', () => {
+  const block = (text: string, type = 'rich-text') => ({ id: 'by-position', type, data: { text } });
+  const first = keyBlocks([], [block('a'), block('b'), block('c')]);
+  const keysOf = (blocks: ReturnType<typeof block>[]) =>
+    keyBlocks(first, blocks).map(({ key }) => key);
+
+  it('keeps the blocks around one that is added or removed', () => {
+    expect(first.map(({ key }) => key)).toEqual([0, 1, 2]);
+    expect(keysOf([block('a'), block('new', 'callout'), block('b'), block('c')])).toEqual([
+      0, 3, 1, 2,
+    ]);
+    expect(keysOf([block('a'), block('c')])).toEqual([0, 2]);
+    expect(keysOf([])).toEqual([]);
+  });
+
+  it('takes a block of the same type at the same place for a changed one', () => {
+    expect(keysOf([block('a'), block('changed'), block('c')])).toEqual([0, 1, 2]);
+    expect(keysOf([block('a'), block('b', 'callout'), block('c')])).toEqual([0, 3, 2]);
+  });
+
+  it('keeps the longest part of a text that another block cuts', () => {
+    const parts = [block('cut'), block('new', 'callout'), block('b, longer')];
+    expect(keysOf([block('a'), ...parts, block('c')])).toEqual([0, 3, 4, 1, 2]);
+  });
+
+  it('never gives one key to two blocks', () => {
+    const keys = keysOf([block('a'), block('a'), block('b'), block('b'), block('c'), block('c')]);
+    expect(new Set(keys).size).toBe(6);
   });
 });

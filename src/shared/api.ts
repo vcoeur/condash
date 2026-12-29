@@ -547,6 +547,8 @@ export interface CondashApi {
   /** A key that the user pressed with Ctrl, Alt or Cmd in the page of a webview, or
    *  `null` once the window has lost the keyboard. Returns an unsubscribe. */
   onPageKey(callback: (key: PageKey | null) => void): () => void;
+  /** The window got the focus, wherever it is inside. Returns an unsubscribe. */
+  onWindowFocus(callback: () => void): () => void;
   /** The page has just refused to go, in its `beforeunload`. Returns an unsubscribe. */
   onLeaveRefused(callback: (refused: LeaveAction) => void): () => void;
 }

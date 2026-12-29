@@ -1,12 +1,16 @@
 import { createResource, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
-import { GuestPage } from './guest-page';
+import type { TreeEvent } from '@shared/types';
+import { createDiskState, DiskNotice, isMissing } from './disk-state';
+import { GuestPage, reloadGuestPage } from './guest-page';
+import { followPath } from './path-changes';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './pdf-modal.css';
 
 export function PdfModal(props: {
   path: string;
+  treeEvents?: readonly TreeEvent[];
   onClose: () => void;
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
@@ -23,6 +27,45 @@ export function PdfModal(props: {
   let page: HTMLElement | undefined;
   const preview = createStoppedPreview(() => resolved()?.url);
 
+  const [diskState, setDiskState] = createDiskState(() => props.path);
+  const loadAgain = (): void => {
+    if (preview.isStopped()) preview.restart();
+    else if (page?.isConnected) void reloadGuestPage(page);
+  };
+  const checkIsThere = async (): Promise<void> => {
+    const { path } = props;
+    const isGone = await isMissing(path);
+    if (path !== props.path) return;
+    if (!isGone && diskState() === 'deleted') loadAgain();
+    setDiskState(isGone ? 'deleted' : 'same');
+  };
+  const followDisk = async (): Promise<void> => {
+    // The check loads a file that is back.
+    if (diskState() === 'deleted') return;
+    const { path } = props;
+    if (!(await isMissing(path)) && path === props.path) loadAgain();
+  };
+  const isResolved = (): boolean => !resolved.loading;
+  followPath({
+    events: () => props.treeEvents,
+    path: () => props.path,
+    mayRead: isResolved,
+    read: checkIsThere,
+  });
+  // The viewer goes back to page 1, so only for a change of this file. In `knowledge/`,
+  // the watcher does not name a PDF.
+  followPath({
+    events: () =>
+      props.treeEvents?.filter(
+        (event) =>
+          'path' in event || (event.kind === 'unknown' && /[/\\]knowledge[/\\]/.test(props.path)),
+      ),
+    path: () => props.path,
+    mayRead: isResolved,
+    read: followDisk,
+    isCheckedOnFocus: false,
+  });
+
   return (
     <Modal
       class="pdf-modal"
@@ -34,6 +77,7 @@ export function PdfModal(props: {
       shows={resolved()?.url}
       headExtra={
         <>
+          <DiskNotice state={diskState()} onReload={loadAgain} />
           <Button
             variant="default"
             class="btn--modal-head"

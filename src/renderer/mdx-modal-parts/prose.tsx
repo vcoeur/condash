@@ -1,4 +1,5 @@
 import { createEffect, createResource, Show } from 'solid-js';
+import { RenderedHtml } from '../note-modal-parts/rendered-html';
 import { DIAGRAM_NOT_DRAWN, renderMarkdown, runMermaidIn } from '../markdown';
 import { CodeBlock } from './code-blocks';
 import { usePlanDoc } from './doc-context';
@@ -11,7 +12,6 @@ import type { MermaidData, RichTextData } from '@shared/plan-blocks/schemas';
  */
 
 export function RichTextBlock(props: { data: RichTextData; baseDir: string }) {
-  let bodyRef: HTMLDivElement | undefined;
   const planDoc = usePlanDoc();
   const [html] = createResource(
     () => props.data.markdown,
@@ -22,12 +22,15 @@ export function RichTextBlock(props: { data: RichTextData; baseDir: string }) {
         isOutside: planDoc?.isOutside,
       }),
   );
+  const article = (
+    <RenderedHtml class="md-rendered plan-prose" html={html() ?? ''} />
+  ) as HTMLElement;
   // Prose can carry ```mermaid fences of its own — render them in place.
   createEffect(() => {
     void html();
-    if (bodyRef) void runMermaidIn(bodyRef);
+    void runMermaidIn(article);
   });
-  return <div ref={bodyRef} class="md-rendered plan-prose" innerHTML={html() ?? ''} />;
+  return article;
 }
 
 export function MermaidBlock(props: { data: MermaidData }) {
@@ -46,7 +49,10 @@ export function MermaidBlock(props: { data: MermaidData }) {
   });
   return (
     <figure class="plan-block plan-mermaid" ref={bodyRef}>
-      <pre class="mermaid">{props.data.source}</pre>
+      {/* A new element for another source: the drawing took the place of the text. */}
+      <Show keyed when={props.data.source}>
+        {(source) => <pre class="mermaid">{source}</pre>}
+      </Show>
       <Show when={props.data.caption}>
         <figcaption class="plan-caption">{props.data.caption}</figcaption>
       </Show>

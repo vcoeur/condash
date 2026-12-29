@@ -1,5 +1,40 @@
 import { onCleanup } from 'solid-js';
 
+interface WebviewElement extends HTMLElement {
+  executeJavaScript(code: string): Promise<unknown>;
+  reloadIgnoringCache(): void;
+}
+
+const nextEvent = (page: HTMLElement, name: string): Promise<unknown> =>
+  new Promise((resolve) => page.addEventListener(name, resolve, { once: true }));
+
+const lastReloads = new WeakMap<HTMLElement, Promise<void>>();
+
+/**
+ * Load the page of a webview again, at the same place. One reload after the other: during
+ * one, the page has lost its place. Do not wait for the result, a page that hangs or is
+ * taken away never gives it.
+ */
+export function reloadGuestPage(page: HTMLElement): Promise<void> {
+  const reload = (lastReloads.get(page) ?? Promise.resolve())
+    .then(() => reloadAtPlace(page as WebviewElement))
+    .catch((error) => console.error('could not load the page again', error));
+  lastReloads.set(page, reload);
+  return reload;
+}
+
+async function reloadAtPlace(page: WebviewElement): Promise<void> {
+  const readPlace = async (): Promise<unknown> => page.executeJavaScript('[scrollX, scrollY]');
+  // It throws while the first page is not there: that one may already be out of date.
+  const place = await readPlace().catch(() => nextEvent(page, 'dom-ready').then(readPlace));
+  const loaded = nextEvent(page, 'did-stop-loading');
+  page.reloadIgnoringCache();
+  await loaded;
+  // The page is not trusted, so what it answered may be anything.
+  const [left, top] = Array.isArray(place) ? place.map(Number) : [];
+  if (left || top) await page.executeJavaScript(`scrollTo(${left || 0}, ${top || 0})`);
+}
+
 /**
  * The `<webview>` of a window, with its keyboard. Every webview goes through here.
  *

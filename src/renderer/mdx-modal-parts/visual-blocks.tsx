@@ -1,4 +1,11 @@
-import { createEffect, createResource, createSignal, createUniqueId, Show } from 'solid-js';
+import {
+  createEffect,
+  createResource,
+  createSignal,
+  createUniqueId,
+  onCleanup,
+  Show,
+} from 'solid-js';
 import type {
   CustomHtmlData,
   DiagramData,
@@ -127,6 +134,11 @@ export function SvgBlockView(props: { data: SvgData; blockId: string }) {
     (markup) => sanitizeSvg(markup),
   );
   const [open, setOpen] = createSignal(false);
+  createEffect(() => {
+    if (!open()) return;
+    docInfo?.setFullScreen?.(true);
+    onCleanup(() => docInfo?.setFullScreen?.(false));
+  });
 
   const title = (): string => props.data.caption ?? props.data.alt ?? 'Diagram';
   const defaultPath = (): string => {

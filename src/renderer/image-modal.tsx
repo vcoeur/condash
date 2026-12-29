@@ -1,7 +1,10 @@
-import { createSignal, Show } from 'solid-js';
+import { batch, createComputed, createSignal, on, Show } from 'solid-js';
+import type { TreeEvent } from '@shared/types';
 import { Modal } from './modal';
 import { Button } from './actions';
+import { createDiskState, DiskNotice, isMissing } from './disk-state';
 import { pathToCondashFileUrl } from './markdown';
+import { followPath } from './path-changes';
 import './image-modal.css';
 
 /**
@@ -16,14 +19,55 @@ import './image-modal.css';
  */
 export function ImageModal(props: {
   path: string;
+  treeEvents?: readonly TreeEvent[];
   onClose: () => void;
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
   let body: HTMLDivElement | undefined;
   const filename = (): string => props.path.split('/').pop() ?? props.path;
-  const url = (): string => pathToCondashFileUrl(props.path);
+  /** Another address each time, or the browser gives the image it has in memory. */
+  const freshUrl = (): string => `${pathToCondashFileUrl(props.path)}?v=${Date.now()}`;
+  const [url, setUrl] = createSignal(freshUrl());
   const [errored, setErrored] = createSignal(false);
+  const [diskState, setDiskState] = createDiskState(() => props.path);
+  const show = (address: string): void => {
+    batch(() => {
+      setUrl(address);
+      setErrored(false);
+    });
+  };
+  createComputed(
+    on(
+      () => props.path,
+      () => show(freshUrl()),
+      { defer: true },
+    ),
+  );
+
+  const followDisk = async (): Promise<void> => {
+    const { path } = props;
+    if (await isMissing(path)) {
+      if (path === props.path) setDiskState('deleted');
+      return;
+    }
+    // Ready before it is shown: no flash, and half a file does not replace the image.
+    const image = new Image();
+    image.src = freshUrl();
+    const isWhole = await image.decode().then(
+      () => true,
+      () => false,
+    );
+    if (path !== props.path) return;
+    setDiskState(isWhole ? 'same' : 'changed');
+    if (isWhole) show(image.src);
+  };
+  const markOutOfDate = followPath({
+    events: () => props.treeEvents,
+    path: () => props.path,
+    mayRead: () => true,
+    read: followDisk,
+  });
 
   return (
     <Modal
@@ -35,6 +79,7 @@ export function ImageModal(props: {
       firstFocus={() => body}
       headExtra={
         <>
+          <DiskNotice state={diskState()} onReload={markOutOfDate} />
           <Button
             variant="default"
             class="btn--modal-head"

@@ -1,8 +1,12 @@
 import { createResource, createSignal, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
-import { GuestPage } from './guest-page';
+import { createDiskState, DiskNotice, readDisk } from './disk-state';
+import { GuestPage, reloadGuestPage } from './guest-page';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
+import type { TreeEvent } from '@shared/types';
+import { RenderedHtml } from './note-modal-parts/rendered-html';
+import { followPath } from './path-changes';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './html-modal.css';
 
@@ -23,9 +27,13 @@ type HtmlMode = 'rendered' | 'source';
  *
  * The header also reveals the file in the OS file manager and opens it in the
  * OS default browser.
+ *
+ * Both follow the file. The page is loaded again at the same place, but what was typed
+ * in it is lost.
  */
 export function HtmlModal(props: {
   path: string;
+  treeEvents?: readonly TreeEvent[];
   onClose: () => void;
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
@@ -41,14 +49,41 @@ export function HtmlModal(props: {
   const filename = (): string => props.path.split('/').pop() ?? props.path;
   const url = (): string => pathToCondashFileUrl(props.path);
 
-  // Only read the source when the Source tab is active.
-  const [source] = createResource(
-    () => (mode() === 'source' ? props.path : null),
-    (path) => window.condash.readNote(path),
+  const [diskState, setDiskState] = createDiskState(() => props.path);
+  // Read before the page loads, to tell later whether the page is out of date.
+  const [source, { mutate: setSource }] = createResource(
+    () => props.path,
+    async (path) => {
+      const text = await readDisk(path);
+      if (path === props.path && text === null) setDiskState('deleted');
+      return text;
+    },
   );
+  const followDisk = async (): Promise<void> => {
+    const { path } = props;
+    const text = await readDisk(path);
+    if (path !== props.path) return;
+    if (text === null) {
+      setDiskState('deleted');
+      return;
+    }
+    setDiskState('same');
+    if (text !== undefined && text === source()) return;
+    setSource(text);
+    if (preview.isStopped()) preview.restart();
+    else if (page?.isConnected) void reloadGuestPage(page);
+  };
+  const markOutOfDate = followPath({
+    events: () => props.treeEvents,
+    path: () => props.path,
+    mayRead: () => !source.loading,
+    read: followDisk,
+  });
+
   // highlight.js is lazy-loaded (out of the boot chunk); resource, not memo.
-  const [sourceHtml] = createResource(source, async (text) =>
-    text == null ? '' : highlightCode(text, props.path),
+  const [sourceHtml] = createResource(
+    () => (mode() === 'source' && !source.loading ? (source() ?? '') : null),
+    (text) => highlightCode(text, props.path),
   );
 
   return (
@@ -59,8 +94,10 @@ export function HtmlModal(props: {
       path={props.path}
       onClose={props.onClose}
       firstFocus={() => page}
+      shows={source.loading ? undefined : url()}
       headExtra={
         <>
+          <DiskNotice state={diskState()} onReload={markOutOfDate} />
           <div class="modal-seg" role="tablist" aria-label="HTML view mode">
             <Button
               type="button"
@@ -105,17 +142,18 @@ export function HtmlModal(props: {
       <div class="html-body">
         <Show
           when={mode() === 'rendered'}
-          fallback={<div class="html-source md-rendered raw-code" innerHTML={sourceHtml() ?? ''} />}
+          fallback={
+            <div class="html-source">
+              <RenderedHtml class="md-rendered raw-code" html={sourceHtml() ?? ''} />
+            </div>
+          }
         >
-          <Show
-            keyed
-            when={!preview.isStopped() && url()}
-            fallback={
-              <StoppedPreview>
-                Source still shows its code. Rendered starts the page again.
-              </StoppedPreview>
-            }
-          >
+          <Show when={preview.isStopped()}>
+            <StoppedPreview>
+              Source still shows its code. Rendered starts the page again.
+            </StoppedPreview>
+          </Show>
+          <Show keyed when={!preview.isStopped() && !source.loading && url()}>
             {(src) => (
               // Deliberately NO `partition` — same lesson as the PDF viewer
               // (3.19.4): a custom partition runs in a non-default session.

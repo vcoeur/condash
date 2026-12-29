@@ -92,6 +92,12 @@ only.
   those whose question is gone until you dismiss them. If a later version of the file
   asks the question again, the listed answer goes back into it, unless you have answered
   it anew. Save again to write them.
+- **Changes on disk.** The note follows its file, at the place you are reading. It waits
+  while a drawing is in full screen, answers are being pasted or an export runs. An
+  unsaved answer counts as an edit: the header says **Changed on disk**, nothing is
+  overwritten, and **Reload** shows the new text with your answers in it. If you undo the
+  answer instead, the note updates. When the file is deleted, the header says
+  **Deleted on disk** and the note stays.
 - **Links.** A link to another note, a PDF, an image or an `.html` file opens in its
   viewer, a web link in the browser, and `#id` scrolls to that place. Any other file opens in its
   default program. A file outside the conception is not opened, and a message says so.
@@ -240,6 +246,9 @@ a **Rendered / Source** toggle. Every top-level block fills the document the
 way a classic `.md` note does — no centred reading measure. Wireframe and
 diagram HTML is sanitized and themed through `--wf-*` tokens, so screens read
 correctly in light and dark.
+
+The document follows its file in the same way as an HTML note, except that **Reload**
+asks whether to discard the unsaved answers.
 
 **Export as PDF** (head button, rendered mode) prints the document you see —
 form answers as ticked, mermaid re-rendered light, inline SVG kept as vector

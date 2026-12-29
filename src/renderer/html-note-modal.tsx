@@ -14,8 +14,10 @@ import {
 import { categorise } from '@shared/file-category';
 import { parseAnswerText } from '@shared/html-note/answer-text';
 import type { NoteAnswer } from '@shared/html-note/questions';
+import type { TreeEvent } from '@shared/types';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
+import { createDiskState, DiskNotice, readDisk } from './disk-state';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import {
   dismissLostAnswers,
@@ -31,7 +33,12 @@ import {
   type PastedAnswer,
 } from './html-note-modal-parts/answers';
 import { AnswersPasteDialog, type CheckedPaste } from './html-note-modal-parts/answers-paste';
-import { copyDiagram, diagramAt, drawDiagrams } from './html-note-modal-parts/diagrams';
+import {
+  copyDiagram,
+  diagramAt,
+  drawDiagrams,
+  drawNewDiagrams,
+} from './html-note-modal-parts/diagrams';
 import { DiagramLightbox, type LightboxDiagram } from './html-note-modal-parts/diagram-lightbox';
 import { IconExportHtml, IconPasteAnswers } from './html-note-modal-parts/icons';
 import type { OpenedNote, SavedAnswers } from './html-note-modal-parts/open-note';
@@ -42,6 +49,8 @@ import { Modal, UnsavedQuestion } from './modal';
 import { OutsideBanner } from './outside-banner';
 import { ownsKey } from './modal-helpers';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
+import { RenderedHtml, updateContent } from './note-modal-parts/rendered-html';
+import { followPath } from './path-changes';
 import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
 
@@ -49,6 +58,8 @@ const DONE_MARK_MS = 1500;
 
 interface LoadedNote {
   note: OpenedNote;
+  /** The page before it was shown: diagrams and answers have changed it since. */
+  prepared: Node;
   saved: SavedAnswers;
 }
 
@@ -63,10 +74,12 @@ interface LeaveRequest {
 /**
  * Viewer for HTML visual notes (`.note.html`). The note is cleaned and shown in a
  * shadow root, so its rules and the app's do not meet. Answers to its questions
- * are kept here until one save writes them all into the file.
+ * are kept here until one save writes them all into the file. The note follows its file,
+ * except over unsaved answers.
  */
 export function HtmlNoteModal(props: {
   path: string;
+  treeEvents?: readonly TreeEvent[];
   dark: boolean;
   onClose: () => void;
   onOpenInEditor: (path: string) => void;
@@ -98,15 +111,21 @@ export function HtmlNoteModal(props: {
   const [isPasting, setPasting] = createSignal(false);
   const [pendingLeave, setPendingLeave] = createSignal<LeaveRequest | null>(null);
 
-  const load = async (path: string): Promise<LoadedNote> => {
-    const source = props.outsideText ?? (await window.condash.readNote(path));
+  const [diskState, setDiskState] = createDiskState(() => props.path);
+
+  const load = async (path: string, read?: string): Promise<LoadedNote> => {
+    const source = props.outsideText ?? read ?? (await window.condash.readNote(path));
     const { openNote, readAnswers } = await import('./html-note-modal-parts/open-note');
     // First, since it refuses a note that would block the app.
     const opened = await openNote(path, source, isOutside());
     // A note outside the conception has no question to answer: its controls are locked.
-    return { note: opened, saved: isOutside() ? { source, questions: [] } : readAnswers(source) };
+    return {
+      note: opened,
+      prepared: opened.page.cloneNode(true),
+      saved: isOutside() ? { source, questions: [] } : readAnswers(source),
+    };
   };
-  const [loaded, { mutate: setLoaded }] = createResource(
+  const [loaded, { mutate: setLoaded, refetch }] = createResource(
     () => props.path,
     async (path) => {
       const opened = await load(path);
@@ -115,6 +134,8 @@ export function HtmlNoteModal(props: {
     },
   );
   const note = createMemo(() => (loaded.state === 'ready' ? loaded().note : undefined));
+  /** The same element for as long as the window shows the same note. */
+  const shownPage = createMemo(() => note()?.page);
 
   const unsavedCount = createMemo(() => Object.keys(unsavedAnswers(answers())).length);
 
@@ -134,9 +155,10 @@ export function HtmlNoteModal(props: {
 
   createEffect(() => {
     frame.replaceChildren();
-    if (loaded.state !== 'ready') return;
-    const { page, styles } = loaded().note;
-    lockUnsavableControls(page, loaded().saved.questions);
+    const page = shownPage();
+    const opened = untrack(loaded);
+    if (!page || !opened) return;
+    lockUnsavableControls(page, opened.saved.questions);
     for (const [name, draft] of Object.entries(untrack(answers).drafts))
       showAnswer(page, name, draft);
     // On the page: outside of the shadow root, every event seems to come from the host.
@@ -144,14 +166,14 @@ export function HtmlNoteModal(props: {
     page.addEventListener('keydown', handlePageKeydown);
     page.addEventListener('input', handlePageInput);
     const host = document.createElement('div');
-    host.attachShadow({ mode: 'open' }).append(...styles, page);
+    host.attachShadow({ mode: 'open' }).append(...opened.note.styles, page);
     frame.append(host);
     frame.scrollTop = 0;
   });
   createEffect(() => {
     void props.dark;
-    const opened = note();
-    if (opened) void drawDiagrams(opened.page).then(redrawLightbox);
+    const page = shownPage();
+    if (page) void drawDiagrams(page).then(redrawLightbox);
   });
 
   const [sourceHtml] = createResource(
@@ -191,6 +213,7 @@ export function HtmlNoteModal(props: {
       if (path !== props.path) return false;
       // The page on screen already shows the answers, so it is not loaded again.
       setAnswers(finishSave(answers(), written));
+      setDiskState('same');
       showDone('Saved');
       return true;
     } catch (cause) {
@@ -208,26 +231,95 @@ export function HtmlNoteModal(props: {
     }
   };
 
+  /** Show another state of the file, touching only what differs in the page on show. */
+  const showFresh = (fresh: LoadedNote): void => {
+    const shown = loaded();
+    if (!shown) return;
+    const { page } = shown.note;
+    updateContent(page, shown.prepared, fresh.prepared);
+    for (const name of page.getAttributeNames()) page.removeAttribute(name);
+    for (const { name, value } of fresh.note.page.attributes) page.setAttribute(name, value);
+    page.before(...fresh.note.styles);
+    shown.note.styles.forEach((style) => style.remove());
+
+    const kept = reloadAnswers(answers(), fresh.saved);
+    lockUnsavableControls(page, fresh.saved.questions);
+    for (const { name, answer } of fresh.saved.questions) showAnswer(page, name, answer);
+    for (const [name, draft] of Object.entries(kept.drafts)) showAnswer(page, name, draft);
+    batch(() => {
+      setAnswers(kept);
+      setLoaded({ ...fresh, note: { ...fresh.note, page } });
+      setDiskState('same');
+      if (isOutdated()) setError(null);
+      setOutdated(false);
+    });
+    void drawNewDiagrams(page);
+  };
+
   /** Read the note again and put the answers back, without saving them. */
   const reload = async (): Promise<void> => {
     if (busy()) return;
     const path = props.path;
     setBusy(true);
     try {
-      const fresh = await load(path);
+      const source = await readDisk(path);
+      const fresh = source === null ? null : await load(path, source);
       if (path !== props.path) return;
-      batch(() => {
-        setAnswers(reloadAnswers(answers(), fresh.saved));
-        setLoaded(fresh);
-        setOutdated(false);
-        setError(null);
-      });
+      setError(null);
+      if (fresh) showFresh(fresh);
+      else setDiskState('deleted');
     } catch (cause) {
       setError(`Could not reload the note: ${messageOf(cause)}`);
     } finally {
       setBusy(false);
     }
   };
+
+  /** Nothing that an update could disturb is under way. */
+  const mayRead = (): boolean =>
+    (loaded.state === 'ready' || loaded.state === 'errored') &&
+    !busy() &&
+    !lightbox() &&
+    !isPasting();
+  /** Show what is on disk now, or only say so over unsaved answers. */
+  const followDisk = async (): Promise<void> => {
+    const { path } = props;
+    const { saved } = answers();
+    /** A save or something else started meanwhile: what was read may be older than it. */
+    const isOvertaken = (): boolean => answers().saved !== saved || !mayRead();
+    const source = await readDisk(path);
+    if (path !== props.path) return;
+    if (isOvertaken()) return void markOutOfDate();
+    if (source === null) setDiskState('deleted');
+    else if (loaded.state === 'errored') {
+      setDiskState('same');
+      await refetch();
+    } else if (source === saved?.source) setDiskState('same');
+    else if (source === undefined || isAnythingUnsaved(answers())) setDiskState('changed');
+    else {
+      // A note that cannot be shown leaves the last one: Reload tells why.
+      const fresh = await load(path, source).catch(() => null);
+      if (path !== props.path) return;
+      if (isOvertaken()) markOutOfDate();
+      else if (fresh && !isAnythingUnsaved(answers())) showFresh(fresh);
+      else setDiskState('changed');
+    }
+  };
+  const markOutOfDate = followPath({
+    events: () => props.treeEvents,
+    // The watcher knows nothing of a file outside the conception.
+    path: () => (isOutside() ? null : props.path),
+    mayRead,
+    read: followDisk,
+  });
+  createEffect(
+    on(
+      () => isAnythingUnsaved(answers()),
+      (isUnsaved) => {
+        if (!isUnsaved && diskState() === 'changed') markOutOfDate();
+      },
+    ),
+  );
 
   /** Compare a pasted text with the note as it is on disk now. Changes nothing. */
   const checkPastedText = async (text: string): Promise<CheckedPaste> => {
@@ -236,9 +328,9 @@ export function HtmlNoteModal(props: {
       const parsed = parseAnswerText(text);
       if (!parsed.ok) return parsed;
       const source = await window.condash.readNote(path);
-      const shown = note();
+      const shown = loaded();
       const { saved } = answers();
-      const onDisk = shown && saved?.source === source ? { note: shown, saved } : await load(path);
+      const onDisk = shown && saved?.source === source ? { ...shown, saved } : await load(path);
       const review = reviewPaste(
         answers(),
         { file: fileNameOf(path), title: onDisk.note.title, saved: onDisk.saved },
@@ -273,6 +365,7 @@ export function HtmlNoteModal(props: {
         } else {
           setLoaded(onDisk);
         }
+        setDiskState('same');
         setOutdated(false);
         setError(null);
         setPasting(false);
@@ -527,6 +620,12 @@ export function HtmlNoteModal(props: {
               Source
             </Button>
           </div>
+          <DiskNotice
+            state={diskState()}
+            isBusy={busy()}
+            onReload={() => void reload()}
+            reloadTitle="Reload from disk and keep my answers"
+          />
           <Show when={unsavedCount() > 0}>
             <span class="modal-dirty" title="Unsaved answers" aria-label="Unsaved answers">
               ●
@@ -685,12 +784,9 @@ export function HtmlNoteModal(props: {
           hidden={mode() === 'source'}
         />
         <Show when={mode() === 'source'}>
-          <div
-            ref={sourceView}
-            class="html-note-source md-rendered raw-code"
-            tabindex={0}
-            innerHTML={sourceHtml() ?? ''}
-          />
+          <div ref={sourceView} class="html-note-source" tabindex={0}>
+            <RenderedHtml class="md-rendered raw-code" html={sourceHtml() ?? ''} />
+          </div>
         </Show>
       </div>
       <Show when={lightbox()}>

@@ -21,6 +21,9 @@ export function mayHaveChanged(events: readonly TreeEvent[], path: string): bool
   });
 }
 
+/** Folders that the watcher skips: `local/` of the resources, builds, packages, dot folders. */
+const UNWATCHED = /\/(local|node_modules|dist|target|\.[^/]+)\//;
+
 export interface PathFollower {
   events: () => readonly TreeEvent[] | undefined;
   /** The file or folder on show, null when the watcher does not know it. */
@@ -29,10 +32,13 @@ export interface PathFollower {
   mayRead: () => boolean;
   /** Read again. Never two at once: changes during a read lead to one more. */
   read: () => Promise<unknown>;
+  /** False when a read shows the file again even if it is the same. */
+  isCheckedOnFocus?: boolean;
 }
 
 /**
- * Read a surface again when what it shows changes on disk.
+ * Read a surface again when what it shows changes on disk. What the watcher skips is
+ * checked when the window gets the focus.
  *
  * @returns Marks the surface as out of date, for a reason the watcher does not tell.
  */
@@ -68,6 +74,14 @@ export function followPath(follower: PathFollower): () => void {
       { defer: true },
     ),
   );
+  if (follower.isCheckedOnFocus !== false) {
+    onCleanup(
+      window.condash.onWindowFocus(() => {
+        const path = untrack(follower.path);
+        if (path !== null && UNWATCHED.test(toPosix(path))) markOutOfDate();
+      }),
+    );
+  }
   createEffect(() => {
     if (follower.mayRead()) void readIfNeeded();
   });
