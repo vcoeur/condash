@@ -491,7 +491,7 @@ export function createTerminalBridge(deps: TerminalBridgeDeps): TerminalBridge {
     const dir = prefs.screenshot_dir;
     if (!dir) {
       deps.flashToast(
-        'No screenshot directory set — open Settings → Terminal → Screenshot directory.',
+        'No screenshot directory set — open Settings → Terminal → Screenshot folder.',
         'error',
       );
       return;

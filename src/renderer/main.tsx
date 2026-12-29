@@ -117,8 +117,8 @@ function App() {
   // --- Self-contained hooks (no cross-deps) -----------------------------
   const { promptState, setPromptState, openPrompt } = usePromptModal();
   const { theme, isDark, handleThemeChange, previewTheme, chooseTheme } = useTheme({ flashToast });
-  const { cardMinWidth, handleCardMinWidthChange } = useCardMinWidth();
-  const { uiFonts, handleUiFontsChange } = useUiFonts();
+  const { handleCardMinWidthChange } = useCardMinWidth();
+  const { handleUiFontsChange } = useUiFonts();
 
   const {
     activeModal,
@@ -1060,8 +1060,8 @@ function App() {
                             <div class="empty pane-empty">
                               <p>No repositories configured yet.</p>
                               <p>
-                                Add entries under Settings → Workspace & paths → Repositories, or
-                                drop them straight into <code>repositories</code> in{' '}
+                                Add entries under Settings → Repositories, or drop them straight
+                                into <code>repositories</code> in{' '}
                                 <code>.condash/settings.json</code>.
                               </p>
                               <div class="empty-actions">
@@ -1208,9 +1208,7 @@ function App() {
         theme={theme}
         handleThemeChange={handleThemeChange}
         previewTheme={previewTheme}
-        cardMinWidth={cardMinWidth}
         handleCardMinWidthChange={handleCardMinWidthChange}
-        uiFonts={uiFonts}
         handleUiFontsChange={handleUiFontsChange}
         newProjectOpen={newProjectOpen}
         setNewProjectOpen={setNewProjectOpen}

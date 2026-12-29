@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SETTINGS_CATALOG, SETTINGS_LINES } from '@shared/settings-catalog';
 import type { RawConfig } from './data';
 import {
+  describeValue,
   isChangedFromDefault,
   removeValues,
   scopeOf,
@@ -32,6 +33,11 @@ describe('valueInEffect', () => {
     expect(valueInEffect(branches, { long_lived_branches: [] })).toEqual(['main', 'master']);
   });
 
+  it('takes an empty text for none', () => {
+    const shortcut = settingOf('terminal.shortcut');
+    expect(valueInEffect(shortcut, { terminal: { shortcut: '' } })).toBe(shortcut.default);
+  });
+
   it('gives nothing for a computed default, or none', () => {
     expect(valueInEffect(settingOf('terminal.shell'), {})).toBeUndefined();
     expect(valueInEffect(settingOf('workspace_path'), {})).toBeUndefined();
@@ -47,6 +53,7 @@ describe('isChangedFromDefault', () => {
     ['autoSync.quietPeriodSeconds', { autoSync: { quietPeriodSeconds: 0 } }, true],
     ['terminal.shell', {}, false],
     ['terminal.shell', { terminal: { shell: '/bin/bash' } }, true],
+    ['terminal.shell', { terminal: { shell: '' } }, false],
     ['workspace_path', { workspace_path: '/src' }, true],
     ['long_lived_branches', { long_lived_branches: ['main', 'master'] }, false],
     ['repositories', { repositories: ['app'] }, true],
@@ -54,6 +61,29 @@ describe('isChangedFromDefault', () => {
     ['uiFonts.body', { uiFonts: { body: { family: 'default', size: 'lg' } } }, true],
   ])('%s with %j', (key, config, isChanged) => {
     expect(isChangedFromDefault(lineOf(key), config)).toBe(isChanged);
+  });
+
+  it.each<[string, RawConfig]>([
+    ['retired_apps', { retired_apps: [{ handle: 'old-shop' }] } as RawConfig],
+    ['terminal.perf.enabled', { terminal: { perf: { enabled: true } } }],
+    ['recentConceptionPaths', { recentConceptionPaths: ['/tree'] } as RawConfig],
+  ])('never counts %s, which Save does not write', (key, config) => {
+    expect(isChangedFromDefault(lineOf(key), config)).toBe(false);
+  });
+});
+
+describe('describeValue', () => {
+  it.each<[string, unknown, string]>([
+    ['autoSync.push', false, 'Off'],
+    ['autoSync.integration', 'safe-merge', 'Safe merge'],
+    ['terminal.xterm.font_size', 14, '14'],
+    ['terminal.xterm.font_size', undefined, '12 (default)'],
+    ['long_lived_branches', ['main', 'release/*'], 'main, release/*'],
+    ['repositories', [{ name: 'app' }], '1 item'],
+    ['workspace_path', undefined, 'empty'],
+    ['terminal.shell', undefined, 'the default'],
+  ])('tells %s with %j as "%s"', (key, value, text) => {
+    expect(describeValue(settingOf(key), value)).toBe(text);
   });
 });
 

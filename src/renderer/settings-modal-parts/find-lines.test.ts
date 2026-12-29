@@ -22,7 +22,8 @@ describe('findLines, by search', () => {
     ['key of a value on a shared line', 'bright_cyan', 'terminal.xterm.colors'],
     ['search words', 'sweeper', 'autoSync.enabled'],
     ['group', 'card sizes', 'cardMinWidth.code'],
-    ['section', 'workspace & paths', 'worktrees_path'],
+    ['section', 'folders and branches', 'worktrees_path'],
+    ['longer text', 'full-screen', 'terminal.autoRefreshOnTabSwitch'],
     ['choice', 'mocha', 'theme'],
     ['default value', '5000', 'terminal.xterm.scrollback'],
   ])('finds by %s', (_part, query, key) => {
@@ -43,6 +44,34 @@ describe('findLines, by search', () => {
     expect(find({ query: 'cursor blink' })).toEqual(['terminal.xterm.cursor_blink']);
     expect(find({ query: 'cursor sweeper' })).toEqual([]);
     expect(find({ query: '.*' })).toEqual([]);
+  });
+
+  it('finds without the accents, in the search or in the settings', () => {
+    const files: Files = { conception: { repositories: [{ name: 'Éditeur' }] } };
+    expect(find({ query: 'editeur' }, files)).toEqual(['repositories']);
+    expect(find({ query: 'éditeur' }, files)).toEqual(['repositories']);
+    expect(find({ query: 'frappe' })).toEqual(find({ query: 'Frappé' }));
+    expect(find({ query: 'frappe' })).toContain('theme');
+  });
+
+  it('puts a name that starts with the search before one that has its words', () => {
+    const found = find({ query: 'terminal' });
+    const [startsWith, hasWord, elsewhere] = [
+      'terminal.xterm.colors',
+      'terminal.shortcut',
+      'terminal.shell',
+    ].map((key) => found.indexOf(key));
+    expect(startsWith).toBeLessThan(hasWord);
+    expect(SETTINGS_LINES.findIndex(({ key }) => key === 'terminal.shortcut')).toBeLessThan(
+      SETTINGS_LINES.findIndex(({ key }) => key === 'terminal.xterm.colors'),
+    );
+    expect(hasWord).toBeLessThan(elsewhere);
+  });
+
+  it('puts a name that has every word, in any order, before the other lines', () => {
+    const files: Files = { global: { terminal: { shell: '/opt/width code card' } } };
+    const found = find({ query: 'width code' }, files);
+    expect(found).toEqual(['cardMinWidth.code', 'terminal.shell']);
   });
 
   it('puts the closest names first', () => {
@@ -122,6 +151,13 @@ describe('splitMatches', () => {
   it('takes the longest word, and special characters as they are', () => {
     expect(marked('scrollback', 'scroll scrollback')).toBe('[scrollback]');
     expect(marked('Font size (px)', '(px)')).toBe('Font size [(px)]');
+  });
+
+  it('cuts the text as it is written, accents included', () => {
+    expect(marked('Un Éditeur', 'editeur')).toBe('Un [Éditeur]');
+    const decomposed = 'Frappé sombre'.normalize('NFD');
+    expect(marked(decomposed, 'frappe')).toBe(`[${'Frappé'.normalize('NFD')}] sombre`);
+    expect(marked('🎨 Éditeur', 'diteur')).toBe('🎨 É[diteur]');
   });
 
   it('leaves a text without a match, or without a search', () => {

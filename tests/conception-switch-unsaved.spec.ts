@@ -308,9 +308,9 @@ for (const file of ['global', 'conception'] as const) {
       await sendMenu(app, 'open-settings');
       const save = page.locator('button.settings-save');
       const dark = page.locator('.theme-card[data-theme-id="dark"]');
-      const workspace = page.getByLabel('Workspace path');
-      const worktrees = page.getByLabel('Worktrees path');
-      const shell = page.getByPlaceholder('/bin/bash');
+      const workspace = page.getByLabel('Repositories folder');
+      const worktrees = page.getByLabel('Worktrees folder');
+      const shell = page.getByLabel('Shell', { exact: true });
 
       if (isGlobal) await dark.click();
       else await workspace.fill('/tmp/first');

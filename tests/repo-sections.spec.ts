@@ -6,7 +6,7 @@ import { bootApp } from './fixtures/electron-app';
 /**
  * End-to-end smoke for the repositories-list section feature:
  *
- *   - "+ Add section" inserts a `{ section: "…" }` entry in condash.json.
+ *   - "+ Add heading" inserts a `{ section: "…" }` entry in condash.json.
  *   - The Code pane groups repos under the section header and the collapse
  *     toggle hides the cards beneath without unmounting anything else.
  *
@@ -21,7 +21,7 @@ const SEED_REPOS = [
   { name: 'tool-one', label: 'Tool One' },
 ];
 
-test('Settings: + Add section appends a section marker to condash.json', async () => {
+test('Settings: + Add heading appends a section marker to condash.json', async () => {
   const booted = await bootApp({ extraConfig: { repositories: ['existing-repo'] } });
   try {
     await booted.app.evaluate(({ BrowserWindow }) => {
@@ -37,13 +37,10 @@ test('Settings: + Add section appends a section marker to condash.json', async (
     // id; scroll it into view before driving its controls.
     const reposSection = modal.locator('section#settings-section-repositories');
     await reposSection.scrollIntoViewIfNeeded();
-    const addSectionBtn = reposSection.locator('button.btn', {
-      hasText: '+ Add section',
-    });
-    await addSectionBtn.click();
+    await reposSection.getByRole('button', { name: '+ Add heading' }).click();
 
     // The revamped modal stages edits in an in-memory draft and only writes
-    // to disk when Save is clicked — clicking "+ Add section" alone never
+    // to disk when Save is clicked — clicking "+ Add heading" alone never
     // touches the file.
     await modal.locator('button.settings-save').click();
 
@@ -57,8 +54,8 @@ test('Settings: + Add section appends a section marker to condash.json', async (
       })
       .toEqual(['existing-repo', { section: 'New section' }]);
 
-    // The new section header is rendered inline with a section-marker row.
-    await expect(reposSection.locator('.settings-repo-row--section')).toHaveCount(1);
+    // The new heading is a row of the list.
+    await expect(reposSection.locator('.settings-item--heading')).toHaveCount(1);
   } finally {
     await booted.cleanup();
   }

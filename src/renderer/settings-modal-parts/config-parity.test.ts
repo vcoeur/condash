@@ -2,21 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { type CatalogSetting, SETTINGS_CATALOG, SETTINGS_LINES } from '@shared/settings-catalog';
 import { globalSettingsSchema, conceptionConfigSchema } from '../../main/config-schema';
-import { RAW_CONFIG_KEYS, SECTION_KEYS } from './data';
+import { RAW_CONFIG_KEYS } from './data';
 
 /**
- * Parity guard for the renderer's hand-mirror of the two zod config schemas.
- *
- * The renderer can't import zod, so `RawConfig` + `SECTION_KEYS` in `data.ts`
- * re-declare, by hand, the keys of `globalSettingsSchema` /
- * `conceptionConfigSchema`. Main-side, that drift class is double-guarded (the
- * `satisfies Record<keyof …>` clauses on the field groups + `config-schema.test.ts`).
- * The renderer mirror had neither guard — so a new schema key that never reached
- * `RawConfig` (or reached it but landed in no Settings section) silently vanished
- * from the Settings modal. That exact failure shipped twice. This test is the
- * missing guard: node-env vitest can import both the main zod schemas and the
- * renderer data module, so it asserts the two stay in sync and forces every
- * deliberate omission to be an explicit, reasoned allowlist entry.
+ * Parity guard for what the renderer writes by hand about the two zod config schemas, which
+ * it cannot import: the keys of `RawConfig` (`data.ts`), and the settings of the catalog
+ * (`shared/settings-catalog.ts`) that the Settings window is drawn from. A key that is left
+ * out on purpose has its reason in a list below.
  */
 
 // Schema keys deliberately NOT surfaced through the Settings modal's RawConfig.
@@ -32,21 +24,12 @@ const SCHEMA_KEYS_NOT_IN_RAWCONFIG = new Map<string, string>([
   ['starredProjects', 'UI-state (Projects-pane card stars), written by the card star'],
 ]);
 
-// RawConfig keys deliberately NOT owned by any editable Settings section.
-const RAWCONFIG_KEYS_WITHOUT_SECTION = new Map<string, string>([
-  ['$schema_doc', 'documentation pointer, not a setting'],
-  ['pdf_viewer', 'carried for lossless round-trip; no dedicated section yet'],
-  ['lastConceptionPath', 'path-tracking, never hand-edited in a section'],
-  ['recentConceptionPaths', 'path-tracking, managed by the recents section'],
-]);
-
 describe('Settings RawConfig ↔ config-schema parity', () => {
   const schemaKeys = new Set<string>([
     ...Object.keys(globalSettingsSchema.shape),
     ...Object.keys(conceptionConfigSchema.shape),
   ]);
   const rawConfigKeys = new Set<string>(RAW_CONFIG_KEYS);
-  const bucketedKeys = new Set<string>(Object.values(SECTION_KEYS).flat() as string[]);
 
   it('every config-schema key appears in RawConfig (or is explicitly allowlisted)', () => {
     for (const key of schemaKeys) {
@@ -59,39 +42,13 @@ describe('Settings RawConfig ↔ config-schema parity', () => {
     }
   });
 
-  it('every RawConfig key lands in a SECTION_KEYS bucket (or is explicitly allowlisted)', () => {
-    for (const key of RAW_CONFIG_KEYS) {
-      if (bucketedKeys.has(key) || RAWCONFIG_KEYS_WITHOUT_SECTION.has(key)) continue;
-      throw new Error(
-        `RawConfig key "${key}" is in no SECTION_KEYS bucket — a section editing it would never ` +
-          `render it. Add it to a SECTION_KEYS section, or allowlist it in ` +
-          `RAWCONFIG_KEYS_WITHOUT_SECTION with a reason.`,
-      );
-    }
-  });
-
-  it('SECTION_KEYS only references real RawConfig keys', () => {
-    for (const key of bucketedKeys) {
-      expect(
-        rawConfigKeys.has(key),
-        `SECTION_KEYS references "${key}" which is not a RawConfig key`,
-      ).toBe(true);
-    }
-  });
-
-  it('the allowlists carry no stale entries', () => {
-    // A key that graduated into RawConfig / a section must be dropped from its
+  it('the allowlist carries no stale entry', () => {
+    // A key that graduated into RawConfig must be dropped from its
     // allowlist, or the allowlist rots into a rubber stamp.
     for (const key of SCHEMA_KEYS_NOT_IN_RAWCONFIG.keys()) {
       expect(
         rawConfigKeys.has(key),
         `"${key}" is now in RawConfig — drop it from SCHEMA_KEYS_NOT_IN_RAWCONFIG`,
-      ).toBe(false);
-    }
-    for (const key of RAWCONFIG_KEYS_WITHOUT_SECTION.keys()) {
-      expect(
-        bucketedKeys.has(key),
-        `"${key}" is now in a SECTION_KEYS bucket — drop it from RAWCONFIG_KEYS_WITHOUT_SECTION`,
       ).toBe(false);
     }
   });
@@ -198,13 +155,8 @@ describe('settings catalog ↔ config-schema parity', () => {
     expect(stale, `Drop from SETTINGS_NOT_IN_CATALOG: ${stale.join(', ')}`).toEqual([]);
   });
 
-  it('puts each setting in the section that edits it, with a default its schema accepts', () => {
+  it('gives each setting a default that its schema accepts', () => {
     for (const setting of SETTINGS_CATALOG) {
-      const [topKey] = setting.key.split('.');
-      // The window does not edit these two in the drafts that SECTION_KEYS is about.
-      if (setting.section !== 'recents' && setting.section !== 'retired') {
-        expect(SECTION_KEYS[setting.section], setting.key).toContain(topKey);
-      }
       const isFixed =
         setting.default !== null && !Object.hasOwn(Object(setting.default), 'computed');
       if (isFixed) {

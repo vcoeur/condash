@@ -3,15 +3,16 @@ import type { Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, type BootedApp } from './fixtures/electron-app';
+import { openGroup, settingLine } from './fixtures/settings-window';
 
 /**
  * Scope-partitioned Settings modal (project 2026-06-27-settings-scope-revamp).
  *
  * The old two-tab + inheritance-badge UI is gone. Every setting now has exactly
  * one home file and the modal renders one scrolling surface, with the rail
- * grouped under two scope headers (Personal · this machine → settings.json;
- * This conception → .condash/settings.json) and each section carrying a scope
- * chip naming its file. This replaces tests/settings-tabs.spec.ts.
+ * grouped under two scope headers (This machine → settings.json;
+ * This conception → .condash/settings.json) and each setting carrying a scope
+ * chip that tells its file. This replaces tests/settings-tabs.spec.ts.
  */
 
 /** Open Settings the same way the File menu does — fire the `open-settings`
@@ -43,8 +44,10 @@ const ALL_SECTIONS = [
   'terminal',
   'agents',
   'open-with',
+  'auto-sync',
   'workspace',
   'repositories',
+  'retired',
 ] as const;
 
 test('settings modal: scope-grouped rail, no tabs, scope chips', async () => {
@@ -65,10 +68,11 @@ test('settings modal: scope-grouped rail, no tabs, scope chips', async () => {
     await expect(groups).toHaveCount(2);
     await expect(
       modal.locator('.settings-rail-group[data-scope="global"] .settings-rail-group-head'),
-    ).toHaveText('Personal · this machine');
+    ).toContainText('● This machine');
     await expect(
       modal.locator('.settings-rail-group[data-scope="conception"] .settings-rail-group-head'),
-    ).toHaveText('This conception');
+    ).toContainText('◆ This conception');
+    await expect(modal).not.toContainText('Personal');
 
     // Every section renders at once on the single scrolling surface — no
     // section is hidden behind a tab.
@@ -76,14 +80,17 @@ test('settings modal: scope-grouped rail, no tabs, scope chips', async () => {
       await expect(modal.locator(`section#settings-section-${id}`)).toHaveCount(1);
     }
 
-    // Each section carries a scope chip; a global-owned one (terminal) is
-    // indigo, a conception-owned one (workspace) is green.
-    await expect(
-      modal.locator('#settings-section-terminal .settings-scope-chip--global'),
-    ).toBeVisible();
-    await expect(
-      modal.locator('#settings-section-workspace .settings-scope-chip--conception'),
-    ).toBeVisible();
+    // Each setting carries a scope chip, that of the file of its section.
+    for (const [scope, others] of [
+      ['global', 'conception'],
+      ['conception', 'global'],
+    ]) {
+      const sections = modal.locator(`.settings-section[data-scope="${scope}"]`);
+      const count = await sections.locator('.settings-line').count();
+      expect(count).toBeGreaterThan(0);
+      await expect(sections.locator(`.settings-scope-chip--${scope}`)).toHaveCount(count);
+      await expect(sections.locator(`.settings-scope-chip--${others}`)).toHaveCount(0);
+    }
   } finally {
     await booted.cleanup();
   }
@@ -99,7 +106,7 @@ test('settings modal: conception + global fields round-trip to their own files',
   try {
     const modal = await openSettings(booted);
 
-    // CONCEPTION field — the Workspace path writes .condash/settings.json.
+    // CONCEPTION field — the Repositories folder writes .condash/settings.json.
     const workspaceSection = modal.locator('#settings-section-workspace');
     await workspaceSection.scrollIntoViewIfNeeded();
     const workspaceInput = workspaceSection.locator('input[type="text"]').first();
@@ -139,12 +146,13 @@ test('safe-merge is opt-in and round-trips only to personal settings', async ({}
     const modal = await openSettings(booted);
     const section = modal.locator('#settings-section-auto-sync');
     await section.scrollIntoViewIfNeeded();
-    const integration = section.getByLabel('Upstream integration');
+    const integration = section.getByLabel('When the remote has new commits');
     await expect(integration).toHaveValue('ff-only');
     await integration.selectOption('safe-merge');
-    await expect(section).toContainText(
-      'Safe merge preserves both histories, prose and curated rows.',
-    );
+    await settingLine(booted.window, 'autoSync.integration')
+      .getByRole('button', { name: 'More' })
+      .click();
+    await expect(section).toContainText('Safe merge keeps both histories');
     await modal.locator('button.settings-save').click();
     await expect
       .poll(
@@ -182,16 +190,15 @@ test('settings modal: a UI-font category applies live and round-trips to setting
   try {
     const modal = await openSettings(booted);
 
-    // Pick a Monospace family and Bold weight for the Card & list titles
+    // Pick a Monospace family and Bold weight for the Card and list titles
     // category from that category's family/weight <select>s.
-    const cardTitleField = modal.locator('#settings-section-appearance .settings-field', {
-      hasText: 'Card & list titles',
-    });
+    await openGroup(booted.window, 'Interface fonts');
+    const cardTitleField = settingLine(booted.window, 'uiFonts.cardTitle');
     await cardTitleField.scrollIntoViewIfNeeded();
     await cardTitleField
-      .locator('[aria-label="Card & list titles font family"]')
+      .locator('[aria-label="Card and list titles font family"]')
       .selectOption('mono');
-    await cardTitleField.locator('[aria-label="Card & list titles weight"]').selectOption('bold');
+    await cardTitleField.locator('[aria-label="Card and list titles weight"]').selectOption('bold');
 
     await modal.locator('button.settings-save').click();
 
@@ -231,7 +238,8 @@ test('card titles default to the sans face, and only a picked serif gets the str
   try {
     const win = booted.window;
     const modal = await openSettings(booted);
-    const family = modal.locator('[aria-label="Card & list titles font family"]');
+    await openGroup(win, 'Interface fonts');
+    const family = modal.locator('[aria-label="Card and list titles font family"]');
     await family.scrollIntoViewIfNeeded();
     const styleOf = (selector: string) =>
       win
@@ -260,7 +268,7 @@ test('card titles default to the sans face, and only a picked serif gets the str
     expect((await styleOf('.row .kind-glyph')).stroke).toBe('0px');
 
     // An explicit weight replaces the serif's own, stroke included.
-    await modal.locator('[aria-label="Card & list titles weight"]').selectOption('regular');
+    await modal.locator('[aria-label="Card and list titles weight"]').selectOption('regular');
     await modal.locator('button.settings-save').click();
     await expect(win.locator(':root')).toHaveAttribute('data-ui-weight-card-title', 'regular');
     const regular = { face: 'Cormorant', weight: '400', stroke: '0px' };
@@ -277,7 +285,8 @@ test('settings modal: the UI-font sizes scale each surface from its own default 
   try {
     const win = booted.window;
     const modal = await openSettings(booted);
-    const size = modal.locator('[aria-label="Card & list titles size"]');
+    await openGroup(win, 'Interface fonts');
+    const size = modal.locator('[aria-label="Card and list titles size"]');
     await size.scrollIntoViewIfNeeded();
     const cardTitle = win.locator('.row .title').first();
     const sizeAfter = async (choice: 'default' | 'sm' | 'lg'): Promise<number> => {

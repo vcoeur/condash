@@ -3,6 +3,7 @@ import { chmod, copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { listItems, openGroup, settingLine } from './fixtures/settings-window';
 import { conception, withFixture, type Fixture } from './fixtures/unsaved-windows';
 
 /** Settings: what is typed in a field and not left yet is unsaved text like any other, a
@@ -28,13 +29,9 @@ async function addTo(path: string, keys: Record<string, unknown>): Promise<strin
   return text;
 }
 
-async function expandGroup(page: Page, group: string): Promise<void> {
-  await page.locator(`[data-subgroup-id="global.terminal.${group}"] summary`).click();
-}
-
 interface FieldCase {
   label: RegExp;
-  /** The part of the Terminal section to unfold first. */
+  /** The group to open first. */
   group?: string;
   typed: string;
   /** Where the value is in the global file, and what it is there. */
@@ -45,55 +42,57 @@ interface FieldCase {
 const FIELDS: Record<string, FieldCase> = {
   'a text': {
     label: /^Font family/,
-    group: 'font',
+    group: 'Font',
     typed: 'a typed font',
     read: (config) => config.terminal.xterm?.font_family,
     value: 'a typed font',
   },
   'a path': {
-    label: /^Screenshot directory/,
+    label: /^Screenshot folder/,
     typed: '/tmp/typed-shots',
     read: (config) => config.terminal.screenshot_dir,
     value: '/tmp/typed-shots',
   },
   'a font weight': {
     label: /^Bold weight/,
-    group: 'font',
+    group: 'Font',
     typed: '650',
     read: (config) => config.terminal.xterm?.font_weight_bold,
     value: '650',
   },
   'a number': {
     label: /^Font size/,
-    group: 'font',
+    group: 'Font',
     typed: '14',
     read: (config) => config.terminal.xterm?.font_size,
     value: 14,
   },
   'a number of Auto-commit': {
-    label: /^Commit interval/,
+    label: /^Leave recent edits alone for/,
     typed: '15',
-    read: (config) => config.autoSync?.intervalMinutes,
+    read: (config) => config.autoSync?.quietPeriodSeconds,
     value: 15,
   },
   'the width of a card': {
-    label: /^Skill cards/,
+    label: /^Skills card width/,
+    group: 'Card sizes',
     typed: '305',
     read: (config) => config.cardMinWidth?.skills,
     value: 305,
   },
   'the scrollback of the terminal': {
-    label: /^Scrollback/,
-    group: 'cursor-buffer',
+    label: /^History kept on screen/,
+    group: 'Cursor and history',
     typed: '200',
     read: (config) => config.terminal.xterm?.scrollback,
     value: 200,
   },
   'a memory size': {
-    label: /^Per-tab hard cap/,
-    group: 'memory',
+    // The limits of a tab are greyed here: their switch is off.
+    label: /^condash: stop above/,
+    group: 'Memory limits',
     typed: '10G',
-    read: (config) => config.terminal.memory.max,
+    read: (config) => config.terminal.memory.appScope?.max,
     value: '10G',
   },
 };
@@ -102,7 +101,7 @@ const FIELDS: Record<string, FieldCase> = {
 async function typeIn(fixture: Fixture, { label, group, typed }: FieldCase): Promise<Locator> {
   const { app, window: page } = fixture;
   await sendMenu(app, 'open-settings');
-  if (group) await expandGroup(page, group);
+  if (group) await openGroup(page, group);
   const field = page.getByLabel(label);
   await field.click();
   await page.keyboard.press('Control+A');
@@ -161,31 +160,31 @@ const WRONG: Record<string, { of: string; typed: string; problem: string; good: 
   'a number half typed': {
     of: 'a number',
     typed: '1',
-    problem: 'Font size (px): Type a number from 6 to 48.',
+    problem: 'Font size: Type a number from 6 to 48.',
     good: '14',
   },
   'a number that is none': {
     of: 'a number',
     typed: '1e',
-    problem: 'Font size (px): Type a number.',
+    problem: 'Font size: Type a number.',
     good: '14',
   },
   'a number that is not whole': {
     of: 'the width of a card',
     typed: '300.5',
-    problem: 'Skill cards (Skills pane): Type a whole number.',
+    problem: 'Skills card width: Type a whole number.',
     good: '305',
   },
   'a memory size of zero': {
     of: 'a memory size',
     typed: '0G',
-    problem: 'Per-tab hard cap (MemoryMax): Type a size above zero.',
+    problem: 'condash: stop above: Type a size above zero.',
     good: '10G',
   },
   'a memory size without its unit': {
     of: 'a memory size',
     typed: '10',
-    problem: 'Per-tab hard cap (MemoryMax): Type a size with its unit',
+    problem: 'condash: stop above: Type a size with its unit',
     good: '10G',
   },
 };
@@ -248,7 +247,7 @@ const OLD_VALUES: Record<
   'a memory size': {
     of: 'a memory size',
     old: '8g',
-    keys: { terminal: { memory: { enabled: false, max: '8g' } } },
+    keys: { terminal: { memory: { enabled: false, appScope: { max: '8g' } } } },
   },
   'a font size': {
     of: 'a number',
@@ -287,7 +286,7 @@ for (const [name, { of, old, keys }] of Object.entries(OLD_VALUES)) {
       await page.getByLabel(FIELDS['a number of Auto-commit'].label).fill('15');
       await saveButton(page).click();
       const saved = async () => JSON.parse(await readFile(globalPath(fixture), 'utf8'));
-      await expect.poll(async () => (await saved()).autoSync?.intervalMinutes).toBe(15);
+      await expect.poll(async () => (await saved()).autoSync?.quietPeriodSeconds).toBe(15);
       expect(FIELDS[of].read(await saved())).toBe(old);
       await expect(saveButton(page)).toBeDisabled();
       await expect(errors(page)).toHaveCount(0);
@@ -301,7 +300,7 @@ test(
     const { window: page } = fixture;
     await typeIn(fixture, { ...FIELDS['a number'], typed: '1' });
     await saveButton(page).click();
-    await expect(errors(page)).toContainText('Nothing saved yet. Font size (px)');
+    await expect(errors(page)).toContainText('Nothing saved yet. Font size');
     const field = page.getByLabel(FIELDS['a number'].label);
     await field.click();
     await page.keyboard.press('Control+A');
@@ -324,10 +323,10 @@ test(
     const before = await readFile(globalPath(fixture), 'utf8');
     const search = page.locator('.settings-search');
     await search.fill('zzz');
-    await expect(page.locator('.settings-subgroup:visible')).toHaveCount(0);
+    await expect(page.locator('.settings-line:visible')).toHaveCount(0);
     await expect(page.getByRole('spinbutton', { name: 'Font size' })).toHaveCount(0);
     await saveButton(page).click();
-    await expect(errors(page)).toContainText('Font size (px): Type a number from 6 to 48.');
+    await expect(errors(page)).toContainText('Font size: Type a number from 6 to 48.');
     expect(await readFile(globalPath(fixture), 'utf8')).toBe(before);
     await search.fill('');
     await expect(field).toBeVisible();
@@ -340,16 +339,17 @@ test(
   'the search finds a field by the name it shows',
   withFixture(async ({ app, window: page }) => {
     await sendMenu(app, 'open-settings');
-    const groups = page.locator('.settings-subgroup:visible h3');
-    for (const [name, group] of [
-      ['Font size', 'Font'],
-      ['per-tab hard cap', 'Memory containment'],
-      ['Scrollback', 'Cursor & buffer'],
-      ['Screenshot directory', 'Behaviour & shortcuts'],
-      ['Bright magenta', 'Colours'],
+    for (const [name, key] of [
+      ['Font size', 'terminal.xterm.font_size'],
+      ['tab: STOP above', 'terminal.memory.max'],
+      ['History kept', 'terminal.xterm.scrollback'],
+      ['Screenshot folder', 'terminal.screenshot_dir'],
+      ['Bright magenta', 'terminal.xterm.colors'],
     ]) {
       await page.locator('.settings-search').fill(name);
-      await expect(groups, name).toHaveText([group]);
+      const found = page.locator('.settings-line:visible');
+      await expect(found.first(), name).toHaveAttribute('data-setting', key);
+      await expect(settingLine(page, 'agents'), name).toBeHidden();
     }
   }),
 );
@@ -439,12 +439,13 @@ async function expectSavedWithRows(page: Page, file: ListFile, path: string): Pr
 }
 
 async function addRepository(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '+ Add repo' }).click();
-  await page.getByLabel('Repository name (required)').last().fill('delta');
+  await settings(page).getByRole('button', { name: '+ Add repository' }).click();
+  const added = listItems(page, 'repositories').last();
+  await added.getByLabel('Name', { exact: true }).fill('delta');
 }
 const CONCEPTION_FILE: ListFile = {
   path: conceptionPath,
-  addButton: '+ Add repo',
+  addButton: '+ Add repository',
   lists: { repositories: REPOSITORIES },
   add: addRepository,
   added: { repositories: [...REPOSITORIES, 'delta'] },
@@ -452,23 +453,23 @@ const CONCEPTION_FILE: ListFile = {
 
 const GLOBAL_FILE: ListFile = {
   path: globalPath,
-  addButton: '+ Add agent',
+  addButton: '+ Add launcher',
   lists: {
     agents: AGENTS,
     open_with: OPEN_WITH,
     terminal: { memory: { enabled: false }, projectActions: ACTIONS },
   },
   add: async (page) => {
-    await page.getByRole('button', { name: '+ Add agent' }).click();
-    const agent = page.locator('.settings-agent-card').last();
+    await page.getByRole('button', { name: '+ Add launcher' }).click();
+    const agent = listItems(page, 'agents').last();
     for (const [place, text] of ['three', 'three', 'three'].entries()) {
       await agent.locator('input[type="text"]').nth(place).fill(text);
     }
-    const actions = page.locator('[data-subgroup-id="global.terminal.project-actions"]');
-    if (!(await actions.evaluate((details: HTMLDetailsElement) => details.open)))
-      await actions.locator('summary').click();
-    await actions.getByRole('button', { name: /^\+ Add/ }).click();
-    const action = actions.locator('.settings-launcher-row').last();
+    await openGroup(page, 'Project menu actions');
+    await settingLine(page, 'terminal.projectActions')
+      .getByRole('button', { name: '+ Add action' })
+      .click();
+    const action = listItems(page, 'terminal.projectActions').last();
     await action.locator('input[type="text"]').nth(0).fill('Second');
     await action.locator('input[type="text"]').nth(1).fill('two');
   },
@@ -573,7 +574,7 @@ test(
     await expect.poll(gate.count).toBe(1);
     await readAgain.click();
     await expect(errors(page)).toHaveCount(0);
-    const field = page.getByLabel('Workspace path');
+    const field = page.getByLabel('Repositories folder');
     await field.fill('/tmp/typed');
     await gate.releaseWithOriginal(0);
     // Long enough for the answer to be applied.
@@ -620,7 +621,7 @@ for (const [name, file] of Object.entries(SLOW)) {
       await expectNoEdit(page, file);
       await expect(errors(page)).toHaveCount(0);
 
-      const railButton = page.getByRole('button', { name: 'Open .condash/settings.json' });
+      const railButton = page.getByRole('button', { name: 'Open conception file' });
       await railButton.focus();
       if (legacyPath) await gate.releaseWithValue(0, legacyPath);
       else await gate.releaseWithOriginal(0);

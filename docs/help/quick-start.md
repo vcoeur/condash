@@ -146,20 +146,22 @@ moved. That is the whole model.
 ## Editing settings
 
 **File → Settings** (`Ctrl+,`) opens a single full-viewport modal —
-one scrolling surface whose left rail groups sections under two scope
-headers, one per file. Every setting has exactly one home, so there are
+one scrolling surface, with the list of its sections on the left, by
+file. Every setting has exactly one home, so there are
 no tabs, no inheritance, and nothing to override.
 
-- **Personal · this machine** (writes `settings.json`) carries Recent
-  conceptions, Appearance, Terminal, Launchers, Open with,
-  and Auto-commit — in that order.
+- **This machine** (writes `settings.json`) carries Appearance,
+  Terminal, Launchers, Open with, Auto-commit, and Recent
+  conceptions — in that order.
 - **This conception** (writes `.condash/settings.json`) carries
-  Workspace & paths and Repositories — only what describes this tree.
+  Folders and branches, Repositories, and Retired apps — only what
+  describes this tree.
 
-Each section shows a **scope chip** naming the file it writes; there are
-no inheritance badges or **Reset to global** buttons. There is no
-in-modal JSON editor — each preference has its own form control. The
-rail's **Open settings.json** / **Open .condash/settings.json** buttons
+Each setting shows the mark of the file it goes to, and can go back to
+its default with **Use default**. There are no inheritance badges, no
+**Reset to global** buttons and no in-modal JSON editor — each
+preference has its own form control. The **Open machine file** and
+**Open conception file** buttons under the list of sections
 open either file with your OS default handler.
 
 Full breakdown: the **Configuration** page in this same Help menu.

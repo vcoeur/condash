@@ -30,10 +30,12 @@ type Listener = (event: KeyboardEvent) => void;
  *  the unit under test is what the handler does with an event. */
 async function createKeyboardHarness({
   terminalPrefs = {},
+  toggleTerminal = () => undefined,
   setShortcutsOpen = () => undefined,
   handleScreenshotPaste = () => undefined,
 }: {
   terminalPrefs?: TerminalPrefs;
+  toggleTerminal?: () => void;
   setShortcutsOpen?: () => void;
   handleScreenshotPaste?: () => void;
 } = {}) {
@@ -52,7 +54,7 @@ async function createKeyboardHarness({
       layout: () => ({ terminal: true }) as LayoutState,
       terminalPrefs: () => terminalPrefs,
       getTerminalHandle: () => ({}) as TerminalPaneHandle,
-      toggleTerminal: () => undefined,
+      toggleTerminal,
       bridge: { handleScreenshotPaste } as unknown as TerminalBridge,
       setSearchModalOpen: () => undefined,
       setShortcutsOpen,
@@ -82,6 +84,21 @@ describe('global keyboard wiring', () => {
     expect(handleScreenshotPaste).toHaveBeenCalledTimes(1);
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
     expect(event.stopPropagation).toHaveBeenCalledTimes(1);
+    h.dispose();
+  });
+
+  it('takes an empty shortcut for the default one', async () => {
+    const toggleTerminal = vi.fn();
+    const handleScreenshotPaste = vi.fn();
+    const h = await createKeyboardHarness({
+      terminalPrefs: { shortcut: '', screenshot_paste_shortcut: '' },
+      toggleTerminal,
+      handleScreenshotPaste,
+    });
+    h.dispatchDown(keyEvent({ key: '`', ctrlKey: true }));
+    expect(toggleTerminal).toHaveBeenCalledTimes(1);
+    h.dispatchDown(keyEvent({ key: 'V', ctrlKey: true, shiftKey: true }));
+    expect(handleScreenshotPaste).toHaveBeenCalledTimes(1);
     h.dispose();
   });
 

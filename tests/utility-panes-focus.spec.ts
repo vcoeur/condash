@@ -303,9 +303,10 @@ test('Enter and Ctrl+F in Settings leave the note and its prompt alone', async (
     const prompt = window.getByRole('alertdialog', { name: 'Close with unsaved changes?' });
     const note = await openNote(window);
 
-    let field = await openSettingsField(app, window);
+    await openSettingsField(app, window);
     await window.keyboard.press('Control+f');
-    await expect(field).toBeFocused();
+    await expect(settings.locator('.settings-search')).toBeFocused();
+    await expect(note.locator('.find-input')).toHaveCount(0);
     await window.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     await window.keyboard.press('Control+f');
@@ -316,7 +317,7 @@ test('Enter and Ctrl+F in Settings leave the note and its prompt alone', async (
     await editNote(window);
     await note.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(prompt).toBeVisible();
-    field = await openSettingsField(app, window);
+    await openSettingsField(app, window);
     await window.keyboard.press('Enter');
     await window.waitForTimeout(200);
     await expect(prompt).toHaveCount(1);

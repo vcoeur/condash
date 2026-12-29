@@ -35,7 +35,7 @@ A sweep that introduces an item's `Closed.` timeline entry commits that item und
 
 ## Turning it on
 
-**Settings → Auto-commit**, under *Personal · this machine*. It is a personal setting: it describes how *this machine* drives commits while a conception is open, not anything about the tree — so `autoSync` lives in the per-machine `settings.json` and a conception file carrying it is rejected.
+**Settings → Auto-commit**, marked *● This machine*. It is a personal setting: it describes how *this machine* drives commits while a conception is open, not anything about the tree — so `autoSync` lives in the per-machine `settings.json` and a conception file carrying it is rejected.
 
 ```json
 {
@@ -63,7 +63,7 @@ Full key detail: [Config files → Auto-commit](../reference/config.md#auto-comm
 
 ## Reading the status
 
-The Settings section carries a **Commit & push now** button and a live status line beside it: the phase (*Off* / *Waiting for first sweep* / *Idle* / *Committing…* / *Integration needed* / *Last sweep failed*), when the next sweep is due, the last result (`3 commits, pushed · 4 min ago`), and the last error if there was one. A manual sweep also defers the next automatic one by a full interval.
+The Settings section ends with a **Commit & push now** button and a live status line beside it: the phase (*Off* / *Waiting for first sweep* / *Idle* / *Committing…* / *Integration needed* / *Last sweep failed*), when the next sweep is due, the last result (`3 commits, pushed · 4 min ago`), and the last error if there was one. A manual sweep also defers the next automatic one by a full interval.
 
 The first blocked integration in an episode sends a desktop notification with waiting commits **recounted after local commits**, or “count unknown”, and the first detection time. The same evidence remains in Settings and the status tooltip even as the scheduling phase cycles through idle/syncing or auto-sync is disabled/re-enabled. Notifications are best-effort and never fail a sweep; macOS shows them only for a signed app, which condash is not. Suppression is session-scoped; only verified reconciliation or a conception change clears the episode, not a skipped integration.
 
@@ -133,7 +133,7 @@ Private manual-reconciliation APIs can inventory a stopped transaction and prepa
 
 ## Safe-merge recovery
 
-Select **Settings → Auto-commit → Upstream integration → Safe merge**, or set `autoSync.integration` to `"safe-merge"` in the per-machine settings. `ff-only` remains the default; upgrades do not opt you in. The CLI forwards the same setting.
+Select **Settings → Auto-commit → When the remote has new commits → Safe merge**, or set `autoSync.integration` to `"safe-merge"` in the per-machine settings. `ff-only` remains the default; upgrades do not opt you in. The CLI forwards the same setting.
 
 Recovery first prepares the merge in a disposable Git repository using immutable local/upstream tips. With no conflicts, both histories join normally. With conflicts, only regular generated project root/month or knowledge indexes qualify, and only strict, unfenced child bullets carrying a trailing `<!-- draft -->` marker with no additional HTML comments may be discarded and rebuilt. Any extra comment, including inside the row body, makes the whole row human/ambiguous for recovery; its annotations must survive or recovery refuses. Filename alone proves nothing: the remaining human content is three-way merged, so clean remote prose/curated changes survive and handwritten conflicts refuse. Affected trees are regenerated from the merged committed sources; regeneration that loses human lines refuses too. This conservative ownership check does not change ordinary index rendering.
 

@@ -1,4 +1,3 @@
-import { createSignal } from 'solid-js';
 import type { CardMinWidthPrefs } from '@shared/types';
 import { DEFAULT_CARD_MIN_WIDTH } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
@@ -27,38 +26,18 @@ function applyCardMinWidth(prefs: Required<CardMinWidthPrefs>): void {
 }
 
 export interface UseCardMinWidth {
-  cardMinWidth: () => Required<CardMinWidthPrefs>;
-  /** Refresh the live card-min-width CSS variables. Settings modal commits
-   *  go through here on blur so grids resize without a reload. The modal
-   *  itself persists via patchSettings / patchConfig, so this callback is
-   *  UI-only — calling setCardMinWidth in the modal would queue a second
-   *  write that races the CAS baseline. */
-  handleCardMinWidthChange: (patch: CardMinWidthPrefs) => void;
+  /** Show other widths, which the caller saves. */
+  handleCardMinWidthChange: (widths: Required<CardMinWidthPrefs>) => void;
 }
 
 export function useCardMinWidth(): UseCardMinWidth {
-  // Card min-widths drive the n→n+1 reflow on the three pane grids.
-  // Track them in a signal so the settings modal can publish updates back
-  // through `setCardMinWidth` and the CSS variables react in the same frame.
-  const [cardMinWidth, setCardMinWidth] = createSignal<Required<CardMinWidthPrefs>>({
-    ...DEFAULT_CARD_MIN_WIDTH,
-  });
-  applyCardMinWidth(cardMinWidth());
+  applyCardMinWidth(DEFAULT_CARD_MIN_WIDTH);
   void getBootstrap()
-    .then((boot) => {
-      setCardMinWidth(boot.cardMinWidth);
-      applyCardMinWidth(boot.cardMinWidth);
-    })
+    .then((boot) => applyCardMinWidth(boot.cardMinWidth))
     // A failed bootstrap must not leave an unhandled rejection: the
     // DEFAULT_CARD_MIN_WIDTH variables applied above stay in effect (B2). This
     // hook has no toast channel, so log for the console like use-welcome.
     .catch((err) => console.error('hydration: card min-width bootstrap failed', err));
 
-  const handleCardMinWidthChange = (patch: CardMinWidthPrefs): void => {
-    const next: Required<CardMinWidthPrefs> = { ...cardMinWidth(), ...patch };
-    setCardMinWidth(next);
-    applyCardMinWidth(next);
-  };
-
-  return { cardMinWidth, handleCardMinWidthChange };
+  return { handleCardMinWidthChange: applyCardMinWidth };
 }

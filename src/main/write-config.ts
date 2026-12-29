@@ -74,7 +74,10 @@ export async function writeNote(
     let finalContent = newContent;
     if (schema) {
       finalContent = isConceptionConfig
-        ? schema.validateAndCanonicaliseConceptionConfig(newContent)
+        ? schema.validateAndCanonicaliseConceptionConfig(
+            newContent,
+            isCanonicalConceptionConfig ? undefined : baseName,
+          )
         : schema.validateAndCanonicaliseGlobalSettings(newContent);
     }
     // The new canonical config lives in `.condash/`, which may not exist

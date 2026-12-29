@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bootApp, closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { openGroup } from './fixtures/settings-window';
 
 type Probe = {
   calls: Record<string, unknown[][]>;
@@ -520,10 +521,8 @@ test('Diagnostics is on-demand and retains Terminal identity and recorder state'
     await button.click();
     await expect(window.locator('.perf-toggle')).toContainText('Recording');
     await sendMenu(app, 'open-settings');
-    await window
-      .locator('summary.settings-subgroup-summary', { hasText: 'Performance recording' })
-      .click();
-    const recording = window.getByLabel('Record main-process performance counters');
+    await openGroup(window, 'Performance recording');
+    const recording = window.getByLabel('Record performance figures');
     await expect(recording).toBeChecked();
     await recording.uncheck();
     await window.keyboard.press('Escape');

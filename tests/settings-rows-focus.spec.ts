@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { listItems, openGroup, openItem, settingLine } from './fixtures/settings-window';
 
 /** Leaving a field of a list in Settings saves its value, and loses neither the next key
  *  nor the click that left it. Real keys and clicks only. */
@@ -46,27 +47,17 @@ interface ListCase {
   /** The row to type in, and the place of its field among the text fields of the row. */
   row: number;
   field: number;
-  /** The key that the field writes. None in a list of plain texts. */
-  key?: string;
+  /** The key that the field writes. */
+  key: string;
   /** The field to type in next, and its key. */
-  next: { row: number; field: number; key?: string };
-  /** What Tab reaches from the field, when it is not the next field. */
+  next: { row: number; field: number; key: string };
+  /** The button that Tab reaches from the field, when it is not the next field. */
   tabStop?: string;
   /** The list in a settings file. */
   read: (files: { global: any; conception: any }) => Item[];
-  /** A list whose rows do not move. */
-  isFixed?: boolean;
   /** The settings in which the row has a neighbour of its own kind. */
   withNeighbour?: Record<string, unknown>;
 }
-
-async function expand(row: Locator): Promise<void> {
-  await row.locator('.settings-repo-toggle').first().click();
-  await expect(row.locator('.settings-repo-row-detail').first()).toBeVisible();
-}
-
-const topRepos = (modal: Locator): Locator =>
-  modal.locator('#settings-section-repositories .settings-bucket > .settings-repo-row');
 
 /** A repository that has nothing but its name is saved as that name. */
 const reposOf = (repos: any[]): Item[] =>
@@ -76,60 +67,67 @@ const reposOf = (repos: any[]): Item[] =>
   });
 
 const actionRows =
-  (group: string) =>
-  async ({ modal }: Settings): Promise<Locator> => {
-    const subgroup = modal.locator(`[data-subgroup-id="global.terminal.${group}"]`);
-    await subgroup.locator('summary').click();
-    return subgroup.locator('.settings-launcher-row');
+  (key: string) =>
+  async ({ window }: Settings): Promise<Locator> => {
+    await openGroup(window, 'Project menu actions');
+    await openItem(listItems(window, key).first());
+    return listItems(window, key);
   };
 
 const LISTS: Record<string, ListCase> = {
   launchers: {
-    rows: async ({ modal }) => modal.locator('.settings-agent-card'),
+    rows: async ({ window }) => {
+      await openItem(listItems(window, 'agents').first());
+      return listItems(window, 'agents');
+    },
     row: 0,
     field: 0,
     key: 'label',
-    next: { row: 0, field: 1, key: 'command' },
+    next: { row: 0, field: 1, key: 'id' },
     read: ({ global }) => global.agents,
   },
   repositories: {
-    rows: async ({ modal }) => {
-      await expand(topRepos(modal).nth(1));
-      return topRepos(modal);
+    rows: async ({ window }) => {
+      await openItem(listItems(window, 'repositories').nth(1));
+      return listItems(window, 'repositories');
     },
     row: 1,
-    field: 3,
+    field: 4,
     key: 'label',
-    next: { row: 1, field: 4, key: 'run' },
+    next: { row: 1, field: 5, key: 'force_stop' },
     read: ({ conception }) => reposOf(conception.repositories),
   },
   'sections of the repositories': {
-    rows: async ({ modal }) => topRepos(modal),
+    rows: async ({ window }) => {
+      await openItem(listItems(window, 'repositories').nth(0));
+      await openItem(listItems(window, 'repositories').nth(1));
+      return listItems(window, 'repositories');
+    },
     row: 0,
     field: 0,
     key: 'section',
     next: { row: 1, field: 0, key: 'name' },
-    tabStop: '[title="Move down"]',
+    tabStop: 'Move down',
     withNeighbour: { repositories: [{ section: 'Sites' }, { section: 'Tools' }, { name: 'site' }] },
     read: ({ conception }) => reposOf(conception.repositories),
   },
   'sub repos': {
-    rows: async ({ modal }) => {
-      const parent = topRepos(modal).nth(1);
-      await expand(parent);
-      const rows = parent.locator('.settings-repo-submodules > .settings-repo-row');
-      await expand(rows.first());
+    rows: async ({ window }) => {
+      const parent = listItems(window, 'repositories').nth(1);
+      await openItem(parent);
+      const rows = parent.locator('.settings-sub-repos .settings-item');
+      await openItem(rows.first());
       return rows;
     },
     row: 0,
-    field: 3,
+    field: 4,
     key: 'label',
-    next: { row: 0, field: 4, key: 'run' },
+    next: { row: 0, field: 5, key: 'force_stop' },
     read: ({ conception }) =>
       reposOf(conception.repositories.find((repo: any) => repo.submodules).submodules),
   },
   'project actions': {
-    rows: actionRows('project-actions'),
+    rows: actionRows('terminal.projectActions'),
     row: 0,
     field: 0,
     key: 'label',
@@ -137,22 +135,12 @@ const LISTS: Record<string, ListCase> = {
     read: ({ global }) => global.terminal.projectActions,
   },
   'new project actions': {
-    rows: actionRows('new-project-actions'),
+    rows: actionRows('terminal.newProjectActions'),
     row: 0,
     field: 0,
     key: 'label',
     next: { row: 0, field: 1, key: 'template' },
     read: ({ global }) => global.terminal.newProjectActions,
-  },
-  'protected branches': {
-    rows: async ({ window }) =>
-      window.locator('.settings-list-row').filter({ has: window.getByLabel(/^Branch pattern/) }),
-    row: 0,
-    field: 0,
-    next: { row: 1, field: 0 },
-    tabStop: 'button',
-    read: ({ conception }) => conception.long_lived_branches,
-    isFixed: true,
   },
 };
 
@@ -205,10 +193,12 @@ function edited(
   return items;
 }
 
-function write(items: Item[], row: number, key: string | undefined, value: string): void {
-  if (key) (items[row] as Record<string, unknown>)[key] = value;
-  else items[row] = value;
+function write(items: Item[], row: number, key: string, value: string): void {
+  (items[row] as Record<string, unknown>)[key] = value;
 }
+
+const button = (row: Locator, name: string): Locator =>
+  row.getByRole('button', { name, exact: true }).first();
 
 for (const [title, list] of Object.entries(LISTS)) {
   const { row, field, key, next, tabStop, read } = list;
@@ -228,7 +218,7 @@ for (const [title, list] of Object.entries(LISTS)) {
     try {
       await window.keyboard.press('Tab');
       if (tabStop) {
-        await expect(rows.nth(row).locator(tabStop).first()).toBeFocused();
+        await expect(button(rows.nth(row), tabStop)).toBeFocused();
         await window.keyboard.press('Shift+Tab');
         await expect(typed).toBeFocused();
         await window.keyboard.press('End');
@@ -277,26 +267,21 @@ for (const [title, list] of Object.entries(LISTS)) {
     const { settings, rows } = await start();
     const { booted, window } = settings;
     try {
-      if (list.isFixed) {
-        await rows.nth(row).getByTitle('Remove').click();
-        await expect(rows).toHaveCount(1);
-      } else {
-        await rows.nth(row).getByTitle('Move down').first().click();
-        const moved = rows.nth(row + 1);
-        await expect(moved.locator('input[type="text"]').nth(field)).toHaveValue('typed');
-        // The row goes on from its new place.
-        await moved.locator('input[type="text"]').nth(field).click();
-        await window.keyboard.press('End');
-        await window.keyboard.type(' more');
-        await window.keyboard.press('Tab');
-      }
+      await button(rows.nth(row), 'Move down').click();
+      const moved = rows.nth(row + 1);
+      await expect(moved.locator('input[type="text"]').nth(field)).toHaveValue('typed');
+      // The row goes on from its new place.
+      await moved.locator('input[type="text"]').nth(field).click();
+      await window.keyboard.press('End');
+      await window.keyboard.type(' more');
+      await window.keyboard.press('Tab');
       await expectSaved(
         settings,
         read,
         edited(list, (items) => {
           write(items, row, key, 'typed more');
           const [item] = items.splice(row, 1);
-          if (!list.isFixed) items.splice(row + 1, 0, item);
+          items.splice(row + 1, 0, item);
         }),
       );
     } finally {
@@ -309,24 +294,25 @@ test('an open repository stays open where it moves, and as another is removed', 
   const settings = await openSettings();
   const { booted, window, modal } = settings;
   try {
-    const rows = topRepos(modal);
-    const name = (row: number): Locator => rows.nth(row).locator('.settings-repo-name').first();
-    await expand(rows.nth(1));
-    await rows.nth(1).locator('input[type="text"]').nth(3).click();
+    const rows = listItems(window, 'repositories');
+    const name = (row: number): Locator => rows.nth(row).getByLabel('Name', { exact: true });
+    const openForms = modal.locator('[data-setting="repositories"] .settings-item-form');
+    await openItem(rows.nth(1));
+    await rows.nth(1).getByLabel('Label', { exact: true }).click();
     await window.keyboard.type('typed');
-    await rows.nth(1).getByTitle('Move down').first().click();
+    await button(rows.nth(1), 'Move down').click();
     await expect(name(2)).toHaveValue('site');
-    await expect(rows.locator('.settings-repo-row-detail')).toHaveCount(1);
-    await expect(rows.nth(2).locator('.settings-repo-row-detail')).toBeVisible();
-    await rows.nth(1).getByTitle('Remove').click();
+    await expect(openForms).toHaveCount(1);
+    await openItem(rows.nth(1));
+    await button(rows.nth(1), 'Remove').click();
     await expect(name(1)).toHaveValue('site');
-    await expect(rows.nth(1).locator('.settings-repo-row-detail')).toBeVisible();
+    await expect(openForms).toHaveCount(1);
     // Saving reads the file again, and keeps the rows.
     await expectSaved(settings, LISTS.repositories.read, [
       { section: 'Sites' },
       { name: 'site', label: 'typed', submodules: [{ name: 'front' }, { name: 'back' }] },
     ]);
-    await expect(rows.nth(1).locator('.settings-repo-row-detail')).toBeVisible();
+    await expect(name(1)).toBeVisible();
   } finally {
     await booted.cleanup();
   }
@@ -337,8 +323,7 @@ test('a new action filled from its last field keeps its row', async () => {
   const { booted, window } = settings;
   try {
     const rows = await LISTS['project actions'].rows(settings);
-    await settings.modal
-      .locator('[data-subgroup-id="global.terminal.project-actions"]')
+    await settingLine(window, 'terminal.projectActions')
       .getByRole('button', { name: '+ Add action' })
       .click();
     await expect(rows).toHaveCount(3);
@@ -362,31 +347,27 @@ test('a new action filled from its last field keeps its row', async () => {
   }
 });
 
-for (const { title, add, rows, field } of [
-  {
-    title: 'a launcher with a label and no id',
-    add: '+ Add agent',
-    rows: (modal: Locator) => modal.locator('.settings-agent-card'),
-    field: 0,
-  },
-  { title: 'a repository with a label and no name', add: '+ Add repo', rows: topRepos, field: 3 },
+for (const { title, add, key } of [
+  { title: 'a launcher with a label and no id', add: '+ Add launcher', key: 'agents' },
+  { title: 'a repository with a label and no name', add: '+ Add repository', key: 'repositories' },
 ]) {
   test(`${title}: the click that leaves the label acts`, async () => {
     const { booted, window, modal } = await openSettings();
     try {
+      const rows = listItems(window, key);
       const addButton = modal.getByRole('button', { name: add, exact: true });
       // Settings opens before it has read its files.
-      await expect(rows(modal)).not.toHaveCount(0);
-      const count = await rows(modal).count();
+      await expect(rows).not.toHaveCount(0);
+      const count = await rows.count();
       await addButton.click();
-      const added = rows(modal).nth(count);
-      await expect(added).toBeVisible();
-      if (field > 0) await expand(added);
-      const label = added.locator('input[type="text"]').nth(field);
+      const added = rows.nth(count);
+      // It opens to be filled.
+      await expect(added.locator('input').first()).toBeFocused();
+      const label = added.getByLabel('Label', { exact: true });
       await label.click();
       await window.keyboard.type('typed');
       await addButton.click();
-      await expect(rows(modal)).toHaveCount(count + 2);
+      await expect(rows).toHaveCount(count + 2);
       await expect(label).toHaveValue('typed');
       await expect(added).toHaveAttribute('data-invalid', 'true');
       await expect(added).toContainText('required');
@@ -414,7 +395,7 @@ const firstField = (row: Locator): Locator => row.locator('input[type="text"]').
 
 for (const [title, list] of Object.entries(LISTS)) {
   for (const [typing, type] of Object.entries(TYPINGS)) {
-    for (const act of list.isFixed ? ['Remove'] : ['Move down', 'Remove']) {
+    for (const act of ['Move down', 'Remove']) {
       test(`${title}: a value ${typing}, then ${act}, changes no other row`, async () => {
         const settings = await openSettings(list.withNeighbour);
         try {
@@ -422,7 +403,7 @@ for (const [title, list] of Object.entries(LISTS)) {
           const field = firstField(rows.nth(list.row));
           await field.click();
           await type(field);
-          await rows.nth(list.row).getByTitle(act).first().click();
+          await button(rows.nth(list.row), act).click();
           await expectSaved(
             settings,
             list.read,
@@ -490,7 +471,7 @@ test('a value typed during a save stays in its field, and is saved next', async 
   const settings = await openSettings();
   const { booted, window, modal } = settings;
   try {
-    const labels = modal.locator('.settings-agent-card').locator('input[type="text"]').first();
+    const labels = firstField((await LISTS.launchers.rows(settings)).first());
     await labels.click();
     await window.keyboard.type('A ');
     await saveThenType(modal, labels, 'B ');
@@ -512,18 +493,18 @@ test('a value typed in a row that its file no longer has is dropped with the row
   const settings = await openSettings();
   const { booted, window, modal } = settings;
   try {
-    const rows = await LISTS['protected branches'].rows(settings);
-    await modal.getByRole('textbox', { name: /^Worktrees path/ }).click();
+    const rows = await LISTS.repositories.rows(settings);
+    await modal.getByRole('textbox', { name: /^Worktrees folder/ }).click();
     await window.keyboard.type('/tmp/worktrees');
     await window.keyboard.press('Tab');
     const path = join(booted.conceptionDir, '.condash', 'settings.json');
     const onDisk = JSON.parse(await readFile(path, 'utf8'));
-    await writeFile(path, JSON.stringify({ ...onDisk, long_lived_branches: ['release'] }, null, 2));
-    await saveThenType(modal, firstField(rows.first()), 'typed');
+    await writeFile(path, JSON.stringify({ ...onDisk, repositories: [{ name: 'tool' }] }, null, 2));
+    await saveThenType(modal, firstField(rows.nth(1)), 'typed');
     await expect(rows).toHaveCount(1);
-    await expect(firstField(rows)).toHaveValue('release');
+    await expect(rows.locator('.settings-item-head b')).toHaveText('tool');
     await expect(modal.locator('.settings-save')).toBeDisabled();
-    await expectOnDisk(settings, LISTS['protected branches'].read, ['release']);
+    await expectOnDisk(settings, LISTS.repositories.read, [{ name: 'tool' }]);
   } finally {
     await booted.cleanup();
   }
@@ -553,7 +534,7 @@ test('Escape in a field asks about unsaved edits only when its text has changed'
 
     await sendMenu(booted.app, 'open-settings');
     await expect(modal.locator('.settings-search')).toBeFocused();
-    await topRepos(modal).nth(1).locator('.settings-repo-name').first().click();
+    await firstField((await LISTS.repositories.rows(settings)).nth(1)).click();
     await window.keyboard.type('x');
     await expect(modal.locator('.settings-save')).toBeEnabled();
     await window.keyboard.press('Backspace');
@@ -569,8 +550,8 @@ test('a text typed then erased outside the lists leaves nothing to save', async 
   try {
     const save = modal.locator('.settings-save');
     for (const field of [
-      modal.getByRole('textbox', { name: /^Worktrees path/ }),
-      modal.locator('.settings-open-with input').first(),
+      modal.getByRole('textbox', { name: /^Worktrees folder/ }),
+      modal.getByLabel('Main editor command'),
       modal.getByRole('textbox', { name: /^Shell/ }).first(),
     ]) {
       await field.click();
@@ -585,16 +566,58 @@ test('a text typed then erased outside the lists leaves nothing to save', async 
   }
 });
 
+const BRANCHES = { long_lived_branches: ['main', 'release'] };
+const readBranches: ListCase['read'] = ({ conception }) => conception.long_lived_branches;
+
+for (const way of ['Tab', 'a click on another field', 'the keyboard on Save']) {
+  test(`protected branches typed, then ${way}: they are saved, one per line`, async () => {
+    const settings = await openSettings(BRANCHES);
+    const { booted, window, modal } = settings;
+    try {
+      const branches = modal.getByLabel('Protected branches', { exact: true });
+      const worktrees = modal.getByLabel('Worktrees folder', { exact: true });
+      const save = modal.locator('.settings-save');
+      await expect(branches).toHaveValue('main\nrelease');
+      await branches.click();
+      await window.keyboard.press('Control+End');
+      await window.keyboard.press('Enter');
+      await window.keyboard.type('hotfix/*');
+      if (way === 'Tab') {
+        await window.keyboard.press('Tab');
+        await expect(branches).not.toBeFocused();
+      } else if (way === 'a click on another field') {
+        await worktrees.click();
+        await expect(worktrees).toBeFocused();
+      } else {
+        const isOnSave = (): Promise<boolean> =>
+          save.evaluate((element) => element === document.activeElement);
+        for (let presses = 0; presses < 200 && !(await isOnSave()); presses++) {
+          await window.keyboard.press('Shift+Tab');
+        }
+        await window.keyboard.press('Enter');
+        await expect(save).toBeDisabled();
+      }
+      const saved = ['main', 'release', 'hotfix/*'];
+      if (await save.isEnabled()) await expectSaved(settings, readBranches, saved);
+      else await expectOnDisk(settings, readBranches, saved);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
 test('a blank branch is not written, and leaves nothing to save', async () => {
-  const branches = { long_lived_branches: ['main', 'release'] };
-  const settings = await openSettings(branches);
+  const settings = await openSettings(BRANCHES);
   const { booted, window, modal } = settings;
   try {
-    const rows = await LISTS['protected branches'].rows(settings);
-    await modal.getByRole('button', { name: '+ Add branch' }).click();
-    await expect(rows).toHaveCount(3);
-    await expectSaved(settings, LISTS['protected branches'].read, branches.long_lived_branches);
-    await expect(rows).toHaveCount(2);
+    const branches = modal.getByLabel('Protected branches', { exact: true });
+    await branches.click();
+    await window.keyboard.press('Control+End');
+    await window.keyboard.type('\n  \n');
+    await window.keyboard.press('Tab');
+    await expect(branches).toHaveValue('main\nrelease');
+    await expect(modal.locator('.settings-save')).toBeDisabled();
+    await expectOnDisk(settings, readBranches, BRANCHES.long_lived_branches);
     await window.keyboard.press('Escape');
     await expect(modal).toHaveCount(0);
   } finally {

@@ -10,10 +10,13 @@ interface LineFilter {
   isChangedOnly?: boolean;
 }
 
-const wordsOf = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
+/** Without case nor accents, so that `editeur` finds `Éditeur`. */
+const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+const wordsOf = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
 
 const hasEveryWord = (text: string, words: string[]): boolean =>
-  words.every((word) => text.toLowerCase().includes(word));
+  words.every((word) => fold(text).includes(word));
 
 /** The texts of a value. The names of its fields and its on/off values would match too much. */
 function textOf(value: unknown): string {
@@ -32,7 +35,8 @@ function searchedText(line: SettingsLine, trees: SettingsTrees): string {
     textOf(valueInEffect(setting, trees[scopeOf(setting)])),
     textOf(setting.choices),
   ]);
-  return [line.name, line.description, line.group, section, ...settings].join(' ');
+  const texts = [line.name, line.description, line.details, line.group, section];
+  return [...texts, ...settings].join(' ');
 }
 
 /** The lines to show, those whose name is the closest to the search first. A line whose
@@ -45,7 +49,7 @@ export function findLines(
 ): SettingsLine[] {
   const words = wordsOf(query);
   const distanceOf = ({ name }: SettingsLine): number => {
-    if (name.toLowerCase().startsWith(words.join(' '))) return 0;
+    if (fold(name).startsWith(words.join(' '))) return 0;
     return hasEveryWord(name, words) ? 1 : 2;
   };
   return SETTINGS_LINES.filter(
@@ -76,8 +80,26 @@ export function splitMatches(text: string, query: string): { text: string; isMat
     .sort((left, right) => right.length - left.length)
     .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|');
-  return text
-    .split(new RegExp(`(${pattern})`, 'i'))
-    .map((part, index) => ({ text: part, isMatch: index % 2 === 1 }))
-    .filter((part) => part.text);
+  let folded = '';
+  // Where each folded character starts in the text: an accent may be a character of its own.
+  const starts: number[] = [];
+  let position = 0;
+  for (const character of text) {
+    const letters = fold(character);
+    folded += letters;
+    starts.push(...Array<number>(letters.length).fill(position));
+    position += character.length;
+  }
+  const cutAt = (index: number): number => starts[index] ?? text.length;
+
+  const parts: { text: string; isMatch: boolean }[] = [];
+  let end = 0;
+  for (const match of folded.matchAll(new RegExp(pattern, 'g'))) {
+    const start = cutAt(match.index);
+    parts.push({ text: text.slice(end, start), isMatch: false });
+    end = cutAt(match.index + match[0].length);
+    parts.push({ text: text.slice(start, end), isMatch: true });
+  }
+  parts.push({ text: text.slice(end), isMatch: false });
+  return parts.filter((part) => part.text);
 }

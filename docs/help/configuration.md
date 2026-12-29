@@ -91,25 +91,26 @@ open).
 
 **File → Settings** (`Ctrl+,`) opens a full-viewport modal — one
 scrolling surface, no tabs, no in-modal JSON editor (each preference has
-its own form control). The left rail groups the sections under two scope
-headers, one per file, and each section carries a **scope chip** naming
-the file it writes.
+its own form control). The list on the left groups the sections by
+file, and each setting carries the mark of its file: click it for the
+path and the key. `Ctrl+F` searches every section at once.
 
 For the section-by-section breakdown — which section sits under which
 scope header and which keys it edits — see **The Settings modal** guide:
 **https://condash.vcoeur.com/guides/settings-modal/**
 
-In short: **Personal · this machine** (writes `settings.json`) holds
-Appearance, Terminal, Launchers, Open with, and Auto-commit;
-**This conception** (writes `.condash/settings.json`; the legacy
-`condash.json` and `configuration.json` are read but never written to)
-holds Workspace & paths and Repositories.
+In short: **This machine** (writes `settings.json`) holds
+Appearance, Terminal, Launchers, Open with, Auto-commit, and Recent
+conceptions; **This conception** (writes `.condash/settings.json`; the
+legacy `condash.json` and `configuration.json` are read but never
+written to) holds Folders and branches, Repositories, and Retired apps.
 
 Because every setting has exactly one home, there are no inheritance
 badges, no override state, and no **Reset to global** buttons — that
-machinery was removed with the scope-partition revamp. A small **dirty
-pip** next to a section flags unsaved edits; **Save** flushes every
-staged draft and **Discard** drops them. Each draft round-trips through
+machinery was removed with the scope-partition revamp. **Use default**
+removes a key from its file. The unsaved changes are listed at the top,
+each with its **Undo**; **Save** flushes every staged draft and
+**Discard** drops them. Each draft round-trips through
 the same atomic save + schema-validation path the CLI uses.
 
 ## File → Open Recent
@@ -117,8 +118,8 @@ the same atomic save + schema-validation path the CLI uses.
 The application menu shows up to 5 recently-opened conception paths
 (newest first) under **File → Open Recent**. Picking an entry switches
 the active conception immediately (no folder dialog) and promotes the
-path to the head of the list. The Settings modal's **Recent conception
-paths** section lets you switch too, remove individual entries or clear
+path to the head of the list. The Settings modal's **Recent
+conceptions** section lets you switch too, remove individual entries or clear
 all. A window with unsaved text asks about it before the switch.
 
 ## CLI

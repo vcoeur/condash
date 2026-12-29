@@ -49,7 +49,7 @@ Verb names are **camelCase** (e.g. `toggleStep`, `termSpawn`) on both sides of t
 
 Every mutation carries the **expected** state of the region it's about to change. The main process refuses to write if disk has drifted from the expectation, and the error carries the `WRITE_DRIFT_MARKER` substring (`src/shared/ipc-channels.ts`) so a caller can tell that failure apart from a schema rejection. Most callers surface it as a "reload before saving" toast.
 
-The Settings modal does not: it holds its baseline for as long as it is open, so any other write to the same file — its own Performance-recording toggle, a `condash config set`, a second window, a hand edit — would otherwise reject the user's whole staged batch. On drift it re-reads the file, three-way merges the staged draft onto the new content (a subtree only one side moved takes that side; `repositories` and `agents` are merged row by row, and any other list is a leaf; a genuine leaf conflict keeps the staged value, since that is what the modal is showing), and retries once against the fresh baseline.
+The Settings modal does not: it holds its baseline for as long as it is open, so any other write to the same file — its own Performance-recording toggle, a `condash config set`, a second window, a hand edit — would otherwise reject the user's whole staged batch. On drift it re-reads the file, three-way merges the staged draft onto the new content (a subtree only one side moved takes that side; `repositories` and `agents` are merged row by row when the other side only added rows, or changed fields other than their name, path, handle or id, and are taken whole from the draft otherwise; any other list is a leaf; a genuine leaf conflict keeps the staged value, since that is what the modal is showing), and retries once against the fresh baseline.
 
 | Verb | Drift check |
 |---|---|
@@ -174,7 +174,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 |---|---|
 | `pickConceptionPath()` | Open a native folder picker, switch to the choice and write it to `settings.json:lastConceptionPath`. Returns `null` on cancel, or when the page was reloaded before the choice, which then changes nothing; else the same answer as `openConception`. |
 | `getConceptionPath()` | Return the path of the conception in use (`null` if none is open). It can differ from the saved `lastConceptionPath`: see [Configure the conception path](../guides/configure-conception-path.md). |
-| `getConceptionConfigPath()` | Absolute path to the active conception's per-tree config file (`.condash/settings.json`; falls back to legacy `condash.json` / `configuration.json` when one of those is the source of truth). Backs the Settings rail's **Open .condash/settings.json** button. |
+| `getConceptionConfigPath()` | Absolute path to the active conception's per-tree config file (`.condash/settings.json`; falls back to legacy `condash.json` / `configuration.json` when one of those is the source of truth). Backs the Settings rail's **Open conception file** button. |
 | `openConception(path)` | Switch the active conception to `path`. Validates that the folder exists and has a recognisable shape, writes `path` to `settings.json:lastConceptionPath`, promotes it to the head of `recentConceptionPaths`, and reloads every tree. Returns `{ path, isAnother }`: the path now in use, which for the conception already open is the one it was opened under, and whether it is another conception than before. Only `useConception` calls it, so that the renderer changes with main. |
 | `isConceptionOpen(path)` | Whether `path` leads to the conception already open, however it is spelled (symbolic link, trailing slash). `false` for a path that leads nowhere, and for every path once the one in use leads to another folder than when it was opened. |
 | `getRecentConceptionPaths()` | Read the recents list (newest first, capped at 5). Drives the **File → Open Recent** submenu and the Settings modal's recents section. |
@@ -182,7 +182,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 | `removeRecentConceptionPath(path)` | Drop one entry from the recents list. Used by the per-row remove button in the Settings modal. |
 | `detectConceptionState(path)` | Probe a candidate folder — does it already have `projects/` and a configuration file (`.condash/settings.json`, `condash.json`, or `configuration.json`)? Used by the first-launch flow before deciding whether to offer initialisation. |
 | `initConception(path)` | Lay the bundled `conception-template/` tree into `path`. Existing files are preserved. Returns `{ created: string[] }`. |
-| `getSettingsPath()` | Absolute path to `~/.config/condash/settings.json` (or platform equivalent). Backs the Settings rail's **Open settings.json** button. |
+| `getSettingsPath()` | Absolute path to `~/.config/condash/settings.json` (or platform equivalent). Backs the Settings rail's **Open machine file** button. |
 
 ## UI plumbing
 

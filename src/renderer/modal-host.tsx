@@ -108,9 +108,7 @@ export interface ModalHostProps {
   theme: UseTheme['theme'];
   handleThemeChange: UseTheme['handleThemeChange'];
   previewTheme: UseTheme['previewTheme'];
-  cardMinWidth: UseCardMinWidth['cardMinWidth'];
   handleCardMinWidthChange: UseCardMinWidth['handleCardMinWidthChange'];
-  uiFonts: UseUiFonts['uiFonts'];
   handleUiFontsChange: UseUiFonts['handleUiFontsChange'];
   // --- New project modal ---
   newProjectOpen: UseModals['newProjectOpen'];
@@ -213,9 +211,7 @@ export function ModalHost(props: ModalHostProps) {
     theme,
     handleThemeChange,
     previewTheme,
-    cardMinWidth,
     handleCardMinWidthChange,
-    uiFonts,
     handleUiFontsChange,
     newProjectOpen,
     setNewProjectOpen,
@@ -435,9 +431,7 @@ export function ModalHost(props: ModalHostProps) {
           theme={theme()}
           onChangeTheme={handleThemeChange}
           onPreviewTheme={previewTheme}
-          cardMinWidth={cardMinWidth()}
           onChangeCardMinWidth={handleCardMinWidthChange}
-          uiFonts={uiFonts()}
           onChangeUiFonts={handleUiFontsChange}
           onGlobalSaved={() => void props.reloadConfig()}
           settingsButton={props.settingsButton}

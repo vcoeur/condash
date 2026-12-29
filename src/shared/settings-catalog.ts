@@ -63,6 +63,8 @@ export interface CatalogSetting {
   readonly line?: { readonly key: string; readonly name: string };
   readonly name: string;
   readonly description?: string;
+  /** What "More" adds to the description. */
+  readonly details?: string;
   /** What finds it in a search, beyond its other texts. */
   readonly searchWords?: string;
   /** For a choice, in the order of its menu. */
@@ -125,26 +127,22 @@ export const CURSOR_STYLES = choicesOf<NonNullable<TerminalXtermPrefs['cursor_st
 });
 
 export const SYNC_INTEGRATIONS = choicesOf<NonNullable<AutoSyncSettings['integration']>>({
-  off: 'Off — no fetch or integration',
-  'ff-only': 'Fast-forward only (default)',
-  'safe-merge': 'Safe merge (opt-in)',
+  off: 'Do nothing',
+  'ff-only': 'Fast-forward only',
+  'safe-merge': 'Safe merge',
 });
 
 const FONT_CATEGORIES: Record<UiFontCategory, { name: string; description: string }> = {
-  cardTitle: { name: 'Card & list titles', description: 'Project and knowledge card titles.' },
+  cardTitle: { name: 'Card and list titles', description: 'Project and knowledge card titles.' },
   heading: {
-    name: 'Pane & modal headings',
-    description: 'Pane headers, section titles, and modal titles.',
+    name: 'Headings',
+    description: 'Pane headers, section titles and window titles.',
   },
-  body: {
-    name: 'Body & UI text',
-    description: 'Sidebar, controls, and general interface text.',
-  },
-  code: { name: 'Code & IDs', description: 'Code-pane names, deliverables, and code blocks.' },
+  body: { name: 'Interface text', description: 'Sidebar, controls and general text.' },
+  code: { name: 'Code and ids', description: 'Code pane names, deliverables and code blocks.' },
   terminal: {
-    name: 'Terminal',
-    description:
-      'Terminal tab names (the terminal canvas keeps its own font in Terminal settings).',
+    name: 'Terminal tab names',
+    description: 'The terminal itself has its own font, in Terminal → Font.',
   },
 };
 
@@ -157,7 +155,7 @@ const FONT_SETTINGS = Object.entries(FONT_CATEGORIES).flatMap(
       group: 'Interface fonts',
       line: { key, name },
       description,
-      searchWords: 'font typeface',
+      searchWords: 'font typeface size weight',
     } as const;
     return [
       {
@@ -186,11 +184,11 @@ const FONT_SETTINGS = Object.entries(FONT_CATEGORIES).flatMap(
 );
 
 const CARD_NAMES: Record<keyof CardMinWidthPrefs, string> = {
-  code: 'Code cards (Code pane)',
-  knowledge: 'Knowledge cards (Knowledge pane)',
-  resources: 'Resource cards (Resources pane)',
-  skills: 'Skill cards (Skills pane)',
-  deliverables: 'Deliverable cards (Deliverables pane)',
+  code: 'Code card width',
+  knowledge: 'Knowledge card width',
+  resources: 'Resources card width',
+  skills: 'Skills card width',
+  deliverables: 'Deliverables card width',
 };
 
 const CARD_SETTINGS = (Object.keys(CARD_NAMES) as (keyof CardMinWidthPrefs)[]).map(
@@ -201,7 +199,7 @@ const CARD_SETTINGS = (Object.keys(CARD_NAMES) as (keyof CardMinWidthPrefs)[]).m
     section: 'appearance',
     group: 'Card sizes',
     name: CARD_NAMES[pane],
-    description: 'Min width in CSS pixels.',
+    description: 'Narrowest a card gets before the grid drops a column.',
     searchWords: 'density grid column',
     unit: 'px',
     min: 120,
@@ -243,17 +241,18 @@ const COLOUR_SETTINGS = Object.entries(COLOUR_NAMES).map(
     group: 'Colours',
     line: { key: 'terminal.xterm.colors', name: 'Terminal colours' },
     name,
-    description:
-      'Leave a field blank to inherit the active theme. Values are CSS colours (hex, named, color-mix(...)).',
+    description: '21 colours: text, background, cursor, selection and the 16 ANSI colours.',
+    details:
+      'An empty field takes the colour of the theme. A value is a CSS colour: hex, a name or color-mix(…).',
     searchWords: 'colour color ansi selection palette hex theme',
   }),
 );
 
 const MEMORY_WORDS =
-  'memory containment cap limit oom crash scope systemd cgroup runaway agent leak';
+  'memory ram containment cap limit oom crash scope systemd cgroup runaway leak MemoryHigh MemoryMax MemorySwapMax';
 
 /**
- * Every setting, in the order in which the Settings window is to show them. A new setting
+ * Every setting, in the order in which the Settings window shows them. A new setting
  * needs an entry here and one in the schema: `config-parity.test.ts` names the one that is
  * missing. No zod in here, nor in what it imports: the window loads it.
  */
@@ -265,8 +264,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     choices: THEME_VALUES.map((value) => ({ value, label: themeLabel(value) })),
     section: 'appearance',
     name: 'Theme',
-    description:
-      'Selecting a theme applies it straight away. Save to keep it — closing without saving puts the current theme back.',
+    description: 'Shown at once; kept when you save.',
     searchWords: 'dark light colour color mode',
   },
   ...FONT_SETTINGS,
@@ -278,10 +276,9 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: true,
     section: 'terminal',
     group: 'Behaviour',
-    name: 'Auto-refresh on tab switch',
-    description:
-      'On by default. Repaints the newly-active tab on every switch so a hidden tab never shows a stale snapshot — full-screen TUIs, plain shells, and agent sessions alike. Uncheck to restrict auto-refresh to full-screen TUIs only.',
-    searchWords: 'behaviour',
+    name: 'Refresh on tab switch',
+    description: 'Repaints a tab when you switch to it, so it never shows an old image.',
+    details: 'When off, only full-screen programs are refreshed automatically.',
   },
   {
     key: 'terminal.shell',
@@ -292,7 +289,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Behaviour',
     name: 'Shell',
-    searchWords: 'behaviour',
+    description: 'Program started in a new tab.',
+    searchWords: 'bash zsh fish',
   },
   {
     key: 'terminal.screenshot_dir',
@@ -300,8 +298,9 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: null,
     section: 'terminal',
     group: 'Behaviour',
-    name: 'Screenshot directory',
-    searchWords: 'behaviour',
+    name: 'Screenshot folder',
+    description: 'Where “Paste latest screenshot path” looks.',
+    searchWords: 'directory',
   },
   {
     key: 'terminal.shortcut',
@@ -309,8 +308,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_TERMINAL_SHORTCUTS.shortcut,
     section: 'terminal',
     group: 'Shortcuts',
-    name: 'Toggle terminal pane',
-    searchWords: 'shortcut keybinding',
+    name: 'Show or hide the terminal',
+    searchWords: 'shortcut keyboard key binding',
   },
   {
     key: 'terminal.screenshot_paste_shortcut',
@@ -319,7 +318,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Shortcuts',
     name: 'Paste latest screenshot path',
-    searchWords: 'shortcut keybinding',
+    searchWords: 'shortcut keyboard key binding',
   },
   {
     key: 'terminal.move_tab_left_shortcut',
@@ -328,7 +327,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Shortcuts',
     name: 'Previous tab',
-    searchWords: 'shortcut keybinding',
+    searchWords: 'shortcut keyboard key binding',
   },
   {
     key: 'terminal.move_tab_right_shortcut',
@@ -337,7 +336,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Shortcuts',
     name: 'Next tab',
-    searchWords: 'shortcut keybinding',
+    searchWords: 'shortcut keyboard key binding',
   },
   {
     key: 'terminal.xterm.font_family',
@@ -346,6 +345,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Font',
     name: 'Font family',
+    description: 'Font of the terminal text.',
   },
   {
     key: 'terminal.xterm.font_size',
@@ -353,7 +353,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_XTERM_PREFS.font_size,
     section: 'terminal',
     group: 'Font',
-    name: 'Font size (px)',
+    name: 'Font size',
+    description: 'Size of the terminal text.',
     unit: 'px',
     min: 6,
     max: 48,
@@ -376,7 +377,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_XTERM_PREFS.letter_spacing,
     section: 'terminal',
     group: 'Font',
-    name: 'Letter spacing (px)',
+    name: 'Letter spacing',
     searchWords: 'font',
     unit: 'px',
     step: 0.5,
@@ -387,7 +388,9 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_XTERM_PREFS.font_weight,
     section: 'terminal',
     group: 'Font',
-    name: 'Font weight',
+    name: 'Weight',
+    description: 'normal, bold, or a number such as 500.',
+    searchWords: 'font',
   },
   {
     key: 'terminal.xterm.font_weight_bold',
@@ -413,7 +416,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_XTERM_PREFS.cursor_blink,
     section: 'terminal',
     group: 'Cursor and history',
-    name: 'Cursor blink',
+    name: 'Blinking cursor',
   },
   {
     key: 'terminal.xterm.scrollback',
@@ -421,8 +424,9 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_XTERM_PREFS.scrollback,
     section: 'terminal',
     group: 'Cursor and history',
-    name: 'Scrollback (lines)',
-    searchWords: 'buffer',
+    name: 'History kept on screen',
+    description: 'Lines you can scroll back to.',
+    searchWords: 'scrollback buffer',
     unit: 'lines',
     min: 0,
     max: 100000,
@@ -433,7 +437,9 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: DEFAULT_XTERM_PREFS.ligatures,
     section: 'terminal',
     group: 'Cursor and history',
-    name: 'Programming-font ligatures',
+    name: 'Ligatures',
+    description: 'Joins characters such as => in fonts that support it.',
+    searchWords: 'font programming',
   },
   ...COLOUR_SETTINGS,
   {
@@ -443,9 +449,10 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Project menu actions',
     name: 'Project actions',
-    description:
-      "Each entry appears in the right-click menu of a project card and in the menu of the open project. Templates accept {slug}, {title}, {branch}, {apps}, … (see Help). Agent (when set) spawns a fresh tab running that agent instead of typing into the focused tab. Link tab records the tab↔project link the card's Link button writes — the built-in Work-on row always does.",
-    searchWords: 'submit work-on',
+    description: 'Shown in the menu of a project.',
+    details:
+      'A template accepts {slug}, {title}, {branch}, {apps} and the other names listed in Help. With an agent, the action opens a new tab that runs it instead of typing in the current tab. “Link tab” links the tab to the project, as its Link button does; Work on always does.',
+    searchWords: 'right-click submit work-on template prompt',
   },
   {
     key: 'terminal.newProjectActions',
@@ -454,8 +461,10 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     section: 'terminal',
     group: 'Project menu actions',
     name: 'New project actions',
-    description:
-      "Each entry appears in the Projects pane's + New menu. Templates accept {today}, {conception}, {conceptionPath}. Agent (when set) spawns a fresh tab — e.g. bind 'Start new project' to claude-deepseek-v4-pro to get a fresh agent shell on every click.",
+    description: 'Shown in the “+ New” menu of the Projects pane.',
+    details:
+      'A template accepts {today}, {conception} and {conceptionPath}. With an agent, the action opens a new tab that runs it.',
+    searchWords: 'template prompt',
   },
   {
     key: 'terminal.memory.enabled',
@@ -463,9 +472,10 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: true,
     section: 'terminal',
     group: 'Memory limits',
-    name: 'Contain each tab in its own memory scope',
+    name: 'Limit each tab',
     description:
-      'Linux + systemd only (ignored elsewhere). Each terminal tab runs inside its own memory-limited systemd scope, so a runaway agent is OOM-killed alone instead of pressuring the whole machine.',
+      'A program that uses too much memory is stopped alone, without taking the machine down.',
+    details: 'Linux with systemd only; ignored elsewhere.',
     searchWords: MEMORY_WORDS,
   },
   {
@@ -474,9 +484,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: '6G',
     section: 'terminal',
     group: 'Memory limits',
-    name: 'Per-tab soft limit (MemoryHigh)',
-    description:
-      'Past this the kernel throttles and reclaims the tab, buying time before the hard cap.',
+    name: 'Tab: slow down above',
+    description: 'The system slows the tab down before the hard limit.',
     searchWords: MEMORY_WORDS,
     needs: 'terminal.memory.enabled',
   },
@@ -486,8 +495,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: '8G',
     section: 'terminal',
     group: 'Memory limits',
-    name: 'Per-tab hard cap (MemoryMax)',
-    description: 'A tab exceeding this trips its own cgroup OOM and dies alone.',
+    name: 'Tab: stop above',
     searchWords: MEMORY_WORDS,
     needs: 'terminal.memory.enabled',
   },
@@ -497,8 +505,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: '2G',
     section: 'terminal',
     group: 'Memory limits',
-    name: 'Per-tab swap cap (MemorySwapMax)',
-    description: 'Stops a capped tab from exhausting system swap instead.',
+    name: 'Tab: most swap',
     searchWords: MEMORY_WORDS,
     canBeZero: true,
     needs: 'terminal.memory.enabled',
@@ -509,9 +516,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: true,
     section: 'terminal',
     group: 'Memory limits',
-    name: 'Backstop: cap condash’s own scope (prevents whole-session OOM)',
-    description:
-      "The app-scope backstop caps condash's own scope too, so a child that ever escapes the per-tab cap still can't trigger a whole-session OOM.",
+    name: 'Limit condash itself',
+    description: 'A second guard, for programs that escape the tab limit.',
     searchWords: MEMORY_WORDS,
   },
   {
@@ -520,9 +526,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: { computed: 'The memory of the machine minus 3 GB, or half of it when that is more' },
     section: 'terminal',
     group: 'Memory limits',
-    name: 'App-scope hard cap (MemoryMax)',
-    description:
-      'Applied to condash’s app scope at startup. Default: physical RAM minus a reserve.',
+    name: 'condash: stop above',
+    description: 'Read when condash starts.',
     searchWords: `${MEMORY_WORDS} backstop`,
     needs: 'terminal.memory.appScope.enabled',
   },
@@ -532,8 +537,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: '2G',
     section: 'terminal',
     group: 'Memory limits',
-    name: 'App-scope swap cap (MemorySwapMax)',
-    description: 'The lever that stops a runaway from thrashing all of system swap.',
+    name: 'condash: most swap',
+    description: 'Read when condash starts.',
     searchWords: `${MEMORY_WORDS} backstop`,
     canBeZero: true,
     needs: 'terminal.memory.appScope.enabled',
@@ -544,10 +549,11 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: false,
     section: 'terminal',
     group: 'Performance recording',
-    name: 'Record main-process performance counters',
-    description:
-      'Records main-process counters — event-loop delay, the OSC scan, the output of each tab — to .condash/perf/ as JSONL, one record every 2.5 s. Off by default; while off the instrumentation is inert and an ordinary run pays nothing. Records older than 14 days are pruned automatically, as are the oldest files whenever the directory exceeds 200 MB — copy anything you need to keep. The same toggle sits in the Diagnostics pane, shown from the right bar, next to the figures it feeds.',
-    searchWords: 'perf performance recording profiling event loop lag latency measure',
+    name: 'Record performance figures',
+    description: 'Applied at once, without Save. Also in the Diagnostics pane.',
+    details:
+      'Writes the delays of the main process and the output of each tab to .condash/perf/, one record every 2.5 s. Records are removed after 14 days, the oldest first when the folder exceeds 200 MB: copy any that you need to keep.',
+    searchWords: 'perf counters diagnostics profiling event loop lag latency measure',
     isAppliedAtOnce: true,
   },
 
@@ -557,31 +563,31 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: [],
     section: 'agents',
     name: 'Launchers',
-    description:
-      "Terminal launchers listed in the tab-strip spawn dropdown — personal tools, the same in every conception. Each is a label shown in the menu plus a command run in a fresh tab; id is a stable identity referenced by project actions. Point command at a wrapper on your PATH (e.g. claude-kimi) or inline it (e.g. claude). The command inherits the terminal's environment — condash injects no provider env or tokens. Mark agents Favourite to show them directly in the new-tab menu; the rest move under a More ▸ fly-out (with none marked, every agent is listed inline). Enable Seed prompt via flags when the command speaks agedum's --prompt so project actions pass the prompt in argv instead of typing it into the live TUI.",
-    searchWords: 'codex',
+    description: 'Favourites show directly in the new-tab menu; the others are under More.',
+    details:
+      'Without a favourite, all show directly. A command runs in a new tab, with the environment of the terminal: a program of your PATH, or a whole command line. Project actions name a launcher by its id. “Seed prompt via flags” is for a command that takes the --prompt of agedum: the prompt of an action is then passed to it instead of being typed.',
+    searchWords: 'agent codex claude',
   },
 
   ...(
     [
-      ['main_ide', 'Main IDE'],
-      ['secondary_ide', 'Secondary IDE'],
-      ['terminal', 'Terminal'],
+      ['main_ide', 'Main editor', 'ide vscode idea'],
+      ['secondary_ide', 'Second editor', 'ide vscode'],
+      ['terminal', 'External terminal', 'open'],
     ] as const
-  ).flatMap(([slot, name]): CatalogSetting[] => {
+  ).flatMap(([slot, name, searchWords]): CatalogSetting[] => {
     const key = `open_with.${slot}`;
     const common = {
       type: 'text',
       default: null,
       section: 'open-with',
       line: { key, name },
-      description:
-        'The IDE / terminal commands behind the per-folder "Open in…" menu — per-machine, since they point at binaries on this computer. {path} is substituted with the absolute path.',
-      searchWords: 'open editor vscode idea',
+      description: '{path} is replaced by the folder.',
+      searchWords,
     } as const;
     return [
-      { ...common, key: `${key}.label`, name: `${name} label` },
       { ...common, key: `${key}.command`, name: `${name} command` },
+      { ...common, key: `${key}.label`, name: `${name} name in the menu` },
     ];
   }),
 
@@ -590,19 +596,19 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     type: 'switch',
     default: false,
     section: 'auto-sync',
-    name: 'Automatically commit & push on a timer',
-    description:
-      'While a conception is open, condash can commit and push settled changes on a timer — running condash sync run for you, so a checkout shared by parallel agent sessions has one writer. Off by default. Files edited within the quiet period are left for the next sweep, so work in progress is never committed half-written. To keep a file out of auto-commit, gitignore it.',
-    searchWords: 'git sweeper',
+    name: 'Commit on a timer',
+    description: 'Only the open conception, and only files nobody is editing.',
+    details:
+      'Sessions that work in the same folder at the same time then have one writer. To keep a file out of the commits, add it to .gitignore.',
+    searchWords: 'sync git sweeper automatic',
   },
   {
     key: 'autoSync.intervalMinutes',
     type: 'number',
     default: 10,
     section: 'auto-sync',
-    name: 'Commit interval (minutes)',
-    description: 'How often to sweep and commit. From 1 to 120. Default 10.',
-    searchWords: 'sync git',
+    name: 'Every',
+    searchWords: 'sync git commit interval',
     unit: 'minutes',
     min: 1,
     max: 120,
@@ -613,10 +619,10 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     type: 'number',
     default: 90,
     section: 'auto-sync',
-    name: 'Quiet period (seconds)',
-    description:
-      'A file edited more recently than this is left for the next sweep — the guard against committing mid-edit. Default 90. Set 0 to commit even just-touched files.',
-    searchWords: 'sync git',
+    name: 'Leave recent edits alone for',
+    description: 'A file edited more recently waits for the next commit.',
+    details: '0 commits a file that was just written too.',
+    searchWords: 'sync git quiet period',
     unit: 'seconds',
     min: 0,
     max: 3600,
@@ -635,10 +641,10 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: 'ff-only',
     choices: SYNC_INTEGRATIONS,
     section: 'auto-sync',
-    name: 'Upstream integration',
-    description:
-      'Safe merge preserves both histories, prose and curated rows. Requires a clean checkout; handwritten conflicts still need manual reconciliation. Never rebases or force-pushes.',
-    searchWords: 'sync git fast-forward',
+    name: 'When the remote has new commits',
+    details:
+      'Safe merge keeps both histories and needs a clean checkout. It never rebases or force-pushes. A conflict in a text stays yours to solve.',
+    searchWords: 'sync git merge upstream integration',
   },
 
   {
@@ -647,9 +653,8 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: [],
     section: 'recents',
     name: 'Recent conceptions',
-    description:
-      'Newest first. Drives the File → Open Recent submenu. Removing a path here also removes it from the menu — your active conception is unaffected.',
-    searchWords: 'history',
+    description: 'Applied at once, without Save. Removing one only takes it off the menu.',
+    searchWords: 'open history',
     isAppliedAtOnce: true,
   },
 
@@ -658,26 +663,29 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     type: 'path',
     default: null,
     section: 'workspace',
-    name: 'Workspace path',
-    searchWords: 'folder directory repositories',
+    name: 'Repositories folder',
+    description: 'Where the main checkouts are.',
+    searchWords: 'workspace path directory',
   },
   {
     key: 'worktrees_path',
     type: 'path',
     default: { computed: 'src/worktrees in the home folder' },
     section: 'workspace',
-    name: 'Worktrees path',
-    searchWords: 'folder directory branch',
+    name: 'Worktrees folder',
+    description: 'Where condash creates one folder per branch.',
+    searchWords: 'path directory',
   },
   {
     key: 'long_lived_branches',
     type: 'list',
     default: ['main', 'master'],
     section: 'workspace',
-    name: 'Protected branch patterns',
-    description:
-      'These branches are protected from condash worktrees remove and are never auto-deleted. Glob wildcards are supported: * matches any run of characters and ? matches one character (e.g. release/*, hotfix-?). When the list is empty, the runtime falls back to the default main + master, so leaving it empty does not disable protection. A non-empty list replaces that default rather than extending it — keep main and master here if you still want them protected.',
-    searchWords: 'long lived',
+    name: 'Protected branches',
+    description: 'One per line, * matches anything. Never removed by condash.',
+    details:
+      'Your list replaces the default one: keep main and master in it if you want them protected. ? matches one character.',
+    searchWords: 'long lived pattern delete',
   },
 
   {
@@ -686,9 +694,10 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: [],
     section: 'repositories',
     name: 'Repositories',
-    description:
-      'Each entry is either just a name (resolved against workspace_path) or an object with optional label, run, force_stop, install, env, and submodules. A { "section": "…" } entry inserts a header above the repos that follow it, in this list and in the Code pane.',
-    searchWords: 'app handle',
+    description: 'Drag to reorder.',
+    details:
+      'A name is enough: it is the folder of the repository in the repositories folder. A heading groups the repositories below it, here and in the Code pane.',
+    searchWords: 'app run handle heading section',
   },
 
   {
@@ -697,8 +706,7 @@ export const SETTINGS_CATALOG: readonly CatalogSetting[] = [
     default: [],
     section: 'retired',
     name: 'Retired apps',
-    description:
-      'Old names that past projects may still use. Changed with the condash applications command.',
+    description: 'Changed with “condash applications”, shown here so you can find them.',
     searchWords: 'handle alias',
     isReadOnly: true,
   },
@@ -710,6 +718,7 @@ export interface SettingsLine {
   readonly key: string;
   readonly name: string;
   readonly description?: string;
+  readonly details?: string;
   readonly section: CatalogSetting['section'];
   readonly group?: string;
   readonly settings: readonly CatalogSetting[];
@@ -723,8 +732,8 @@ export const SETTINGS_LINES: readonly SettingsLine[] = SETTINGS_CATALOG.reduce<S
       return [...lines.slice(0, -1), { ...last, settings: [...last.settings, setting] }];
     }
     const { key, name } = setting.line ?? setting;
-    const { description, section, group } = setting;
-    return [...lines, { key, name, description, section, group, settings: [setting] }];
+    const { description, details, section, group } = setting;
+    return [...lines, { key, name, description, details, section, group, settings: [setting] }];
   },
   [],
 );

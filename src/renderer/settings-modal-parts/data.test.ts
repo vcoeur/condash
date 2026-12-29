@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addActionTemplate,
   buildSavePayload,
   compactRepos,
   memorySizeProblem,
   mergeRawConfig,
-  moveActionTemplate,
-  patchActionTemplate,
-  removeActionTemplate,
+  moveItem,
   usableActionTemplates,
 } from './data';
 import type { RawRepo } from '@shared/config-types';
@@ -188,93 +185,15 @@ describe('compactRepos — invariants', () => {
   });
 });
 
-describe('patchActionTemplate', () => {
-  it('keeps a row that has only the label set (template still empty)', () => {
-    expect(patchActionTemplate(undefined, 0, { label: 'My label' })).toEqual([
-      { label: 'My label', template: '' },
-    ]);
-  });
-
-  it('keeps a row that has only the template set (label still empty)', () => {
-    expect(patchActionTemplate(undefined, 0, { template: 'echo {slug}' })).toEqual([
-      { label: '', template: 'echo {slug}' },
-    ]);
-  });
-
-  it('creates a fully-filled entry once both label and template are set', () => {
-    expect(
-      patchActionTemplate(undefined, 0, {
+describe('buildSavePayload — actions', () => {
+  it('produces a schema-valid payload through buildSavePayload + actionTemplateSchema', () => {
+    const actions = [
+      {
         label: 'Claude review',
         template: 'claude "review {slug}"',
-      }),
-    ).toEqual([{ label: 'Claude review', template: 'claude "review {slug}"' }]);
-  });
-
-  it('attaches submit flag to an existing entry', () => {
-    const next = patchActionTemplate(
-      [{ label: 'Claude review', template: 'claude "review {slug}"' }],
-      0,
-      { submit: true },
-    );
-    expect(next).toEqual([
-      { label: 'Claude review', template: 'claude "review {slug}"', submit: true },
-    ]);
-  });
-
-  it('keeps the row when only the label is cleared (template still set)', () => {
-    const next = patchActionTemplate(
-      [{ label: 'Claude review', template: 'claude "review {slug}"' }],
-      0,
-      { label: '' },
-    );
-    expect(next).toEqual([{ label: '', template: 'claude "review {slug}"' }]);
-  });
-
-  it('keeps the row when only the template is cleared (label still set)', () => {
-    const next = patchActionTemplate(
-      [{ label: 'Claude review', template: 'claude "review {slug}"' }],
-      0,
-      { template: '' },
-    );
-    expect(next).toEqual([{ label: 'Claude review', template: '' }]);
-  });
-
-  it('drops the row when both label and template are blank', () => {
-    const next = patchActionTemplate(
-      [{ label: 'Claude review', template: 'claude "review {slug}"' }],
-      0,
-      { label: '', template: '' },
-    );
-    expect(next).toBeUndefined();
-  });
-
-  it('preserves the other entry when one is fully cleared', () => {
-    const next = patchActionTemplate(
-      [
-        { label: 'Claude review', template: 'claude "review {slug}"' },
-        { label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' },
-      ],
-      0,
-      { label: '', template: '' },
-    );
-    expect(next).toEqual([{ label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' }]);
-  });
-
-  it('keeps blank rows, the edited one included, while another field is typed', () => {
-    const blank = { label: '', template: '' };
-    expect(patchActionTemplate([blank, blank], 1, { agent: 'claude' })).toEqual([
-      blank,
-      { ...blank, agent: 'claude' },
-    ]);
-    expect(patchActionTemplate([{ ...blank, label: 'Typed' }], 0, { label: '' })).toEqual([blank]);
-  });
-
-  it('produces a schema-valid payload through buildSavePayload + actionTemplateSchema', () => {
-    const actions = patchActionTemplate(undefined, 0, {
-      label: 'Claude review',
-      template: 'claude "review {slug}"',
-      submit: true,
-    });
+        submit: true,
+      },
+    ];
     const payload = buildSavePayload({ terminal: { projectActions: actions } });
     const result = globalSettingsSchema.safeParse(payload);
     expect(result.success).toBe(true);
@@ -283,11 +202,13 @@ describe('patchActionTemplate', () => {
   it('carries the link flag to disk and past the strict schema', () => {
     // `actionTemplateSchema` is `.strict()`, so a flag the compactor forwards
     // but the schema does not know fails the save outright.
-    const actions = patchActionTemplate(undefined, 0, {
-      label: 'Claude review',
-      template: 'claude "review {slug}"',
-      link: true,
-    });
+    const actions = [
+      {
+        label: 'Claude review',
+        template: 'claude "review {slug}"',
+        link: true,
+      },
+    ];
     const payload = buildSavePayload({ terminal: { projectActions: actions } });
     expect(payload.terminal).toEqual({
       projectActions: [{ label: 'Claude review', template: 'claude "review {slug}"', link: true }],
@@ -296,11 +217,13 @@ describe('patchActionTemplate', () => {
   });
 
   it('drops an unset link flag rather than writing link: false', () => {
-    const actions = patchActionTemplate(undefined, 0, {
-      label: 'Claude review',
-      template: 'claude "review {slug}"',
-      link: false,
-    });
+    const actions = [
+      {
+        label: 'Claude review',
+        template: 'claude "review {slug}"',
+        link: false,
+      },
+    ];
     const payload = buildSavePayload({ terminal: { projectActions: actions } });
     expect(payload.terminal).toEqual({
       projectActions: [{ label: 'Claude review', template: 'claude "review {slug}"' }],
@@ -320,66 +243,16 @@ describe('patchActionTemplate', () => {
   });
 });
 
-describe('addActionTemplate', () => {
-  it('appends a blank action row', () => {
-    expect(addActionTemplate(undefined)).toEqual([{ label: '', template: '' }]);
+describe('moveItem', () => {
+  it('swaps an item with the one before or after it', () => {
+    expect(moveItem(['a', 'b', 'c'], 0, 1)).toEqual(['b', 'a', 'c']);
+    expect(moveItem(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b']);
   });
 
-  it('appends to an existing list', () => {
-    expect(
-      addActionTemplate([{ label: 'Claude review', template: 'claude "review {slug}"' }]),
-    ).toEqual([
-      { label: 'Claude review', template: 'claude "review {slug}"' },
-      { label: '', template: '' },
-    ]);
-  });
-});
-
-describe('removeActionTemplate', () => {
-  it('removes the entry at the given index', () => {
-    expect(
-      removeActionTemplate(
-        [
-          { label: 'Claude review', template: 'claude "review {slug}"' },
-          { label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' },
-        ],
-        0,
-      ),
-    ).toEqual([{ label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' }]);
-  });
-
-  it('returns undefined when the last entry is removed', () => {
-    expect(
-      removeActionTemplate([{ label: 'Claude review', template: 'claude "review {slug}"' }], 0),
-    ).toBeUndefined();
-  });
-});
-
-describe('moveActionTemplate', () => {
-  it('swaps two entries', () => {
-    expect(
-      moveActionTemplate(
-        [
-          { label: 'Claude review', template: 'claude "review {slug}"' },
-          { label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' },
-        ],
-        0,
-        1,
-      ),
-    ).toEqual([
-      { label: 'Kimi summary', template: 'kimi "summarise {shortSlug}"' },
-      { label: 'Claude review', template: 'claude "review {slug}"' },
-    ]);
-  });
-
-  it('refuses to move past the start', () => {
-    const list = [{ label: 'Claude review', template: 'claude "review {slug}"' }];
-    expect(moveActionTemplate(list, 0, -1)).toBe(list);
-  });
-
-  it('refuses to move past the end', () => {
-    const list = [{ label: 'Claude review', template: 'claude "review {slug}"' }];
-    expect(moveActionTemplate(list, 0, 1)).toBe(list);
+  it('refuses to move past an end', () => {
+    const list = ['a', 'b'];
+    expect(moveItem(list, 0, -1)).toBe(list);
+    expect(moveItem(list, 1, 1)).toBe(list);
   });
 });
 
@@ -475,76 +348,57 @@ describe('mergeRawConfig — rebasing a staged draft onto a file that moved', ()
 
 describe('mergeRawConfig — a list changed here and outside', () => {
   const [app, api, site] = [{ name: 'app' }, { name: 'api' }, { name: 'site' }];
+  const edited = { ...app, run: 'ours' };
+  const [one, two] = [{ section: 'One' }, { section: 'Two' }];
+  const agent = (id: string, command = id) => ({ id, label: id, command });
   const mergeRepos = (base: RawRepo[], ours: RawRepo[], theirs: RawRepo[]) =>
     mergeRawConfig({ repositories: base }, { repositories: ours }, { repositories: theirs })
       .repositories;
 
-  it('keeps a row added outside, after the one it follows there', () => {
-    const edited = { ...app, run: 'make' };
+  it('keeps a row added outside, after the closest earlier one that is still there', () => {
     expect(mergeRepos([app, api], [edited, api], [app, site, api])).toEqual([edited, site, api]);
     expect(mergeRepos([app, api], [edited, api], [site, app, api])).toEqual([site, edited, api]);
     expect(mergeRepos([app, api], [api, app], [app, api, site])).toEqual([api, site, app]);
+    expect(mergeRepos([app, api], [edited], [app, api, site])).toEqual([edited, site]);
   });
 
   it('keeps the rows added on each side', () => {
     expect(mergeRepos([app], [app, api], [app, site])).toEqual([app, site, api]);
-    expect(mergeRepos([app], [app, api], [app, { ...api, run: 'make' }])).toEqual([app, api]);
     expect(mergeRawConfig({}, { repositories: [app] }, { repositories: [api] })).toEqual({
       repositories: [api, app],
     });
   });
 
-  it('takes a row changed or removed outside, when it is not edited here', () => {
-    const changed = { ...api, run: 'make' };
-    expect(mergeRepos([app, api, site], [site, app, api], [app, changed])).toEqual([app, changed]);
-  });
-
-  it('keeps the row of this side when both changed it', () => {
-    const [ours, theirs] = [
-      { ...app, run: 'ours' },
+  it('takes a row changed outside only, and keeps the one changed on both sides', () => {
+    const [changedApp, changedApi] = [
       { ...app, run: 'theirs' },
+      { ...api, run: 'theirs' },
     ];
-    expect(mergeRepos([app], [ours], [theirs])).toEqual([ours]);
-    expect(mergeRepos([app, api], [ours, api], [api])).toEqual([ours, api]);
-    expect(mergeRepos([app, api], [api], [theirs, api])).toEqual([api]);
-  });
-
-  it('knows a repository whose form changes, or that gets a handle outside', () => {
-    const edited = { name: 'app', run: 'make' };
-    const renamed = { name: 'app', handle: 'shop', aliases: ['app'] };
-    expect(mergeRepos(['app', 'api'], [edited, 'api'], ['app', 'site', 'api'])).toEqual([
+    expect(mergeRepos([app, api], [edited, api], [changedApp, changedApi])).toEqual([
       edited,
-      'site',
+      changedApi,
+    ]);
+    expect(mergeRepos(['app', 'api'], [edited, 'api'], ['app', site, 'api'])).toEqual([
+      edited,
+      site,
       'api',
     ]);
-    expect(mergeRepos([app], [edited], [renamed])).toEqual([edited]);
   });
 
-  it('keeps a new blank row and the headings', () => {
-    const heading = { section: 'Sites' };
-    const blank = { name: '' };
-    expect(mergeRepos([app, heading], [app, heading, blank], [app, heading, site])).toEqual([
-      app,
-      heading,
+  it('leaves out a row deleted here, even when it changed outside', () => {
+    expect(mergeRepos([app, api], [api], [{ ...app, run: 'theirs' }, api, site])).toEqual([
+      api,
       site,
-      blank,
     ]);
   });
 
-  it('keeps this side whole when it is not sure which row is which', () => {
-    const twins = [
-      { name: 'app', path: 'one/app' },
-      { name: 'app', path: 'two/app' },
-    ];
-    expect(mergeRepos(twins, [twins[1]], [...twins, site])).toEqual([twins[1]]);
-    // The same application, moved outside while it is edited here.
-    const registered = { handle: 'app', path: '/one' };
-    const edited = { ...registered, run: 'make' };
-    expect(mergeRepos([registered], [edited], [{ handle: 'app', path: '/two' }])).toEqual([edited]);
+  it('keeps an added row under its heading when the row it follows moved to another', () => {
+    expect(
+      mergeRepos([one, app, two, api], [one, two, app, api], [one, app, site, two, api]),
+    ).toEqual([one, site, two, app, api]);
   });
 
   it('merges the launchers by their id', () => {
-    const agent = (id: string, command = id) => ({ id, label: id, command });
     const merged = mergeRawConfig(
       { agents: [agent('claude'), agent('codex')] },
       { agents: [agent('claude', 'claude --fast'), agent('codex')] },
@@ -555,6 +409,194 @@ describe('mergeRawConfig — a list changed here and outside', () => {
       agent('codex', 'codex --new'),
       agent('kimi'),
     ]);
+  });
+
+  const registered = { handle: 'app', path: '/one' };
+  const blank = { name: '' };
+  it.each<[string, RawRepo[], RawRepo[], RawRepo[]]>([
+    ['a row removed', [app, api], [edited, api], [app, site]],
+    ['a row renamed', [app, api], [edited, api], [{ name: 'shop' }, api]],
+    ['a row renamed on both sides', [app, api], [site, api], [{ name: 'shop' }, api]],
+    [
+      'a row moved to another path',
+      [registered, api],
+      [api],
+      [{ handle: 'app', path: '/two' }, api],
+    ],
+    ['a row given a name', [registered, api], [api], [{ ...registered, name: 'one' }, api]],
+    ['a row given a handle', [app], [edited], [{ ...app, handle: 'shop' }]],
+    ['rows in another order', [app, api], [edited, api], [api, site, app]],
+    ['a heading renamed', [one, app], [one, edited], [two, app]],
+    ['a heading renamed on both sides', [one, app], [two, app], [{ section: 'Three' }, app]],
+    ['a heading added', [app, api], [edited, api], [app, one, { ...api, run: 'theirs' }]],
+    ['rows grouped under new headings', [app, api], [edited, api], [one, api, two, app]],
+    ['a row added that is also added here', [app], [app, api], [app, { ...api, run: 'x' }]],
+    [
+      'a row added with the name of one here',
+      [app],
+      [app, { ...api, path: '/one', handle: 'one' }],
+      [app, { ...api, path: '/two', handle: 'two' }],
+    ],
+    [
+      'a row added with the path of one here',
+      [app],
+      [app, { name: 'web', path: 'api' }],
+      [app, api],
+    ],
+    [
+      'a row added with the handle of one here',
+      [app],
+      [app, api],
+      [app, { handle: 'API', path: '/x' }],
+    ],
+    ['a row added with the path of another there', [app], [], [app, { name: 'web', path: 'app' }]],
+    ['a blank row', [app], [edited], [app, site, blank]],
+  ])('keeps this side whole, given outside %s', (_change, base, ours, theirs) => {
+    expect(mergeRepos(base, ours, theirs)).toEqual(ours);
+  });
+
+  it.each<[string, RawRepo[], RawRepo[], RawRepo[]]>([
+    [
+      'renamed a heading',
+      [one, app, two, api],
+      [one, app, { section: 'Deux' }, api],
+      [one, app, two, site, api],
+    ],
+    ['moved a heading', [one, app, two, api], [two, api, one, app], [one, app, site, two, api]],
+    ['added a heading', [app, api], [app, one, api], [app, api, site]],
+    ['added a blank row', [app], [app, blank], [app, site]],
+    ['added a row twice', [app], [app, api, api], [app, site]],
+  ])('keeps this side whole when it %s', (_change, base, ours, theirs) => {
+    expect(mergeRepos(base, ours, theirs)).toEqual(ours);
+  });
+
+  it('keeps the launchers of this side whole when an id changed outside or is missing', () => {
+    const mine = [agent('claude', 'claude --fast')];
+    for (const theirs of [[agent('claude2', 'claude')], [agent('claude'), agent('')]]) {
+      const merged = mergeRawConfig(
+        { agents: [agent('claude')] },
+        { agents: mine },
+        { agents: theirs },
+      );
+      expect(merged.agents).toEqual(mine);
+    }
+  });
+
+  it('never doubles, revives, loses or misplaces a row, for any two small changes', () => {
+    type Named = { name: string; run?: string };
+    type Entry = Named | { section: string };
+    const labelOf = (row: Entry): string => ('section' in row ? `# ${row.section}` : row.name);
+    const isHeading = (row: Entry): boolean => 'section' in row;
+    const headingsOf = (rows: Entry[]): string[] => rows.filter(isHeading).map(labelOf);
+    const placesOf = (rows: Entry[]): string[] => {
+      let heading = '';
+      return rows.map((row) => {
+        if (isHeading(row)) heading = labelOf(row);
+        return `${heading} > ${labelOf(row)}`;
+      });
+    };
+    const same = (left: unknown, right: unknown): boolean =>
+      JSON.stringify(left) === JSON.stringify(right);
+
+    const splice = (rows: Entry[], at: number, removed: number, ...added: Entry[]): Entry[] => [
+      ...rows.slice(0, at),
+      ...added,
+      ...rows.slice(at + removed),
+    ];
+
+    /** Every list that is one change away from `rows`, `rows` included. */
+    const changesOf = (rows: Entry[], side: string): Entry[][] => {
+      const additions = [{ name: side }, { name: 'both' }, { section: side }];
+      const lists = [rows];
+      for (let index = 0; index <= rows.length; index++) {
+        for (const row of additions) lists.push(splice(rows, index, 0, row));
+        if (index === rows.length) continue;
+        const row = rows[index];
+        const without = splice(rows, index, 1);
+        lists.push(without);
+        for (let to = 0; to <= without.length; to++) {
+          if (to !== index) lists.push(splice(without, to, 0, row));
+        }
+        const changed = isHeading(row)
+          ? [{ section: `${side} renamed` }]
+          : [{ ...row, run: side }, { name: `${side} renamed` }, { name: 'renamed' }];
+        for (const other of changed) lists.push(splice(rows, index, 1, other));
+      }
+      return lists;
+    };
+    const twoChangesOf = (rows: Entry[], side: string): Entry[][] => {
+      const lists = changesOf(rows, side).flatMap((list) => changesOf(list, side));
+      return [...new Map(lists.map((list) => [JSON.stringify(list), list])).values()];
+    };
+
+    const problems: string[] = [];
+    const seen = { merged: 0, whole: 0 };
+    const check = (base: Entry[], ours: Entry[], theirs: Entry[]): void => {
+      const got = mergeRepos(base, ours, theirs) as Entry[];
+      const fail = (problem: string): void => {
+        problems.push(JSON.stringify({ problem, base, ours, theirs, got }));
+      };
+      if (same(ours, base) || same(theirs, base)) {
+        if (!same(got, same(ours, base) ? theirs : ours)) fail('one side only');
+        return;
+      }
+      const [baseLabels, ourLabels, theirLabels, labels] = [base, ours, theirs, got].map((rows) =>
+        rows.map(labelOf),
+      );
+      const added = theirs.filter((row) => !baseLabels.includes(labelOf(row)));
+      const isClear =
+        same(
+          theirLabels.filter((label) => baseLabels.includes(label)),
+          baseLabels,
+        ) &&
+        same(headingsOf(ours), headingsOf(base)) &&
+        !added.some(isHeading) &&
+        !added.some((row) => ourLabels.includes(labelOf(row))) &&
+        [ourLabels, theirLabels].every((side) => new Set(side).size === side.length);
+      if (!isClear) {
+        seen.whole++;
+        if (!same(got, ours)) fail('not ours, and the outside change is not clear');
+        return;
+      }
+      seen.merged++;
+      if (new Set(labels).size < labels.length) fail('a row is doubled');
+      if (baseLabels.some((label) => labels.includes(label) && !ourLabels.includes(label))) {
+        fail('a deleted row is back');
+      }
+      if (
+        !same(
+          labels.filter((label) => ourLabels.includes(label)),
+          ourLabels,
+        )
+      ) {
+        fail('a row of this side is lost or moved');
+      }
+      if (added.some((row) => !labels.includes(labelOf(row)))) fail('an added row is lost');
+      const places = [...placesOf(ours), ...placesOf(theirs)];
+      if (placesOf(got).some((place) => !places.includes(place))) fail('under a wrong heading');
+      for (const row of got) {
+        const find = (rows: Entry[]) => rows.find((other) => labelOf(other) === labelOf(row));
+        const mine = find(ours);
+        const want = mine && !same(mine, find(base)) ? mine : find(theirs);
+        if (!same(row, want)) fail('the wrong version of a row');
+      }
+    };
+
+    const [a, b, c] = [{ name: 'a' }, { name: 'b' }, { name: 'c' }];
+    for (const base of [
+      [a, b, c],
+      [a, one, b],
+    ]) {
+      for (const ours of twoChangesOf(base, 'ours')) {
+        for (const theirs of changesOf(base, 'theirs')) check(base, ours, theirs);
+      }
+      for (const ours of changesOf(base, 'ours')) {
+        for (const theirs of twoChangesOf(base, 'theirs')) check(base, ours, theirs);
+      }
+    }
+    expect(problems.slice(0, 3)).toEqual([]);
+    expect(seen.merged).toBeGreaterThan(1000);
+    expect(seen.whole).toBeGreaterThan(1000);
   });
 });
 

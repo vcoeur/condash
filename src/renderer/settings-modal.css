@@ -57,10 +57,110 @@
   flex: 1;
 }
 
-.modal-saving {
+.settings-saving {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+/* How many edits are not saved, and the button that lists them. */
+.settings-pending {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The parts that a search or a closed group hides have a `display` of their own. */
+.settings-modal [hidden] {
+  display: none !important;
+}
+
+.settings-modal :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* They fill the width of what holds them. */
+.settings-rail-item,
+.settings-group-head,
+.settings-item-head {
+  border-radius: 0;
+}
+
+.settings-modal mark {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+/* ---- Search and filters ------------------------------------------------ */
+
+.settings-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.settings-search-field {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.settings-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 64px 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.settings-search-field kbd {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-2xs);
+  pointer-events: none;
+}
+
+.settings-count {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+.settings-count:not(:empty) {
+  padding-top: 12px;
+}
+
+.settings-nothing {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* ---- Rail -------------------------------------------------------------- */
 
 .settings-shell {
   flex: 1;
@@ -69,20 +169,13 @@
 }
 
 .settings-rail {
-  width: 240px;
+  width: 236px;
   flex-shrink: 0;
+  box-sizing: border-box;
   border-right: 1px solid var(--border);
   background: var(--bg-elevated);
-  padding: 14px 0 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  padding: 12px 0 18px;
   overflow-y: auto;
-}
-
-.settings-rail-group {
-  display: flex;
-  flex-direction: column;
 }
 
 .settings-rail-group + .settings-rail-group {
@@ -91,83 +184,31 @@
   border-top: 1px solid var(--border);
 }
 
-.settings-rail-actions {
-  margin: 14px 14px 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* The colour of a scope, with its mark: the one legend of the two files. */
+.settings-modal {
+  --scope-global: var(--accent);
+  --scope-conception: var(--kind-project);
+}
+[data-theme-kind='dark'] .settings-modal {
+  /* The green of a project is too dark for a text on a dark ground. */
+  --scope-conception: #5fae84;
 }
 
-.settings-rail-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.settings-rail-list li {
-  margin: 0;
-  padding: 0;
-}
-
-.settings-rail-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  border-left: 2px solid transparent;
-  border-radius: 0;
-  padding: 7px 14px 7px 22px;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-family: var(--font-ui);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.settings-rail-item-label {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.settings-rail-item-pip {
-  color: var(--accent);
-  font-size: var(--text-2xs);
-  line-height: 1;
-}
-
-.settings-rail-item:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.settings-rail-item.active {
-  background: var(--bg-subtle);
-  color: var(--text);
-  border-left-color: var(--accent);
-}
-
-/* Grouped rail: one header per scope (Personal / This conception). The header
- * label carries the scope colour so the two lanes read as two files. */
 .settings-rail-group-head {
   margin: 0;
-  padding: 2px 14px 6px 22px;
-  font-family: var(--font-ui);
-  font-size: var(--text-3xs);
+  padding: 4px 14px 5px 20px;
+  font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+}
+.settings-rail-group-head small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-weight: 400;
 }
 .settings-rail-group[data-scope='global'] .settings-rail-group-head {
   color: var(--scope-global);
@@ -176,101 +217,91 @@
   color: var(--scope-conception);
 }
 
-/* Scope colours — the one legend the eye learns once. Indigo accent for
- * Personal, project-green for This conception. */
-.settings-modal {
-  --scope-global: var(--accent);
-  --scope-conception: var(--kind-project);
+.settings-rail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-[data-theme-kind='dark'] .settings-modal {
-  /* Lift the project green off the dark background for legible chip text. */
-  --scope-conception: #5fae84;
+
+.settings-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-left: 2px solid transparent;
+  padding: 6px 14px 6px 20px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
+.settings-rail-item:hover:enabled {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.settings-rail-item.active {
+  background: var(--bg-subtle);
+  color: var(--text);
+  border-left-color: var(--accent);
+}
+.settings-rail-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.settings-modal .settings-rail-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.settings-rail-item-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-rail-item-pip,
+.settings-rail-item-count {
+  color: var(--accent);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+
+.settings-rail-actions {
+  margin: 14px 14px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+
+/* ---- Sections and groups ----------------------------------------------- */
 
 .settings-scroll {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 16px 28px 64px;
+  padding: 6px 28px 0;
   background: var(--bg);
+  /* `.settings-section` measures its last one against it. */
+  container-type: size;
 }
 
-/* Cap content for readability on ultrawide displays — the scroll viewport
- * still spans the full window (so the scrollbar hugs the right edge), but
- * dividers / sections / forms stay left-aligned and don't grow past 1200 px
- * of useful column width. */
+/* A line stays readable on a very wide window. */
 .settings-scroll > * {
-  max-width: 1200px;
+  max-width: 1060px;
 }
 
 .settings-section {
-  padding: 8px 0 32px 16px;
-  border-bottom: 1px solid var(--border);
-  border-left: 2px solid transparent;
-  scroll-margin-top: 16px;
+  padding: 18px 0 14px;
 }
 
-/* Per-scope left-edge accent: each section sits in its file's colour lane. */
-.settings-section[data-scope='global'] {
-  border-left-color: color-mix(in srgb, var(--scope-global) 45%, transparent);
-}
-.settings-section[data-scope='conception'] {
-  border-left-color: color-mix(in srgb, var(--scope-conception) 50%, transparent);
-}
-
-/* Section heading row: title on the left, scope chip pushed to the right. */
-.settings-section-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.settings-section-head h2 {
-  margin: 0;
-  flex: 1;
-}
-
-/* Scope chip — names the file a section writes to. */
-.settings-scope-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  font-family: var(--font-ui);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  border: 1px solid transparent;
-  white-space: nowrap;
-}
-.settings-scope-chip-mark {
-  font-size: var(--text-3xs);
-  line-height: 1;
-}
-.settings-scope-chip--global {
-  color: var(--scope-global);
-  background: color-mix(in srgb, var(--scope-global) 12%, transparent);
-  border-color: color-mix(in srgb, var(--scope-global) 28%, transparent);
-}
-.settings-scope-chip--conception {
-  color: var(--scope-conception);
-  background: color-mix(in srgb, var(--scope-conception) 14%, transparent);
-  border-color: color-mix(in srgb, var(--scope-conception) 32%, transparent);
-}
-
-.settings-section-hint {
-  margin: -6px 0 14px;
-  color: var(--text-faint);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-}
-
-.settings-section:last-child {
-  border-bottom: none;
+/* The last section can be scrolled to the top like any other. */
+.settings-scroll:not(.settings-scroll--filtering) > .settings-section:last-of-type {
+  min-height: 100cqh;
 }
 
 /* Its file is not read: dimmed only after a moment, so that a normal read shows nothing. */
@@ -284,131 +315,610 @@
   }
 }
 
+.settings-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
 .settings-section h2 {
-  margin: 0 0 14px;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
-  letter-spacing: -0.005em;
   color: var(--text);
 }
 
-.settings-section h3 {
-  margin: 18px 0 8px;
-  font-family: var(--font-ui);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.settings-section-head p {
+  margin: 0;
   color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
-.settings-section h3:first-of-type {
-  margin-top: 6px;
+.settings-group h3 {
+  margin: 0;
+  font: inherit;
 }
 
-.settings-field {
+.settings-group-head {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 4px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  text-align: left;
 }
-
-.settings-field-label {
-  font-size: var(--text-xs);
+.settings-group-head:hover {
+  background: var(--bg-hover);
+}
+.settings-group-head small {
   color: var(--text-muted);
-  font-weight: 500;
-}
-
-.settings-field-hint {
-  color: var(--text-faint);
-  font-size: var(--text-2xs);
-}
-
-.settings-hint {
-  margin: 0 0 12px;
   font-size: var(--text-xs);
-  color: var(--text-muted);
+  font-weight: 400;
 }
 
-.settings-grid {
+.settings-group--named > .settings-group-lines {
+  padding-left: 18px;
+}
+
+/* ---- One setting ------------------------------------------------------- */
+
+.settings-line {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px 14px;
+  grid-template-columns: minmax(0, 1fr) 300px 142px;
+  align-items: start;
+  gap: 4px 20px;
+  padding: 11px 4px 11px 10px;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
+}
+.settings-line--unsaved {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.settings-line--wrong {
+  border-left-color: var(--danger);
 }
 
-.settings-grid--wide {
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-}
-
-.settings-grid label,
-.settings-color,
-.settings-open-with {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.settings-grid input,
-.settings-grid select,
-.settings-color input,
-.settings-open-with input,
-.settings-list-row input,
-.settings-agent-card-fields input,
-.settings-repo-row input {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 4px 8px;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+.settings-line-control {
   min-width: 0;
 }
 
-.settings-grid input:focus,
-.settings-grid select:focus,
-.settings-color input:focus,
-.settings-open-with input:focus,
-.settings-list-row input:focus,
-.settings-agent-card-fields input:focus,
-.settings-repo-row input:focus {
-  outline: none;
-  border-color: var(--accent);
+.settings-line > .settings-scope-chip {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
 }
 
-/* A box has no border to colour. */
-.settings-modal input:is([type='checkbox'], [type='radio']):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* A control that needs the width goes under the texts. */
+.settings-line--wide > .settings-line-control,
+.settings-line:has(.settings-colors:not([hidden])) > .settings-line-control {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 6px;
+}
+
+.settings-line-group {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.settings-line-name {
+  display: block;
+  width: fit-content;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.settings-line-description {
+  margin-top: 1px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.settings-line-details {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-body);
+  font-size: var(--text-sm);
+}
+
+.settings-line-key {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  overflow-wrap: anywhere;
+}
+
+.settings-line-note {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.settings-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.settings-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid currentcolor;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.settings-scope-chip:hover {
+  text-decoration: underline;
+}
+.settings-scope-chip--global {
+  color: var(--scope-global);
+  background: color-mix(in srgb, var(--scope-global) 9%, transparent);
+}
+.settings-scope-chip--conception {
+  color: var(--scope-conception);
+  background: color-mix(in srgb, var(--scope-conception) 10%, transparent);
+}
+
+/* ---- Fields ------------------------------------------------------------ */
+
+.settings-section :where(input:not([type='checkbox'], [type='color']), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.settings-section select {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+.settings-section textarea {
+  display: block;
+  resize: vertical;
+}
+.settings-section [aria-invalid='true'] {
+  border-color: var(--danger) !important;
+}
+.settings-section :is(input, select, textarea, .settings-shortcut):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.settings-section input:read-only:not([type='checkbox'], [type='color']) {
+  background: var(--bg-subtle);
+}
+
+.settings-field-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.settings-line-control .settings-field-error {
+  display: block;
+  margin-top: 4px;
+}
+
+.settings-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.settings-section .settings-number input {
+  width: 110px;
+}
+.settings-number .settings-field-error {
+  order: 1;
+  flex-basis: 100%;
+}
+.settings-unit {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.settings-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 0;
+  font-size: var(--text-sm);
+}
+.settings-switch input {
+  appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 34px;
+  height: 19px;
+  margin: 0;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  cursor: pointer;
+}
+.settings-switch input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.settings-switch input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.settings-switch input:checked::after {
+  left: 17px;
+  background: var(--accent-ink);
+}
+
+.settings-font-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.settings-open-with {
+  display: grid;
+  gap: 6px;
 }
 
 .settings-checkbox {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 6px !important;
-}
-
-/* A full-width grid cell that stacks a checkbox above its explanatory hint —
- * the grid would otherwise drop a standalone hint into the next column. */
-.settings-field-span {
-  grid-column: 1 / -1;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
 }
 
 .settings-color-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 6px 14px;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+.settings-color {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.settings-color .settings-color-input {
+  flex-wrap: wrap;
+}
+.settings-color .settings-field-error {
+  flex-basis: 100%;
 }
 
-.settings-radio-group {
+/* ---- Lists ------------------------------------------------------------- */
+
+.settings-items {
+  overflow: hidden;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.settings-item + .settings-item,
+.settings-items > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.settings-item-head {
   display: flex;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+.settings-item-head:hover {
+  background: var(--bg-hover);
+}
+.settings-item-head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-item-head code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.settings-item-head small {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.settings-item-space {
+  flex: 1;
+}
+.settings-item-handle {
+  color: var(--text-muted);
+  cursor: grab;
+  font-size: var(--text-2xs);
+  user-select: none;
+}
+.settings-item-head .settings-item-problem {
+  color: var(--danger);
+  font-weight: 600;
+}
+.settings-item[data-invalid='true'] {
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+.settings-item--heading > .settings-item-head {
+  background: var(--bg-subtle);
+}
+.settings-item--dragging {
+  opacity: 0.5;
+}
+.settings-item--drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.settings-item-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 9px 14px;
+  padding: 4px 12px 12px 30px;
+}
+.settings-item-form label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.settings-item-boxes,
+.settings-item-actions,
+.settings-sub-repos {
+  grid-column: 1 / -1;
+}
+.settings-item-boxes {
+  display: grid;
+  gap: 4px;
+}
+.settings-item-actions {
+  display: flex;
   flex-wrap: wrap;
+  gap: 6px;
+}
+.settings-sub-repos {
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.settings-item-additions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.settings-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.settings-recents-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 0;
+}
+.settings-recents-open {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.settings-recents-open:hover {
+  background: var(--bg-hover);
+}
+.settings-recents-path {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.settings-retired li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: baseline;
+  padding: 7px 10px;
+  font-size: var(--text-sm);
+}
+.settings-retired code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.settings-retired small {
+  color: var(--text-muted);
+}
+
+.settings-sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0 13px;
+  flex-wrap: wrap;
+}
+.settings-sync-status {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.settings-sync-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---- Small windows ----------------------------------------------------- */
+
+.settings-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+}
+.settings-popover {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.settings-popover p {
+  margin: 0 0 6px;
+}
+.settings-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.settings-place {
+  top: min(var(--anchor-top), 100vh - 210px);
+  right: clamp(8px, var(--anchor-right), 100vw - 348px);
+  width: min(340px, 100vw - 16px);
+}
+.settings-place-file {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.settings-unsaved {
+  top: 50px;
+  right: 16px;
+  width: min(460px, 100vw - 32px);
+  max-height: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.settings-unsaved h3 {
+  margin: 10px 0 4px;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.settings-unsaved h3:first-child {
+  margin-top: 0;
+}
+.settings-unsaved h3 code {
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+.settings-unsaved ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.settings-unsaved li {
+  margin: 4px 0;
+}
+.settings-unsaved del {
+  color: var(--text-muted);
+}
+.settings-unsaved .settings-field-error {
+  display: block;
+}
+
+/* Close-confirm overlay (3-button inline modal inside settings) */
+.settings-confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.settings-confirm {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
+  width: min(420px, 90vw);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-confirm h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.settings-confirm p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 /* Theme picker ----------------------------------------------------------- */
@@ -508,369 +1018,6 @@
   font-size: var(--text-2xs);
   color: var(--text-muted);
   line-height: 1.35;
-}
-
-.settings-sync-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  flex-wrap: wrap;
-}
-
-.settings-sync-error {
-  font-size: var(--text-sm);
-  color: var(--danger);
-  word-break: break-word;
-}
-
-.settings-radio {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  font-size: var(--text-sm);
-}
-
-.settings-radio input[type='radio'] {
-  margin: 0;
-}
-
-/* Repositories ----------------------------------------------------------- */
-
-.settings-bucket {
-  margin-bottom: 16px;
-}
-
-.settings-repo-row {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  padding: 8px;
-  margin-bottom: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.settings-repo-row-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.settings-repo-name {
-  flex: 1;
-  min-width: 0;
-}
-
-.settings-repo-row-detail {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px 14px;
-  padding: 4px 4px 2px;
-}
-
-.settings-repo-submodules {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 4px 0 0 18px;
-  padding-left: 12px;
-  border-left: 2px solid var(--border);
-}
-
-.settings-repo-submodules > .settings-field-label {
-  margin-bottom: 2px;
-}
-
-.settings-repo-submodules .settings-repo-row {
-  background: var(--bg-subtle);
-}
-
-/* E2 — Section markers now read as inline headings rather than dashed
- * card boxes that mimic repo rows. No border + transparent background +
- * a § glyph signal the row is a label, not editable repo data. */
-.settings-repo-row--section {
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  margin: 18px 0 4px;
-  padding: 6px 4px 4px;
-}
-
-.settings-repo-row--section:first-child {
-  margin-top: 0;
-}
-
-.settings-repo-section-marker {
-  font-family: var(--font-display);
-  color: var(--text-faint);
-  font-size: var(--text-lg);
-  font-weight: 700;
-}
-
-.settings-repo-section-name {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-  font-size: var(--text-md);
-  background: transparent !important;
-  border-color: transparent !important;
-}
-
-.settings-repo-section-name:focus {
-  background: var(--bg-subtle) !important;
-  border-color: var(--accent) !important;
-}
-
-.settings-repo-row-detail label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.settings-list-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.settings-list-row input {
-  flex: 1;
-}
-
-.settings-list-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-/* The settings text actions now render through <Button variant="default">,
- * whose `.btn--default` already supplies this natural-width chrome (5/12
- * padding, 6 px radius, 13 px / 500 label) — so the former `.modal-button`
- * un-square override here is no longer needed. */
-
-/* Compact override for the per-field "Reset to global" / "Remove
- * override" button — sits next to a small badge and shouldn't dwarf it. */
-.settings-modal--full .settings-field-badges .settings-remove-override {
-  padding: 3px 10px;
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-/* Open-with rows: label + command stacked */
-.settings-open-with input + input {
-  margin-top: 4px;
-}
-
-/* Close-confirm overlay (3-button inline modal inside settings) */
-.settings-confirm-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
-}
-
-.settings-confirm {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
-  width: min(420px, 90vw);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.settings-confirm h3 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-.settings-confirm p {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-/* Close-confirm footer uses the shared .action-bar (actions.css). */
-
-/* Recents list on the Global tab in Settings. */
-.settings-section-hint {
-  margin: 0 0 8px;
-  font-size: var(--text-xs);
-  color: var(--text-dim);
-}
-
-.settings-empty {
-  margin: 6px 0 0;
-  font-size: var(--text-xs);
-  color: var(--text-dim);
-  font-style: italic;
-}
-
-.settings-recents-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.settings-recents-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-}
-
-.settings-recents-path {
-  flex: 1 1 auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  word-break: break-all;
-}
-
-.settings-recents-actions {
-  margin-top: 8px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-/* ---- Inheritance badges (conception tab) ------------------------------- */
-
-/* Field row holding a label on one line above the input. Used for the
- * workspace path fields. */
-.settings-field-with-badge {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.settings-field-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.settings-field-with-badge > input,
-.settings-field-with-badge > select,
-.settings-field-with-badge > textarea {
-  /* Inputs inside the labelled-with-badge wrapper inherit the modal-wide
-   * input styles set on bare `label > input` selectors elsewhere; the
-   * extra wrapping div would otherwise lose those rules. */
-  margin-top: 2px;
-}
-
-/* ---- Search bar -------------------------------------------------------- */
-
-.settings-search-bar {
-  position: relative;
-  flex-shrink: 0;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.settings-search {
-  width: 100%;
-  padding: 7px 32px 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
-.settings-search:focus {
-  outline: none;
-  border-color: var(--accent);
-  background: var(--bg);
-}
-
-.settings-search-clear {
-  position: absolute;
-  right: 24px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: var(--text-lg);
-  line-height: 1;
-}
-
-.settings-search-clear:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-/* Header Save/Discard are framework buttons now: Save is .btn--primary when
- * dirty (filled accent), .btn--default otherwise; see settings-modal.tsx. */
-
-/* ---- Collapsible subgroup -- promoted from <h3> into a <details> tag. */
-
-.settings-subgroup {
-  margin: 12px 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-}
-
-.settings-subgroup > .settings-subgroup-summary {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  cursor: pointer;
-  user-select: none;
-  border-radius: 8px;
-}
-
-.settings-subgroup > .settings-subgroup-summary::-webkit-details-marker {
-  display: none;
-}
-
-.settings-subgroup > .settings-subgroup-summary:hover {
-  background: var(--bg-hover);
-}
-
-.settings-subgroup > .settings-subgroup-summary h3 {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.settings-subgroup-body {
-  padding: 6px 14px 14px;
-  border-top: 1px solid var(--border);
 }
 
 /* ---- Colour field — swatch + text + hidden native picker ------------- */
@@ -1010,7 +1157,7 @@
 }
 
 .settings-density-preview-width {
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-3xs);
 }
@@ -1070,61 +1217,6 @@
   font-size: var(--text-2xs);
 }
 
-/* Per-category font controls: family + weight + size dropdowns on one row. */
-.settings-font-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.settings-font-select {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--text-sm);
-}
-
-/* The family select grows (names are longer) and each option renders in its
- * own face; the weight/size selects stay compact. */
-.settings-font-family {
-  flex: 1 1 200px;
-  min-width: 170px;
-}
-
-/* ---- Path chip ([abs] / [rel]) -------------------------------------- */
-
-.settings-path-chip {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  font-family: var(--font-mono);
-  font-size: var(--text-3xs);
-  font-weight: 500;
-  vertical-align: middle;
-  text-transform: lowercase;
-}
-
-.settings-path-chip--rel {
-  background: var(--bg-elevated);
-  color: var(--text-faint);
-}
-
-/* ---- Field label row ------------------------------------------------- */
-
-.settings-field-label-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 /* ---- Shortcut capture button ---------------------------------------- */
 
 .settings-shortcut {
@@ -1133,8 +1225,10 @@
   justify-content: flex-start;
   padding: 5px 10px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  min-width: 130px;
   color: var(--text);
   cursor: pointer;
   font-family: var(--font-mono);
@@ -1160,278 +1254,34 @@
   outline-offset: -2px;
 }
 
-/* ---- Inline link (jump to subgroup) --------------------------------- */
+/* ---- Narrow windows ---------------------------------------------------- */
 
-.settings-inline-link {
-  background: transparent;
-  border: none;
-  padding: 0;
-  color: var(--accent);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-2xs);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+@media (max-width: 1000px) {
+  .settings-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .settings-line > .settings-scope-chip {
+    grid-column: 2;
+  }
+  .settings-line > .settings-line-control {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: 420px;
+  }
+  .settings-line--wide > .settings-line-control,
+  .settings-line:has(.settings-colors:not([hidden])) > .settings-line-control {
+    max-width: none;
+  }
 }
 
-.settings-inline-link:hover {
-  filter: brightness(1.2);
-}
-
-/* ---- Open-with remove ------------------------------------------------ */
-
-.settings-open-with-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.settings-open-with-remove {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: var(--text-md);
-  line-height: 1;
-}
-
-.settings-open-with-remove:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--border);
-}
-
-/* ---- Agents (per-agent cards) --------------------------------------- */
-
-.settings-agent-card {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  padding: 10px 12px 12px;
-  margin-bottom: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* A card missing its id reads as invalid — tint the whole border like the
-   inline-invalid inputs so the broken card is scannable at the card level. */
-.settings-agent-card[data-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.settings-agent-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.settings-agent-card-title {
-  font-family: var(--ui-font-card-title, var(--font-sans-base));
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.settings-agent-card-star {
-  flex-shrink: 0;
-  color: var(--accent);
-  font-size: var(--text-sm);
-  line-height: 1;
-}
-
-.settings-agent-row-actions {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 4px;
-}
-
-.settings-agent-card-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 8px 12px;
-}
-
-.settings-agent-card-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.settings-agent-card-flags {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-/* ---- Inline validation (D3) + required (D2) -------------------------- */
-
-.settings-input--invalid {
-  border-color: var(--danger) !important;
-  outline-color: var(--danger);
-}
-
-.settings-input--invalid:focus {
-  border-color: var(--danger) !important;
-}
-
-.settings-field-error {
-  color: var(--danger);
-  font-size: var(--text-2xs);
-  margin-top: 2px;
-}
-
-.settings-label-error,
-.settings-repo-summary.settings-label-error {
-  color: var(--danger);
-}
-
-.settings-repo-row[data-invalid='true'] {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 4%, transparent);
-}
-
-/* ---- Repo row: collapse + drag ------------------------------------- */
-
-.settings-repo-row--collapsed {
-  padding-bottom: 8px;
-}
-
-.settings-repo-toggle {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: var(--text-xs);
-}
-
-.settings-repo-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.settings-repo-summary {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  padding: 2px 0;
-}
-
-.settings-repo-summary:hover {
-  color: var(--text-muted);
-}
-
-.settings-repo-drag-handle {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 22px;
-  color: var(--text-faint);
-  cursor: grab;
-  font-size: var(--text-2xs);
-  user-select: none;
-}
-
-.settings-repo-drag-handle:hover {
-  color: var(--text-muted);
-}
-
-.settings-repo-row--dragging {
-  opacity: 0.5;
-}
-
-.settings-repo-row--drop-target {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-/* ---- Recents: click-to-open --------------------------------------- */
-
-.settings-recents-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.settings-recents-open {
-  flex: 1;
-  text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 6px 10px;
-  cursor: pointer;
-  color: var(--text);
-  font: inherit;
-  overflow: hidden;
-}
-
-.settings-recents-open:hover {
-  background: var(--bg-hover);
-  border-color: var(--border);
-}
-
-.settings-recents-open .settings-recents-path {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The remove (×) is now a <Button variant="default">; it already carries the
- * default chrome the former `.modal-button` text-override gave it. Only the
- * row-shrink guard remains live (the 26 px-square props were always clobbered
- * by that higher-specificity override, so they never rendered). */
-.settings-recents-remove {
-  flex-shrink: 0;
-}
-
-.settings-empty-hint {
-  margin-top: 6px;
-  color: var(--text-faint);
-  font-size: var(--text-xs);
-}
-
-.settings-empty-hint kbd {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  padding: 1px 5px;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
+@media (max-width: 720px) {
+  .settings-rail {
+    display: none;
+  }
+  .settings-scroll {
+    padding-inline: 14px;
+  }
+  .settings-group--named > .settings-group-lines {
+    padding-left: 6px;
+  }
 }

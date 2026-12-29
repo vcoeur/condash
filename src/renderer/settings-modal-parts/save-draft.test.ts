@@ -130,6 +130,22 @@ describe('draftAfterWrite', () => {
     expect(left).toEqual({ theme: 'dark', lastConceptionPath: '/tree', agents: [] });
   });
 
+  it('does not double or bring back a row that the write stored in a shorter form', () => {
+    const nameless = { name: '', run: 'make', label: '' };
+    const named = { ...nameless, name: 'app' };
+    const stored = { repositories: [{ name: '', run: 'make' }] };
+    expect(
+      draftAfterWrite({ repositories: [named] }, { repositories: [nameless] }, stored),
+    ).toEqual({ repositories: [named] });
+
+    const submitted: RawConfig = { repositories: [{ name: 'app' }, { name: 'api', label: '' }] };
+    expect(
+      draftAfterWrite({ repositories: [{ name: 'app' }] }, submitted, {
+        repositories: ['app', 'api', 'site'],
+      }),
+    ).toEqual({ repositories: ['app', 'site'] });
+  });
+
   it('shares nothing with the content of the file', () => {
     const onDisk: RawConfig = { repositories: [{ name: 'a' }] };
     const left = draftAfterWrite({ ...onDisk, workspace_path: '/src' }, onDisk, onDisk);

@@ -25,12 +25,29 @@ export function valueInEffect(setting: CatalogSetting, config: RawConfig): unkno
   return ownValue(setting, config) ?? (hasFixedDefault ? fallback : undefined);
 }
 
-/** Whether a line has a value other than its default. */
+/** Whether a line has a value other than its default. One that Save does not write never has:
+ *  "Use default" could not put it back. */
 export const isChangedFromDefault = (line: SettingsLine, config: RawConfig): boolean =>
   line.settings.some((setting) => {
+    if (setting.isReadOnly || setting.isAppliedAtOnce) return false;
     const value = ownValue(setting, config);
     return value !== undefined && !stableEqual(value, setting.default);
   });
+
+/** A value as the window writes it. Without one, the default, told as such. */
+export function describeValue(setting: CatalogSetting, value: unknown): string {
+  if (value === undefined) {
+    const fallback = valueInEffect(setting, {});
+    if (fallback === undefined) return setting.default === null ? 'empty' : 'the default';
+    return `${describeValue(setting, fallback)} (default)`;
+  }
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (Array.isArray(value)) {
+    if (value.every((item) => typeof item === 'string')) return value.join(', ') || 'empty';
+    return `${value.length} item${value.length === 1 ? '' : 's'}`;
+  }
+  return setting.choices?.find((choice) => choice.value === value)?.label ?? String(value);
+}
 
 type Tree = Record<string, unknown>;
 

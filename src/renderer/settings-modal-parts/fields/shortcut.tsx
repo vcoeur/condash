@@ -1,5 +1,7 @@
 import { createSignal } from 'solid-js';
 import type { JSX } from 'solid-js';
+import { useSettings } from '../settings-context';
+import type { SettingFieldProps } from './bound';
 
 /** Serialise a keyboard event to the modifier-chained string format the
  *  rest of condash uses (`Ctrl+Shift+V`, `Cmd+Left`, etc.). Returns null
@@ -28,13 +30,9 @@ function serializeShortcut(e: KeyboardEvent): string | null {
 /** Click-to-capture keyboard shortcut input. When idle, renders the stored
  *  shortcut as a chip-like button; when capturing, listens for the next
  *  full key combination and stores its serialisation. Esc aborts;
- *  Backspace clears. */
-export function ShortcutCapture(props: {
-  id: string;
-  value: () => string | undefined;
-  placeholder: string;
-  onChange: (next: string) => void;
-}): JSX.Element {
+ *  Backspace gives the default back. */
+export function ShortcutField(props: SettingFieldProps): JSX.Element {
+  const { drafts, valueOf } = useSettings();
   const [capturing, setCapturing] = createSignal(false);
   const handleKey = (e: KeyboardEvent): void => {
     e.preventDefault();
@@ -46,18 +44,20 @@ export function ShortcutCapture(props: {
       return;
     }
     if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      props.onChange('');
+      drafts.changeValue(props.setting, '');
       setCapturing(false);
       return;
     }
     const serial = serializeShortcut(e);
     if (!serial) return;
-    props.onChange(serial);
+    drafts.changeValue(props.setting, serial);
     setCapturing(false);
   };
   return (
     <button
       type="button"
+      id={props.id}
+      disabled={props.isDisabled}
       class="settings-shortcut"
       classList={{ 'settings-shortcut--capturing': capturing() }}
       onClick={() => setCapturing((c) => !c)}
@@ -67,15 +67,11 @@ export function ShortcutCapture(props: {
       }}
       title={
         capturing()
-          ? 'Press a key combination (Esc to cancel, Backspace to clear)'
+          ? 'Press a key combination (Esc to cancel, Backspace for the default)'
           : 'Click to rebind'
       }
     >
-      {capturing()
-        ? 'Press a key combination…'
-        : props.value() && props.value()!.trim().length > 0
-          ? props.value()
-          : props.placeholder}
+      {capturing() ? 'Press the keys, Esc to cancel' : (valueOf(props.setting) as string)}
     </button>
   );
 }

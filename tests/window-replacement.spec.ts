@@ -323,7 +323,7 @@ test(
     await expect.poll(gate.count).toBe(1);
     await sendMenu(app, 'open-settings');
     await answer(project, project.discard);
-    const field = page.getByLabel('Workspace path');
+    const field = page.getByLabel('Repositories folder');
     await field.fill('/tmp/first-workspace');
     await gate.releaseWithOriginal(0);
     await expect(page.locator('.toast')).toContainText('Created');
@@ -701,8 +701,8 @@ for (const file of ['conception', 'global'] as const) {
         ? join(conceptionDir, '.condash', 'settings.json')
         : join(userDataDir, 'condash', 'settings.json');
       const otherField = isGlobal
-        ? page.getByLabel('Workspace path')
-        : page.getByPlaceholder('/bin/bash');
+        ? page.getByLabel('Repositories folder')
+        : page.getByLabel('Shell', { exact: true });
       const openSettings = async (): Promise<void> => {
         await sendMenu(app, 'open-settings');
         await expect(settings.locator('.modal-error')).toContainText(

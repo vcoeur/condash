@@ -236,7 +236,7 @@ test('capture the Settings theme picker and its selection preview', async () => 
 
     // The pointer is inert — only the selection previews. Moving away holds
     // Paper, and it is still unsaved until Save.
-    await page.locator('.settings-field-label').first().hover();
+    await page.locator('.settings-line-name').first().hover();
     await settle(page, 300);
     const held = await page.evaluate(() => document.documentElement.dataset.theme);
     expect(held).toBe('light');

@@ -1,24 +1,19 @@
 import { For } from 'solid-js';
 import type { JSX } from 'solid-js';
-import type {
-  UiFont,
-  UiFontCategory,
-  UiFontCategoryPrefs,
-  UiFontPrefs,
-  UiFontSize,
-  UiFontWeight,
-} from '@shared/types';
+import type { SettingsLine } from '@shared/settings-catalog';
 import {
-  UI_FONT_OPTIONS,
-  UI_FONT_SIZE_OPTIONS,
-  UI_FONT_WEIGHT_OPTIONS,
-} from '@shared/settings-catalog';
-import { UI_FONT_CATEGORY_FIELDS } from '../data';
+  DEFAULT_UI_FONT_CATEGORY,
+  type UiFont,
+  type UiFontCategory,
+  type UiFontCategoryPrefs,
+} from '@shared/types';
 import {
   UI_FONT_SIZE_SCALES,
   UI_FONT_STACKS,
   UI_FONT_WEIGHT_VALUES,
 } from '../../hooks/use-ui-fonts';
+import { useSettings } from '../settings-context';
+import { ChoiceField } from './bound';
 
 /** The base face each category falls back to when its family is `default` — the
  *  same per-surface base the stylesheets use, so the preview matches the app. */
@@ -62,88 +57,39 @@ function previewStyle(
   };
 }
 
-/** Per-category UI-font controls plus a live sample panel — a per-machine
- *  Appearance choice. Each category has a family dropdown (each option drawn in
- *  its own face) plus weight and size dropdowns; the sample panel above
- *  re-renders in the draft family/weight/size so the pick previews before Save. */
-export function UiFontsFields(props: {
-  resolve: (category: UiFontCategory) => Required<UiFontCategoryPrefs>;
-  onChange: (patch: UiFontPrefs) => void;
-}): JSX.Element {
+/** The three menus of a font category. */
+export function UiFontFields(props: { line: SettingsLine; isDisabled?: boolean }): JSX.Element {
+  const category = props.line.key.split('.')[1] as UiFontCategory;
   return (
-    <>
-      <UiFontsPreview resolve={props.resolve} />
-      <For each={UI_FONT_CATEGORY_FIELDS}>
-        {(field) => {
-          const current = (): Required<UiFontCategoryPrefs> => props.resolve(field.key);
-          return (
-            <div class="settings-field">
-              <span class="settings-field-label">{field.label}</span>
-              <div class="settings-font-row">
-                {/* Family — each option rendered in the face it selects. */}
-                <select
-                  class="settings-font-select settings-font-family"
-                  aria-label={`${field.label} font family`}
-                  value={current().family}
-                  onChange={(e) =>
-                    props.onChange({ [field.key]: { family: e.currentTarget.value as UiFont } })
-                  }
-                >
-                  <For each={UI_FONT_OPTIONS}>
-                    {(opt) => (
-                      <option
-                        value={opt.value}
-                        style={{ 'font-family': faceOf(field.key, opt.value) }}
-                      >
-                        {opt.label}
-                      </option>
-                    )}
-                  </For>
-                </select>
-                <select
-                  class="settings-font-select"
-                  aria-label={`${field.label} weight`}
-                  value={current().weight}
-                  onChange={(e) =>
-                    props.onChange({
-                      [field.key]: { weight: e.currentTarget.value as UiFontWeight },
-                    })
-                  }
-                >
-                  <For each={UI_FONT_WEIGHT_OPTIONS}>
-                    {(opt) => <option value={opt.value}>{opt.label}</option>}
-                  </For>
-                </select>
-                <select
-                  class="settings-font-select"
-                  aria-label={`${field.label} size`}
-                  value={current().size}
-                  onChange={(e) =>
-                    props.onChange({ [field.key]: { size: e.currentTarget.value as UiFontSize } })
-                  }
-                >
-                  <For each={UI_FONT_SIZE_OPTIONS}>
-                    {(opt) => <option value={opt.value}>{opt.label}</option>}
-                  </For>
-                </select>
-              </div>
-              <small class="settings-field-hint">{field.hint}</small>
-            </div>
-          );
-        }}
+    <div class="settings-font-row">
+      <For each={props.line.settings}>
+        {(setting) => (
+          <ChoiceField
+            setting={setting}
+            isDisabled={props.isDisabled}
+            // Each family is written in its own face.
+            styleOf={
+              setting.key.endsWith('.family')
+                ? (family) => ({ 'font-family': faceOf(category, family as UiFont) })
+                : undefined
+            }
+          />
+        )}
       </For>
-    </>
+    </div>
   );
 }
 
 /** A representative mini-UI — a section heading, a sample card (title, body,
  *  id line), and a terminal line — each drawn in its category's draft family,
  *  weight, and size so the whole set of choices previews together before Save. */
-function UiFontsPreview(props: {
-  resolve: (category: UiFontCategory) => Required<UiFontCategoryPrefs>;
-}): JSX.Element {
+export function UiFontsPreview(): JSX.Element {
+  const { configOf } = useSettings();
   const style = (category: UiFontCategory): JSX.CSSProperties =>
-    previewStyle(category, props.resolve(category));
+    previewStyle(category, {
+      ...DEFAULT_UI_FONT_CATEGORY,
+      ...configOf('global').uiFonts?.[category],
+    });
   return (
     <div class="settings-fonts-preview" aria-hidden="true">
       <div class="settings-fonts-preview-heading" style={style('heading')}>

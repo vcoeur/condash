@@ -65,7 +65,7 @@ The Code pane scans `workspace_path` from `.condash/settings.json` (or the legac
 - `workspace_path` is unset. Set it to the directory containing your repos.
 - `workspace_path` points at a parent directory whose direct children are *not* git repos (e.g. an extra nesting level — `~/src/` when your repos are in `~/src/projects/`). The scan is one level deep.
 
-Fix: open Settings — the **Settings** icon in the top bar, next to Search, `Ctrl+,`, or **File → Settings** — and edit `workspace_path` under **Workspace & paths** to point at the right directory. The Code pane refreshes within a couple of seconds.
+Fix: open Settings — the **Settings** icon in the top bar, next to Search, `Ctrl+,`, or **File → Settings** — and edit `workspace_path` under **Folders and branches** to point at the right directory. The Code pane refreshes within a couple of seconds.
 
 ### Knowledge pane is empty
 
@@ -133,7 +133,7 @@ xterm.js renders a lot of cells on every paint. Two knobs help:
 - Lower `terminal.xterm.scrollback` from its default of **5000** to something smaller (1000).
 - Toggle `terminal.xterm.ligatures` off — the ligatures addon is expensive on long lines.
 
-Both keys live under `terminal.xterm` in the **per-machine** `settings.json` — `terminal` is a global-only key, so there is one copy shared by every conception. The Settings modal's **Terminal** section edits them live; the modal has no tabs, just a scrolling surface with a section rail.
+Both keys live under `terminal.xterm` in the **per-machine** `settings.json` — `terminal` is a global-only key, so there is one copy shared by every conception. The Settings modal's **Terminal** section edits them live; type `font` in its search to find them.
 
 If that doesn't account for it, measure rather than guess. Open the **Diagnostics** pane from the right bar: per-tab memory, growth rate, and throttle state are always live, and pressing **Record** adds main-process event-loop delay — the most direct measure of UI stalls, since main is a single thread shared by every tab as well as git status, file watching, and all IPC. Records land in `<conception>/.condash/perf/`.
 

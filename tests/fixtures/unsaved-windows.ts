@@ -205,10 +205,10 @@ export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
   Settings: async ({ app, window: page }) => {
     await sendMenu(app, 'open-settings');
     // `fill` also types in a section that is still inert, and the text is lost once it is read.
-    await expect(page.getByLabel('Workspace path')).toBeAttached();
+    await expect(page.getByLabel('Repositories folder')).toBeAttached();
     await expect(page.locator('.settings-section[inert]')).toHaveCount(0);
     return {
-      ...(await typeInField(page.getByLabel('Workspace path'), WORKSPACE)),
+      ...(await typeInField(page.getByLabel('Repositories folder'), WORKSPACE)),
       question: page.getByRole('dialog', { name: 'Unsaved edits' }),
       firstFocus: 'Keep editing',
       cancel: 'Keep editing',

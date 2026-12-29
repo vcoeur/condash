@@ -35,7 +35,7 @@ With `workspace_path` unset the Code pane still opens — it just has no repos t
 }
 ```
 
-Branch names `condash worktrees remove` must **never** delete. Glob wildcards `*` and `?` are supported. When the key is absent the default is `["main", "master"]` — and note that setting it **replaces** that default rather than extending it, so include `main` explicitly if you still want it protected. Edited in the Settings modal's **Workspace & paths** section.
+Branch names `condash worktrees remove` must **never** delete. Glob wildcards `*` and `?` are supported. When the key is absent the default is `["main", "master"]` — and note that setting it **replaces** that default rather than extending it, so include `main` explicitly if you still want it protected. Edited in the Settings modal's **Folders and branches** section, one per line.
 
 ## The repository list
 
@@ -131,7 +131,7 @@ The command is spawned with your resolved **login-shell PATH**, so a CLI install
 
 ## Editing via the Settings modal
 
-Open **File → Settings** (`Ctrl+,`). **Workspace & paths** and **Repositories** sit under the **This conception** group (backed by `.condash/settings.json`); **Open with** sits under **Personal · this machine** (backed by `settings.json`). Each has form fields — there is no in-modal JSON editor. For keys the modal doesn't surface (nested `repositories[].submodules` shapes, `pdf_viewer`), use the rail's **Open settings.json** / **Open .condash/settings.json** buttons, which hand the file to your **OS default editor**. Either path runs through the same atomic save + strict zod schema.
+Open **File → Settings** (`Ctrl+,`). **Folders and branches** and **Repositories** sit under **This conception** (backed by `.condash/settings.json`); **Open with** sits under **This machine** (backed by `settings.json`). Each has form fields — there is no in-modal JSON editor. A repository is one line that opens to be edited, with its sub repos. For keys the modal doesn't surface (such as `pdf_viewer`), use the **Open machine file** / **Open conception file** buttons on the left, which hand the file to your **OS default editor**. Either path runs through the same atomic save + strict zod schema.
 
 Changes to `open_with` and `terminal` reload the dashboard live; `workspace_path`, `worktrees_path`, and the `repositories` list need a restart.
 
