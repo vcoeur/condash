@@ -62,7 +62,7 @@ export function SectionRow(props: {
           class="settings-repo-section-name"
           placeholder="Section heading"
           {...props.bindText(
-            `repo.${props.rowKey}.section`,
+            `conception.repositories.${props.rowKey}.section`,
             () => props.entry.section,
             (v) => props.onPatch({ section: v }),
           )}

@@ -61,6 +61,19 @@ describe('writeTreeDraft', () => {
     });
   });
 
+  it('keeps a repository added outside while another one is edited', async () => {
+    const { result, disk } = await save(
+      { repositories: ['app'] },
+      { repositories: [{ name: 'app', run: 'make' }] },
+      textOf({ repositories: ['app', { handle: 'api', path: '/src/api' }] }),
+    );
+    expect(result).toBe(true);
+    expect(JSON.parse(disk.text).repositories).toMatchObject([
+      { name: 'app', run: 'make' },
+      { handle: 'api', path: '/src/api' },
+    ]);
+  });
+
   it('writes nothing when the outside change is the same as the edit', async () => {
     const { result, write, onWritten } = await save(
       { theme: 'light' },

@@ -1,6 +1,6 @@
 import { onCleanup, onMount } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import type { LayoutState, TerminalPrefs } from '@shared/types';
+import { DEFAULT_TERMINAL_SHORTCUTS, type LayoutState, type TerminalPrefs } from '@shared/types';
 import type { TerminalPaneHandle } from './terminal-pane';
 import type { TerminalBridge } from './terminal-bridge';
 import { matchesShortcut, parseShortcut } from './keymap';
@@ -41,7 +41,7 @@ export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
     );
 
     const prefs = deps.terminalPrefs() ?? {};
-    const toggle = parseShortcut(prefs.shortcut ?? 'Ctrl+`');
+    const toggle = parseShortcut(prefs.shortcut ?? DEFAULT_TERMINAL_SHORTCUTS.shortcut);
     // Pane-toggle is the one shortcut that always wins, even from inside a
     // text input or the active xterm — users expect it to summon/dismiss the
     // pane unconditionally.
@@ -57,7 +57,9 @@ export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
     // keeps xterm.js from firing its built-in Ctrl+Shift+V → clipboard text
     // paste, which would otherwise win and overwrite the screenshot path.
     if (deps.layout().terminal && deps.getTerminalHandle()) {
-      const screenshotPaste = parseShortcut(prefs.screenshot_paste_shortcut ?? 'Ctrl+Shift+V');
+      const screenshotPaste = parseShortcut(
+        prefs.screenshot_paste_shortcut ?? DEFAULT_TERMINAL_SHORTCUTS.screenshot_paste_shortcut,
+      );
       if (matchesShortcut(event, screenshotPaste)) {
         event.preventDefault();
         event.stopPropagation();
@@ -92,8 +94,12 @@ export function createGlobalKeyboard(deps: GlobalKeyboardDeps): void {
     // Move-tab shortcuts only fire when the pane is open.
     const handle = deps.getTerminalHandle();
     if (!deps.layout().terminal || !handle) return;
-    const left = parseShortcut(prefs.move_tab_left_shortcut ?? 'Ctrl+Left');
-    const right = parseShortcut(prefs.move_tab_right_shortcut ?? 'Ctrl+Right');
+    const left = parseShortcut(
+      prefs.move_tab_left_shortcut ?? DEFAULT_TERMINAL_SHORTCUTS.move_tab_left_shortcut,
+    );
+    const right = parseShortcut(
+      prefs.move_tab_right_shortcut ?? DEFAULT_TERMINAL_SHORTCUTS.move_tab_right_shortcut,
+    );
     if (matchesShortcut(event, left)) {
       event.preventDefault();
       handle.moveActiveTab(-1);

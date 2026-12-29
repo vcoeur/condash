@@ -8,7 +8,8 @@
  * cadence and shows live status.
  */
 
-import { createSignal, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { SYNC_INTEGRATIONS } from '@shared/settings-catalog';
 import type { AutoSyncSettings, AutoSyncStatus } from '@shared/types';
 import type { BindTextFn, RawConfig } from './data';
 import { NumberField } from './fields';
@@ -140,9 +141,9 @@ export function SyncSection(props: SyncSectionProps): JSX.Element {
               })
             }
           >
-            <option value="off">Off — no fetch or integration</option>
-            <option value="ff-only">Fast-forward only (default)</option>
-            <option value="safe-merge">Safe merge (opt-in)</option>
+            <For each={SYNC_INTEGRATIONS}>
+              {(option) => <option value={option.value}>{option.label}</option>}
+            </For>
           </select>
           <small class="settings-field-hint">
             Safe merge preserves both histories, prose and curated rows. Requires a clean checkout;

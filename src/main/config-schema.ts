@@ -6,6 +6,7 @@ import type {
   AppScopeMemoryPrefs,
   AutoSyncSettings,
   LayoutState,
+  OpenWithSlot,
   Theme,
   TerminalMemoryPrefs,
   TerminalPerfPrefs,
@@ -28,7 +29,7 @@ import {
   type ConceptionOnlyKey,
   type GlobalOnlyKey,
   type PathTrackingKey,
-} from './config-scope';
+} from '../shared/config-scope';
 
 // `SCOPE_OF` / `SettingsScope` now live in the zod-free `config-scope.ts` so the
 // boot-path scope-partition migrator can import them without constructing the
@@ -221,7 +222,7 @@ const openWithSlot = z
   .object({
     label: z.string().optional(),
     command: z.string().min(1),
-  })
+  } satisfies Record<keyof OpenWithSlot, z.ZodTypeAny>)
   .strict();
 
 const xtermColors = z

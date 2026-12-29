@@ -59,7 +59,7 @@ function setUp() {
     });
     const bindShell = () =>
       drafts.bindText(
-        'shell',
+        'global.terminal.shell',
         () => drafts.globalParsed().terminal?.shell,
         (shell) => drafts.patchSettings((config) => void (config.terminal = { shell })),
         (field) => (field.value === 'wrong' ? 'Type a shell.' : undefined),
@@ -146,22 +146,30 @@ describe('createSettingsDrafts', () => {
     dispose();
   });
 
-  it('keeps an edit made during a write of the conception file', async () => {
+  it('keeps an edit made during a write of the conception file, in a row too', async () => {
+    files.tree = textOf({ workspace_path: '/src', repositories: [{ name: 'app', run: 'old' }] });
     const { drafts, dispose } = setUp();
     await settle();
     void drafts.patchConfig((config) => void (config.worktrees_path = '/worktrees'));
     writesAreHeld = true;
     const saving = drafts.flushDrafts();
-    void drafts.patchConfig((config) => void (config.workspace_path = '/new'));
+    void drafts.patchConfig((config) => {
+      config.workspace_path = '/new';
+      (config.repositories![0] as { run: string }).run = 'new';
+    });
     writesAreHeld = false;
     endWrites?.();
     await saving;
-    expect(JSON.parse(files.tree).workspace_path).toBe('/src');
+    expect(JSON.parse(files.tree)).toMatchObject({
+      workspace_path: '/src',
+      repositories: [{ run: 'old' }],
+    });
     expect(drafts.isDirty()).toBe(true);
     await drafts.flushDrafts();
     expect(JSON.parse(files.tree)).toEqual({
       workspace_path: '/new',
       worktrees_path: '/worktrees',
+      repositories: [{ name: 'app', run: 'new' }],
     });
     dispose();
   });
@@ -232,6 +240,65 @@ describe('createSettingsDrafts', () => {
     expect(drafts.isDirty()).toBe(false);
     expect(drafts.parsed().workspace_path).toBe('/src');
     expect(drafts.globalParsed().terminal?.shell).toBe('/bin/sh');
+    dispose();
+  });
+
+  it('lists what is not saved, a wrong text included, and undoes one change', async () => {
+    const { drafts, type, dispose } = setUp();
+    await settle();
+    void drafts.patchSettings((config) => void (config.theme = 'dark'));
+    void drafts.patchConfig((config) => void (config.workspace_path = '/new'));
+    type('wrong');
+    const [theme, shell, workspace] = drafts.unsavedChanges();
+    expect(drafts.unsavedChanges()).toHaveLength(3);
+    expect(shell.values).toMatchObject([{ after: 'wrong', problem: 'Type a shell.' }]);
+
+    drafts.undoChange(shell);
+    drafts.undoChange(workspace);
+    expect(drafts.unsavedChanges()).toEqual([theme]);
+    expect(drafts.parsed()).toEqual({ workspace_path: '/src' });
+    expect(await drafts.flushDrafts()).toBe(true);
+    expect(JSON.parse(files.global)).toEqual({ theme: 'dark', terminal: { shell: '/bin/sh' } });
+    dispose();
+  });
+
+  it('has nothing left to save once the last change is undone', async () => {
+    const { drafts, shell, type, dispose } = setUp();
+    await settle();
+    type('/bin/zsh');
+    shell.onBlur();
+    type('wrong');
+    drafts.undoChange(drafts.unsavedChanges()[0]);
+    expect(drafts.isDirty()).toBe(false);
+    expect(drafts.globalParsed().terminal?.shell).toBe('/bin/sh');
+    dispose();
+  });
+
+  it('shows the saved text again in a field whose text is undone', async () => {
+    const { drafts, shell, dispose } = setUp();
+    await settle();
+    const field = { value: '', validity: { badInput: true } } as TextField;
+    field.value = 'wrong';
+    shell.onInput({ currentTarget: field } as Parameters<typeof shell.onInput>[0]);
+    drafts.undoChange(drafts.unsavedChanges()[0]);
+    expect(field.value).toBe('/bin/sh');
+    expect(drafts.isDirty()).toBe(false);
+    dispose();
+  });
+
+  it('keeps an undo made during the write for the next save', async () => {
+    const { drafts, dispose } = setUp();
+    await settle();
+    void drafts.patchSettings((config) => void (config.theme = 'dark'));
+    writesAreHeld = true;
+    const saving = drafts.flushDrafts();
+    drafts.undoChange(drafts.unsavedChanges()[0]);
+    writesAreHeld = false;
+    endWrites?.();
+    await saving;
+    expect(JSON.parse(files.global).theme).toBe('dark');
+    await drafts.flushDrafts();
+    expect(JSON.parse(files.global).theme).toBe('light');
     dispose();
   });
 });

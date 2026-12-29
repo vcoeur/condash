@@ -10,6 +10,7 @@ import {
   removeActionTemplate,
   usableActionTemplates,
 } from './data';
+import type { RawRepo } from '@shared/config-types';
 import { conceptionConfigSchema, globalSettingsSchema } from '../../main/config-schema';
 
 describe('buildSavePayload — repositories', () => {
@@ -469,6 +470,91 @@ describe('mergeRawConfig — rebasing a staged draft onto a file that moved', ()
     const ours = { theme: 'light' as const };
     const theirs = { theme: 'dark' as const, worktrees_path: '/wt' };
     expect(mergeRawConfig(base, ours, theirs)).toEqual({ theme: 'light', worktrees_path: '/wt' });
+  });
+});
+
+describe('mergeRawConfig — a list changed here and outside', () => {
+  const [app, api, site] = [{ name: 'app' }, { name: 'api' }, { name: 'site' }];
+  const mergeRepos = (base: RawRepo[], ours: RawRepo[], theirs: RawRepo[]) =>
+    mergeRawConfig({ repositories: base }, { repositories: ours }, { repositories: theirs })
+      .repositories;
+
+  it('keeps a row added outside, after the one it follows there', () => {
+    const edited = { ...app, run: 'make' };
+    expect(mergeRepos([app, api], [edited, api], [app, site, api])).toEqual([edited, site, api]);
+    expect(mergeRepos([app, api], [edited, api], [site, app, api])).toEqual([site, edited, api]);
+    expect(mergeRepos([app, api], [api, app], [app, api, site])).toEqual([api, site, app]);
+  });
+
+  it('keeps the rows added on each side', () => {
+    expect(mergeRepos([app], [app, api], [app, site])).toEqual([app, site, api]);
+    expect(mergeRepos([app], [app, api], [app, { ...api, run: 'make' }])).toEqual([app, api]);
+    expect(mergeRawConfig({}, { repositories: [app] }, { repositories: [api] })).toEqual({
+      repositories: [api, app],
+    });
+  });
+
+  it('takes a row changed or removed outside, when it is not edited here', () => {
+    const changed = { ...api, run: 'make' };
+    expect(mergeRepos([app, api, site], [site, app, api], [app, changed])).toEqual([app, changed]);
+  });
+
+  it('keeps the row of this side when both changed it', () => {
+    const [ours, theirs] = [
+      { ...app, run: 'ours' },
+      { ...app, run: 'theirs' },
+    ];
+    expect(mergeRepos([app], [ours], [theirs])).toEqual([ours]);
+    expect(mergeRepos([app, api], [ours, api], [api])).toEqual([ours, api]);
+    expect(mergeRepos([app, api], [api], [theirs, api])).toEqual([api]);
+  });
+
+  it('knows a repository whose form changes, or that gets a handle outside', () => {
+    const edited = { name: 'app', run: 'make' };
+    const renamed = { name: 'app', handle: 'shop', aliases: ['app'] };
+    expect(mergeRepos(['app', 'api'], [edited, 'api'], ['app', 'site', 'api'])).toEqual([
+      edited,
+      'site',
+      'api',
+    ]);
+    expect(mergeRepos([app], [edited], [renamed])).toEqual([edited]);
+  });
+
+  it('keeps a new blank row and the headings', () => {
+    const heading = { section: 'Sites' };
+    const blank = { name: '' };
+    expect(mergeRepos([app, heading], [app, heading, blank], [app, heading, site])).toEqual([
+      app,
+      heading,
+      site,
+      blank,
+    ]);
+  });
+
+  it('keeps this side whole when it is not sure which row is which', () => {
+    const twins = [
+      { name: 'app', path: 'one/app' },
+      { name: 'app', path: 'two/app' },
+    ];
+    expect(mergeRepos(twins, [twins[1]], [...twins, site])).toEqual([twins[1]]);
+    // The same application, moved outside while it is edited here.
+    const registered = { handle: 'app', path: '/one' };
+    const edited = { ...registered, run: 'make' };
+    expect(mergeRepos([registered], [edited], [{ handle: 'app', path: '/two' }])).toEqual([edited]);
+  });
+
+  it('merges the launchers by their id', () => {
+    const agent = (id: string, command = id) => ({ id, label: id, command });
+    const merged = mergeRawConfig(
+      { agents: [agent('claude'), agent('codex')] },
+      { agents: [agent('claude', 'claude --fast'), agent('codex')] },
+      { agents: [agent('claude'), agent('codex', 'codex --new'), agent('kimi')] },
+    );
+    expect(merged.agents).toEqual([
+      agent('claude', 'claude --fast'),
+      agent('codex', 'codex --new'),
+      agent('kimi'),
+    ]);
   });
 });
 

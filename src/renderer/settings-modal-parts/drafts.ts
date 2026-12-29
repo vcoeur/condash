@@ -14,6 +14,8 @@ import {
 } from './data';
 import { type FileState, type ReadyFile, readyFile } from './file-state';
 import { draftAfterWrite, writeTreeDraft } from './save-draft';
+import type { SettingsTrees } from './setting-values';
+import { findUnsavedChanges, isFieldOf, restoreSaved, type UnsavedChange } from './unsaved-changes';
 
 /** The text typed in a field and not staged yet. */
 interface TextDraft {
@@ -426,6 +428,37 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     }
   };
 
+  const savedTrees = (): SettingsTrees => ({
+    global: diskGlobal(),
+    conception: diskConception(),
+  });
+  const unsavedChanges = (): UnsavedChange[] =>
+    findUnsavedChanges(
+      savedTrees(),
+      { global: globalParsed(), conception: parsed() },
+      textDrafts(),
+    );
+
+  /** A text that is no number never was the value of its field, which still shows it. */
+  const showPersisted = (typed: [string, TextDraft][]): void =>
+    typed.forEach(([id, { field }]) => (field.value = boundFields.get(id)?.persisted() ?? ''));
+
+  /** Put back what is saved for one line, and drop what is typed in it. */
+  const undoChange = ({ line, scope }: UnsavedChange): void => {
+    const typed = Object.entries(textDrafts()).filter(([id]) => isFieldOf(line, id));
+    const isStaged = (scope === 'global' ? globalDraft() : conceptionDraft()) !== null;
+    batch(() => {
+      typed.forEach(([id]) => dropTextDraft(id));
+      if (!isStaged) return;
+      void stage(scope, (draft) => restoreSaved(draft, savedTrees()[scope], line));
+      // A write under way ends by comparing the draft with what it wrote.
+      if (writing || unsavedChanges().some((change) => change.scope === scope)) return;
+      if (scope === 'global') setGlobalDraft(null);
+      else setConceptionDraft(null);
+    });
+    showPersisted(typed);
+  };
+
   /** Drop every staged change. The next render falls back to disk content. */
   const discardDrafts = (): void => {
     const typed = Object.entries(textDrafts());
@@ -436,8 +469,7 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       setError(null);
     });
     savedTexts.clear();
-    // A text that is no number never was the value of its field, which still shows it.
-    typed.forEach(([id, { field }]) => (field.value = boundFields.get(id)?.persisted() ?? ''));
+    showPersisted(typed);
   };
 
   return {
@@ -461,6 +493,8 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     readAgain,
     bindText,
     flushDrafts,
+    unsavedChanges,
+    undoChange,
     discardDrafts,
   };
 }

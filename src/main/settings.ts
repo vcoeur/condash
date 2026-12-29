@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { LayoutState, Settings } from '../shared/types';
 import { parseJson } from '../shared/parse-json';
+import { DEFAULT_THEME } from '../shared/themes';
 import { DEFAULT_PROJECTS_SPLIT } from '../shared/types';
 import { atomicWrite } from './atomic-write';
 import { migrateRawSettings } from './config-migrate';
@@ -76,7 +77,7 @@ export const DEFAULT_LAYOUT: LayoutState = {
 const empty: Settings = {
   lastConceptionPath: null,
   recentConceptionPaths: [],
-  theme: 'system',
+  theme: DEFAULT_THEME,
   terminal: {},
   layout: DEFAULT_LAYOUT,
 };

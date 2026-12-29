@@ -25,7 +25,7 @@ import {
 } from './settings';
 import { parseJson } from '../shared/parse-json';
 import { withFileQueue } from './mutate-shared';
-import { SCOPE_OF, type SettingsScope } from './config-scope';
+import { SCOPE_OF, type SettingsScope } from '../shared/config-scope';
 import { migrateRawSettings } from './config-migrate';
 
 /** A misplaced key whose copy was dropped because the owning file already

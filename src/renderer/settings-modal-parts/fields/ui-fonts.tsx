@@ -9,11 +9,11 @@ import type {
   UiFontWeight,
 } from '@shared/types';
 import {
-  UI_FONT_CATEGORY_FIELDS,
   UI_FONT_OPTIONS,
   UI_FONT_SIZE_OPTIONS,
   UI_FONT_WEIGHT_OPTIONS,
-} from '../data';
+} from '@shared/settings-catalog';
+import { UI_FONT_CATEGORY_FIELDS } from '../data';
 import {
   UI_FONT_SIZE_SCALES,
   UI_FONT_STACKS,

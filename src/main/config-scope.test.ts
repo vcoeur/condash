@@ -12,7 +12,7 @@ import {
   PATH_TRACKING_KEYS,
   SCOPE_OF,
   SKILLS_ACTIVE_SCOPE_KEY,
-} from './config-scope';
+} from '../shared/config-scope';
 
 describe('config-scope SCOPE_OF', () => {
   it('maps each conception-owned key to "conception"', () => {

@@ -11,12 +11,12 @@ import type {
 import {
   type BindTextFn,
   type ColorEntry,
-  CURSOR_STYLES,
   pick,
   type SettingsTab,
   TERMINAL_COLORS,
   TERMINAL_STRING_FIELDS,
 } from '../data';
+import { CURSOR_STYLES } from '@shared/settings-catalog';
 import { Subgroup } from './primitives';
 import { ActionTemplateSection } from './action-template';
 import { MemorySizeField, NumberField } from './bound';

@@ -7,12 +7,10 @@ import type {
   TerminalPrefs,
   TerminalXtermPrefs,
   Theme,
-  UiFont,
   UiFontCategory,
   UiFontPrefs,
-  UiFontSize,
-  UiFontWeight,
 } from '@shared/types';
+import { appHandle } from '@shared/app-color';
 import { isSectionMarker, type RawRepo, type RawSubmoduleRepo } from '@shared/config-types';
 
 export type SettingsTab = 'global' | 'conception';
@@ -126,69 +124,8 @@ export const TERMINAL_COLORS: ColorEntry[] = [
   { key: 'bright_white', label: 'Bright white' },
 ];
 
-export const CURSOR_STYLES: { value: 'block' | 'underline' | 'bar'; label: string }[] = [
-  { value: 'block', label: 'Block' },
-  { value: 'underline', label: 'Underline' },
-  { value: 'bar', label: 'Bar' },
-];
-
-/** Font-family choices offered for every category, in dropdown order. `default`
- *  first so the no-op choice reads as the baseline. Labels name the face; the
- *  select renders each option in the face it selects for a live preview. */
-export const UI_FONT_OPTIONS = [
-  { value: 'default', label: 'Theme default' },
-  { value: 'sans', label: 'Sans-serif (Figtree)' },
-  { value: 'serif', label: 'Serif (Cormorant)' },
-  { value: 'mono', label: 'Monospace' },
-  { value: 'system', label: 'System UI' },
-  { value: 'georgia', label: 'Georgia' },
-  { value: 'times', label: 'Times New Roman' },
-  { value: 'helvetica', label: 'Helvetica' },
-  { value: 'verdana', label: 'Verdana' },
-  { value: 'trebuchet', label: 'Trebuchet MS' },
-  { value: 'palatino', label: 'Palatino' },
-  { value: 'courier', label: 'Courier New' },
-] as const satisfies readonly { value: UiFont; label: string }[];
-
-// Compile-time completeness: every UiFont value must have a picker option here,
-// so a new font added to the enum (and forced into the hook's STACKS Record)
-// can't be silently unreachable in Settings. A missing value makes
-// `_MissingFontOption` that value (not `never`), failing this assignment — the
-// same guard shape as card-density's `_MissingDensityField`.
-type _MissingFontOption = Exclude<UiFont, (typeof UI_FONT_OPTIONS)[number]['value']>;
-const _assertAllFontOptionsPresent: _MissingFontOption extends never ? true : false = true;
-void _assertAllFontOptionsPresent;
-
-/** Font-weight choices per category, in dropdown order. */
-export const UI_FONT_WEIGHT_OPTIONS = [
-  { value: 'default', label: 'Default weight' },
-  { value: 'light', label: 'Light' },
-  { value: 'regular', label: 'Regular' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'semibold', label: 'Semibold' },
-  { value: 'bold', label: 'Bold' },
-] as const satisfies readonly { value: UiFontWeight; label: string }[];
-
-type _MissingWeightOption = Exclude<UiFontWeight, (typeof UI_FONT_WEIGHT_OPTIONS)[number]['value']>;
-const _assertAllWeightOptionsPresent: _MissingWeightOption extends never ? true : false = true;
-void _assertAllWeightOptionsPresent;
-
-/** Relative font-size choices per category, in dropdown order. */
-export const UI_FONT_SIZE_OPTIONS = [
-  { value: 'default', label: 'Default size' },
-  { value: 'xs', label: 'Smallest (85%)' },
-  { value: 'sm', label: 'Smaller (92%)' },
-  { value: 'lg', label: 'Larger (112%)' },
-  { value: 'xl', label: 'Largest (128%)' },
-] as const satisfies readonly { value: UiFontSize; label: string }[];
-
-type _MissingSizeOption = Exclude<UiFontSize, (typeof UI_FONT_SIZE_OPTIONS)[number]['value']>;
-const _assertAllSizeOptionsPresent: _MissingSizeOption extends never ? true : false = true;
-void _assertAllSizeOptionsPresent;
-
 /** The font categories shown in Settings → Appearance, in display order. Each
- *  renders one picker (from {@link UI_FONT_OPTIONS}) that restyles every element
- *  in the category at once. */
+ *  renders one picker that restyles every element in the category at once. */
 export const UI_FONT_CATEGORY_FIELDS = [
   {
     key: 'cardTitle',
@@ -466,9 +403,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  *
  * Two deliberate asymmetries:
  *
- * - **Arrays and scalars are leaves.** Merging `repositories[]` element-wise
- *   would need a per-element identity the settings format does not carry, so a
- *   half-merged array is a worse outcome than picking a side.
+ * - **Arrays and scalars are leaves**, except the lists of `ROW_IDENTITIES`, merged row by
+ *   row. The rows of another list have no identity, and a half-merged array is a
+ *   worse outcome than picking a side.
  * - **On a genuine leaf conflict, `ours` wins.** The staged value is the one
  *   the user is looking at and about to Save; silently substituting the disk
  *   value would make Save do something other than what the modal shows.
@@ -481,13 +418,77 @@ export function mergeRawConfig(base: RawConfig, ours: RawConfig, theirs: RawConf
   return mergeValue(base, ours, theirs) as RawConfig;
 }
 
-function mergeValue(base: unknown, ours: unknown, theirs: unknown): unknown {
+/** What tells a row from the others, the surest sign first. A sign that two rows share
+ *  makes them the same one. */
+type SignsOf<Row> = (row: Row) => string[];
+
+function signsOfRepo(repo: RawRepo): string[] {
+  if (typeof repo === 'string') return signsOfRepo({ name: repo });
+  if (isSectionMarker(repo)) return [`section ${repo.section}`];
+  const { name, path, handle } = repo;
+  const app = handle || name || path;
+  const signs = [name && `name ${name}`, path && `path ${path}`, app && `handle ${appHandle(app)}`];
+  const found = signs.filter((sign): sign is string => Boolean(sign));
+  return found.length > 0 ? found : [JSON.stringify(repo)];
+}
+
+const ROW_IDENTITIES: Record<string, SignsOf<never>> = {
+  repositories: signsOfRepo,
+  agents: (agent: Agent) => [agent.id || JSON.stringify(agent)],
+};
+
+/**
+ * Merge a list row by row, in the order of `ours`: a row added in `theirs` goes after the
+ * one it follows there. A row changed on both sides stays as in `ours`.
+ *
+ * @returns undefined when it is not sure which row is which.
+ */
+function mergeRows<Row>(
+  base: Row[],
+  ours: Row[],
+  theirs: Row[],
+  signsOf: SignsOf<Row>,
+): Row[] | undefined {
+  const byId = (rows: Row[]): Map<string, Row> =>
+    new Map(rows.map((row) => [signsOf(row)[0], row]));
+  const [baseRows, ourRows, theirRows] = [base, ours, theirs].map(byId);
+  const hasTwins =
+    baseRows.size < base.length || ourRows.size < ours.length || theirRows.size < theirs.length;
+  if (hasTwins) return undefined;
+
+  const isOurs = (id: string): boolean => !stableEqual(ourRows.get(id), baseRows.get(id));
+  const ids = [...ourRows.keys()].filter((id) => isOurs(id) || theirRows.has(id));
+  const ourSigns = new Set(ids.filter(isOurs).flatMap((id) => signsOf(ourRows.get(id)!)));
+  let place = 0;
+  for (const [id, row] of theirRows) {
+    if (ids.includes(id)) {
+      place = ids.indexOf(id) + 1;
+    } else if (!baseRows.has(id)) {
+      if (signsOf(row).some((sign) => ourSigns.has(sign))) return undefined;
+      ids.splice(place, 0, id);
+      place += 1;
+    }
+  }
+  return ids.map((id) => (ourRows.has(id) && isOurs(id) ? ourRows : theirRows).get(id)!);
+}
+
+function mergeValue(
+  base: unknown,
+  ours: unknown,
+  theirs: unknown,
+  signsOf?: SignsOf<never>,
+): unknown {
   if (stableEqual(ours, base)) return theirs;
   if (stableEqual(theirs, base)) return ours;
+  const lists = [base ?? [], ours, theirs];
+  if (signsOf && lists.every(Array.isArray)) {
+    const [baseRows, ourRows, theirRows] = lists as never[][];
+    return mergeRows(baseRows, ourRows, theirRows, signsOf) ?? ours;
+  }
   if (isPlainObject(base) && isPlainObject(ours) && isPlainObject(theirs)) {
     const merged: Record<string, unknown> = {};
     for (const key of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
-      const value = mergeValue(base[key], ours[key], theirs[key]);
+      const value = mergeValue(base[key], ours[key], theirs[key], ROW_IDENTITIES[key]);
       if (value !== undefined) merged[key] = value;
     }
     return merged;

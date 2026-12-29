@@ -14,7 +14,7 @@ import { ImageAddon } from '@xterm/addon-image';
 import { LigaturesAddon } from '@xterm/addon-ligatures';
 import '@xterm/xterm/css/xterm.css';
 
-import type { TerminalXtermPrefs } from '@shared/types';
+import { DEFAULT_XTERM_PREFS, type TerminalXtermPrefs } from '@shared/types';
 import { isHeldFromElsewhere } from './held-keys';
 import { liveTerms } from './xterm-registry';
 import { PromptDecorations } from './prompt-decorations';
@@ -218,16 +218,16 @@ export function mountXterm(
     // Omitted (not passed as undefined) when the caller has no geometry, so
     // xterm keeps its own defaults rather than seeing an explicit undefined.
     ...(options.geometry ?? {}),
-    fontFamily: prefs.font_family ?? 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
-    fontSize: prefs.font_size ?? options.fontSize ?? 12,
-    lineHeight: prefs.line_height ?? 1.0,
-    letterSpacing: prefs.letter_spacing ?? 0,
-    fontWeight: (prefs.font_weight ?? 'normal') as FontWeight,
-    fontWeightBold: (prefs.font_weight_bold ?? 'bold') as FontWeight,
+    fontFamily: prefs.font_family ?? DEFAULT_XTERM_PREFS.font_family,
+    fontSize: prefs.font_size ?? options.fontSize ?? DEFAULT_XTERM_PREFS.font_size,
+    lineHeight: prefs.line_height ?? DEFAULT_XTERM_PREFS.line_height,
+    letterSpacing: prefs.letter_spacing ?? DEFAULT_XTERM_PREFS.letter_spacing,
+    fontWeight: (prefs.font_weight ?? DEFAULT_XTERM_PREFS.font_weight) as FontWeight,
+    fontWeightBold: (prefs.font_weight_bold ?? DEFAULT_XTERM_PREFS.font_weight_bold) as FontWeight,
     theme: buildTheme(prefs, fallbackTheme),
-    cursorBlink: prefs.cursor_blink ?? true,
-    cursorStyle: prefs.cursor_style ?? 'block',
-    scrollback: prefs.scrollback ?? 5000,
+    cursorBlink: prefs.cursor_blink ?? DEFAULT_XTERM_PREFS.cursor_blink,
+    cursorStyle: prefs.cursor_style ?? DEFAULT_XTERM_PREFS.cursor_style,
+    scrollback: prefs.scrollback ?? DEFAULT_XTERM_PREFS.scrollback,
     drawBoldTextInBrightColors: false,
     allowProposedApi: true,
   });
@@ -367,7 +367,7 @@ export function mountXterm(
   webglPool.touch(webglSlot);
 
   // ---- ligatures (gated; loads font-ligatures behind the scenes) ----
-  if (prefs.ligatures) {
+  if (prefs.ligatures ?? DEFAULT_XTERM_PREFS.ligatures) {
     try {
       term.loadAddon(new LigaturesAddon());
     } catch {

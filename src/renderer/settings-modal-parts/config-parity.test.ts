@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { SETTINGS_CATALOG } from '@shared/settings-catalog';
+import { type CatalogSetting, SETTINGS_CATALOG, SETTINGS_LINES } from '@shared/settings-catalog';
 import { globalSettingsSchema, conceptionConfigSchema } from '../../main/config-schema';
 import { RAW_CONFIG_KEYS, SECTION_KEYS } from './data';
 
@@ -100,7 +100,6 @@ describe('Settings RawConfig ↔ config-schema parity', () => {
 // Every setting of the schemas that the catalog leaves out on purpose, down to the last one.
 const SETTINGS_NOT_IN_CATALOG = new Map<string, string>([
   ['$schema_doc', 'documentation pointer, not a setting'],
-  ['retired_apps', 'edited via `condash applications`, not shown in Settings'],
   ['starredProjects', 'UI-state (Projects-pane card stars), written by the card star'],
   ['pdf_viewer', 'no section shows it and no code reads it'],
   ['lastConceptionPath', 'path-tracking, written when a conception opens'],
@@ -119,12 +118,15 @@ const SETTINGS_NOT_IN_CATALOG = new Map<string, string>([
   ['skillsActiveScope', 'UI-state (Skills pane active scope)'],
 ]);
 
-const SINGLE_VALUES = [z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodEnum, z.ZodArray];
+type SchemaKind = abstract new (...args: never[]) => unknown;
 
-const isSingleValue = (value: unknown): boolean =>
+/** Whether a schema, or each option of a union, is of one of the kinds. */
+const isOneOf = (value: unknown, kinds: SchemaKind[]): boolean =>
   value instanceof z.ZodUnion
-    ? value.options.every(isSingleValue)
-    : SINGLE_VALUES.some((kind) => value instanceof kind);
+    ? value.options.every((option) => isOneOf(option, kinds))
+    : kinds.some((kind) => value instanceof kind);
+
+const SINGLE_VALUES = [z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodEnum, z.ZodArray];
 
 /** The settings of a schema by their dotted path. A list is one setting. */
 function settingsOf(schema: z.ZodObject, prefix = ''): [string, z.ZodType][] {
@@ -136,25 +138,30 @@ function settingsOf(schema: z.ZodObject, prefix = ''): [string, z.ZodType][] {
     }
     if (value instanceof z.ZodObject) return settingsOf(value, `${key}.`);
     // An object in a wrapper or a union would pass for one setting and hide those it holds.
-    if (!isSingleValue(value)) {
+    if (!isOneOf(value, SINGLE_VALUES)) {
       throw new Error(`"${key}" has a kind of schema that settingsOf() does not know yet.`);
     }
     return [[key, value]];
   });
 }
 
-const SCHEMA_KINDS: Record<(typeof SETTINGS_CATALOG)[number]['type'], unknown[]> = {
-  switch: [z.ZodBoolean],
-  number: [z.ZodNumber],
-  choice: [z.ZodEnum],
-  list: [z.ZodArray],
-  // A font weight is a name or a number.
-  text: [z.ZodString, z.ZodUnion],
-  path: [z.ZodString],
-  shortcut: [z.ZodString],
-  'memory-size': [z.ZodString],
-  colour: [z.ZodString],
+const SCHEMA_KINDS: Record<CatalogSetting['type'], SchemaKind> = {
+  switch: z.ZodBoolean,
+  number: z.ZodNumber,
+  choice: z.ZodEnum,
+  list: z.ZodArray,
+  text: z.ZodString,
+  path: z.ZodString,
+  shortcut: z.ZodString,
+  'memory-size': z.ZodString,
+  colour: z.ZodString,
 };
+
+const hasSchemaOf = (type: CatalogSetting['type'], value: unknown): boolean =>
+  // A font weight is a name or a number.
+  type === 'text' && value instanceof z.ZodUnion
+    ? isOneOf(value, [z.ZodString, z.ZodNumber])
+    : value instanceof SCHEMA_KINDS[type];
 
 describe('settings catalog ↔ config-schema parity', () => {
   const schemaSettings = new Map([
@@ -194,8 +201,8 @@ describe('settings catalog ↔ config-schema parity', () => {
   it('puts each setting in the section that edits it, with a default its schema accepts', () => {
     for (const setting of SETTINGS_CATALOG) {
       const [topKey] = setting.key.split('.');
-      // The recents are changed at once, outside the drafts that SECTION_KEYS is about.
-      if (topKey !== 'recentConceptionPaths') {
+      // The window does not edit these two in the drafts that SECTION_KEYS is about.
+      if (setting.section !== 'recents' && setting.section !== 'retired') {
         expect(SECTION_KEYS[setting.section], setting.key).toContain(topKey);
       }
       const isFixed =
@@ -209,10 +216,36 @@ describe('settings catalog ↔ config-schema parity', () => {
 
   it('gives each setting a type that its schema has', () => {
     for (const { key, type } of SETTINGS_CATALOG) {
-      expect(SCHEMA_KINDS[type], `"${key}" is no ${type}`).toContain(
-        schemaSettings.get(key)?.constructor,
-      );
+      expect(hasSchemaOf(type, schemaSettings.get(key)), `"${key}" is no ${type}`).toBe(true);
     }
+  });
+
+  it('knows a whole number, and a union that is more than a text', () => {
+    expect(hasSchemaOf('number', z.int())).toBe(true);
+    expect(hasSchemaOf('text', z.union([z.string(), z.int()]))).toBe(true);
+    expect(hasSchemaOf('text', z.union([z.string(), z.boolean()]))).toBe(false);
+    expect(hasSchemaOf('text', z.number())).toBe(false);
+  });
+
+  it('offers every choice that the schema accepts, and no other', () => {
+    for (const { key, type, choices } of SETTINGS_CATALOG) {
+      const schema = schemaSettings.get(key);
+      const accepted = type === 'choice' ? (schema as z.ZodEnum).options : undefined;
+      const offered = choices?.map(({ value }) => value);
+      expect(offered?.sort(), key).toEqual(accepted?.slice().sort());
+    }
+  });
+
+  it('puts each setting on one line, with those that share it', () => {
+    expect(SETTINGS_LINES.flatMap(({ settings }) => settings)).toEqual(SETTINGS_CATALOG);
+    const lineKeys = SETTINGS_LINES.map(({ key }) => key);
+    expect(lineKeys).toEqual([...new Set(lineKeys)]);
+    const sizeOf = (key: string) =>
+      SETTINGS_LINES.find((line) => line.key === key)?.settings.length;
+    expect(sizeOf('uiFonts.body')).toBe(3);
+    expect(sizeOf('terminal.xterm.colors')).toBe(21);
+    expect(sizeOf('open_with.main_ide')).toBe(2);
+    expect(sizeOf('theme')).toBe(1);
   });
 
   it('refuses a union that hides the settings of an object', () => {

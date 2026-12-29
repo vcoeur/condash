@@ -154,7 +154,7 @@ export function RepoRow(props: {
           aria-invalid={nameMissing()}
           aria-label="Repository name (required)"
           {...props.bindText(
-            `repo.${props.rowKey}.name`,
+            `conception.repositories.${props.rowKey}.name`,
             () => obj().name,
             (v) => patchObj({ name: v }),
           )}
@@ -206,7 +206,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="defaults to name"
               {...props.bindText(
-                `repo.${props.rowKey}.path`,
+                `conception.repositories.${props.rowKey}.path`,
                 () => obj().path,
                 (v) => patchObj({ path: v || undefined }),
               )}
@@ -218,7 +218,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="defaults to name (e.g. kasten)"
               {...props.bindText(
-                `repo.${props.rowKey}.handle`,
+                `conception.repositories.${props.rowKey}.handle`,
                 () => obj().handle,
                 (v) => patchObj({ handle: v || undefined }),
               )}
@@ -230,7 +230,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="Friendly subtitle"
               {...props.bindText(
-                `repo.${props.rowKey}.label`,
+                `conception.repositories.${props.rowKey}.label`,
                 () => obj().label,
                 (v) => patchObj({ label: v || undefined }),
               )}
@@ -242,7 +242,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="make dev"
               {...props.bindText(
-                `repo.${props.rowKey}.run`,
+                `conception.repositories.${props.rowKey}.run`,
                 () => obj().run,
                 (v) => patchObj({ run: v || undefined }),
               )}
@@ -254,7 +254,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="fuser -k 5600/tcp"
               {...props.bindText(
-                `repo.${props.rowKey}.force_stop`,
+                `conception.repositories.${props.rowKey}.force_stop`,
                 () => obj().force_stop,
                 (v) => patchObj({ force_stop: v || undefined }),
               )}
@@ -266,7 +266,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="npm install"
               {...props.bindText(
-                `repo.${props.rowKey}.install`,
+                `conception.repositories.${props.rowKey}.install`,
                 () => obj().install,
                 (v) => patchObj({ install: v || undefined }),
               )}
@@ -278,7 +278,7 @@ export function RepoRow(props: {
               type="text"
               placeholder="main"
               {...props.bindText(
-                `repo.${props.rowKey}.pinned_branch`,
+                `conception.repositories.${props.rowKey}.pinned_branch`,
                 () => obj().pinned_branch,
                 (v) => patchObj({ pinned_branch: v || undefined }),
               )}
@@ -290,7 +290,7 @@ export function RepoRow(props: {
               type="text"
               placeholder=".env, .env.local"
               {...props.bindText(
-                `repo.${props.rowKey}.env`,
+                `conception.repositories.${props.rowKey}.env`,
                 () => (obj().env ?? []).join(', '),
                 async (v) => {
                   const list = v
