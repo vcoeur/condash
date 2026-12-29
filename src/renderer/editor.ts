@@ -1,4 +1,10 @@
-import { EditorState, Compartment, Transaction, type Extension } from '@codemirror/state';
+import {
+  EditorSelection,
+  EditorState,
+  Compartment,
+  Transaction,
+  type Extension,
+} from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -11,7 +17,7 @@ import { searchKeymap } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching } from '@codemirror/language';
-import { differenceOf } from './text-difference';
+import { textChanges } from './text-difference';
 
 export type EditorLanguage = 'markdown' | 'json';
 
@@ -97,14 +103,24 @@ export function mountEditor(opts: MountOptions): MountedEditor {
     destroy: () => view.destroy(),
     setValue: (next, { isUndoable, scroller }) => {
       const changes = view.state.changes(
-        differenceOf(view.state.doc.toString(), next.replace(/\r\n?/g, '\n')),
+        textChanges(view.state.doc.toString(), next.replace(/\r\n?/g, '\n')),
       );
+      const { main } = view.state.selection;
+      // Lines added just above the caret would leave it on the first of them.
+      const isBeforeText =
+        main.empty &&
+        main.head < view.state.doc.length &&
+        view.state.doc.lineAt(main.head).from === main.head;
       const scrollTop = scroller?.scrollTop ?? 0;
       const topLine =
         scroller &&
         scrollTop > 0 &&
         view.lineBlockAtHeight(scroller.getBoundingClientRect().top - view.documentTop);
-      view.dispatch({ changes, annotations: Transaction.addToHistory.of(isUndoable) });
+      view.dispatch({
+        changes,
+        selection: isBeforeText ? EditorSelection.cursor(changes.mapPos(main.head, 1)) : undefined,
+        annotations: Transaction.addToHistory.of(isUndoable),
+      });
       if (topLine) {
         // Not relative to the scroll now: CodeMirror moves it too, while it has the focus.
         const moved = view.lineBlockAt(changes.mapPos(topLine.from, 1));
