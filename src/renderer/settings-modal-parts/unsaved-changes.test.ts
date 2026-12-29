@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_CATALOG, SETTINGS_LINES } from '@shared/settings-catalog';
 import type { RawConfig } from './data';
-import { fieldIdOf, findUnsavedChanges, isFieldOf, restoreSaved } from './unsaved-changes';
+import {
+  changedItemOf,
+  fieldIdOf,
+  findUnsavedChanges,
+  isFieldOf,
+  restoreSaved,
+} from './unsaved-changes';
 
 const lineOf = (key: string) => SETTINGS_LINES.find((line) => line.key === key)!;
 
@@ -82,6 +88,24 @@ describe('findUnsavedChanges', () => {
     ]);
   });
 
+  it('does not give the text before for a number that is none', () => {
+    const files = { global: { terminal: { xterm: { font_size: 16 } } } };
+    const typed = {
+      'global.terminal.xterm.font_size': {
+        text: '16',
+        problem: 'Type a number.',
+        isUnreadable: true,
+      },
+    };
+    expect(changesOf(files, files, typed)).toEqual([
+      [
+        'terminal.xterm.font_size',
+        'global',
+        { before: 16, after: 'not a number', problem: 'Type a number.' },
+      ],
+    ]);
+  });
+
   it('gives a text that is still being typed, unless it is the saved one', () => {
     const saved = { global: { autoSync: { intervalMinutes: 5 } } };
     const draft = { global: { autoSync: { intervalMinutes: 10 } } };
@@ -102,6 +126,26 @@ describe('findUnsavedChanges', () => {
     expect(changesOf(files, files, typed)).toEqual([
       ['repositories', 'conception', { before: ['a'], after: ['a'], problem: undefined }],
     ]);
+  });
+});
+
+describe('changedItemOf', () => {
+  const [a, b, c] = ['a', 'b', 'c'];
+  it.each<[string, RawConfig['repositories'], number | undefined]>([
+    ['edited', [a, { name: 'b', run: 'make' }, c], 1],
+    ['added', [a, b, c, 'd'], 3],
+    ['wrong, before one that is edited', [{ name: 'a', run: 'x' }, b, { handle: 'c' }], 2],
+    ['moved', [a, c, b], 1],
+    ['after one that is removed', [a, c], 1],
+    ['last, once the last is removed', [a, b], 1],
+    ['none, once all are removed', [], undefined],
+  ])('gives the item that is %s', (_what, repositories, place) => {
+    const [change] = findUnsavedChanges(
+      { global: {}, conception: { repositories: [a, b, c] } },
+      { global: {}, conception: { repositories } },
+      {},
+    );
+    expect(changedItemOf(change)).toBe(place);
   });
 });
 

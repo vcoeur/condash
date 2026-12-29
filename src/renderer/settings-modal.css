@@ -93,9 +93,10 @@
   border-radius: 0;
 }
 
+/* As what Find marks in a note. */
 .settings-modal mark {
-  background: color-mix(in srgb, var(--accent) 32%, transparent);
-  color: inherit;
+  background: color-mix(in srgb, var(--col-soon) 30%, var(--bg-elevated));
+  color: var(--text);
   border-radius: 2px;
 }
 
@@ -187,11 +188,11 @@
 /* The colour of a scope, with its mark: the one legend of the two files. */
 .settings-modal {
   --scope-global: var(--accent);
-  --scope-conception: var(--kind-project);
+  /* The green of a project is too light for a text on a light ground. */
+  --scope-conception: color-mix(in srgb, var(--kind-project) 68%, black);
 }
 [data-theme-kind='dark'] .settings-modal {
-  /* The green of a project is too dark for a text on a dark ground. */
-  --scope-conception: #5fae84;
+  --scope-conception: var(--kind-project);
 }
 
 .settings-rail-group-head {
@@ -486,11 +487,11 @@
 }
 .settings-scope-chip--global {
   color: var(--scope-global);
-  background: color-mix(in srgb, var(--scope-global) 9%, transparent);
+  background: color-mix(in srgb, var(--scope-global) 9%, var(--bg));
 }
 .settings-scope-chip--conception {
   color: var(--scope-conception);
-  background: color-mix(in srgb, var(--scope-conception) 10%, transparent);
+  background: color-mix(in srgb, var(--scope-conception) 10%, var(--bg));
 }
 
 /* ---- Fields ------------------------------------------------------------ */

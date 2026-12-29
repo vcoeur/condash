@@ -1776,14 +1776,14 @@ for (const action of ['moved', 'removed']) {
       if (action === 'removed') {
         await cards.nth(1).getByRole('button', { name: 'Remove' }).press('Enter');
         await expect(cards).toHaveCount(2);
+        await expect(cards.nth(1).locator('.settings-item-head')).toBeFocused();
       } else {
         await cards.nth(0).getByRole('button', { name: 'Move down' }).press('Enter');
         await expect(cards.nth(1).getByRole('button', { name: 'Move down' })).toBeFocused();
         // At the end of the list, the button is disabled.
         await window.keyboard.press('Enter');
-        await expect(cards.nth(1).getByRole('button', { name: 'Move down' })).not.toBeFocused();
+        await expect(cards.nth(2).getByRole('button', { name: 'Move up' })).toBeFocused();
       }
-      await expect(settings.locator('.settings-search')).toBeFocused();
     } finally {
       await booted.cleanup();
     }

@@ -6,6 +6,8 @@ export interface DragOrder {
   onDragOver: (index: number) => void;
   onDrop: (index: number) => void;
   onDragEnd: () => void;
+  /** Whether a row of this list is dragged, and not a text or a file. */
+  isActive: () => boolean;
   isDragging: (index: number) => boolean;
   isDropTarget: (index: number) => boolean;
 }
@@ -44,6 +46,7 @@ export function createDragOrder(
       if (from !== to) move(from, to);
     },
     onDragEnd: endDrag,
+    isActive: () => dragIndex() !== null,
     isDragging: (index) => dragIndex() === index,
     isDropTarget: (index) => dropIndex() === index && dragIndex() !== index,
   };

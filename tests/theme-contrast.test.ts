@@ -41,6 +41,7 @@ const PILL_CSS = stylesheet('panes/app-pill.css');
 const NOTE_CSS = stylesheet('note-modal.css');
 const SEARCH_CSS = stylesheet('search-modal.css');
 const PLAN_CSS = stylesheet('mdx-modal-parts/plan-blocks.css');
+const SETTINGS_CSS = stylesheet('settings-modal.css');
 
 type Preset = (typeof THEME_PRESETS)[number];
 
@@ -190,7 +191,32 @@ function paintedIn(kind: string): Painted[] {
     inks: [rulesOf(SEARCH_CSS, '.search-filter-btn.active').color],
     own: { '--source-color': `var(--${source})` },
   }));
-  return [...matches, ...searchMarks, ...codeLines, ...methods, ...filters];
+  const settingsMark = {
+    name: '.settings-modal mark',
+    background: rulesOf(SETTINGS_CSS, '.settings-modal mark').background,
+    inks: [rulesOf(SETTINGS_CSS, '.settings-modal mark').color],
+  };
+  return [...matches, ...searchMarks, ...codeLines, ...methods, ...filters, settingsMark];
+}
+
+/** The labels that tell the file of a setting, on their own ground and in the left list. */
+function scopeLabelFailures(preset: Preset): string[] {
+  const own = {
+    ...declarations(SETTINGS_CSS, '.settings-modal'),
+    ...declarations(SETTINGS_CSS, `[data-theme-kind='${preset.kind}'] .settings-modal`),
+  };
+  const tokens = tokensOf(preset);
+  const surface = (name: string): string => resolveValue(`var(--${name})`, tokens);
+  return ['global', 'conception'].flatMap((scope) => {
+    const ink = flatten(resolveValue(own[`--scope-${scope}`], tokens), surface('bg'));
+    const chip = rulesOf(SETTINGS_CSS, `.settings-scope-chip--${scope}`).background;
+    const inForce = { ...tokens, [`--scope-${scope}`]: ink };
+    const grounds = [flatten(resolveValue(chip, inForce), surface('bg')), surface('bg-elevated')];
+    return grounds
+      .map((ground) => contrast(ink, ground))
+      .filter((ratio) => ratio < 4.5)
+      .map((ratio) => `${scope}: ${ratio.toFixed(2)}`);
+  });
 }
 
 /** A resolved background as a plain colour, over `surface` where it lets it through. */
@@ -272,6 +298,13 @@ describe('the contrast of every theme', () => {
   it.each(THEME_PRESETS.map((preset) => [preset.id, preset] as const))('%s', (_id, preset) => {
     expect(failuresOf(preset)).toEqual([]);
   });
+
+  it.each(THEME_PRESETS.map((preset) => [preset.id, preset] as const))(
+    '%s: the file of a setting',
+    (_id, preset) => {
+      expect(scopeLabelFailures(preset)).toEqual([]);
+    },
+  );
 
   it('holds for every app label, light and dark', () => {
     for (const prefix of ['', "[data-theme-kind='dark'] "]) {

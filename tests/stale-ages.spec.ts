@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
-import { listItems, openItem } from './fixtures/settings-window';
+import { listItems, openItem, saveEnded } from './fixtures/settings-window';
 import { holdFirstCalls, type IpcGate } from './fixtures/ipc-hold';
 
 /** The age of what comes from outside, and what is read again when the window gets the focus. */
@@ -362,7 +362,7 @@ test.describe('Settings', () => {
       await expect.poll(reads.count).toBe(1);
       await shotsPath(page).fill('/tmp/typed-shots');
       await save(page).click();
-      await expect(save(page)).toBeDisabled();
+      await saveEnded(page);
       await expect(shotsPath(page)).toHaveValue('/tmp/typed-shots');
       const before = await reads.count();
       await reads.releaseWithOriginal(0);
@@ -389,7 +389,7 @@ test.describe('Settings', () => {
       });
       const event = await nextConfigEvent(page);
       await save(page).click();
-      await expect(save(page)).toBeDisabled();
+      await saveEnded(page);
       await page.evaluate(() => {
         new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
           document.querySelector('.settings-scroll')!,
@@ -559,7 +559,7 @@ test(
       await expect(field).toHaveValue('Old agent');
       await field.fill('New agent');
       await page.locator('.settings-save').click();
-      await expect(page.locator('.settings-save')).toBeDisabled();
+      await saveEnded(page);
       await page.keyboard.press('Escape');
       await expect(page.locator('.settings-modal')).toHaveCount(0);
       await expect.poll(names).toEqual(['New shell', 'New agent']);

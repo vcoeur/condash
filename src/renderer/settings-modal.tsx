@@ -37,6 +37,7 @@ import {
 import { PlacePopover, UnsavedPopover } from './settings-modal-parts/settings-popovers';
 import { SettingsRail } from './settings-modal-parts/settings-rail';
 import { groupIdOf, SettingsSection } from './settings-modal-parts/settings-section';
+import { changedItemOf, type UnsavedChange } from './settings-modal-parts/unsaved-changes';
 import './settings-modal.css';
 
 /** How far under the top of the page a section counts as the one shown. */
@@ -168,7 +169,8 @@ export function SettingsModal(props: {
   });
 
   const { isGroupOpen, setGroupOpen } = createOpenGroups();
-  const goTo = (line: SettingsLine): void => {
+  const goTo = (change: UnsavedChange): void => {
+    const { line } = change;
     batch(() => {
       setPopover(null);
       clearFilters();
@@ -177,8 +179,15 @@ export function SettingsModal(props: {
     // After the small window gave the focus back.
     setTimeout(() => {
       const element = scroller.querySelector(`[data-setting="${line.key}"]`);
-      element?.scrollIntoView({ block: 'center' });
-      focusControl(element);
+      const items = element?.querySelectorAll(
+        '.settings-line-control > .settings-items > .settings-item',
+      );
+      const target = items?.[changedItemOf(change) ?? -1] ?? element;
+      target?.scrollIntoView({ block: 'center' });
+      markShownSection();
+      // The end of the section before it is above the target.
+      if (section() !== line.section) showSection(line.section, 'auto');
+      focusControl(target);
     });
   };
 
@@ -376,7 +385,7 @@ export function SettingsModal(props: {
                 ref={searchInput}
                 type="text"
                 class="settings-search"
-                placeholder="Search by name, description, key or value"
+                placeholder="Search name, key or value"
                 value={query()}
                 onInput={(event) => setQuery(event.currentTarget.value)}
                 onKeyDown={(event) => {

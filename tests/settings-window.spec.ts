@@ -3,7 +3,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
-import { listItems, openGroup, openItem, settingLine } from './fixtures/settings-window';
+import { listItems, openGroup, openItem, saveEnded, settingLine } from './fixtures/settings-window';
 
 /** What the Settings window does with the catalog: search, filters, defaults, unsaved
  *  changes, and the file of each setting. */
@@ -83,7 +83,7 @@ const withSettings =
 
 async function saveAll(page: Page): Promise<void> {
   await save(page).click();
-  await expect(save(page)).toBeDisabled();
+  await saveEnded(page);
   await expect(errors(page)).toHaveCount(0);
 }
 
@@ -572,10 +572,250 @@ test(
     await keyboard.press('Shift+Tab');
     await expect(save(page)).toBeFocused();
     await keyboard.press('Enter');
+    // Save is also disabled while it writes.
+    await expect
+      .poll(async () => (await readConfig(conceptionFile(booted))).worktrees_path)
+      .toBe('/tmp/worktrees');
     await expect(save(page)).toBeDisabled();
-    expect((await readConfig(conceptionFile(booted))).worktrees_path).toBe('/tmp/worktrees');
     await keyboard.press('Escape');
     await expect(page.locator('.settings-modal')).toHaveCount(0);
+  }),
+);
+
+test(
+  'a wrong text stays editable once its setting is turned off, until it is right and left',
+  withSettings(async (booted) => {
+    const { window: page } = booted;
+    await openGroup(page, 'Memory limits');
+    const isLimited = page.getByRole('switch', { name: 'Limit each tab' });
+    const limit = page.getByLabel('Tab: stop above');
+    await isLimited.click();
+    await limit.fill('8');
+    await isLimited.click();
+    await expect(isLimited).not.toBeChecked();
+    await expect(limit).toHaveAttribute('aria-invalid', 'true');
+    await expect(limit).toBeEnabled();
+
+    await limit.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('G 512M');
+    await expect(limit).toHaveValue('8G 512M');
+    await expect(limit).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(limit).toBeDisabled();
+    await saveAll(page);
+    expect((await readConfig(globalFile(booted))).terminal.memory).toEqual({
+      enabled: false,
+      max: '8G 512M',
+    });
+  }),
+);
+
+test(
+  '"Use default" is offered for a value whose default is nothing, but not for a list of items',
+  withSettings(async (booted) => {
+    const { window: page } = booted;
+    await expect(useDefault(page, 'open_with.main_ide')).toHaveCount(0);
+    await page.getByLabel('Main editor command').fill('idea {path}');
+    await page.getByLabel('Main editor command').blur();
+    await page.getByLabel('Main editor name in the menu').fill('Idea');
+    await page.getByLabel('Screenshot folder').fill('/tmp/shots');
+    await saveAll(page);
+    const keys = ['workspace_path', 'terminal.screenshot_dir', 'open_with.main_ide'];
+    for (const key of keys) {
+      await useDefault(page, key).click();
+      await expect(useDefault(page, key)).toHaveCount(0);
+    }
+    await expect(page.getByLabel('Main editor command')).toHaveValue('');
+    await expect(page.getByLabel('Main editor name in the menu')).toHaveValue('');
+    await saveAll(page);
+    expect(await readConfig(conceptionFile(booted))).not.toHaveProperty('workspace_path');
+    const saved = await readConfig(globalFile(booted));
+    expect(saved).not.toHaveProperty('open_with');
+    expect(saved.terminal).not.toHaveProperty('screenshot_dir');
+
+    for (const key of ['repositories', 'agents']) {
+      await expect(settingLine(page, key)).toBeVisible();
+      await expect(useDefault(page, key)).toHaveCount(0);
+    }
+  }),
+);
+
+test(
+  'the colours of the terminal say where their default is',
+  withSettings(async ({ window: page }) => {
+    await openGroup(page, 'Colours');
+    const line = settingLine(page, 'terminal.xterm.colors');
+    await expect(line).toContainText('Default: The colour of the active theme');
+    await expect(line).not.toContainText('Default: the default');
+  }),
+);
+
+test(
+  'a number field that holds no number is not listed with its old value',
+  withSettings(async ({ window: page }) => {
+    await openGroup(page, 'Font');
+    const size = page.getByLabel('Font size', { exact: true });
+    await size.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('-');
+    await changesButton(page).click();
+    await expect(changesList(page)).toContainText('16 → not a number');
+    await expect(changesList(page)).toContainText('Type a number.');
+  }),
+);
+
+test(
+  'Undo gives the focus to the next change, else to the one before',
+  withSettings(async ({ window: page }) => {
+    await page.getByRole('switch', { name: 'Refresh on tab switch' }).click();
+    await page.getByLabel('Shell', { exact: true }).fill('/bin/zsh');
+    await page.getByLabel('Repositories folder').fill('/tmp/other');
+    await changesButton(page).click();
+    const undo = (name: string): Locator =>
+      changesList(page).getByRole('button', { name: `Undo ${name}` });
+    await undo('Shell').focus();
+    await page.keyboard.press('Enter');
+    await expect(undo('Shell')).toHaveCount(0);
+    await expect(undo('Repositories folder')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(undo('Refresh on tab switch')).toBeFocused();
+    // What opened the list goes away with the last change.
+    await page.keyboard.press('Enter');
+    await expect(changesList(page)).toHaveCount(0);
+    await expect(changesButton(page)).toHaveCount(0);
+    await expect(search(page)).toBeFocused();
+  }),
+);
+
+test(
+  'the focus stays in a list after Remove, and after a move to one of its ends',
+  withSettings(async ({ window: page }) => {
+    const rows = listItems(page, 'repositories');
+    const head = (row: number): Locator => rows.nth(row).locator('.settings-item-head').first();
+    const press = (row: number, name: string): Promise<void> =>
+      rows.nth(row).getByRole('button', { name, exact: true }).first().press('Enter');
+    const button = (row: number, name: string): Locator =>
+      rows.nth(row).getByRole('button', { name, exact: true }).first();
+    await openItem(rows.nth(1));
+    await press(1, 'Move up');
+    await expect(rows.nth(0).locator('b').first()).toHaveText('site');
+    await expect(button(0, 'Move down')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(button(1, 'Move down')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(button(2, 'Move up')).toBeFocused();
+
+    // Sites, tool, site.
+    await openItem(rows.nth(1));
+    await press(1, 'Remove');
+    await expect(rows).toHaveCount(2);
+    await expect(head(1)).toBeFocused();
+    await expect(head(1)).toContainText('site');
+    await press(1, 'Remove');
+    await expect(head(0)).toBeFocused();
+    await openItem(rows.nth(0));
+    // With the mouse too.
+    await button(0, 'Remove').click();
+    await expect(rows).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '+ Add repository' })).toBeFocused();
+  }),
+);
+
+test(
+  'an item that cannot be saved is marked, and Save names it',
+  withSettings(async (booted) => {
+    const { window: page } = booted;
+    const refused = async (message: string): Promise<void> => {
+      await save(page).click();
+      await expect(errors(page)).toHaveText(`Nothing saved yet. ${message}`);
+      expect(await readConfig(globalFile(booted))).toMatchObject(GLOBAL);
+      expect(await readConfig(conceptionFile(booted))).toEqual(CONCEPTION);
+    };
+    const [heading, site] = [0, 1].map((row) => listItems(page, 'repositories').nth(row));
+    const launcher = listItems(page, 'agents').first();
+
+    await openItem(launcher);
+    await launcher.getByLabel('Id', { exact: true }).fill('');
+    await refused('Launchers: “One” — an id is required.');
+    await expect(launcher).toHaveAttribute('data-invalid', 'true');
+    await launcher.locator('[aria-invalid="true"]').fill('one');
+
+    await openItem(heading);
+    await heading.locator('input').fill('');
+    await refused('Repositories: item 1 — a heading needs a text.');
+    await expect(heading).toHaveAttribute('data-invalid', 'true');
+    await heading.locator('[aria-invalid="true"]').fill('Shops');
+
+    await openItem(site);
+    for (const label of ['Label', 'Run command', 'Name']) {
+      await site.getByLabel(label, { exact: true }).fill('');
+    }
+    await refused('Repositories: “#site” — a name or path is required.');
+    await expect(site).toHaveAttribute('data-invalid', 'true');
+    await site.locator('[aria-invalid="true"]').fill('site');
+    await saveAll(page);
+    expect((await readConfig(conceptionFile(booted))).repositories).toEqual([
+      { section: 'Shops' },
+      { name: 'site', handle: 'site' },
+      'tool',
+    ]);
+  }),
+);
+
+test(
+  'a text dragged from a field of an open item does not drag the item',
+  withSettings(async ({ window: page }) => {
+    const [heading, site, tool] = [0, 1, 2].map((row) => listItems(page, 'repositories').nth(row));
+    const dragged = page.locator('.settings-item--dragging');
+    const centerOf = async (target: Locator): Promise<[number, number]> => {
+      const { x, y, width, height } = (await target.boundingBox())!;
+      return [x + width / 2, y + height / 2];
+    };
+    await openItem(site);
+    const [name, label] = ['Name', 'Label'].map((field) => site.getByLabel(field, { exact: true }));
+    await label.fill('');
+    await name.dblclick({ position: { x: 14, y: 12 } });
+    const { x, y } = (await name.boundingBox())!;
+    await page.mouse.move(x + 14, y + 12);
+    await page.mouse.down();
+    await page.mouse.move(...(await centerOf(label)), { steps: 8 });
+    await expect(dragged).toHaveCount(0);
+    await page.mouse.up();
+    // The text lands in the other field.
+    await expect(label).toHaveValue('site');
+    await expect(site.locator('.settings-item-head').first()).toBeVisible();
+
+    await tool.locator('.settings-item-head').hover();
+    await page.mouse.down();
+    await page.mouse.move(...(await centerOf(heading)), { steps: 8 });
+    await expect(dragged).toHaveCount(1);
+    await page.mouse.up();
+    await expect(heading.locator('b').first()).toHaveText('tool');
+  }),
+);
+
+test(
+  'the list of changes leads to the repository that changed, and marks its section',
+  withSettings(async ({ window: page }) => {
+    const marked = page.locator(
+      '.settings-rail-item[aria-current="true"] .settings-rail-item-label',
+    );
+    const tool = listItems(page, 'repositories').nth(2);
+    await openItem(tool);
+    await tool.getByLabel('Run command').fill('make');
+    await tool.locator('.settings-item-head').first().click();
+    await page.locator('.settings-scroll').evaluate((scroller) => (scroller.scrollTop = 0));
+    await expect(marked).toHaveText('Appearance');
+    await changesButton(page).click();
+    await changesList(page).getByRole('button', { name: 'Repositories', exact: true }).click();
+    const head = tool.locator('.settings-item-head').first();
+    await expect(head).toBeFocused();
+    await expect(head).toBeInViewport();
+    await expect(marked).toHaveText('Repositories');
+    // Once the page stands still too.
+    await page.waitForTimeout(300);
+    await expect(marked).toHaveText('Repositories');
   }),
 );
 
@@ -631,6 +871,14 @@ for (const theme of ['light', 'dark']) {
         await search(page).fill('e');
         expect(await overflowing(), `${width} px, search`).toEqual([]);
         await search(page).fill('');
+        const isHintCut = await search(page).evaluate((input: HTMLInputElement) => {
+          const { font, paddingLeft, paddingRight } = getComputedStyle(input);
+          const context = document.createElement('canvas').getContext('2d')!;
+          context.font = font;
+          const room = input.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+          return context.measureText(input.placeholder).width > room;
+        });
+        expect(isHintCut, `${width} px, hint of the search`).toBe(false);
       }
     } finally {
       await booted.cleanup();

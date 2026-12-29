@@ -22,3 +22,10 @@ export async function openItem(item: Locator): Promise<void> {
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
   await expect(item.locator('.settings-item-form').first()).toBeVisible();
 }
+
+/** Wait until what was saved is in its file. Save alone does not tell it: it is disabled
+ *  during the write too. */
+export async function saveEnded(page: Page): Promise<void> {
+  await expect(page.locator('.settings-pending')).toHaveCount(0);
+  await expect(page.locator('.settings-save')).toBeDisabled();
+}

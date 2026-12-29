@@ -122,16 +122,22 @@ function ChangeValues(props: { change: UnsavedChange }): JSX.Element {
 
 /** What is not saved yet, by file. */
 export function UnsavedPopover(props: {
-  goTo: (line: SettingsLine) => void;
+  goTo: (change: UnsavedChange) => void;
   onClose: () => void;
   fallback: () => HTMLElement | undefined;
 }): JSX.Element {
   const { drafts } = useSettings();
   const changesOf = (scope: SettingsScope): UnsavedChange[] =>
     drafts.unsavedChanges().filter((change) => change.scope === scope);
-  const undo = (change: UnsavedChange): void => {
+  /** The button goes away with its change: that of the next change takes the focus. */
+  const undo = (change: UnsavedChange, button: HTMLElement): void => {
+    const list = button.closest('.settings-unsaved')!;
+    const undoButtons = () => [...list.querySelectorAll<HTMLElement>('.settings-undo')];
+    const place = undoButtons().indexOf(button);
     drafts.undoChange(change);
-    if (drafts.unsavedChanges().length === 0) props.onClose();
+    const left = undoButtons();
+    if (left.length === 0) props.onClose();
+    else (left[place] ?? left.at(-1)).focus();
   };
   return (
     <Popover
@@ -150,20 +156,16 @@ export function UnsavedPopover(props: {
               <For each={changesOf(scope)}>
                 {(change) => (
                   <li data-setting={change.line.key}>
-                    <button
-                      type="button"
-                      class="settings-link"
-                      onClick={() => props.goTo(change.line)}
-                    >
+                    <button type="button" class="settings-link" onClick={() => props.goTo(change)}>
                       {change.line.name}
                     </button>{' '}
                     <ChangeValues change={change} /> ·{' '}
                     <button
                       type="button"
-                      class="settings-link"
+                      class="settings-link settings-undo"
                       aria-label={`Undo ${change.line.name}`}
                       disabled={drafts.pending()}
-                      onClick={() => undo(change)}
+                      onClick={(event) => undo(change, event.currentTarget)}
                     >
                       Undo
                     </button>

@@ -54,15 +54,32 @@ export function ItemList<Item>(props: {
       },
       props.onDragging,
     );
+  let list!: HTMLDivElement;
+  let additions!: HTMLDivElement;
+  /** Remove an item, and keep the focus beside it. */
+  const remove = (place: number): void => {
+    props.onChange(props.items().filter((_, other) => other !== place));
+    const neighbour = list.children[place] ?? list.lastElementChild;
+    const head = neighbour?.querySelector<HTMLElement>('.settings-item-head');
+    (head ?? additions.querySelector('button'))?.focus();
+  };
   return (
     <>
-      <div class="settings-items" hidden={props.items().length === 0}>
+      <div ref={list} class="settings-items" hidden={props.items().length === 0}>
         <EditableRows each={props.items()}>
           {(item, index, key) => {
             const isNew = isAdding;
             const [isOpen, setOpen] = createSignal(isNew);
             const summary = (): ItemSummary => props.summaryOf(item());
             let form: HTMLDivElement | undefined;
+            let upButton!: HTMLButtonElement;
+            let downButton!: HTMLButtonElement;
+            /** At an end of the list, the button pressed is disabled: the other takes the focus. */
+            const move = (step: -1 | 1): void => {
+              const [pressed, other] = step < 0 ? [upButton, downButton] : [downButton, upButton];
+              props.onChange(moveItem(props.items().slice(), index(), step));
+              if (pressed.disabled) other.focus();
+            };
             onMount(() => {
               if (isNew) form?.querySelector('input')?.focus();
             });
@@ -78,18 +95,20 @@ export function ItemList<Item>(props: {
                 // A text of an open item is selected with the same gesture.
                 draggable={drag && !isOpen() ? true : undefined}
                 onDragStart={(event) => {
+                  // A text dragged from a field of the item goes its own way.
+                  if (event.target !== event.currentTarget) return;
                   event.dataTransfer?.setData('text/plain', String(index()));
                   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
                   drag?.onDragStart(index());
                 }}
                 onDragOver={(event) => {
-                  if (!drag) return;
+                  if (!drag?.isActive()) return;
                   event.preventDefault();
                   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
                   drag.onDragOver(index());
                 }}
                 onDrop={(event) => {
-                  if (!drag) return;
+                  if (!drag?.isActive()) return;
                   event.preventDefault();
                   drag.onDrop(index());
                 }}
@@ -144,28 +163,24 @@ export function ItemList<Item>(props: {
                     })}
                     <div class="settings-item-actions">
                       <Button
+                        ref={upButton}
                         type="button"
                         size="sm"
                         disabled={index() === 0}
-                        onClick={() => props.onChange(moveItem(props.items().slice(), index(), -1))}
+                        onClick={() => move(-1)}
                       >
                         Move up
                       </Button>
                       <Button
+                        ref={downButton}
                         type="button"
                         size="sm"
                         disabled={index() === props.items().length - 1}
-                        onClick={() => props.onChange(moveItem(props.items().slice(), index(), 1))}
+                        onClick={() => move(1)}
                       >
                         Move down
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() =>
-                          props.onChange(props.items().filter((_, place) => place !== index()))
-                        }
-                      >
+                      <Button type="button" size="sm" onClick={() => remove(index())}>
                         Remove
                       </Button>
                     </div>
@@ -176,7 +191,7 @@ export function ItemList<Item>(props: {
           }}
         </EditableRows>
       </div>
-      <div class="settings-item-additions">
+      <div ref={additions} class="settings-item-additions">
         <For each={props.additions}>
           {({ label, makeItem }) => (
             <Button type="button" size="sm" onClick={() => add(makeItem)}>

@@ -1,6 +1,7 @@
 import { pickByDottedPath } from '@shared/dotted-path';
 import { type CatalogSetting, SETTINGS_LINES, type SettingsLine } from '@shared/settings-catalog';
 import { buildSavePayload, type RawConfig, type SettingsScope, stableEqual } from './data';
+import { findWrongItem } from './item-problems';
 import { ownValue, scopeOf, setValue, type SettingsTrees } from './setting-values';
 
 /** A line of Settings that is not saved yet. */
@@ -18,12 +19,12 @@ interface ChangedValue {
   before: unknown;
   /** The text itself while it is being typed or is wrong. */
   after: unknown;
-  /** What is wrong with a typed text, which holds back Save. */
+  /** What is wrong with a typed text or with an item of a list, which holds back Save. */
   problem?: string;
 }
 
 /** The texts that are typed and not staged, by the id of their field. */
-type TypedTexts = Record<string, { text: string; problem?: string }>;
+type TypedTexts = Record<string, { text: string; problem?: string; isUnreadable?: boolean }>;
 
 /** The id to give `bindText` for the field of a setting. In a list, the key of the row and
  *  the name of the field follow, after dots. */
@@ -43,14 +44,15 @@ function changeOf(
   const staged = ownValue(setting, draft);
   const fieldId = fieldIdOf(setting);
   if (typed[fieldId]) {
-    const { text, problem } = typed[fieldId];
+    const { text, problem, isUnreadable } = typed[fieldId];
+    // The browser does not give the text of a number field that holds none.
+    if (isUnreadable) return { setting, before, after: 'not a number', problem };
     const isSavedText = !problem && text === String(before ?? '');
     return isSavedText ? undefined : { setting, before, after: text || undefined, problem };
   }
   const inRows = Object.keys(typed).filter((id) => id.startsWith(`${fieldId}.`));
   if (inRows.length === 0 && stableEqual(before, staged)) return undefined;
-  const problem = inRows.map((id) => typed[id].problem).find(Boolean);
-  return { setting, before, after: staged, problem };
+  return { setting, before, after: staged, problem: findWrongItem(setting.key, staged)?.problem };
 }
 
 /** What Save would write, and what it would refuse, in the order of the window. */
@@ -74,9 +76,24 @@ export function findUnsavedChanges(
   }).filter(({ values }) => values.length > 0);
 }
 
+/** The place, in its list, of the item to show for a change: a wrong one, else one that was
+ *  edited or added, else one that moved, else the last one. */
+export function changedItemOf({ values }: UnsavedChange): number | undefined {
+  const [{ setting, before, after }] = values;
+  if (!Array.isArray(after)) return undefined;
+  const saved = (before ?? []) as unknown[];
+  const isNew = (item: unknown): boolean => !saved.some((other) => stableEqual(other, item));
+  const places = [
+    findWrongItem(setting.key, after)?.index ?? -1,
+    after.findIndex(isNew),
+    after.findIndex((item, index) => !stableEqual(item, saved[index])),
+  ];
+  return places.find((place) => place >= 0) ?? after.length - 1;
+}
+
 /** Give a line of a draft its saved values back. */
 export function restoreSaved(draft: RawConfig, saved: RawConfig, line: SettingsLine): void {
-  // Copies: some edits change the rows of a draft in place.
+  // Copies: the draft shares nothing with what the file holds.
   line.settings.forEach(({ key }) =>
     setValue(draft, key, structuredClone(pickByDottedPath(saved, key))),
   );

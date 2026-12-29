@@ -2,6 +2,7 @@ import { For, type JSX, Show } from 'solid-js';
 import type { SettingsLine } from '@shared/settings-catalog';
 import type { ActionTemplate, Agent } from '@shared/types';
 import { ItemBox, ItemField, ItemList } from './item-list';
+import { problemOfLauncher } from './item-problems';
 import { useSettings } from './settings-context';
 import { fieldIdOf } from './unsaved-changes';
 
@@ -14,8 +15,6 @@ const LAUNCHER_FIELDS = [
 export function Launchers(props: { line: SettingsLine }): JSX.Element {
   const { drafts, valueOf } = useSettings();
   const [setting] = props.line.settings;
-  const isIdMissing = ({ id, label, command }: Agent): boolean =>
-    !id.trim() && Boolean(label.trim() || command.trim());
   return (
     <ItemList
       items={() => valueOf(setting) as Agent[]}
@@ -25,7 +24,7 @@ export function Launchers(props: { line: SettingsLine }): JSX.Element {
         code: agent.id,
         command: agent.command,
         mark: agent.favorite ? '★ favourite' : undefined,
-        problem: isIdMissing(agent) ? 'an id is required' : undefined,
+        problem: problemOfLauncher(agent),
       })}
       additions={[
         { label: 'Add launcher', makeItem: (): Agent => ({ id: '', label: '', command: '' }) },
@@ -40,7 +39,7 @@ export function Launchers(props: { line: SettingsLine }): JSX.Element {
                 label={label}
                 placeholder={placeholder}
                 problem={
-                  name === 'id' && isIdMissing(item()) ? 'Id — required to launch' : undefined
+                  name === 'id' && problemOfLauncher(item()) ? 'Id — required to launch' : undefined
                 }
                 value={() => item()[name]}
                 save={(text) => change({ ...item(), [name]: text })}

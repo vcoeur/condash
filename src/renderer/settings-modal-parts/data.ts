@@ -258,6 +258,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * Keys the user deleted stay deleted: absent in `ours` but present in `base` is
  * a change like any other, so `ours` (undefined) wins over a `theirs` that
  * still carries it.
+ *
+ * **A missing block or list counts as an empty one**, on every side. So a block that another
+ * program deleted keeps only what is edited here, and one that is emptied here keeps what
+ * the other program added.
  */
 export function mergeRawConfig(base: RawConfig, ours: RawConfig, theirs: RawConfig): RawConfig {
   return mergeValue(base, ours, theirs) as RawConfig;
@@ -350,18 +354,23 @@ function mergeValue(
 ): unknown {
   if (stableEqual(ours, base)) return theirs;
   if (stableEqual(theirs, base)) return ours;
-  const lists = [base ?? [], ours, theirs];
+  const sides = [base, ours, theirs];
+  const lists = sides.map((side) => side ?? []);
   if (signsOf && lists.every(Array.isArray)) {
     const [baseRows, ourRows, theirRows] = lists as never[][];
-    return mergeRows(baseRows, ourRows, theirRows, signsOf);
+    const rows = mergeRows(baseRows, ourRows, theirRows, signsOf);
+    return rows.length > 0 ? rows : ours;
   }
-  if (isPlainObject(base) && isPlainObject(ours) && isPlainObject(theirs)) {
+  const blocks = sides.map((side) => side ?? {});
+  if (blocks.every(isPlainObject)) {
+    const [baseBlock, ourBlock, theirBlock] = blocks;
     const merged: Record<string, unknown> = {};
-    for (const key of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
-      const value = mergeValue(base[key], ours[key], theirs[key], ROW_IDENTITIES[key]);
+    for (const key of new Set([...Object.keys(ourBlock), ...Object.keys(theirBlock)])) {
+      const value = mergeValue(baseBlock[key], ourBlock[key], theirBlock[key], ROW_IDENTITIES[key]);
       if (value !== undefined) merged[key] = value;
     }
-    return merged;
+    // The name of a program of "Open with" is refused without its command.
+    return 'label' in merged && !('command' in merged) ? ours : merged;
   }
   return ours;
 }
@@ -498,10 +507,6 @@ export function usableActionTemplates(arr: ActionTemplate[]): ActionTemplate[] {
 
 export type TextField = HTMLInputElement | HTMLTextAreaElement;
 
-/** The name that a label shows: what the search matches and Save names. */
-export const nameOf = (label: Element): string | undefined =>
-  label.querySelector('span')?.textContent ?? undefined;
-
 /** Tells what is wrong with the text of a field, for the user. */
 export type FindProblem = (field: TextField) => string | undefined;
 
@@ -521,6 +526,8 @@ export interface BindTextFn {
   };
   /** What is wrong with the text typed in a field. */
   problemOf: (id: string) => string | undefined;
+  /** Whether a field holds a text that is not staged, or may still get its next key. */
+  isTyped: (id: string) => boolean;
 }
 
 const SMALLEST_BARE_SIZE = 1024 ** 2;

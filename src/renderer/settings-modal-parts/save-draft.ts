@@ -83,6 +83,6 @@ export const draftAfterWrite = (
 ): RawConfig | null => {
   if (!draft || stableEqual(draft, submitted)) return null;
   const rebased = mergeRawConfig(submitted, draft, onDisk);
-  // A copy: some edits change a draft in place, and the file must keep what was read.
+  // A copy: the draft shares nothing with what the file holds.
   return stableEqual(rebased, onDisk) ? null : structuredClone(rebased);
 };

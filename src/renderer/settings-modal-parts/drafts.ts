@@ -17,7 +17,6 @@ import {
   type BindTextFn,
   buildSavePayload,
   type FindProblem,
-  nameOf,
   type RawConfig,
   SCOPE_FILE,
   SCOPE_ORDER,
@@ -36,17 +35,14 @@ interface TextDraft {
   field: TextField;
   /** What is wrong with it: it is not staged until it is corrected. */
   problem?: string;
+  /** Whether the field holds something that is no number. `text` is then the one before. */
+  isUnreadable?: boolean;
 }
 
 /** What the text of a field on the page belongs to. */
 interface BoundField {
   persisted: () => string | undefined;
   save: (value: string) => Promise<void>;
-}
-
-function labelOf(field: TextField): string {
-  const label = field.labels?.[0];
-  return (label && nameOf(label)) ?? field.ariaLabel ?? 'A setting';
 }
 
 /** The parts of the props of Settings that its drafts need. */
@@ -97,18 +93,6 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
 
   const isDirty = (): boolean =>
     globalDraft() !== null || conceptionDraft() !== null || Object.keys(textDrafts()).length > 0;
-
-  const wrongText = (): TextDraft | undefined =>
-    Object.values(textDrafts()).find((draft) => draft.problem);
-  /** Whether a Save was refused because of a wrong text that is still there. */
-  const [isHeldBack, setHeldBack] = createSignal(false);
-  createEffect(() => {
-    if (!wrongText()) setHeldBack(false);
-  });
-  const heldBackMessage = (): string | null => {
-    const wrong = isHeldBack() ? wrongText() : undefined;
-    return wrong ? `Nothing saved yet. ${labelOf(wrong.field)}: ${wrong.problem}` : null;
-  };
 
   const [globalFile, setGlobalFile] = createSignal<FileState>({ status: 'reading' });
   const [conceptionFile, setConceptionFile] = createSignal<FileState>({ status: 'reading' });
@@ -403,6 +387,8 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       value: value(),
       onInput: ({ currentTarget: field }) => {
         setTypedField(id);
+        // Now, not once the field is left: the page would move under the click that leaves it.
+        setHeldBack(false);
         // A text that is no number reads as empty, and binding that would erase it.
         const isReadable = !field.validity.badInput;
         if (isReadable && field.value === (persisted() ?? '')) {
@@ -412,7 +398,8 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
         const isPutBack = isReadable && field.value === savedTexts.get(id);
         const problem = isPutBack ? undefined : findProblem?.(field);
         const text = isReadable ? field.value : value();
-        setTextDrafts((drafts) => ({ ...drafts, [id]: { text, field, problem } }));
+        const draft = { text, field, problem, isUnreadable: !isReadable };
+        setTextDrafts((drafts) => ({ ...drafts, [id]: draft }));
       },
       onChange: endTyping,
       // The browser sends no `change` for a text that ends as it began.
@@ -421,6 +408,7 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   };
   const bindText: BindTextFn = Object.assign(bindField, {
     problemOf: (id: string) => textDrafts()[id]?.problem,
+    isTyped: (id: string) => id in textDrafts() || typedField() === id,
   });
 
   /** Stage what is typed in a field that was not left. First step of any flush. */
@@ -457,7 +445,7 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   const writeDrafts = async (): Promise<boolean> => {
     drainTextDrafts();
     setError(null);
-    if (wrongText()) {
+    if (wrongValue()) {
       setHeldBack(true);
       return false;
     }
@@ -469,7 +457,7 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
     setPending(true);
     try {
       const tasks: Promise<unknown>[] = [];
-      // Copies: some edits change the rows of a draft in place.
+      // Copies: an edit made during the write is told from what is written.
       const gd = structuredClone(globalDraft());
       const ownFile = globalFile();
       if (gd && ownFile.status === 'ready') {
@@ -532,6 +520,19 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       textDrafts(),
     ),
   );
+  const wrongValue = (): UnsavedChange['values'][number] | undefined =>
+    unsavedChanges()
+      .flatMap(({ values }) => values)
+      .find(({ problem }) => problem !== undefined);
+  /** Whether a Save was refused because of a wrong value, and nothing was typed since. */
+  const [isHeldBack, setHeldBack] = createSignal(false);
+  createEffect(() => {
+    if (!wrongValue()) setHeldBack(false);
+  });
+  const heldBackMessage = (): string | null => {
+    const wrong = isHeldBack() ? wrongValue() : undefined;
+    return wrong ? `Nothing saved yet. ${wrong.setting.name}: ${wrong.problem}` : null;
+  };
   /** What closing would lose. An edit undone while it is written is still to be saved. */
   const hasUnsaved = (): boolean => unsavedChanges().length > 0 || (pending() && isDirty());
 

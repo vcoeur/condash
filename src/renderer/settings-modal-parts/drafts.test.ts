@@ -2,7 +2,7 @@ import { createRoot, createSignal } from 'solid-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pickByDottedPath } from '@shared/dotted-path';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
-import { SETTINGS_LINES } from '@shared/settings-catalog';
+import { type CatalogSetting, SETTINGS_LINES } from '@shared/settings-catalog';
 import {
   type CardMinWidthPrefs,
   DEFAULT_CARD_MIN_WIDTH,
@@ -407,6 +407,191 @@ describe('createSettingsDrafts', () => {
       dispose();
     },
   );
+
+  describe('a save in a file that another program changed', () => {
+    const [one, two] = ['one', 'two'].map((id) => ({ id, label: id, command: id }));
+    const [shell, size, launchers] = ['terminal.shell', 'terminal.xterm.font_size', 'agents'].map(
+      (key) => lineOf(key).settings[0],
+    );
+    type Drafts = ReturnType<typeof createSettingsDrafts>;
+
+    /** Edit what `before` holds, save once the file holds `outside`, and give its content. */
+    async function saveOver(
+      file: 'global' | 'tree',
+      before: object,
+      edit: (drafts: Drafts) => void,
+      outside: object,
+    ): Promise<unknown> {
+      files[file] = textOf(before);
+      const { drafts, dispose } = setUp();
+      await settle();
+      edit(drafts);
+      files[file] = textOf(outside);
+      expect(await drafts.flushDrafts()).toBe(true);
+      expect(drafts.unsavedChanges()).toEqual([]);
+      dispose();
+      return JSON.parse(files[file]);
+    }
+
+    const recording = { perf: { enabled: true } };
+
+    it.each<[string, object, CatalogSetting, unknown, object, object]>([
+      [
+        'terminal',
+        {},
+        shell,
+        '/bin/zsh',
+        { terminal: recording },
+        { terminal: { shell: '/bin/zsh', ...recording } },
+      ],
+      [
+        'terminal.xterm',
+        { terminal: { shell: '/bin/sh' } },
+        size,
+        16,
+        { terminal: { shell: '/bin/sh', xterm: { ligatures: false } } },
+        { terminal: { shell: '/bin/sh', xterm: { font_size: 16, ligatures: false } } },
+      ],
+    ])(
+      'keeps what the other one wrote in %s, which was not there',
+      async (_block, before, setting, value, outside, saved) => {
+        const edit = (drafts: Drafts) => drafts.changeValue(setting, value);
+        expect(await saveOver('global', before, edit, outside)).toEqual(saved);
+      },
+    );
+
+    it.each<[string, string, object, object, object]>([
+      [
+        'terminal',
+        'terminal.shell',
+        { terminal: { shell: '/bin/sh' } },
+        { terminal: { shell: '/bin/sh', ...recording } },
+        { terminal: recording },
+      ],
+      [
+        'terminal.xterm',
+        'terminal.xterm.font_size',
+        { terminal: { xterm: { font_size: 16 } } },
+        { terminal: { xterm: { font_size: 16, ligatures: false } } },
+        { terminal: { xterm: { ligatures: false } } },
+      ],
+    ])(
+      'keeps what the other one wrote in %s, which "Use default" empties',
+      async (_block, key, before, outside, saved) => {
+        const edit = (drafts: Drafts) => drafts.useDefault(lineOf(key));
+        expect(await saveOver('global', before, edit, outside)).toEqual(saved);
+      },
+    );
+
+    it.each<['global' | 'tree', string, unknown, unknown]>([
+      ['global', 'agents', one, two],
+      ['tree', 'repositories', 'app', { name: 'site', run: 'make' }],
+    ])(
+      'in the %s file, keeps the row that the other one added to %s, emptied here',
+      async (file, key, removed, added) => {
+        const edit = (drafts: Drafts) => drafts.changeValue(lineOf(key).settings[0], []);
+        expect(
+          await saveOver(file, { [key]: [removed] }, edit, { [key]: [removed, added] }),
+        ).toEqual({ [key]: [added] });
+      },
+    );
+
+    it('leaves no empty block or list behind', async () => {
+      const reset = (drafts: Drafts) => drafts.useDefault(lineOf('terminal.shell'));
+      const before = { terminal: { shell: '/bin/sh' } };
+      expect(await saveOver('global', before, reset, { theme: 'light' })).toEqual({
+        theme: 'light',
+      });
+      const removeAll = (drafts: Drafts) => drafts.changeValue(launchers, []);
+      expect(
+        await saveOver('global', { agents: [one] }, removeAll, {
+          agents: [{ ...one, command: 'new' }],
+        }),
+      ).toEqual({});
+    });
+
+    it('keeps only the edit in a block that the other one deleted', async () => {
+      const type = (drafts: Drafts) => drafts.changeValue(shell, '/bin/zsh');
+      const before = { terminal: { shell: '/bin/sh', xterm: { font_size: 16 } } };
+      expect(await saveOver('global', before, type, {})).toEqual({
+        terminal: { shell: '/bin/zsh' },
+      });
+    });
+
+    it('never leaves the name of a program without its command', async () => {
+      const program = { command: 'idea', label: 'Idea' };
+      const before = { open_with: { main_ide: program } };
+      const name = lineOf('open_with.main_ide').settings[1];
+      const rename = (drafts: Drafts) => drafts.changeValue(name, 'Editor');
+      expect(await saveOver('global', before, rename, {})).toEqual({
+        open_with: { main_ide: { ...program, label: 'Editor' } },
+      });
+      const reset = (drafts: Drafts) => drafts.useDefault(lineOf('open_with.main_ide'));
+      expect(
+        await saveOver('global', { open_with: { main_ide: { command: 'idea' } } }, reset, before),
+      ).toEqual({});
+    });
+  });
+
+  it.each<[string, unknown, string, unknown]>([
+    [
+      'agents',
+      { id: '', label: 'Mine', command: 'run' },
+      'Launchers: “Mine” — an id is required.',
+      { id: 'mine', label: 'Mine', command: 'run' },
+    ],
+    [
+      'repositories',
+      { name: '', handle: 'shop' },
+      'Repositories: “#shop” — a name or path is required.',
+      { name: 'shop', handle: 'shop' },
+    ],
+    [
+      'repositories',
+      { section: '' },
+      'Repositories: item 1 — a heading needs a text.',
+      { section: 'Sites' },
+    ],
+  ])('writes nothing while an item of %s is wrong: %j', async (key, wrong, message, good) => {
+    const { drafts, dispose } = setUp();
+    await settle();
+    const before = { ...files };
+    const [setting] = lineOf(key).settings;
+    void drafts.patchSettings((config) => void (config.theme = 'dark'));
+    drafts.changeValue(setting, [wrong]);
+    expect(await drafts.flushDrafts()).toBe(false);
+    expect(files).toEqual(before);
+    expect(drafts.heldBackMessage()).toBe(`Nothing saved yet. ${message}`);
+    drafts.changeValue(setting, [good]);
+    expect(drafts.heldBackMessage()).toBeNull();
+    expect(await drafts.flushDrafts()).toBe(true);
+    dispose();
+  });
+
+  it('is not held back by a wrong item that was in the file, while its list is not edited', async () => {
+    files.global = textOf({ agents: [{ id: '', label: 'Old', command: 'old' }] });
+    const { drafts, dispose } = setUp();
+    await settle();
+    void drafts.patchSettings((config) => void (config.theme = 'dark'));
+    expect(await drafts.flushDrafts()).toBe(true);
+    dispose();
+  });
+
+  it('knows a field as typed until it is left with a text that is right', async () => {
+    const { drafts, shell, type, dispose } = setUp();
+    await settle();
+    const isTyped = (): boolean => drafts.bindText.isTyped('global.terminal.shell');
+    expect(isTyped()).toBe(false);
+    type('wrong');
+    shell.onBlur();
+    expect(isTyped()).toBe(true);
+    // Back to the saved text, where the next key may still come.
+    type('/bin/sh');
+    expect(isTyped()).toBe(true);
+    shell.onBlur();
+    expect(isTyped()).toBe(false);
+    dispose();
+  });
 
   describe('Use default', () => {
     const lookKeys = ['theme', 'uiFonts', 'cardMinWidth'];

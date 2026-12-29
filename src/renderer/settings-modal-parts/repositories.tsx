@@ -2,6 +2,7 @@ import { For, type JSX, Show } from 'solid-js';
 import { isSectionMarker, type RawRepo, type RawSubmoduleRepo } from '@shared/config-types';
 import type { SettingsLine } from '@shared/settings-catalog';
 import { ItemField, ItemList } from './item-list';
+import { isUnlocated, problemOfRepo } from './item-problems';
 import { useSettings } from './settings-context';
 import { fieldIdOf } from './unsaved-changes';
 
@@ -22,21 +23,15 @@ const REPO_FIELDS = [
 const repoOf = (entry: RawRepo): Repo =>
   typeof entry === 'string' ? { name: entry } : (entry as Repo);
 
-/** Whether an entry has something else than what locates it: its name or its path. */
-function isUnlocated({ name, path, ...others }: Repo): boolean {
-  const { label, run, force_stop, install, pinned_branch, env } = others;
-  const hasContent = [label, run, force_stop, install, pinned_branch, env?.length].some(Boolean);
-  return hasContent && !name?.trim() && !path?.trim();
-}
-
 function summaryOf(entry: RawRepo) {
-  if (isSectionMarker(entry)) return { name: entry.section, isHeading: true };
+  const problem = problemOfRepo(entry);
+  if (isSectionMarker(entry)) return { name: entry.section, isHeading: true, problem };
   const repo = repoOf(entry);
   return {
     name: repo.name || repo.path || '',
     code: repo.handle && `#${repo.handle}`,
     command: repo.run,
-    problem: isUnlocated(repo) ? 'a name or path is required' : undefined,
+    problem,
   };
 }
 
@@ -103,6 +98,7 @@ export function Repositories(props: { line: SettingsLine }): JSX.Element {
             <ItemField
               id={`${fieldIdOfRow(key)}.section`}
               label="Heading"
+              problem={problemOfRepo(item()) && 'Heading — required'}
               value={() => (item() as { section: string }).section}
               save={(section) => change({ section })}
             />

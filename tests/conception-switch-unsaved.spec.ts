@@ -3,6 +3,7 @@ import { cp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs
 import { join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { saveEnded } from './fixtures/settings-window';
 import {
   answer,
   boot,
@@ -333,7 +334,7 @@ for (const file of ['global', 'conception'] as const) {
       const first = isGlobal ? { theme: 'dark' } : { workspace_path: '/tmp/first' };
       expect(await read()).toMatchObject(first);
       await save.click();
-      await expect(save).toBeDisabled();
+      await saveEnded(page);
       expect(await read()).toMatchObject({
         ...first,
         ...(isGlobal ? { terminal: { shell: '/bin/later' } } : { worktrees_path: '/tmp/later' }),

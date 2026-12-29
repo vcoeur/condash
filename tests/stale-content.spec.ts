@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { saveEnded } from './fixtures/settings-window';
 
 /** What is on screen follows the disk by itself, and the reader keeps their place. */
 
@@ -761,7 +762,7 @@ test.describe('the names under Open with', () => {
     await sendMenu(app, 'open-settings');
     await page.getByLabel('Main editor name in the menu').fill(name);
     await page.locator('.settings-save').click();
-    await expect(page.locator('.settings-save')).toBeDisabled();
+    await saveEnded(page);
     await page.keyboard.press('Escape');
     await expect(page.locator('.settings-modal')).toHaveCount(0);
   }

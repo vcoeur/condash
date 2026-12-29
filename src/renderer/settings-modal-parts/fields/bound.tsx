@@ -50,7 +50,8 @@ export function SettingInput(
         spellcheck={false}
         {...props.attributes}
         id={props.id}
-        disabled={props.isDisabled}
+        // A text typed before the setting was turned off can still be corrected.
+        disabled={props.isDisabled && !drafts.bindText.isTyped(fieldId)}
         aria-label={props.id ? undefined : props.setting.name}
         aria-invalid={problem() !== undefined}
         aria-describedby={problem() ? errorId : undefined}

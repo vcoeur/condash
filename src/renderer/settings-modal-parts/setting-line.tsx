@@ -5,10 +5,10 @@ import { hasOneField, isWideLine, SettingControl } from './setting-control';
 import { describeValue, isChangedFromDefault, scopeOf } from './setting-values';
 import { Marked, useSettings } from './settings-context';
 
-/** The controls of a line that can take the focus, the wrong one first. */
+/** Focus the control of a line, or of an item of its list: the wrong field, else the first. */
 export function focusControl(line: Element | null | undefined): void {
   const usable = ':is(button, input, select, textarea):not(:disabled, [tabindex="-1"])';
-  const control = line?.querySelector('.settings-line-control');
+  const control = line?.querySelector('.settings-line-control') ?? line;
   const fields = [...(control?.querySelectorAll<HTMLElement>(usable) ?? [])].filter((field) =>
     field.checkVisibility(),
   );
@@ -36,11 +36,11 @@ export function SettingLine(props: { line: SettingsLine; isFound: boolean }): JS
   const isOff = (): boolean => neededSwitch !== undefined && valueOf(neededSwitch) !== true;
 
   const { default: fallback } = setting;
-  const computedDefault =
-    line.settings.length === 1 && fallback !== null && Object.hasOwn(Object(fallback), 'computed')
-      ? (fallback as { computed: string }).computed
-      : undefined;
-  const hasDefault = fallback !== null && !(Array.isArray(fallback) && fallback.length === 0);
+  const computedDefault = Object.hasOwn(Object(fallback), 'computed')
+    ? (fallback as { computed: string }).computed
+    : undefined;
+  /** A list of items has none: one click would remove them all. */
+  const hasDefault = !(Array.isArray(fallback) && fallback.length === 0);
   const canUseDefault = (): boolean =>
     isChangedFromDefault(line, configOf(scope)) ||
     (change()?.values.some(({ after, problem }) => after !== undefined || problem) ?? false);
