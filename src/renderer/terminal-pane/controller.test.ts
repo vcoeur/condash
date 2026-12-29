@@ -99,6 +99,9 @@ vi.mock('../xterm-mount', () => ({ mountXterm: h.mountXterm }));
 
 /** Worker stand-in: records the geometry each headless Terminal was made at. */
 const workerTerms = new Map<string, { cols: number; rows: number; writes: string[] }>();
+/** Tabs that hold an image, and the one whose output is still being parsed. */
+const imageTabs = new Set<string>();
+let heldParse: { id: string; release: () => void } | null = null;
 let heldSerialize: { release: (snapshot?: string) => void } | null = null;
 
 vi.mock('../terminal-worker-manager', () => ({
@@ -329,6 +332,8 @@ beforeEach(() => {
   ptyResizes = [];
   workerTerms.clear();
   heldSerialize = null;
+  imageTabs.clear();
+  heldParse = null;
   failMountFor = null;
   ptyGeometry = null;
   bufferType = 'normal';
@@ -371,8 +376,14 @@ beforeEach(() => {
         onTitleChange: () => () => undefined,
         onProgressChange: () => () => undefined,
         setVisible: () => {},
+        holdsImages: () => imageTabs.has(id),
+        parsed: () => {
+          if (heldParse?.id !== id) return Promise.resolve();
+          return new Promise<void>((resolve) => (heldParse!.release = resolve));
+        },
         dispose: () => {
           term.disposed = true;
+          if (heldParse?.id === id) heldParse.release();
         },
         jumpToPrompt: () => {},
       };
@@ -616,6 +627,43 @@ describe('controller: mid-transition output is never dropped (O4)', () => {
     expect(written).toContain('<snapshot a>');
     expect(written).toContain('PRECIOUS');
     expect(written.indexOf('<snapshot a>')).toBeLessThan(written.indexOf('PRECIOUS'));
+  });
+});
+
+describe('controller: hiding a tab waits for its output to be parsed', () => {
+  it('keeps the terminal of a tab whose image was still being decoded', async () => {
+    const harness = await createHarness();
+    harness.sessions(['a']);
+    await settle();
+    heldParse = { id: 'a', release: () => {} };
+    harness.sessions(['a', 'b']);
+    await settle();
+    harness.data('a', 'MEANWHILE');
+    imageTabs.add('a');
+    heldParse.release();
+    await settle();
+    harness.data('a', 'LATER');
+
+    expect(workerTerms.has('a')).toBe(false);
+    expect(harness.term('a')!.disposed).toBe(false);
+    expect(harness.term('a')!.writes.join('')).toBe('<attach a>MEANWHILELATER');
+  });
+
+  it('still changes tab after one was closed during the wait', async () => {
+    const harness = await createHarness();
+    harness.sessions(['a', 'b']);
+    await settle();
+    heldParse = { id: 'b', release: () => {} };
+    harness.controller.setActiveIn('left', 'a');
+    await settle();
+    harness.sessions(['a', 'c']);
+    await settle();
+    harness.controller.setActiveIn('left', 'a');
+    await settle();
+
+    expect(workerTerms.has('b')).toBe(false);
+    expect(workerTerms.has('c')).toBe(true);
+    expect(harness.term('a')!.disposed).toBe(false);
   });
 });
 

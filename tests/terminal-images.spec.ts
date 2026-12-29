@@ -1,0 +1,145 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
+import { test, expect, type Page } from '@playwright/test';
+import { bootTerminals, moveToRightColumn, repaintsSettled, tab } from './fixtures/terminal-tabs';
+
+// xterm decodes an inline image asynchronously, and the text after it waits. The
+// snapshot of a hidden tab holds only parsed text, and no image.
+
+const TEXT = ['BEFORE', 'AFTER-1', 'AFTER-2', 'AFTER-3'];
+
+/** A magenta PNG, a colour that no theme has. */
+function magentaPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2], 8); // 8 bits, RGB
+  const row = Buffer.concat([Buffer.of(0), Buffer.alloc(width * 3, Buffer.of(255, 0, 255))]);
+  return Buffer.concat([
+    Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc(row.length * height, row))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Magenta pixels of the terminal, as painted on the screen. */
+async function imagePixels(page: Page, id: string): Promise<number> {
+  const capture = (await page.locator(`#terminal-${id}`).screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const { data: pixels } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let count = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 240 && pixels[i + 1] < 15 && pixels[i + 2] > 240) count++;
+    }
+    return count;
+  }, capture);
+}
+
+const textLines = (page: Page, id: string): Promise<string[]> =>
+  page.evaluate((sid) => {
+    const buffer = window.__condashXterms?.get(sid)?.buffer.active;
+    const lines: string[] = [];
+    for (let row = 0; row < (buffer?.length ?? 0); row++) {
+      lines.push(buffer!.getLine(row)!.translateToString(true));
+    }
+    return lines.filter((line) => line !== '');
+  }, id);
+
+async function expectImageAndText(page: Page, id: string, text: string[]): Promise<void> {
+  await expect(tab(page, id)).toHaveClass(/active/);
+  await expect.poll(() => textLines(page, id)).toEqual(text);
+  await expect.poll(() => imagePixels(page, id)).toBeGreaterThan(1000);
+  await repaintsSettled(page);
+  expect(await textLines(page, id)).toEqual(text);
+  expect(await imagePixels(page, id)).toBeGreaterThan(1000);
+}
+
+/** Boot with a tab that has shown text, an image, then text. */
+async function bootWithImage() {
+  const { booted } = await bootTerminals(0);
+  const { window: page } = booted;
+  // For the page of after a reload too.
+  await page.addInitScript(() =>
+    document.addEventListener('DOMContentLoaded', () =>
+      document.body.setAttribute('data-test-xterm-registry', ''),
+    ),
+  );
+  const file = join(booted.conceptionDir, 'output.txt');
+  const image = `\x1b]1337;File=inline=1:${magentaPng(120, 60).toString('base64')}\x07`;
+  const [before, ...after] = TEXT;
+  await writeFile(file, [before, image, ...after, ''].join('\r\n'));
+  const open = async (command: string): Promise<string> => {
+    const { id } = await page.evaluate(
+      (value) => window.condash.termSpawn({ side: 'my', command: value }),
+      command,
+    );
+    await expect(tab(page, id)).toHaveClass(/active/);
+    await repaintsSettled(page);
+    return id;
+  };
+  const id = await open(`stty -echo; cat '${file}'; exec cat`);
+  await expectImageAndText(page, id, TEXT);
+  return { booted, page, id, open };
+}
+
+async function reload(page: Page, id: string): Promise<void> {
+  await page.reload();
+  await expect(tab(page, id)).toBeVisible();
+  await repaintsSettled(page);
+}
+
+test('an image and the text after it are still there after a change of tab', async () => {
+  const { booted, page, id, open } = await bootWithImage();
+  try {
+    const other = await open('cat');
+    await expect(page.locator(`#terminal-${id}`)).toBeHidden();
+    await page.evaluate((sid) => window.condash.termWrite(sid, 'WHILE-HIDDEN\n'), id);
+    await tab(page, id).click();
+    await expectImageAndText(page, id, [...TEXT, 'WHILE-HIDDEN']);
+    await tab(page, other).click();
+    await tab(page, id).click();
+    await expectImageAndText(page, id, [...TEXT, 'WHILE-HIDDEN']);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+for (const columns of [1, 2]) {
+  test(`a reload keeps the image and the text of a hidden tab, ${columns} column(s)`, async () => {
+    const { booted, page, id, open } = await bootWithImage();
+    try {
+      await open('cat');
+      if (columns === 2) await moveToRightColumn(page, await open('cat'));
+      await reload(page, id);
+      await tab(page, id).click();
+      await expectImageAndText(page, id, TEXT);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
+
+test('a reload keeps the image and the text of a tab on screen, two columns', async () => {
+  const { booted, page, id, open } = await bootWithImage();
+  try {
+    await moveToRightColumn(page, await open('cat'));
+    await reload(page, id);
+    await expectImageAndText(page, id, TEXT);
+  } finally {
+    await booted.cleanup();
+  }
+});

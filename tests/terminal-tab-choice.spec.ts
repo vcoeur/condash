@@ -3,20 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { sendMenu, type BootedApp } from './fixtures/electron-app';
-import { bootTerminals, expectTypingReaches, repaintsSettled, tab } from './fixtures/terminal-tabs';
+import {
+  bootTerminals,
+  expectTypingReaches,
+  moveToRightColumn,
+  repaintsSettled,
+  tab,
+} from './fixtures/terminal-tabs';
 
 // A repaint gives the focus to its terminal after a wait, and a terminal that
 // takes the focus selects its tab: a tab chosen during the wait must stay chosen.
 
 type HeldFrames = { held: FrameRequestCallback[]; release: () => void };
-
-async function moveToRightColumn(page: Page, id: string): Promise<void> {
-  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
-  await tab(page, id).dispatchEvent('dragstart', { dataTransfer });
-  await page.locator('.terminal-split-dropzone').dispatchEvent('drop', { dataTransfer });
-  await expect(page.locator('.terminal-column')).toHaveCount(2);
-  await repaintsSettled(page);
-}
 
 /** Keep every animation frame the page asks for, until `releaseFrames`. */
 async function holdFrames(page: Page): Promise<void> {

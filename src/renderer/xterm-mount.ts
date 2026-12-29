@@ -59,6 +59,13 @@ export interface MountedTerm {
    * pool keeps visible terminals GPU-rendered and evicts long-hidden ones'
    * contexts (review F1 — the ~16-tab GPU-context cliff). Idempotent. */
   setVisible(visible: boolean): void;
+  /** Whether a snapshot would lose an image: the serialize addon knows only
+   *  text. Images of the alternate screen do not count: a full-screen program can
+   *  hold one for as long as it runs, and its output is the costly one to parse. */
+  holdsImages(): boolean;
+  /** Resolves once all that was written is parsed — an image decodes
+   *  asynchronously, and the text after it waits — or the terminal is disposed. */
+  parsed(): Promise<void>;
   /** Tear down the xterm. Idempotent — safe to call from both onCleanup and
    * an explicit detach (e.g. when re-siding a session). */
   dispose(): void;
@@ -257,8 +264,9 @@ export function mountXterm(
   }
 
   // Inline image protocols (sixel + iTerm).
+  const images = new ImageAddon();
   try {
-    term.loadAddon(new ImageAddon());
+    term.loadAddon(images);
   } catch {
     /* image addon optional */
   }
@@ -530,6 +538,9 @@ export function mountXterm(
   };
 
   let disposed = false;
+  // A disposed terminal drops its write callbacks: without this, `parsed` could wait for ever.
+  let markDisposed!: () => void;
+  const whenDisposed = new Promise<void>((resolve) => (markDisposed = resolve));
   const mounted: MountedTerm = {
     term,
     fit,
@@ -559,9 +570,13 @@ export function mountXterm(
       if (visible) webglPool.show(webglSlot);
       else webglPool.hide(webglSlot);
     },
+    holdsImages: () => term.buffer.active.type === 'normal' && images.storageUsage > 0,
+    parsed: () =>
+      Promise.race([whenDisposed, new Promise<void>((resolve) => term.write('', resolve))]),
     dispose() {
       if (disposed) return;
       disposed = true;
+      markDisposed();
       liveTerms.delete(mounted);
       window.__condashXterms?.delete(sessionId);
       // Drop our pool slot before term.dispose() (which disposes the WebglAddon).

@@ -289,7 +289,9 @@ export function createTerminalController(props: TerminalPaneProps) {
       // describing a screen the user cannot see — better than committing the 2×1
       // clamp floor, but not a fitted terminal. Say so once: the field reports
       // this class arrives as "sometimes", and a silent give-up is why five
-      // rounds of fixes had nothing to look at.
+      // rounds of fixes had nothing to look at. A hidden terminal has no size: it
+      // is fitted when it is shown.
+      if (handle.element.style.display === 'none') return;
       console.warn(
         '[terminal] fit gave up: host never resolved a usable size',
         id,
@@ -354,7 +356,8 @@ export function createTerminalController(props: TerminalPaneProps) {
   /** Ensure the only live DOM Terminals are the active tabs; every other tab is
    *  owned by a headless worker Terminal. Promoting a tab pulls a serialized
    *  snapshot from the worker and hydrates a fresh DOM Terminal; demoting a tab
-   *  serializes the DOM Terminal, seeds the worker, and disposes the DOM. */
+   *  serializes the DOM Terminal, seeds the worker, and disposes the DOM. A tab
+   *  that holds an image stays a DOM Terminal, hidden: no snapshot can carry it. */
   const syncVisibility = async (): Promise<void> => {
     if (!props.open) {
       // Pane closed: release GPU contexts, but do not dispose the terminals so the
@@ -480,13 +483,20 @@ export function createTerminalController(props: TerminalPaneProps) {
     // Demote DOM tabs that should be hidden.
     for (const tid of plan.toDemote) {
       const h = xterms.get(tid);
-      if (!h) continue;
+      if (!h || h.mounted.holdsImages()) continue;
       const demoteColumn = h.column;
       beginTransition(tid, demoteColumn);
       try {
         // Settle any in-flight nudge before serializing, or the snapshot captures
         // a mid-repaint frame and the worker Terminal is built one row short.
         settleNudge(tid, h);
+        // A snapshot holds only what is parsed: the text still queued would be lost.
+        await h.mounted.parsed();
+        if (xterms.get(tid) !== h) continue; // closed meanwhile
+        if (h.mounted.holdsImages()) {
+          flushTransitionBuffer(tid, 'dom');
+          continue;
+        }
         // The demote serialize is synchronous main-thread work over the whole
         // scrollback — the single largest renderer frame in the 2026-07-23 CDP
         // trace (1469 ms at 8 tabs), and until now measured only in that trace.
