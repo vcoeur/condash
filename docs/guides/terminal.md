@@ -183,7 +183,7 @@ A snippet sourced from a non-condash terminal (gnome-terminal, iTerm2, …) emit
 
 ## Live theming and font tweaks (Settings → Terminal)
 
-**File → Settings → Terminal** (`Ctrl+,`, then the **Terminal** section) live-edits the `terminal.xterm` block: font family / size / line-height / letter-spacing / weight, cursor style + blink, scrollback depth, the ligatures toggle, and the full ANSI colour palette. `terminal` is a **personal** setting — the whole block lives in the per-machine `settings.json`, so the section sits under **This machine** and writes there (there is one copy, no per-conception override and no inheritance badge). Changes apply to existing tabs without a relaunch — the renderer rebuilds the xterm options object on save.
+**File → Settings → Terminal** (`Ctrl+,`, then the **Terminal** section) live-edits the `terminal.xterm` block: font family / size / line-height / letter-spacing / weight, cursor style + blink, scrollback depth, the ligatures toggle, and the full ANSI colour palette. `terminal` is a **personal** setting — the whole block lives in the per-machine `settings.json`, so the section sits under **This machine** and writes there (there is one copy, no per-conception override and no inheritance badge). A saved change applies to the terminals you open next, without a relaunch. A tab that is already open usually takes it when you switch to another tab and back.
 
 See [`terminal.xterm` in the config reference](../reference/config.md#terminalxterm) for the full key table.
 
