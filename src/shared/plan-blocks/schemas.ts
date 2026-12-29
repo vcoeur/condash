@@ -17,11 +17,18 @@ export type ChangeFlag = z.infer<typeof changeFlagSchema>;
 
 const frameSchema = z.enum(['auto', 'show', 'hide']);
 
+/** Where an element stands in the text of the file. */
+export interface SourcePlace {
+  start: number;
+  end: number;
+}
+
 /** Shallow nested-block reference inside a container's data payload. */
 export interface NestedBlockRef {
   id: string;
   type: string;
   data: Record<string, unknown>;
+  place?: SourcePlace;
 }
 
 const nestedBlockSchema: z.ZodType<NestedBlockRef> = z.object({
@@ -524,6 +531,8 @@ export interface PlanBlock {
   type: string;
   id: string;
   data: Record<string, unknown>;
+  /** Of a question form that is an element of its own, whose answers can be saved. */
+  place?: SourcePlace;
 }
 
 /** A parse/validation finding, viewer-bannered and CLI-reported. */

@@ -469,4 +469,23 @@ describe('renderBlocksDoc', () => {
     expect(doc).toContain('`<CodeTabs>` — deprecated');
     expect(doc).not.toMatch(/\| `code-tabs` \|/);
   });
+
+  it('never generates an id that the file gives, even further down or in columns', () => {
+    const form = (id = '') =>
+      `<QuestionForm ${id}questions={[{ id: "q", title: "Q", mode: "freeform" }]} />`;
+    const doc = parsePlanMdx(
+      [
+        form(),
+        form(),
+        form('id={"question-form-1"} '),
+        `<Columns>\n<Column>\n\n${form('id="question-form-2" ')}\n\n</Column>\n</Columns>`,
+      ].join('\n\n'),
+    );
+    expect(doc.blocks.slice(0, 3).map(({ id }) => id)).toEqual([
+      'question-form-3',
+      'question-form-4',
+      'question-form-1',
+    ]);
+    expect(doc.issues).toEqual([]);
+  });
 });

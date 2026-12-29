@@ -19,6 +19,7 @@ import {
   type PlanDocument,
   type PlanFrontmatter,
   type PlanIssue,
+  type SourcePlace,
 } from './schemas';
 
 /**
@@ -36,7 +37,9 @@ import {
  */
 export function parsePlanMdx(source: string): PlanDocument {
   const issues: PlanIssue[] = [];
-  const { frontmatter, body, bodyStartLine } = splitFrontmatter(source, issues);
+  // A byte order mark hides the frontmatter, and is not counted in the places of the tree.
+  const text = source.replace(/^\uFEFF/, '');
+  const { frontmatter, body, bodyStartLine } = splitFrontmatter(text, issues);
 
   let tree: Root;
   try {
@@ -55,8 +58,10 @@ export function parsePlanMdx(source: string): PlanDocument {
 
   const state: NormalizeState = {
     body,
+    bodyStart: source.length - body.length,
     bodyStartLine,
     issues,
+    declaredIds: collectDeclaredIds(tree),
     usedIds: new Set(),
     seq: new Map(),
   };
@@ -66,10 +71,30 @@ export function parsePlanMdx(source: string): PlanDocument {
 
 interface NormalizeState {
   body: string;
+  bodyStart: number;
   bodyStartLine: number;
   issues: PlanIssue[];
+  /** The ids that the file gives. A generated one is never one of them, even further down:
+   *  the answers of a form are kept under its id. */
+  declaredIds: ReadonlySet<string>;
   usedIds: Set<string>;
   seq: Map<string, number>;
+}
+
+function collectDeclaredIds(node: Root | RootContent, ids = new Set<string>()): Set<string> {
+  if (node.type === 'mdxJsxFlowElement') {
+    for (const attribute of node.attributes) {
+      if (attribute.type !== 'mdxJsxAttribute' || attribute.name !== 'id') continue;
+      try {
+        const id = evaluateAttributeValue(attribute, node.name ?? '');
+        if (typeof id === 'string') ids.add(id);
+      } catch {
+        // Reported when the element itself is read.
+      }
+    }
+  }
+  if ('children' in node) for (const child of node.children) collectDeclaredIds(child, ids);
+  return ids;
 }
 
 /** The leading `---` block, which is not part of the document. */
@@ -263,7 +288,8 @@ function normalizeElement(el: MdxJsxFlowElement, state: NormalizeState): PlanBlo
     validateNestedRefs(data, state, tag, line);
   }
 
-  return { type: spec.type, id: claimId(state, rawId, spec.type, line), data };
+  const block = { type: spec.type, id: claimId(state, rawId, spec.type, line), data };
+  return spec.type === 'question-form' ? { ...block, place: placeOf(el, state) } : block;
 }
 
 /** Evaluate a JSX attribute list to a plain props record. Throws NonLiteralError
@@ -587,7 +613,7 @@ function validateNestedRef(
 }
 
 function toNestedRef(block: PlanBlock): NestedBlockRef {
-  return { id: block.id, type: block.type, data: block.data };
+  return { id: block.id, type: block.type, data: block.data, place: block.place };
 }
 
 function invalidBlock(
@@ -631,7 +657,7 @@ function nextId(state: NormalizeState, prefix: string): string {
   do {
     n += 1;
     id = `${prefix}-${n}`;
-  } while (state.usedIds.has(id));
+  } while (state.usedIds.has(id) || state.declaredIds.has(id));
   state.seq.set(prefix, n);
   state.usedIds.add(id);
   return id;
@@ -643,6 +669,13 @@ function lineOf(
 ): number | undefined {
   const line = node.position?.start.line;
   return line === undefined ? undefined : line + state.bodyStartLine - 1;
+}
+
+function placeOf(el: MdxJsxFlowElement, state: NormalizeState): SourcePlace | undefined {
+  const start = el.position?.start.offset;
+  const end = el.position?.end.offset;
+  if (start === undefined || end === undefined) return undefined;
+  return { start: start + state.bodyStart, end: end + state.bodyStart };
 }
 
 function sliceOf(el: MdxJsxFlowElement, state: NormalizeState): string | undefined {

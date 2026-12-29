@@ -32,6 +32,7 @@ import {
   FIND_CURRENT_CLASS,
 } from './note-modal-parts/find';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
+import { DeletedUnderEdits, isMissing } from './disk-state';
 import { OutsideBanner } from './outside-banner';
 import { followPath } from './path-changes';
 import { ConfigSummaryPanel } from './note-modal-parts/config-summary';
@@ -237,8 +238,6 @@ export function NoteModal(props: {
 
   const readContent = (path: string, kind?: string) =>
     kind === 'skill' ? window.condash.readSkillFile(path) : window.condash.readNote(path);
-  const isMissing = async (path: string): Promise<boolean> =>
-    (await window.condash.locateInConception(path)) === 'missing';
   /** Null when the file is gone, which reads as an empty text. */
   const readDisk = async (path: string, kind?: string): Promise<string | null> => {
     const text = await readContent(path, kind).catch(async (error) => {
@@ -891,13 +890,11 @@ export function NoteModal(props: {
           </div>
         </Show>
 
-        <Show when={error()}>
+        <Show when={!isDeletedUnderEdits() && error()}>
           <div class="modal-error">{error()}</div>
         </Show>
         <Show when={isDeletedUnderEdits()}>
-          <div class="modal-error" role="alert">
-            The file was deleted, so it cannot be saved. Copy your text first.
-          </div>
+          <DeletedUnderEdits />
         </Show>
 
         <Show when={props.state?.outsideText !== undefined}>

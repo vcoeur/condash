@@ -97,7 +97,9 @@ only.
   unsaved answer counts as an edit: the header says **Changed on disk**, nothing is
   overwritten, and **Reload** shows the new text with your answers in it. If you undo the
   answer instead, the note updates. When the file is deleted, the header says
-  **Deleted on disk** and the note stays.
+  **Deleted on disk** and the note stays, with your unsaved answers and a message that they
+  cannot be saved. A file that becomes empty is most often being
+  written: the note stays until the next change, or until you press **Reload**.
 - **Links.** A link to another note, a PDF, an image or an `.html` file opens in its
   viewer, a web link in the browser, and `#id` scrolls to that place. Any other file opens in its
   default program. A file outside the conception is not opened, and a message says so.

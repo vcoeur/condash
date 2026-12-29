@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createComputed, createMemo, createSignal, For, on, Show } from 'solid-js';
 import type {
   ApiEndpointData,
   CalloutData,
@@ -78,6 +78,13 @@ function JsonNode(props: { name?: string; value: unknown; depth: number; collaps
       ? props.value.map((v, i) => [String(i), v] as [string, unknown])
       : Object.entries(props.value as Record<string, unknown>);
   const [open, setOpen] = createSignal(props.depth < props.collapsedDepth);
+  createComputed(
+    on(
+      () => props.collapsedDepth,
+      (written) => setOpen(props.depth < written),
+      { defer: true },
+    ),
+  );
   const summary = (): string =>
     Array.isArray(props.value) ? `[${props.value.length}]` : `{${entries().length}}`;
   return (

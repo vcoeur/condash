@@ -17,7 +17,13 @@ import type { NoteAnswer } from '@shared/html-note/questions';
 import type { TreeEvent } from '@shared/types';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
-import { createDiskState, DiskNotice, readDisk } from './disk-state';
+import {
+  createDiskState,
+  DeletedUnderEdits,
+  DiskNotice,
+  isBeingWritten,
+  readDisk,
+} from './disk-state';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import {
   dismissLostAnswers,
@@ -275,6 +281,8 @@ export function HtmlNoteModal(props: {
     }
   };
 
+  const isDeletedUnderAnswers = (): boolean =>
+    isAnythingUnsaved(answers()) && diskState() === 'deleted';
   /** Nothing that an update could disturb is under way. */
   const mayRead = (): boolean =>
     (loaded.state === 'ready' || loaded.state === 'errored') &&
@@ -295,7 +303,12 @@ export function HtmlNoteModal(props: {
       setDiskState('same');
       await refetch();
     } else if (source === saved?.source) setDiskState('same');
-    else if (source === undefined || isAnythingUnsaved(answers())) setDiskState('changed');
+    else if (
+      source === undefined ||
+      isAnythingUnsaved(answers()) ||
+      isBeingWritten(source, saved?.source)
+    )
+      setDiskState('changed');
     else {
       // A note that cannot be shown leaves the last one: Reload tells why.
       const fresh = await load(path, source).catch(() => null);
@@ -725,7 +738,10 @@ export function HtmlNoteModal(props: {
           </Button>
         </UnsavedQuestion>
       </Show>
-      <Show when={error()}>
+      <Show when={isDeletedUnderAnswers()}>
+        <DeletedUnderEdits />
+      </Show>
+      <Show when={!isDeletedUnderAnswers() && error()}>
         <div class="modal-error" role="alert">
           {error()}
           <Show when={isOutdated()}>

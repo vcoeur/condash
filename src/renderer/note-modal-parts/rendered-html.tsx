@@ -5,6 +5,16 @@ import { changedSpans, textChanges } from '../text-difference';
 const isSameKind = (one: Node, other: Node): boolean =>
   one instanceof Text ? other instanceof Text : one.cloneNode().isEqualNode(other.cloneNode());
 
+/** Nothing changed the element since it was drawn, except the reader who opened or closed it. */
+const isAsDrawn = (live: Node, drawn: Node): boolean => {
+  if (!(live instanceof HTMLDetailsElement && drawn instanceof HTMLDetailsElement)) {
+    return isSameKind(live, drawn);
+  }
+  const copy = live.cloneNode() as HTMLDetailsElement;
+  copy.open = drawn.open;
+  return copy.isEqualNode(drawn.cloneNode());
+};
+
 /** Equal for two nodes that are drawn the same. */
 const sourceOf = (node: Node): string =>
   node instanceof Element ? node.outerHTML : `${node.nodeName} ${node.nodeValue}`;
@@ -29,7 +39,7 @@ export function updateContent(live: Node, rendered: Node, next: Node): void {
     const added = newNodes.slice(span.nextFrom, span.nextTo);
     const [liveNode, oldNode, newNode] = [removed[0], oldNodes[span.from], added[0]];
     const isOneChanged = removed.length === 1 && added.length === 1;
-    if (isOneChanged && isSameKind(liveNode, oldNode) && isSameKind(oldNode, newNode)) {
+    if (isOneChanged && isAsDrawn(liveNode, oldNode) && isSameKind(oldNode, newNode)) {
       if (liveNode instanceof Text) updateText(liveNode, (newNode as Text).data);
       else updateContent(liveNode, oldNode, newNode);
       continue;

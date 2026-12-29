@@ -2,11 +2,14 @@ import { createResource, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
 import type { TreeEvent } from '@shared/types';
-import { createDiskState, DiskNotice, isMissing } from './disk-state';
+import { createDiskState, DiskNotice, isMissing, readDisk } from './disk-state';
 import { GuestPage, reloadGuestPage } from './guest-page';
 import { followPath } from './path-changes';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './pdf-modal.css';
+
+/** The watcher does not name a PDF of `knowledge/`: it only says that something changed. */
+const isUnnamed = (path: string): boolean => /[/\\]knowledge[/\\]/.test(path);
 
 export function PdfModal(props: {
   path: string;
@@ -15,6 +18,8 @@ export function PdfModal(props: {
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
+  /** What the file of a PDF in `knowledge/` holds, as text: good enough to compare. */
+  let shownText: string | null | undefined;
   // Build the `file://` URL in main via `pathToFileURL`. That's the only
   // path-to-URL conversion that handles Windows drive letters and percent-
   // encoding correctly across all three OSes — doing it in the renderer
@@ -22,7 +27,12 @@ export function PdfModal(props: {
   // re-implementing the rules by hand.
   const [resolved] = createResource(
     () => props.path,
-    (path) => window.condash.pdfToFileUrl(path),
+    async (path) => {
+      // Before the page loads, to tell later whether it is out of date.
+      const text = isUnnamed(path) ? await readDisk(path) : undefined;
+      if (path === props.path) shownText = text;
+      return window.condash.pdfToFileUrl(path);
+    },
   );
   let page: HTMLElement | undefined;
   const preview = createStoppedPreview(() => resolved()?.url);
@@ -40,10 +50,18 @@ export function PdfModal(props: {
     setDiskState(isGone ? 'deleted' : 'same');
   };
   const followDisk = async (): Promise<void> => {
-    // The check loads a file that is back.
-    if (diskState() === 'deleted') return;
     const { path } = props;
-    if (!(await isMissing(path)) && path === props.path) loadAgain();
+    // The check loads a file that is back.
+    const isBack = diskState() === 'deleted';
+    if (isUnnamed(path)) {
+      const text = await readDisk(path);
+      if (path !== props.path || text === null) return;
+      // One that is too large to be read as text loads again each time.
+      const isSame = text !== undefined && text === shownText;
+      shownText = text;
+      if (isSame) return;
+    } else if (await isMissing(path)) return;
+    if (!isBack && path === props.path) loadAgain();
   };
   const isResolved = (): boolean => !resolved.loading;
   followPath({
@@ -52,13 +70,11 @@ export function PdfModal(props: {
     mayRead: isResolved,
     read: checkIsThere,
   });
-  // The viewer goes back to page 1, so only for a change of this file. In `knowledge/`,
-  // the watcher does not name a PDF.
+  // The viewer goes back to page 1, so only for a change of this file.
   followPath({
     events: () =>
       props.treeEvents?.filter(
-        (event) =>
-          'path' in event || (event.kind === 'unknown' && /[/\\]knowledge[/\\]/.test(props.path)),
+        (event) => 'path' in event || (event.kind === 'unknown' && isUnnamed(props.path)),
       ),
     path: () => props.path,
     mayRead: isResolved,

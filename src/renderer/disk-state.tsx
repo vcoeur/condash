@@ -25,6 +25,20 @@ export async function readDisk(path: string): Promise<string | null | undefined>
   }
 }
 
+/** An empty file is most often one that a program is writing: the last text stays on show
+ *  until the next change, or until the reader asks for it. */
+export const isBeingWritten = (text: string | undefined, shown: string | undefined): boolean =>
+  text === '' && Boolean(shown);
+
+/** For a deleted file with unsaved edits: they have no file to go to, and Reload none to read. */
+export function DeletedUnderEdits() {
+  return (
+    <div class="modal-error" role="alert">
+      The file was deleted, so it cannot be saved. Copy your text first.
+    </div>
+  );
+}
+
 /** Says in the header of a window that its file is not what is on show. */
 export function DiskNotice(props: {
   state: DiskState;

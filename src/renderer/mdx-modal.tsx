@@ -17,7 +17,14 @@ import { Modal, UnsavedQuestion } from './modal';
 import { ownsKey } from './modal-helpers';
 import { Button } from './actions';
 import { DiscardEditsModal } from './confirm-modal';
-import { createDiskState, DiskNotice, readDisk } from './disk-state';
+import {
+  createDiskState,
+  DeletedUnderEdits,
+  DiskNotice,
+  isBeingWritten,
+  isMissing,
+  readDisk,
+} from './disk-state';
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
@@ -50,6 +57,8 @@ interface OpenedDocument {
   path: string;
   source: string;
   doc: PlanDocument;
+  /** What read it: loaded with the first document. */
+  parse: (text: string) => PlanDocument;
 }
 
 /**
@@ -95,7 +104,7 @@ export function MdxModal(props: {
   const openDocument = async (path: string, read?: string): Promise<OpenedDocument> => {
     const source = props.outsideText ?? read ?? (await window.condash.readNote(path));
     const { parsePlanMdx } = await import('@shared/plan-blocks/parse-mdx');
-    return { path, source, doc: parsePlanMdx(source) };
+    return { path, source, doc: parsePlanMdx(source), parse: parsePlanMdx };
   };
   const [loaded, { mutate: setLoaded, refetch }] = createResource(
     () => props.path,
@@ -131,27 +140,18 @@ export function MdxModal(props: {
     return props.path;
   });
 
-  const questionForms = createMemo(() => collectQuestionForms(shown.blocks));
+  const questionForms = createMemo(() => collectQuestionForms(doc()?.blocks ?? []));
   /** Forms whose pending answers differ from what the note already holds. A
    *  draft is kept after its save lands (the re-parse makes it match the seed),
    *  so dirtiness is a comparison, never a flag the save has to clear. */
   const pendingSaves = createMemo((): PendingFormAnswers[] => {
     const draftsNow = drafts();
     const out: PendingFormAnswers[] = [];
-    for (const { block, ordinal } of questionForms()) {
-      const draft = draftsNow[block.id];
-      if (draft === undefined) continue;
-      const data = block.data as unknown as QuestionFormData;
-      if (answersEqual(draft, seedAnswers(data.questions))) continue;
-      out.push({
-        blockId: block.id,
-        questions: data.questions,
-        submitLabel: data.submitLabel,
-        answers: draft,
-        // Locate each form by its document-order position, so notes with
-        // several id-less <QuestionForm> blocks each save into the right one.
-        ordinal,
-      });
+    for (const form of questionForms()) {
+      const answers = draftsNow[form.id];
+      if (answers === undefined) continue;
+      const { questions } = form.data as unknown as QuestionFormData;
+      if (!answersEqual(answers, seedAnswers(questions))) out.push({ form, answers });
     }
     return out;
   });
@@ -188,7 +188,7 @@ export function MdxModal(props: {
     const current = opened();
     const pending = pendingSaves();
     if (!current || pending.length === 0) return true;
-    const applied = applyAllAnswers(current.source, pending);
+    const applied = applyAllAnswers(current.source, pending, current.parse);
     if (!applied.ok) {
       setSaveError(`Could not locate the question-form "${applied.blockId}" in the note.`);
       return false;
@@ -204,7 +204,10 @@ export function MdxModal(props: {
       setDiskState('same');
     } catch (err) {
       console.error('failed to save question-form answers', err);
-      setSaveError(messageOf(err));
+      const isGone = await isMissing(current.path).catch(() => false);
+      if (current.path !== props.path) return false;
+      if (isGone) setDiskState('deleted');
+      else setSaveError(messageOf(err));
       markOutOfDate();
       return false;
     } finally {
@@ -264,35 +267,49 @@ export function MdxModal(props: {
 
   const [isFullScreen, setFullScreen] = createSignal(false);
   const [diskState, setDiskState] = createDiskState(() => props.path);
+  const isDeletedUnderAnswers = (): boolean => dirty() && diskState() === 'deleted';
   /** Nothing that an update could disturb is under way. */
   const mayRead = (): boolean =>
     (loaded.state === 'ready' || loaded.state === 'errored') &&
     !saving() &&
     !exporting() &&
     !isFullScreen();
+  /** The unsaved answers when the reader asked for a Reload, which may drop these only. */
+  let droppable: AnswerDrafts | undefined;
   /** Show what is on disk now, or only say so over unsaved answers. */
   const followDisk = async (): Promise<void> => {
     const { path } = props;
     const before = source();
+    const isReloadAsked = (): boolean => drafts() === droppable;
+    const mustKeep = (): boolean => dirty() && !isReloadAsked();
     /** A save or something else started meanwhile: what was read may be older than it. */
     const isOvertaken = (): boolean => source() !== before || !mayRead();
     const text = await readDisk(path);
     if (path !== props.path) return;
     if (isOvertaken()) return void markOutOfDate();
-    if (text === null) setDiskState('deleted');
-    else if (loaded.state === 'errored') {
+    if (text === null) {
+      droppable = undefined;
+      setDiskState('deleted');
+    } else if (loaded.state === 'errored') {
+      droppable = undefined;
       setDiskState('same');
       await refetch();
-    } else if (text === before) setDiskState('same');
-    else if (text === undefined || dirty()) setDiskState('changed');
-    else {
+    } else if (text === before && !isReloadAsked()) setDiskState('same');
+    else if (
+      text === undefined ||
+      mustKeep() ||
+      (!isReloadAsked() && isBeingWritten(text, before))
+    ) {
+      droppable = undefined;
+      setDiskState('changed');
+    } else {
       const fresh = await openDocument(path, text);
       if (path !== props.path) return;
       if (isOvertaken()) markOutOfDate();
-      else if (dirty()) setDiskState('changed');
+      else if (mustKeep()) setDiskState('changed');
       else
         batch(() => {
-          // All of them are in the file, and a form may have the id that another one had.
+          // Dropped, or in the file already: a form may have the id that another one had.
           setDrafts({});
           setSaveError(null);
           setLoaded(fresh);
@@ -313,14 +330,14 @@ export function MdxModal(props: {
     }),
   );
   const [isAskingToReload, setAskingToReload] = createSignal(false);
+  const reload = (): void => {
+    setAskingToReload(false);
+    droppable = drafts();
+    markOutOfDate();
+  };
   const requestReload = (): void => {
     if (dirty()) setAskingToReload(true);
-    else markOutOfDate();
-  };
-  const discardAndReload = (): void => {
-    setAskingToReload(false);
-    setDrafts({});
-    markOutOfDate();
+    else reload();
   };
 
   /** What closes the document, held while the unsaved-answers gate is up. An object
@@ -557,10 +574,13 @@ export function MdxModal(props: {
           </Button>
         </UnsavedQuestion>
       </Show>
-      <Show when={saveError()}>
+      <Show when={!isDeletedUnderAnswers() && saveError()}>
         <div class="modal-error" role="alert">
           Could not save the answers — {saveError()}
         </div>
+      </Show>
+      <Show when={isDeletedUnderAnswers()}>
+        <DeletedUnderEdits />
       </Show>
       <Show when={loaded.error}>
         <div class="modal-error" role="alert">
@@ -642,7 +662,7 @@ export function MdxModal(props: {
         <DiscardEditsModal
           verb="reload"
           onCancel={() => setAskingToReload(false)}
-          onConfirm={discardAndReload}
+          onConfirm={reload}
         />
       </Show>
     </Modal>
