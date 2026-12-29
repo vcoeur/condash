@@ -17,7 +17,7 @@ export class NonLiteralError extends Error {
 
 /** Minimal estree node shape — kept structural so no estree types dependency
  *  leaks into the shared bundle. */
-interface EstreeNode {
+export interface EstreeNode {
   type: string;
   [key: string]: unknown;
 }

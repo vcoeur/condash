@@ -14,7 +14,6 @@ import {
   parseLineRange,
   scopeCss,
   seedAnswers,
-  serializeLiteral,
   tryParseJson,
 } from './data';
 
@@ -131,9 +130,10 @@ function save(source: string, answers: (Record<string, string | string[]> | unde
   const pending = formsOf(source).flatMap((form, index) =>
     answers[index] ? [{ form, answers: answers[index]! }] : [],
   );
-  const applied = applyAllAnswers(source, pending, parsePlanMdx);
-  if (!applied.ok) throw new Error(`refused: ${applied.blockId}`);
-  return applied.source;
+  const opened = { source, doc: parsePlanMdx(source), parse: parsePlanMdx };
+  const saved = applyAllAnswers(opened, pending);
+  if (saved === null) throw new Error('refused');
+  return saved;
 }
 
 const FORM_OF = (question: string, attributes = '') =>
@@ -164,11 +164,6 @@ describe('question-form answers', () => {
     expect(answersIn(save(once, [{ q1: '' }]))).toEqual([[undefined, undefined, undefined]]);
   });
 
-  it('serializeLiteral emits parser-compatible identifier-keyed literals', () => {
-    expect(serializeLiteral({ id: 'a', n: 2, ok: true })).toBe('{ id: "a", n: 2, ok: true }');
-    expect(serializeLiteral(['x', 'y'])).toBe('["x", "y"]');
-  });
-
   it('writes every pending form in one pass, and leaves the others as they were', () => {
     const three = doc([FORM_OF('a'), FORM_OF('b'), FORM_OF('c')].join('\n\n### Next\n\n'));
     expect(answersIn(save(three, [{ a: '1' }, { b: '2' }, { c: '3' }]))).toEqual([
@@ -184,7 +179,7 @@ describe('question-form answers', () => {
 
   it('never writes over a form that has the id which another one would get', () => {
     const saved = save(doc(FORM_OF('first')), [{ first: 'one' }]);
-    expect(saved).toContain('id={"question-form-1"}');
+    expect(saved).toContain('id="question-form-1"');
     const more = saved.replace('### Open Questions', FORM_OF('second'));
     expect(answersIn(save(more, [{ second: 'two' }, undefined]))).toEqual([['two'], ['one']]);
     const twice = doc(`${FORM_OF('a', 'id="x" ')}\n\n${FORM_OF('b', 'id="x" ')}`);
@@ -235,8 +230,8 @@ describe('question-form answers', () => {
       source.replace('### Open Questions', '### Open Questions, moved'),
       '',
     ]) {
-      const applied = applyAllAnswers(other, pending, parsePlanMdx);
-      expect(applied.ok).toBe(false);
+      const opened = { source: other, doc: parsePlanMdx(source), parse: parsePlanMdx };
+      expect(applyAllAnswers(opened, pending)).toBeNull();
     }
   });
 
@@ -254,6 +249,7 @@ describe('question-form answers', () => {
     expect(answersEqual({ q: '  ' }, {})).toBe(true);
     expect(answersEqual({ q: ['x'] }, {})).toBe(false);
     expect(answersEqual({ q: ['x', 'y'] }, { q: ['y', 'x'] })).toBe(false);
+    expect(answersEqual({ constructor: 'x' } as never, {})).toBe(false);
   });
 });
 

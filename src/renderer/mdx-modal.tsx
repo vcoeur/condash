@@ -42,8 +42,10 @@ import {
   collectQuestionForms,
   keyBlocks,
   seedAnswers,
+  type Answers,
   type KeyedBlock,
   type PendingFormAnswers,
+  type ReadDocument,
 } from './mdx-modal-parts/data';
 import './mdx-modal.css';
 import './mdx-modal-parts/plan-blocks.css';
@@ -51,14 +53,10 @@ import './mdx-modal-parts/plan-blocks.css';
 type MdxMode = 'rendered' | 'source';
 
 /** Answers the reader has typed but not yet written, keyed by block id. */
-type AnswerDrafts = Record<string, Record<string, string | string[]>>;
+type AnswerDrafts = ReadonlyMap<string, Answers>;
 
-interface OpenedDocument {
+interface OpenedDocument extends ReadDocument {
   path: string;
-  source: string;
-  doc: PlanDocument;
-  /** What read it: loaded with the first document. */
-  parse: (text: string) => PlanDocument;
 }
 
 /**
@@ -125,7 +123,7 @@ export function MdxModal(props: {
     return current?.path;
   }, undefined);
 
-  const [drafts, setDrafts] = createSignal<AnswerDrafts>({});
+  const [drafts, setDrafts] = createSignal<AnswerDrafts>(new Map());
   const [saving, setSaving] = createSignal(false);
   const [savedAt, setSavedAt] = createSignal<number | null>(null);
   const [saveError, setSaveError] = createSignal<string | null>(null);
@@ -133,7 +131,7 @@ export function MdxModal(props: {
   // document's pending answers over — their block ids would collide.
   createEffect((previousPath: string | undefined) => {
     if (previousPath !== undefined && previousPath !== props.path) {
-      setDrafts({});
+      setDrafts(new Map());
       setSavedAt(null);
       setSaveError(null);
     }
@@ -148,7 +146,7 @@ export function MdxModal(props: {
     const draftsNow = drafts();
     const out: PendingFormAnswers[] = [];
     for (const form of questionForms()) {
-      const answers = draftsNow[form.id];
+      const answers = draftsNow.get(form.id);
       if (answers === undefined) continue;
       const { questions } = form.data as unknown as QuestionFormData;
       if (!answersEqual(answers, seedAnswers(questions))) out.push({ form, answers });
@@ -158,9 +156,9 @@ export function MdxModal(props: {
   const dirty = (): boolean => pendingSaves().length > 0;
 
   const answerBinding: AnswerBinding = {
-    pending: (block) => drafts()[block.id],
+    pending: (block) => drafts().get(block.id),
     onChange: (block, answers) => {
-      setDrafts({ ...drafts(), [block.id]: answers });
+      setDrafts(new Map(drafts()).set(block.id, answers));
       setSavedAt(null);
       setSaveError(null);
     },
@@ -188,17 +186,19 @@ export function MdxModal(props: {
     const current = opened();
     const pending = pendingSaves();
     if (!current || pending.length === 0) return true;
-    const applied = applyAllAnswers(current.source, pending, current.parse);
-    if (!applied.ok) {
-      setSaveError(`Could not locate the question-form "${applied.blockId}" in the note.`);
+    const answered = applyAllAnswers(current, pending);
+    if (answered === null) {
+      setSaveError(
+        'the rest of the note could have been damaged, so nothing was written. ' +
+          'Your answers stay here: copy them before you close the note.',
+      );
       return false;
     }
-    if (applied.source === current.source) return true;
     setSaving(true);
     setSaveError(null);
     try {
-      await window.condash.writeNote(current.path, current.source, applied.source);
-      const written = await openDocument(current.path, applied.source);
+      await window.condash.writeNote(current.path, current.source, answered);
+      const written = await openDocument(current.path, answered);
       if (current.path !== props.path) return true;
       setLoaded(written);
       setDiskState('same');
@@ -310,7 +310,7 @@ export function MdxModal(props: {
       else
         batch(() => {
           // Dropped, or in the file already: a form may have the id that another one had.
-          setDrafts({});
+          setDrafts(new Map());
           setSaveError(null);
           setLoaded(fresh);
           setDiskState('same');

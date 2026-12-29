@@ -12,7 +12,7 @@ import type {
   QuestionFormData,
   TableData,
 } from '@shared/plan-blocks/schemas';
-import { buildFileTree, seedAnswers, tryParseJson, type FileTreeNode } from './data';
+import { buildFileTree, seedAnswers, tryParseJson, type Answers, type FileTreeNode } from './data';
 import { RichTextBlock } from './prose';
 
 /** Structured data blocks: callout, table, checklist, JSON explorer,
@@ -401,11 +401,10 @@ export function FileTreeBlock(props: { data: FileTreeData }) {
 export function QuestionFormBlock(props: {
   data: QuestionFormData;
   /** Pending answers for this form; falls back to what the note already holds. */
-  pending?: Record<string, string | string[]>;
-  onChange?: (answers: Record<string, string | string[]>) => void;
+  pending?: Answers;
+  onChange?: (answers: Answers) => void;
 }) {
-  const answers = (): Record<string, string | string[]> =>
-    props.pending ?? seedAnswers(props.data.questions);
+  const answers = (): Answers => props.pending ?? seedAnswers(props.data.questions);
   const change = (questionId: string, value: string | string[]): void => {
     props.onChange?.({ ...answers(), [questionId]: value });
   };

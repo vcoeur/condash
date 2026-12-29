@@ -271,7 +271,9 @@ answer as many forms as you like, then save once with the head Save button or
 **Ctrl+S** — every pending answer is written back into the `.mdx` in a single
 pass. A dot next to the button marks unsaved answers, and closing the viewer
 with answers still pending offers Save / Discard / Cancel rather than dropping
-them.
+them. A save changes only the `answer` of the questions you changed, and gives an
+`id` to a form that has none: comments, layout and text inside the form stay as
+they are. If that cannot be done safely, nothing is written and the viewer says so.
 
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-light.png#only-light)
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-dark.png#only-dark)
