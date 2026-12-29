@@ -91,6 +91,24 @@ async function failNext(app: ElectronApplication, channel: string): Promise<void
   }, channel);
 }
 
+/** Write a file and wait until the window has the watcher's event for it. */
+async function withItsEvent(
+  window: Page,
+  path: string,
+  write: () => Promise<unknown>,
+): Promise<void> {
+  await window.evaluate((path) => {
+    delete document.documentElement.dataset.changed;
+    const stop = globalThis.window.condash.onTreeEvents((events) => {
+      if (!events.some((event) => 'path' in event && event.path === path)) return;
+      stop();
+      document.documentElement.dataset.changed = 'yes';
+    });
+  }, path);
+  await write();
+  await expect(window.locator('html[data-changed]')).toBeAttached();
+}
+
 async function switchRoot(app: ElectronApplication, window: Page, root: string): Promise<void> {
   await app.evaluate(({ BrowserWindow }, root) => {
     BrowserWindow.getAllWindows()[0].webContents.send('menu-open-recent', root);
@@ -257,8 +275,9 @@ for (const stage of ['pending', 'held'] as const) {
           )
           .toBe(true);
         if (surface === 'note') {
-          await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
-          await expect(window.locator('.note-modal .md-rendered')).toContainText('initial child');
+          await expect(window.locator('.note-modal .md-rendered')).toContainText(
+            'rearm disk replacement',
+          );
         } else {
           await expect(window.locator('.resources-card-title')).toHaveText('Rearm resource');
         }
@@ -388,8 +407,9 @@ for (const surface of ['note', 'resources'] as const) {
       });
       await expect.poll(targetEventSeen).toBe(true);
       if (surface === 'note') {
-        await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
-        await expect(window.locator('.note-modal .md-rendered')).toContainText('initial child');
+        await expect(window.locator('.note-modal .md-rendered')).toContainText(
+          'undelivered disk replacement',
+        );
       } else {
         await expect(window.locator('.resources-card-title')).toHaveText('Undelivered resource');
       }
@@ -660,11 +680,6 @@ test('Note Reload retains mounted editor selection and real scroll; shorter prev
       element.scrollTop = 1000;
     });
     await writeFile(join(conceptionDir, 'knowledge', 'probe.md'), '# Short\n\nneedle\n');
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
     await expect(window.locator('.note-modal .md-rendered')).toHaveText(/Short\s+needle/);
     await expect
       .poll(() =>
@@ -719,7 +734,7 @@ test('Notes reject held Reload after root departure and late navigation replies'
   }
 });
 
-test('Note Reload preserves real preview scroll/find and clamps active matches without centering', async ({}, testInfo) => {
+test('A note that updates preserves real preview scroll/find and clamps active matches without centering', async ({}, testInfo) => {
   const fixture = await boot();
   try {
     const { app, window, conceptionDir } = fixture;
@@ -736,12 +751,6 @@ test('Note Reload preserves real preview scroll/find and clamps active matches w
       .evaluate((element) => element.scrollTop);
     expect(scroll).toBeGreaterThan(0);
     await writeFile(join(conceptionDir, 'knowledge', 'probe.md'), noteText(100, 1));
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
-    await expect(window.locator('.find-count')).toHaveText('2 / 120');
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
     await expect(window.locator('.find-count')).toHaveText('1 / 1');
     await expect(window.locator('.find-input')).toHaveValue('needle');
     await expect
@@ -751,7 +760,7 @@ test('Note Reload preserves real preview scroll/find and clamps active matches w
       .toBe(scroll);
     await window
       .locator('.note-modal')
-      .screenshot({ path: testInfo.outputPath('note-reload-preserved.png') });
+      .screenshot({ path: testInfo.outputPath('note-update-preserved.png') });
   } finally {
     await fixture.cleanup();
   }
@@ -837,43 +846,53 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
     await editor.click();
     await window.keyboard.press('Control+End');
     await window.keyboard.type('later typing');
-    await gate.releaseWithOriginal(0);
+    const path = join(conceptionDir, 'knowledge', 'probe.md');
+    await withItsEvent(window, path, () => gate.releaseWithOriginal(0));
     await expect(editor).toContainText('later typing');
     await expect(
       window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }),
     ).toBeEnabled();
     await gate.uninstall();
-    await window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }).click();
+    await withItsEvent(window, path, () =>
+      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }).click(),
+    );
     await expect(
       window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }),
     ).toBeDisabled();
-    await writeFile(join(conceptionDir, 'knowledge', 'probe.md'), '# New disk state\n');
+    await editor.click();
+    await window.keyboard.type('unsaved');
+    await withItsEvent(window, path, () => writeFile(path, '# New disk state\n'));
     await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
+    const discardAndReload = async (): Promise<void> => {
+      await window
+        .locator('.note-modal')
+        .getByRole('button', { name: 'Reload', exact: true })
+        .click();
+      await window
+        .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
+        .getByRole('button', { name: 'Discard changes' })
+        .click();
+    };
     await failNext(app, 'readNote');
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await discardAndReload();
     await expect(window.locator('.note-modal .modal-error')).toContainText(
       'local injected failure',
     );
     await expect(editor).toContainText('later typing');
+    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
     const readGate = await holdFirstCalls(app, 'readNote', 1);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await discardAndReload();
     await expect.poll(readGate.count).toBe(1);
-    await batch(app, window, [
-      { kind: 'knowledge', op: 'change', path: join(conceptionDir, 'knowledge', 'probe.md') },
-    ]);
+    await batch(app, window, [{ kind: 'knowledge', op: 'change', path }]);
     await expect(
       window.locator('.note-modal').getByRole('button', { name: 'Reload', exact: true }),
     ).toBeDisabled();
-    await readGate.releaseWithValue(0, '# Eligible snapshot\n');
-    await expect(editor).toContainText('Eligible snapshot');
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
     expect(await readGate.count()).toBe(1);
+    await readGate.releaseWithValue(0, '# Older snapshot\n');
+    // The change during the Reload is read after it.
+    await expect(editor).toContainText('New disk state');
+    await expect(window.locator('.note-modal').getByText('Changed on disk')).toHaveCount(0);
+    expect(await readGate.count()).toBe(2);
   } finally {
     await fixture.cleanup();
   }
@@ -888,6 +907,7 @@ test('Exact mixed-batch note paths survive shared README tickets; late close rep
     await batch(app, window, [{ kind: 'unknown' }]);
     await expect(window.locator('.note-modal').getByText('Changed on disk')).toHaveCount(0);
     const readme = join(projectDir(conceptionDir), 'README.md');
+    const reads = await holdFirstCalls(app, 'readNote', 0);
     await batch(app, window, [
       { kind: 'project', op: 'change', path: readme, changedPath: path },
       { kind: 'unknown' },
@@ -898,7 +918,8 @@ test('Exact mixed-batch note paths survive shared README tickets; late close rep
         changedPath: join(projectDir(conceptionDir), 'notes', 'probe.md'),
       },
     ]);
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
+    await expect.poll(reads.count).toBeGreaterThan(0);
+    await reads.uninstall();
     const gate = await holdFirstCalls(app, 'readNote', 1);
     await window
       .locator('.note-modal')
@@ -914,7 +935,7 @@ test('Exact mixed-batch note paths survive shared README tickets; late close rep
   }
 });
 
-test('Skills expose explicit Reload and only exact watched paths show changed-on-disk', async () => {
+test('An open skill updates on a change of its own path only', async () => {
   const fixture = await boot();
   try {
     const { app, window, conceptionDir } = fixture;
@@ -923,15 +944,10 @@ test('Skills expose explicit Reload and only exact watched paths show changed-on
     await window.locator('.skill-special-file', { hasText: 'Skill probe' }).click();
     await expect(window.locator('.note-modal .md-rendered')).toContainText('initial skill');
     const path = join(conceptionDir, '.agents', 'skills', 'probe', 'SKILL.md');
+    const reads = await holdFirstCalls(app, 'readSkillFile', 0);
     await batch(app, window, [{ kind: 'skills', op: 'change', path: `${path}-other` }]);
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toHaveCount(0);
+    expect(await reads.count()).toBe(0);
     await writeFile(path, '# Skill probe\n\nupdated skill\n');
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
-    await expect(window.locator('.note-modal .md-rendered')).toContainText('initial skill');
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
     await expect(window.locator('.note-modal .md-rendered')).toContainText('updated skill');
   } finally {
     await fixture.cleanup();

@@ -13,56 +13,48 @@ export interface UseConfigBindings {
 }
 
 /** Open With slots + terminal prefs are config-bound — they change only
- *  on a `'config'` tree event (or an explicit user save). Plain signals
- *  keep them out of the Suspense/resource graph so a knowledge edit
+ *  on a `'config'` tree event or a save in Settings, whose global file is not
+ *  watched. Plain signals keep them out of the Suspense/resource graph so a knowledge edit
  *  doesn't refetch them. */
 export function useConfigBindings(deps: UseConfigBindingsDeps): UseConfigBindings {
   const [openWithSlots, setOpenWithSlots] = createSignal<OpenWithSlots>({});
   const [terminalPrefs, setTerminalPrefs] = createSignal<TerminalPrefs | undefined>(undefined);
 
-  const reloadConfig = async (): Promise<void> => {
-    if (!deps.conceptionPath()) {
-      setOpenWithSlots({});
-      setTerminalPrefs(undefined);
-      return;
-    }
-    const [slots, prefs] = await Promise.all([
-      window.condash.listOpenWith(),
-      window.condash.termGetPrefs(),
-    ]);
+  let lastRead = 0;
+  /** Show what `read` gives, unless a later read has started. */
+  const show = async (
+    read: () => Promise<[OpenWithSlots, TerminalPrefs | undefined]>,
+  ): Promise<void> => {
+    const ownRead = ++lastRead;
+    const [slots, prefs] = await read();
+    if (ownRead !== lastRead) return;
     setOpenWithSlots(slots);
     setTerminalPrefs(prefs);
   };
 
-  // Hydrate for a given conception. The one-shot boot bundle already carries the
-  // open-with slots + terminal prefs for the initial conception, so seed from it
-  // instead of a second listOpenWith + termGetPrefs round-trip (S6); a later
-  // conception switch (cp differs from the boot path) falls through to a fresh
-  // fetch. The `deps.conceptionPath() === cp` re-check guards against a
-  // conception switch landing while the (memoized, usually-resolved) bootstrap
-  // promise was awaited.
-  const hydrateConfig = async (cp: string): Promise<void> => {
+  const reloadConfig = (): Promise<void> =>
+    show(() =>
+      deps.conceptionPath()
+        ? Promise.all([window.condash.listOpenWith(), window.condash.termGetPrefs()])
+        : Promise.resolve([{}, undefined]),
+    );
+
+  // The boot bundle already has them for the first conception, and for that moment only:
+  // later, even on the way back to that conception, they are read again.
+  let isFirst = true;
+  const readFirst = async (path: string): Promise<void> => {
     const boot = await getBootstrap();
-    if (cp === boot.conceptionPath) {
-      if (deps.conceptionPath() !== cp) return;
-      setOpenWithSlots(boot.openWith);
-      setTerminalPrefs(boot.terminalPrefs);
-      return;
-    }
-    await reloadConfig();
+    if (deps.conceptionPath() !== path || lastRead > 0) return;
+    if (path === boot.conceptionPath) await show(async () => [boot.openWith, boot.terminalPrefs]);
+    else await reloadConfig();
   };
 
-  // Reload on every conception-path change. Mirrors the per-store effect
-  // so the three config-bound reads stay in sync without a shared
-  // refreshKey.
   createEffect(() => {
-    const cp = deps.conceptionPath();
-    if (!cp) {
-      setOpenWithSlots({});
-      setTerminalPrefs(undefined);
-      return;
-    }
-    void hydrateConfig(cp);
+    const path = deps.conceptionPath();
+    if (path && isFirst) {
+      isFirst = false;
+      void readFirst(path);
+    } else if (!isFirst) void reloadConfig();
   });
 
   return { openWithSlots, terminalPrefs, reloadConfig };
