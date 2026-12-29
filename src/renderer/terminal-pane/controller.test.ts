@@ -38,6 +38,7 @@ interface FakeTerm {
   write(data: string): void;
   focus(): void;
   onResize(cb: (size: { cols: number; rows: number }) => void): void;
+  onWriteParsed(cb: () => void): { dispose(): void };
 }
 
 /** Geometry the fake host + fit addon report this frame. */
@@ -48,7 +49,12 @@ const geometry = {
 };
 
 let bufferType: 'normal' | 'alternate' = 'normal';
-let mountedTerms: { id: string; term: FakeTerm; geometry?: { cols: number; rows: number } }[] = [];
+let mountedTerms: {
+  id: string;
+  term: FakeTerm;
+  element: HTMLElement;
+  geometry?: { cols: number; rows: number };
+}[] = [];
 /** The pty's winsize as main reports it over `termGeometry`, or null when the
  *  verb is unavailable (an older preload). */
 let ptyGeometry: { cols: number; rows: number } | null = null;
@@ -88,6 +94,10 @@ function makeTerm(id: string): FakeTerm {
     onResize(cb) {
       listeners.push(cb);
     },
+    onWriteParsed(cb) {
+      parseListeners.set(id, cb);
+      return { dispose: () => parseListeners.delete(id) };
+    },
   };
   term.onResize(({ cols, rows }) => ptyResizes.push([id, cols, rows]));
   return term;
@@ -99,9 +109,16 @@ vi.mock('../xterm-mount', () => ({ mountXterm: h.mountXterm }));
 
 /** Worker stand-in: records the geometry each headless Terminal was made at. */
 const workerTerms = new Map<string, { cols: number; rows: number; writes: string[] }>();
-/** Tabs that hold an image, and the one whose output is still being parsed. */
+/** Tabs that hold an image, and what each tab has not parsed yet. */
 const imageTabs = new Set<string>();
-let heldParse: { id: string; release: () => void } | null = null;
+const unparsedOf = new Map<string, { data: string }[]>();
+const parseListeners = new Map<string, () => void>();
+/** xterm has parsed all but the last `left` chunks. */
+const parse = (id: string, left = 0): void => {
+  const unparsed = unparsedOf.get(id)!;
+  unparsed.splice(0, unparsed.length - left);
+  parseListeners.get(id)?.();
+};
 let heldSerialize: { release: (snapshot?: string) => void } | null = null;
 
 vi.mock('../terminal-worker-manager', () => ({
@@ -233,6 +250,8 @@ interface Harness {
   /** Deliver live output, by default sent after the attach. */
   data(id: string, chunk: string, epoch?: number): void;
   term(id: string): FakeTerm | undefined;
+  /** CSS display of the element of the tab's last terminal. */
+  display(id: string): string | undefined;
   activeIdWrites: { left: string | null; right: string | null }[];
   controller: {
     activeIdIn(col: Column): string | null;
@@ -307,6 +326,7 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
         ),
       data: (id, chunk, epoch = ATTACH_EPOCH) => dataListener?.({ id, data: chunk, epoch }),
       term: (id) => mountedTerms.filter((m) => m.id === id).at(-1)?.term,
+      display: (id) => mountedTerms.filter((m) => m.id === id).at(-1)?.element.style.display,
       activeIdWrites,
       controller,
       setOpen,
@@ -333,7 +353,8 @@ beforeEach(() => {
   workerTerms.clear();
   heldSerialize = null;
   imageTabs.clear();
-  heldParse = null;
+  unparsedOf.clear();
+  parseListeners.clear();
   failMountFor = null;
   ptyGeometry = null;
   bufferType = 'normal';
@@ -343,7 +364,7 @@ beforeEach(() => {
   h.mountXterm.mockReset();
   h.mountXterm.mockImplementation(
     (
-      _el: unknown,
+      element: HTMLElement,
       id: string,
       options: { replay?: string; geometry?: { cols: number; rows: number } },
     ) => {
@@ -359,7 +380,7 @@ beforeEach(() => {
         term.rows = options.geometry.rows;
       }
       if (options.replay) term.write(options.replay);
-      mountedTerms.push({ id, term, geometry: options.geometry });
+      mountedTerms.push({ id, term, element, geometry: options.geometry });
       return {
         term,
         fit: {
@@ -377,13 +398,13 @@ beforeEach(() => {
         onProgressChange: () => () => undefined,
         setVisible: () => {},
         holdsImages: () => imageTabs.has(id),
-        parsed: () => {
-          if (heldParse?.id !== id) return Promise.resolve();
-          return new Promise<void>((resolve) => (heldParse!.release = resolve));
+        write: (data: string) => {
+          term.write(data);
+          unparsedOf.get(id)?.push({ data });
         },
+        unparsed: () => unparsedOf.get(id) ?? [],
         dispose: () => {
           term.disposed = true;
-          if (heldParse?.id === id) heldParse.release();
         },
         jumpToPrompt: () => {},
       };
@@ -630,40 +651,125 @@ describe('controller: mid-transition output is never dropped (O4)', () => {
   });
 });
 
-describe('controller: hiding a tab waits for its output to be parsed', () => {
-  it('keeps the terminal of a tab whose image was still being decoded', async () => {
+describe('controller: a hidden tab goes to the worker once its output is parsed', () => {
+  /** 'b' has output to parse, and the user goes to 'a'. */
+  const hideBusyTab = async (wait = 300) => {
     const harness = await createHarness();
-    harness.sessions(['a']);
-    await settle();
-    heldParse = { id: 'a', release: () => {} };
     harness.sessions(['a', 'b']);
     await settle();
-    harness.data('a', 'MEANWHILE');
-    imageTabs.add('a');
-    heldParse.release();
-    await settle();
-    harness.data('a', 'LATER');
+    unparsedOf.set('b', [{ data: 'QUEUED-1' }, { data: 'QUEUED-2' }]);
+    harness.controller.setActiveIn('left', 'a');
+    await settle(wait);
+    return harness;
+  };
 
-    expect(workerTerms.has('a')).toBe(false);
+  it('shows the other tab at once, and loses no output meanwhile', async () => {
+    const harness = await hideBusyTab();
     expect(harness.term('a')!.disposed).toBe(false);
-    expect(harness.term('a')!.writes.join('')).toBe('<attach a>MEANWHILELATER');
+    expect(harness.display('a')).toBe('flex');
+    expect(harness.display('b')).toBe('none');
+    expect(workerTerms.has('b')).toBe(false);
+
+    harness.data('b', 'MEANWHILE');
+    parse('b');
+    await settle(10);
+    harness.data('b', 'LATER');
+    await settle(10);
+    expect(harness.term('b')!.writes.join('')).toBe('<attach b>MEANWHILE');
+    expect(workerTerms.get('b')!.writes.join('')).toBe('<serialized b>LATER');
   });
 
-  it('still changes tab after one was closed during the wait', async () => {
-    const harness = await createHarness();
-    harness.sessions(['a', 'b']);
-    await settle();
-    heldParse = { id: 'b', release: () => {} };
-    harness.controller.setActiveIn('left', 'a');
-    await settle();
-    harness.sessions(['a', 'c']);
-    await settle();
-    harness.controller.setActiveIn('left', 'a');
-    await settle();
-
+  it('gives up after a second on the output of before, not on what came since', async () => {
+    const harness = await hideBusyTab(900);
+    harness.data('b', 'SINCE-1');
+    harness.data('b', 'SINCE-2');
+    parse('b', 3);
+    await settle(200);
     expect(workerTerms.has('b')).toBe(false);
-    expect(workerTerms.has('c')).toBe(true);
-    expect(harness.term('a')!.disposed).toBe(false);
+    parse('b', 3);
+    await settle(10);
+    expect(workerTerms.get('b')!.writes).toEqual(['<serialized b>SINCE-1SINCE-2']);
+  });
+
+  it('hands over only what is not parsed yet', async () => {
+    const harness = await hideBusyTab(1100);
+    harness.data('b', 'PARSED');
+    harness.data('b', 'WAITING');
+    parse('b', 1);
+    await settle(10);
+    expect(workerTerms.get('b')!.writes).toEqual(['<serialized b>WAITING']);
+  });
+
+  it('drops the pending step when the tab is shown again', async () => {
+    const harness = await hideBusyTab();
+    harness.controller.setActiveIn('left', 'b');
+    await settle(300);
+    parse('b');
+    await settle(2000);
+    expect(workerTerms.has('b')).toBe(false);
+    expect(harness.term('b')!.disposed).toBe(false);
+    expect(parseListeners.has('b')).toBe(false);
+  });
+
+  it('counts a new second when the tab is shown and hidden again', async () => {
+    const harness = await hideBusyTab(600);
+    harness.controller.setActiveIn('left', 'b');
+    await settle(100);
+    harness.controller.setActiveIn('left', 'a');
+    await settle(600);
+    parse('b', 1);
+    await settle(10);
+    expect(workerTerms.has('b')).toBe(false);
+    await settle(600);
+    parse('b', 1);
+    await settle(10);
+    expect(workerTerms.has('b')).toBe(true);
+  });
+
+  it('drops the pending step when the tab is closed', async () => {
+    const harness = await hideBusyTab();
+    harness.sessions(['a']);
+    await settle(2000);
+    expect(workerTerms.has('b')).toBe(false);
+  });
+
+  it('keeps the terminal of a tab whose image was still being decoded', async () => {
+    const harness = await hideBusyTab();
+    imageTabs.add('b');
+    parse('b');
+    await settle(2000);
+    harness.data('b', 'LATER');
+    expect(workerTerms.has('b')).toBe(false);
+    expect(harness.term('b')!.writes.join('')).toBe('<attach b>LATER');
+  });
+
+  it('moves a kept terminal when its image is gone, with what is left to parse', async () => {
+    const harness = await hideBusyTab();
+    imageTabs.add('b');
+    parse('b');
+    await settle(2000);
+    imageTabs.delete('b');
+    harness.data('b', 'LEFT-1');
+    harness.data('b', 'LEFT-2');
+    parse('b', 2);
+    await settle(10);
+    expect(workerTerms.get('b')!.writes).toEqual(['<serialized b>LEFT-1LEFT-2']);
+    expect(harness.term('b')!.disposed).toBe(true);
+  });
+
+  it('moves a kept terminal that has too much to parse', async () => {
+    const harness = await hideBusyTab();
+    imageTabs.add('b');
+    parse('b');
+    await settle(2000);
+    harness.data('b', 'x'.repeat(1_900_000));
+    parse('b', 1);
+    await settle(10);
+    expect(workerTerms.has('b')).toBe(false);
+    harness.data('b', 'y'.repeat(200_000));
+    parse('b', 2);
+    await settle(10);
+    expect(workerTerms.get('b')!.writes.join('')).toHaveLength(2_100_000 + 14);
   });
 });
 

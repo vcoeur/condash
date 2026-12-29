@@ -22,6 +22,8 @@ export interface XtermHandle {
   element: HTMLDivElement;
   column: Column;
   detachListeners?: () => void;
+  /** Set while the terminal is hidden and still to be moved to the worker. */
+  cancelMove?: () => void;
 }
 
 export interface MountSessionContext {

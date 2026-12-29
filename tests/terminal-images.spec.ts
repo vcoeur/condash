@@ -68,8 +68,9 @@ async function expectImageAndText(page: Page, id: string, text: string[]): Promi
   expect(await imagePixels(page, id)).toBeGreaterThan(1000);
 }
 
-/** Boot with a tab that has shown text, an image, then text. */
-async function bootWithImage() {
+/** Boot with a tab that has shown text, an image, then text, and runs `then`, which
+ *  leaves the text `shown` on the screen. */
+async function bootWithImage(then = 'exec cat', shown?: string[]) {
   const { booted } = await bootTerminals(0);
   const { window: page } = booted;
   // For the page of after a reload too.
@@ -91,8 +92,9 @@ async function bootWithImage() {
     await repaintsSettled(page);
     return id;
   };
-  const id = await open(`stty -echo; cat '${file}'; exec cat`);
-  await expectImageAndText(page, id, TEXT);
+  const id = await open(`stty -echo; cat '${file}'; ${then}`);
+  if (shown) await expect.poll(() => textLines(page, id)).toEqual(shown);
+  else await expectImageAndText(page, id, TEXT);
   return { booted, page, id, open };
 }
 
@@ -113,6 +115,41 @@ test('an image and the text after it are still there after a change of tab', asy
     await tab(page, other).click();
     await tab(page, id).click();
     await expectImageAndText(page, id, [...TEXT, 'WHILE-HIDDEN']);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a hidden terminal kept for its image is released when the image is gone', async () => {
+  const { booted, page, id, open } = await bootWithImage(
+    `read x; printf '\\033[H\\033[2J\\033[3J'; echo CLEARED; exec cat`,
+  );
+  try {
+    await open('cat');
+    const live = () => page.evaluate((sid) => window.__condashXterms!.has(sid), id);
+    expect(await live()).toBe(true);
+    await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
+    await expect.poll(live).toBe(false);
+    await tab(page, id).click();
+    await expect.poll(() => textLines(page, id)).toEqual(['CLEARED']);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('an image is still there after a change of tab during a full-screen program', async () => {
+  const { booted, page, id, open } = await bootWithImage(
+    `printf '\\033[?1049h'; echo FULL-SCREEN; read x; printf '\\033[?1049l'; exec cat`,
+    ['FULL-SCREEN'],
+  );
+  try {
+    const other = await open('cat');
+    await tab(page, id).click();
+    await expect.poll(() => textLines(page, id)).toEqual(['FULL-SCREEN']);
+    await tab(page, other).click();
+    await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
+    await tab(page, id).click();
+    await expectImageAndText(page, id, TEXT);
   } finally {
     await booted.cleanup();
   }

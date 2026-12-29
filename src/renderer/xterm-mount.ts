@@ -59,13 +59,15 @@ export interface MountedTerm {
    * pool keeps visible terminals GPU-rendered and evicts long-hidden ones'
    * contexts (review F1 — the ~16-tab GPU-context cliff). Idempotent. */
   setVisible(visible: boolean): void;
-  /** Whether a snapshot would lose an image: the serialize addon knows only
-   *  text. Images of the alternate screen do not count: a full-screen program can
-   *  hold one for as long as it runs, and its output is the costly one to parse. */
+  /** Whether a snapshot would lose an image of the normal screen: the serialize
+   *  addon knows only text. An image of the alternate screen does not count: its
+   *  program draws it again. */
   holdsImages(): boolean;
-  /** Resolves once all that was written is parsed — an image decodes
-   *  asynchronously, and the text after it waits — or the terminal is disposed. */
-  parsed(): Promise<void>;
+  /** Write output, and count it in `unparsed` until xterm has parsed it. */
+  write(data: string, done?: () => void): void;
+  /** What xterm has not parsed yet, in order: an image decodes asynchronously, and
+   *  the text after it waits. A snapshot does not hold it. */
+  unparsed(): readonly { data: string }[];
   /** Tear down the xterm. Idempotent — safe to call from both onCleanup and
    * an explicit detach (e.g. when re-siding a session). */
   dispose(): void;
@@ -271,6 +273,25 @@ export function mountXterm(
     /* image addon optional */
   }
 
+  // A change of screen deletes the images of the alternate one, so those left when
+  // it opens are on the normal screen, below it.
+  let imagesBelow = false;
+  term.buffer.onBufferChange(() => (imagesBelow = images.storageUsage > 0));
+
+  const unparsed: { data: string }[] = [];
+  const write = (data: string, done?: () => void): void => {
+    unparsed.push({ data });
+    try {
+      term.write(data, () => {
+        unparsed.shift();
+        done?.();
+      });
+    } catch (error) {
+      unparsed.pop(); // refused: xterm holds too much already
+      throw error;
+    }
+  };
+
   // ---- write/data wiring + clipboard copy/paste (Ctrl+C / Ctrl+V) ----
   term.attachCustomKeyEventHandler((ev) => {
     if (ev.type !== 'keydown') return true;
@@ -386,7 +407,7 @@ export function mountXterm(
     if (text) void navigator.clipboard?.writeText(text).catch(() => undefined);
     return true;
   });
-  if (options.replay) term.write(options.replay, () => (replaying = false));
+  if (options.replay) write(options.replay, () => (replaying = false));
 
   term.onData((data) => {
     void window.condash.termWrite(sessionId, data);
@@ -538,9 +559,6 @@ export function mountXterm(
   };
 
   let disposed = false;
-  // A disposed terminal drops its write callbacks: without this, `parsed` could wait for ever.
-  let markDisposed!: () => void;
-  const whenDisposed = new Promise<void>((resolve) => (markDisposed = resolve));
   const mounted: MountedTerm = {
     term,
     fit,
@@ -570,13 +588,13 @@ export function mountXterm(
       if (visible) webglPool.show(webglSlot);
       else webglPool.hide(webglSlot);
     },
-    holdsImages: () => term.buffer.active.type === 'normal' && images.storageUsage > 0,
-    parsed: () =>
-      Promise.race([whenDisposed, new Promise<void>((resolve) => term.write('', resolve))]),
+    holdsImages: () =>
+      images.storageUsage > 0 && (term.buffer.active.type === 'normal' || imagesBelow),
+    write,
+    unparsed: () => unparsed,
     dispose() {
       if (disposed) return;
       disposed = true;
-      markDisposed();
       liveTerms.delete(mounted);
       window.__condashXterms?.delete(sessionId);
       // Drop our pool slot before term.dispose() (which disposes the WebglAddon).
