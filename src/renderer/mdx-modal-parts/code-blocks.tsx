@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, Show } from 'solid-js';
+import { createComputed, createResource, createSignal, For, on, Show } from 'solid-js';
 import { highlightLines, highlightSnippet } from '../markdown';
 import { Button } from '../actions';
 import type {
@@ -118,6 +118,13 @@ export function AnnotatedCodeBlock(props: { data: AnnotatedCodeData }) {
 
 export function DiffBlock(props: { data: DiffData }) {
   const [mode, setMode] = createSignal<'split' | 'unified'>(props.data.mode ?? 'split');
+  createComputed(
+    on(
+      () => props.data.mode,
+      (written) => setMode(written ?? 'split'),
+      { defer: true },
+    ),
+  );
   // jsdiff + both sides' highlighting resolve together off one resource.
   const [rows] = createResource(
     () => [props.data.before, props.data.after, props.data.language] as const,

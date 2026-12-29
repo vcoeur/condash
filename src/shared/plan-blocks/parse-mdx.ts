@@ -9,6 +9,7 @@ import type {
 } from 'mdast-util-mdx-jsx';
 import { parse as parseYaml } from 'yaml';
 import { specForTag } from './registry';
+import { formPlaceOf } from './form-place';
 import { evaluateAttributeProgram, NonLiteralError } from './literal-eval';
 import { containsElement, SVG_STRIPPED_ELEMENTS, svgRootTag } from './svg-markup';
 import {
@@ -36,7 +37,10 @@ import {
  */
 export function parsePlanMdx(source: string): PlanDocument {
   const issues: PlanIssue[] = [];
-  const { frontmatter, body, bodyStartLine } = splitFrontmatter(source, issues);
+  // A byte order mark hides the frontmatter, and is not counted in the places of the tree.
+  const withoutMark = (text: string): string => text.replace(/^\uFEFF/, '');
+  const { frontmatter, bodyStartLine, ...rest } = splitFrontmatter(withoutMark(source), issues);
+  const body = withoutMark(rest.body);
 
   let tree: Root;
   try {
@@ -55,8 +59,10 @@ export function parsePlanMdx(source: string): PlanDocument {
 
   const state: NormalizeState = {
     body,
+    bodyStart: source.length - body.length,
     bodyStartLine,
     issues,
+    declaredIds: collectDeclaredIds(tree),
     usedIds: new Set(),
     seq: new Map(),
   };
@@ -66,10 +72,30 @@ export function parsePlanMdx(source: string): PlanDocument {
 
 interface NormalizeState {
   body: string;
+  bodyStart: number;
   bodyStartLine: number;
   issues: PlanIssue[];
+  /** The ids that the file gives. A generated one is never one of them, even further down:
+   *  the answers of a form are kept under its id. */
+  declaredIds: ReadonlySet<string>;
   usedIds: Set<string>;
   seq: Map<string, number>;
+}
+
+function collectDeclaredIds(node: Root | RootContent, ids = new Set<string>()): Set<string> {
+  if (node.type === 'mdxJsxFlowElement') {
+    for (const attribute of node.attributes) {
+      if (attribute.type !== 'mdxJsxAttribute' || attribute.name !== 'id') continue;
+      try {
+        const id = evaluateAttributeValue(attribute, node.name ?? '');
+        if (typeof id === 'string') ids.add(id);
+      } catch {
+        // Reported when the element itself is read.
+      }
+    }
+  }
+  if ('children' in node) for (const child of node.children) collectDeclaredIds(child, ids);
+  return ids;
 }
 
 /** The leading `---` block, which is not part of the document. */
@@ -263,7 +289,10 @@ function normalizeElement(el: MdxJsxFlowElement, state: NormalizeState): PlanBlo
     validateNestedRefs(data, state, tag, line);
   }
 
-  return { type: spec.type, id: claimId(state, rawId, spec.type, line), data };
+  const block = { type: spec.type, id: claimId(state, rawId, spec.type, line), data };
+  return spec.type === 'question-form'
+    ? { ...block, place: formPlaceOf(el, state.body, state.bodyStart) }
+    : block;
 }
 
 /** Evaluate a JSX attribute list to a plain props record. Throws NonLiteralError
@@ -587,7 +616,7 @@ function validateNestedRef(
 }
 
 function toNestedRef(block: PlanBlock): NestedBlockRef {
-  return { id: block.id, type: block.type, data: block.data };
+  return { id: block.id, type: block.type, data: block.data, place: block.place };
 }
 
 function invalidBlock(
@@ -631,7 +660,7 @@ function nextId(state: NormalizeState, prefix: string): string {
   do {
     n += 1;
     id = `${prefix}-${n}`;
-  } while (state.usedIds.has(id));
+  } while (state.usedIds.has(id) || state.declaredIds.has(id));
   state.seq.set(prefix, n);
   state.usedIds.add(id);
   return id;

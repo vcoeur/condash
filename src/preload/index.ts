@@ -210,6 +210,11 @@ const api: CondashApi = {
     ipcRenderer.on(EVENT_CHANNELS.pageKey, handler);
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.pageKey, handler);
   },
+  onWindowFocus: (callback) => {
+    const handler = (): void => callback();
+    ipcRenderer.on(EVENT_CHANNELS.windowFocused, handler);
+    return () => ipcRenderer.removeListener(EVENT_CHANNELS.windowFocused, handler);
+  },
   onLeaveRefused: (callback) => {
     const handler = (_event: unknown, refused: LeaveAction): void => callback(refused);
     ipcRenderer.on(EVENT_CHANNELS.leaveRefused, handler);

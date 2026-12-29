@@ -12,6 +12,8 @@ import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { canStart } from './settings-start';
 import { setOpenConception } from './open-conception';
 import { setWatchedConception } from './watcher';
+import { safeSend } from './safe-send';
+import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
 import {
   countWebviewCall,
@@ -297,6 +299,7 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
   });
 
   reportRefusedLeave(win);
+  win.on('focus', () => safeSend(win.webContents, EVENT_CHANNELS.windowFocused, null));
 
   win.once('ready-to-show', () => win.show());
 

@@ -281,6 +281,7 @@ export function ModalHost(props: ModalHostProps) {
         <MdxModal
           guardWindow={props.guardWindow}
           path={mdxPath()!}
+          treeEvents={props.liveViewEvents()}
           onClose={() => router.closeChildModal(() => setMdxPath(null))}
           onOpenInEditor={handleOpenInEditor}
           onReveal={(p) => void window.condash.showInFolder(p)}
@@ -297,6 +298,7 @@ export function ModalHost(props: ModalHostProps) {
         <HtmlNoteModal
           guardWindow={props.guardWindow}
           path={htmlNotePath()!}
+          treeEvents={props.liveViewEvents()}
           dark={isDark()}
           onClose={() => router.closeChildModal(() => setHtmlNotePath(null))}
           onOpenInEditor={handleOpenInEditor}
@@ -379,6 +381,7 @@ export function ModalHost(props: ModalHostProps) {
       <Show when={pdfPath()}>
         <PdfModal
           path={pdfPath()!}
+          treeEvents={props.liveViewEvents()}
           onClose={() => router.closeChildModal(() => setPdfPath(null))}
           onOpenInOs={handleOpenInEditor}
           onReveal={(p) => void window.condash.showInFolder(p)}
@@ -388,6 +391,7 @@ export function ModalHost(props: ModalHostProps) {
       <Show when={htmlPath()}>
         <HtmlModal
           path={htmlPath()!}
+          treeEvents={props.liveViewEvents()}
           onClose={() => router.closeChildModal(() => setHtmlPath(null))}
           onOpenInOs={handleOpenInEditor}
           onReveal={(p) => void window.condash.showInFolder(p)}
@@ -397,6 +401,7 @@ export function ModalHost(props: ModalHostProps) {
       <Show when={imagePath()}>
         <ImageModal
           path={imagePath()!}
+          treeEvents={props.liveViewEvents()}
           onClose={() => router.closeChildModal(() => setImagePath(null))}
           onOpenInOs={handleOpenInEditor}
           onReveal={(p) => void window.condash.showInFolder(p)}
@@ -425,6 +430,7 @@ export function ModalHost(props: ModalHostProps) {
         <SettingsModal
           guardWindow={props.guardWindow}
           conceptionPath={conceptionPath()!}
+          treeEvents={props.liveViewEvents()}
           initialSection={settingsSection() ?? undefined}
           theme={theme()}
           onChangeTheme={handleThemeChange}

@@ -1,5 +1,5 @@
 import { createRoot, createSignal } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TreeEvent } from '@shared/types';
 import { followPath, mayHaveChanged } from './path-changes';
 
@@ -33,14 +33,28 @@ describe('mayHaveChanged', () => {
   });
 });
 
-function setUp(mayReadAtFirst = true) {
+/** What listens for the focus of the window. */
+const focusListeners = new Set<() => void>();
+beforeEach(() => {
+  focusListeners.clear();
+  vi.stubGlobal('window', {
+    condash: {
+      onWindowFocus: (listener: () => void) => {
+        focusListeners.add(listener);
+        return () => focusListeners.delete(listener);
+      },
+    },
+  });
+});
+
+function setUp(mayReadAtFirst = true, path = ITEM) {
   return createRoot((dispose) => {
     const [events, setEvents] = createSignal<TreeEvent[]>([]);
     const [mayRead, setMayRead] = createSignal(mayReadAtFirst);
     const reads: { end: () => void }[] = [];
     const markOutOfDate = followPath({
       events,
-      path: () => ITEM,
+      path: () => path,
       mayRead,
       read: () => new Promise<void>((resolve) => reads.push({ end: resolve })),
     });
@@ -85,6 +99,17 @@ describe('followPath', () => {
     setMayRead(true);
     expect(reads).toHaveLength(1);
     dispose();
+  });
+
+  it('checks on the focus of the window what is not watched, and nothing else', () => {
+    const watched = setUp();
+    const unwatched = setUp(true, '/tree/resources/local/page.html');
+    focusListeners.forEach((listener) => listener());
+    expect(watched.reads).toHaveLength(0);
+    expect(unwatched.reads).toHaveLength(1);
+    watched.dispose();
+    unwatched.dispose();
+    expect(focusListeners.size).toBe(0);
   });
 
   it('reads when told to, and not after it is gone', async () => {

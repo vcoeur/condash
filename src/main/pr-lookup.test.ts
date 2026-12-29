@@ -11,6 +11,8 @@ import { listOpenPullRequests, parseGhPrList, parseOpenPrList } from './pr-looku
 
 vi.mock('./exec', () => ({ exec: vi.fn() }));
 
+const CHECKED_AT = 900_000;
+
 describe('parseGhPrList', () => {
   it('maps the first PR of a populated list', () => {
     const out = JSON.stringify([
@@ -21,11 +23,12 @@ describe('parseGhPrList', () => {
         isDraft: false,
       },
     ]);
-    expect(parseGhPrList(out)).toEqual({
+    expect(parseGhPrList(out, CHECKED_AT)).toEqual({
       number: 412,
       url: 'https://github.com/vcoeur/condash/pull/412',
       title: 'Add Open PR menu item',
       isDraft: false,
+      checkedAt: CHECKED_AT,
     });
   });
 
@@ -33,7 +36,7 @@ describe('parseGhPrList', () => {
     const out = JSON.stringify([
       { number: 5, url: 'https://example.com/pull/5', title: 'wip', isDraft: true },
     ]);
-    expect(parseGhPrList(out)?.isDraft).toBe(true);
+    expect(parseGhPrList(out, CHECKED_AT)?.isDraft).toBe(true);
   });
 
   it('returns the first entry when the list has several', () => {
@@ -41,46 +44,51 @@ describe('parseGhPrList', () => {
       { number: 1, url: 'https://example.com/pull/1', title: 'first', isDraft: false },
       { number: 2, url: 'https://example.com/pull/2', title: 'second', isDraft: false },
     ]);
-    expect(parseGhPrList(out)?.number).toBe(1);
+    expect(parseGhPrList(out, CHECKED_AT)?.number).toBe(1);
   });
 
   it('defaults a missing title to an empty string', () => {
     const out = JSON.stringify([{ number: 7, url: 'https://example.com/pull/7', isDraft: false }]);
-    expect(parseGhPrList(out)).toEqual({
+    expect(parseGhPrList(out, CHECKED_AT)).toEqual({
       number: 7,
       url: 'https://example.com/pull/7',
       title: '',
       isDraft: false,
+      checkedAt: CHECKED_AT,
     });
   });
 
   it('treats a missing isDraft as not-draft', () => {
     const out = JSON.stringify([{ number: 8, url: 'https://example.com/pull/8', title: 'x' }]);
-    expect(parseGhPrList(out)?.isDraft).toBe(false);
+    expect(parseGhPrList(out, CHECKED_AT)?.isDraft).toBe(false);
   });
 
   it('returns null for an empty list (no open PR)', () => {
-    expect(parseGhPrList('[]')).toBeNull();
+    expect(parseGhPrList('[]', CHECKED_AT)).toBeNull();
   });
 
   it('returns null for malformed JSON', () => {
-    expect(parseGhPrList('not json')).toBeNull();
-    expect(parseGhPrList('')).toBeNull();
+    expect(parseGhPrList('not json', CHECKED_AT)).toBeNull();
+    expect(parseGhPrList('', CHECKED_AT)).toBeNull();
   });
 
   it('returns null when the payload is not an array', () => {
-    expect(parseGhPrList('{"number":1}')).toBeNull();
+    expect(parseGhPrList('{"number":1}', CHECKED_AT)).toBeNull();
   });
 
   it('returns null when required fields are missing or wrong-typed', () => {
     // No number.
-    expect(parseGhPrList(JSON.stringify([{ url: 'https://example.com/pull/1' }]))).toBeNull();
+    expect(
+      parseGhPrList(JSON.stringify([{ url: 'https://example.com/pull/1' }]), CHECKED_AT),
+    ).toBeNull();
     // No url.
-    expect(parseGhPrList(JSON.stringify([{ number: 1 }]))).toBeNull();
+    expect(parseGhPrList(JSON.stringify([{ number: 1 }]), CHECKED_AT)).toBeNull();
     // Empty url.
-    expect(parseGhPrList(JSON.stringify([{ number: 1, url: '' }]))).toBeNull();
+    expect(parseGhPrList(JSON.stringify([{ number: 1, url: '' }]), CHECKED_AT)).toBeNull();
     // number as a string.
-    expect(parseGhPrList(JSON.stringify([{ number: '1', url: 'https://x/pull/1' }]))).toBeNull();
+    expect(
+      parseGhPrList(JSON.stringify([{ number: '1', url: 'https://x/pull/1' }]), CHECKED_AT),
+    ).toBeNull();
   });
 });
 
@@ -102,13 +110,14 @@ describe('parseOpenPrList', () => {
         headRefName: 'feature-two',
       },
     ]);
-    expect(parseOpenPrList(out)).toEqual([
+    expect(parseOpenPrList(out, CHECKED_AT)).toEqual([
       {
         number: 12,
         url: 'https://example.com/pull/12',
         title: 'feat one',
         isDraft: false,
         headRefName: 'feature-one',
+        checkedAt: CHECKED_AT,
       },
       {
         number: 34,
@@ -116,6 +125,7 @@ describe('parseOpenPrList', () => {
         title: 'feat two',
         isDraft: true,
         headRefName: 'feature-two',
+        checkedAt: CHECKED_AT,
       },
     ]);
   });
@@ -127,16 +137,16 @@ describe('parseOpenPrList', () => {
       { number: 3, url: 'https://x/pull/3', headRefName: '' }, // empty headRefName
       { url: 'https://x/pull/4', headRefName: 'no-number' }, // no number
     ]);
-    const result = parseOpenPrList(out);
+    const result = parseOpenPrList(out, CHECKED_AT);
     expect(result.map((pr) => pr.number)).toEqual([1]);
     expect(result[0].headRefName).toBe('ok');
   });
 
   it('returns an empty array for empty, non-array, or malformed input', () => {
-    expect(parseOpenPrList('[]')).toEqual([]);
-    expect(parseOpenPrList('{"number":1}')).toEqual([]);
-    expect(parseOpenPrList('not json')).toEqual([]);
-    expect(parseOpenPrList('')).toEqual([]);
+    expect(parseOpenPrList('[]', CHECKED_AT)).toEqual([]);
+    expect(parseOpenPrList('{"number":1}', CHECKED_AT)).toEqual([]);
+    expect(parseOpenPrList('not json', CHECKED_AT)).toEqual([]);
+    expect(parseOpenPrList('', CHECKED_AT)).toEqual([]);
   });
 });
 
@@ -205,9 +215,12 @@ describe('listOpenPullRequests — single-flight by cwd', () => {
     }));
 
     await listOpenPullRequests('/repo/ttl');
+    now += 40_000;
     const again = await listOpenPullRequests('/repo/ttl'); // TTL hit — no spawn
     expect(execMock).toHaveBeenCalledTimes(1);
     expect(again).toHaveLength(1);
+    // The time of the answer of GitHub, not of this one.
+    expect(again[0].checkedAt).toBe(1_000_000);
   });
 
   it('clears the in-flight entry on settle, so a later call re-fetches', async () => {

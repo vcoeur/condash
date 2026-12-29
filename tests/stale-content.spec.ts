@@ -692,6 +692,27 @@ test(
 );
 
 test(
+  'a note deleted after a refused save says one thing',
+  withApp(async (booted) => {
+    const { window: page, conceptionDir: root } = booted;
+    const note = noteWindow(page);
+    await openNote(booted);
+    await edit(page);
+    await editor(page).click();
+    await page.keyboard.type('mine ');
+    await writeFile(notePath(root), '# Long note\n\ntheirs\n');
+    await expect(note.getByText('Changed on disk')).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await expect(note.locator('.modal-error')).toContainText('drifted');
+    await unlink(notePath(root));
+    await expect(note.getByText('Deleted on disk')).toBeVisible();
+    await expect(note.locator('.modal-error')).toHaveText(
+      'The file was deleted, so it cannot be saved. Copy your text first.',
+    );
+  }),
+);
+
+test(
   'a save made in the window neither says that the file changed nor moves the caret',
   withApp(async (booted) => {
     const { window: page, conceptionDir: root } = booted;

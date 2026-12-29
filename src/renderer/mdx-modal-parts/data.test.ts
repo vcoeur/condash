@@ -1,22 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { parsePlanMdx } from '../../shared/plan-blocks/parse-mdx';
-import type { QuestionFormData } from '../../shared/plan-blocks/schemas';
+import type { PlanBlock, QuestionFormData } from '../../shared/plan-blocks/schemas';
 import {
   annotatedLines,
   answersEqual,
   applyAllAnswers,
-  applyAnswers,
   buildFileTree,
   collectQuestionForms,
   computeSplitRows,
   computeUnifiedRows,
-  findQuestionFormSpan,
+  keyBlocks,
   kitNodesToHtml,
   parseLineRange,
-  questionFormOrdinal,
   scopeCss,
   seedAnswers,
-  serializeLiteral,
   tryParseJson,
 } from './data';
 
@@ -123,6 +120,25 @@ describe('tryParseJson', () => {
   });
 });
 
+const formsOf = (source: string) => collectQuestionForms(parsePlanMdx(source).blocks);
+const questionsOf = (form: PlanBlock) => (form.data as unknown as QuestionFormData).questions;
+const answersIn = (source: string) =>
+  formsOf(source).map((form) => questionsOf(form).map(({ answer }) => answer));
+
+/** Save the answers of the forms, given in the order of the document. */
+function save(source: string, answers: (Record<string, string | string[]> | undefined)[]): string {
+  const pending = formsOf(source).flatMap((form, index) =>
+    answers[index] ? [{ form, answers: answers[index]! }] : [],
+  );
+  const opened = { source, doc: parsePlanMdx(source), parse: parsePlanMdx };
+  const saved = applyAllAnswers(opened, pending);
+  if (saved === null) throw new Error('refused');
+  return saved;
+}
+
+const FORM_OF = (question: string, attributes = '') =>
+  `<QuestionForm ${attributes}questions={[{ id: "${question}", title: "${question}?", mode: "freeform" }]} />`;
+
 describe('question-form answers', () => {
   const doc = (form: string): string =>
     ['---', 'kind: plan', '---', '', '### Open Questions', '', form, ''].join('\n');
@@ -134,267 +150,97 @@ describe('question-form answers', () => {
     '{ id: "q3", title: "Say", mode: "freeform" }' +
     ']} submitLabel="Go" />';
 
-  const questions = () => {
-    const block = parsePlanMdx(doc(FORM)).blocks.find((b) => b.type === 'question-form');
-    return (block!.data as unknown as QuestionFormData).questions;
-  };
-
   it('writes single/multi/freeform answers back and re-parses them', () => {
-    const next = applyAnswers(doc(FORM), 'oq', questions(), 'Go', {
-      q1: 'b',
-      q2: ['x', 'y'],
-      q3: 'hello',
-    })!;
+    const next = save(doc(FORM), [{ q1: 'b', q2: ['x', 'y'], q3: 'hello' }]);
     // Everything before the block is byte-identical.
     expect(next.startsWith('---\nkind: plan\n---\n\n### Open Questions')).toBe(true);
-    const parsed = parsePlanMdx(next);
-    expect(parsed.issues.filter((i) => i.severity === 'error')).toEqual([]);
-    const qs = (
-      parsed.blocks.find((b) => b.type === 'question-form')!.data as unknown as QuestionFormData
-    ).questions;
-    expect(qs[0].answer).toBe('b');
-    expect(qs[1].answer).toEqual(['x', 'y']);
-    expect(qs[2].answer).toBe('hello');
+    expect(parsePlanMdx(next).issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(answersIn(next)).toEqual([['b', ['x', 'y'], 'hello']]);
   });
 
   it('is idempotent and clears an answer for an empty value', () => {
-    const once = applyAnswers(doc(FORM), 'oq', questions(), 'Go', { q1: 'a' })!;
-    expect(applyAnswers(once, 'oq', questions(), 'Go', { q1: 'a' })).toBe(once);
-    const cleared = applyAnswers(once, 'oq', questions(), 'Go', { q1: '' })!;
-    const qs = (
-      parsePlanMdx(cleared).blocks.find((b) => b.type === 'question-form')!
-        .data as unknown as QuestionFormData
-    ).questions;
-    expect(qs[0].answer).toBeUndefined();
+    const once = save(doc(FORM), [{ q1: 'a' }]);
+    expect(save(once, [{ q1: 'a' }])).toBe(once);
+    expect(answersIn(save(once, [{ q1: '' }]))).toEqual([[undefined, undefined, undefined]]);
   });
 
-  it('returns null when there is no question-form to write', () => {
-    expect(applyAnswers('# no form here\n', 'oq', questions(), 'Go', { q1: 'a' })).toBeNull();
+  it('writes every pending form in one pass, and leaves the others as they were', () => {
+    const three = doc([FORM_OF('a'), FORM_OF('b'), FORM_OF('c')].join('\n\n### Next\n\n'));
+    expect(answersIn(save(three, [{ a: '1' }, { b: '2' }, { c: '3' }]))).toEqual([
+      ['1'],
+      ['2'],
+      ['3'],
+    ]);
+    const one = save(three, [undefined, { b: 'only me' }]);
+    expect(answersIn(one)).toEqual([[undefined], ['only me'], [undefined]]);
+    expect(one).toContain(FORM_OF('a'));
+    expect(one).toContain(FORM_OF('c'));
   });
 
-  it('falls back to the only form when the block id is not in the source', () => {
-    const noId = doc(FORM.replace('id="oq" ', ''));
-    const next = applyAnswers(noId, 'question-form-1', questions(), 'Go', { q1: 'a' });
-    expect(next).not.toBeNull();
-    expect(next).toContain('answer: "a"');
+  it('never writes over a form that has the id which another one would get', () => {
+    const saved = save(doc(FORM_OF('first')), [{ first: 'one' }]);
+    expect(saved).toContain('id="question-form-1"');
+    const more = saved.replace('### Open Questions', FORM_OF('second'));
+    expect(answersIn(save(more, [{ second: 'two' }, undefined]))).toEqual([['two'], ['one']]);
+    const twice = doc(`${FORM_OF('a', 'id="x" ')}\n\n${FORM_OF('b', 'id="x" ')}`);
+    expect(answersIn(save(twice, [undefined, { b: 'two' }]))).toEqual([[undefined], ['two']]);
   });
 
-  it('serializeLiteral emits parser-compatible identifier-keyed literals', () => {
-    expect(serializeLiteral({ id: 'a', n: 2, ok: true })).toBe('{ id: "a", n: 2, ok: true }');
-    expect(serializeLiteral(['x', 'y'])).toBe('["x", "y"]');
+  it.each([
+    ['quoted in a fence', `\`\`\`mdx\n${FORM_OF('other')}\n\`\`\``],
+    ['quoted in a line', `\`${FORM_OF('other')}\``],
+    ['that is not valid', '<QuestionForm questions="none" />'],
+    [
+      'inside tabs',
+      '<TabsBlock tabs={[{ label: "T", blocks: [{ id: "question-form-1", type: "question-form", ' +
+        'data: { questions: [{ id: "other", title: "O", mode: "freeform" }] } }] }]} />',
+    ],
+  ])('is not put off by a form %s', (_, other) => {
+    const source = doc(`${other}\n\n${FORM_OF('real')}`);
+    const next = save(source, [{ real: 'yes' }]);
+    expect(answersIn(next)).toEqual([['yes']]);
+    expect(next).toContain(other);
   });
 
-  it('findQuestionFormSpan ignores a /> inside a string attribute value', () => {
-    const tricky =
-      '<QuestionForm id="oq" questions={[{ id: "q", title: "a /> b", mode: "freeform" }]} />';
-    const span = findQuestionFormSpan(tricky, 'oq');
-    expect(span).not.toBeNull();
-    expect(tricky.slice(span!.start, span!.end)).toBe(tricky);
+  it.each([
+    ['an end of tag in a text', FORM.replace('Pick one', 'a /> b')],
+    [
+      'a closing tag',
+      '<QuestionForm questions={[{ id: "q1", title: "Q", mode: "freeform" }]}>\n</QuestionForm>',
+    ],
+    ['columns around it', `<Columns>\n<Column label="L">\n\n${FORM}\n\n</Column>\n</Columns>`],
+  ])('finds a form with %s', (_, form) => {
+    const next = save(`${doc(form)}\nafter\n`, [{ q1: 'a' }]);
+    expect(answersIn(next)[0][0]).toBe('a');
+    expect(next.endsWith('\nafter\n')).toBe(true);
   });
 
-  // Two id-less forms — the reported incident. Pre-fix, findQuestionFormSpan
-  // bailed to null on 2+ spans, so neither could be saved.
-  const twoForms = [
-    '---',
-    'kind: plan',
-    '---',
-    '',
-    '### First',
-    '<QuestionForm questions={[{ id: "a1", title: "One", mode: "freeform" }]} />',
-    '',
-    '### Second',
-    '<QuestionForm questions={[{ id: "b1", title: "Two", mode: "freeform" }]} />',
-    '',
-  ].join('\n');
-
-  const formsOf = (source: string) =>
-    parsePlanMdx(source).blocks.filter((block) => block.type === 'question-form');
-
-  it('saves the right form when several share no source id (via ordinal)', () => {
-    const blocks = parsePlanMdx(twoForms).blocks;
-    const forms = blocks.filter((block) => block.type === 'question-form');
-    const second = forms[1];
-    const ordinal = questionFormOrdinal(blocks, second.id);
-    expect(ordinal).toBe(1);
-
-    // Without the ordinal, the old id-only path can't locate either form.
-    const questionsB = (second.data as unknown as QuestionFormData).questions;
-    expect(applyAnswers(twoForms, second.id, questionsB, undefined, { b1: 'hi' })).toBeNull();
-
-    const next = applyAnswers(twoForms, second.id, questionsB, undefined, { b1: 'hi' }, ordinal)!;
-    expect(next).not.toBeNull();
-    const saved = formsOf(next);
-    expect((saved[1].data as unknown as QuestionFormData).questions[0].answer).toBe('hi');
-    // The first form is untouched.
-    expect((saved[0].data as unknown as QuestionFormData).questions[0].answer).toBeUndefined();
+  it('finds its place after a byte order mark and in lines of Windows', () => {
+    const source = `\uFEFF${doc(FORM_OF('a')).replace(/\n/g, '\r\n')}`;
+    const next = save(source, [{ a: 'yes' }]);
+    expect(answersIn(next)).toEqual([['yes']]);
+    expect(next.startsWith('\uFEFF---\r\nkind: plan\r\n---\r\n')).toBe(true);
   });
 
-  it('ignores a <QuestionForm> quoted in a fenced code block', () => {
-    const fenced = [
-      '---',
-      'kind: plan',
-      '---',
+  it('refuses all of it when the place of a form holds something else', () => {
+    const source = doc(`${FORM_OF('a')}\n\n${FORM_OF('b')}`);
+    const pending = formsOf(source).map((form) => ({ form, answers: { a: '1', b: '2' } }));
+    for (const other of [
+      source.replace('a?', 'z?'),
+      source.replace('### Open Questions', '### Open Questions, moved'),
       '',
-      'Example of the block:',
-      '',
-      '```mdx',
-      '<QuestionForm questions={[{ id: "ex", title: "Example", mode: "freeform" }]} />',
-      '```',
-      '',
-      '### Real',
-      '<QuestionForm questions={[{ id: "r1", title: "Real", mode: "freeform" }]} />',
-      '',
-    ].join('\n');
-    // Only the real form parses to a block; the fenced one is documentation.
-    const forms = formsOf(fenced);
-    expect(forms).toHaveLength(1);
-    const ordinal = questionFormOrdinal(parsePlanMdx(fenced).blocks, forms[0].id);
-    const questions = (forms[0].data as unknown as QuestionFormData).questions;
-    const next = applyAnswers(fenced, forms[0].id, questions, undefined, { r1: 'yes' }, ordinal)!;
-    expect(next).not.toBeNull();
-    // The fenced example is preserved verbatim, and only the real form is answered.
-    expect(next).toContain(
-      '<QuestionForm questions={[{ id: "ex", title: "Example", mode: "freeform" }]} />',
-    );
-    expect(formsOf(next)[0].data).toMatchObject({ questions: [{ id: 'r1', answer: 'yes' }] });
-  });
-
-  it('questionFormOrdinal counts nested forms in document order', () => {
-    const nested = [
-      '---',
-      'kind: plan',
-      '---',
-      '',
-      '<Columns>',
-      '<Column label="L">',
-      '',
-      '<QuestionForm questions={[{ id: "n1", title: "Nested", mode: "freeform" }]} />',
-      '',
-      '</Column>',
-      '</Columns>',
-      '',
-      '<QuestionForm questions={[{ id: "t1", title: "Top", mode: "freeform" }]} />',
-      '',
-    ].join('\n');
-    const blocks = parsePlanMdx(nested).blocks;
-    const topForm = blocks.find((block) => block.type === 'question-form')!;
-    // The nested form precedes the top-level one in source order, so the
-    // top-level form is ordinal 1 — matching its <QuestionForm> span index.
-    const ordinal = questionFormOrdinal(blocks, topForm.id);
-    expect(ordinal).toBe(1);
-    const questions = (topForm.data as unknown as QuestionFormData).questions;
-    const next = applyAnswers(nested, topForm.id, questions, undefined, { t1: 'ok' }, ordinal)!;
-    expect(next).not.toBeNull();
-    // The top-level form got the answer; the nested example is untouched.
-    expect(formsOf(next)[0].data).toMatchObject({ questions: [{ id: 't1', answer: 'ok' }] });
-    expect(next).toContain(
-      '<QuestionForm questions={[{ id: "n1", title: "Nested", mode: "freeform" }]} />',
-    );
-  });
-});
-
-describe('whole-document answer save', () => {
-  // Three id-less forms — the reported loss: answering in more than one and
-  // saving wrote only the form whose own Save button was pressed.
-  const threeForms = [
-    '---',
-    'kind: plan',
-    '---',
-    '',
-    '### First',
-    '<QuestionForm questions={[{ id: "a1", title: "One", mode: "freeform" }]} />',
-    '',
-    '### Second',
-    '<QuestionForm questions={[{ id: "b1", title: "Two", mode: "freeform" }]} />',
-    '',
-    '### Third',
-    '<QuestionForm questions={[{ id: "c1", title: "Three", mode: "freeform" }]} />',
-    '',
-  ].join('\n');
-
-  const formsOf = (source: string) =>
-    parsePlanMdx(source).blocks.filter((block) => block.type === 'question-form');
-
-  const pendingFor = (source: string, answers: Record<string, string>[]) =>
-    collectQuestionForms(parsePlanMdx(source).blocks)
-      .map(({ block, ordinal }) => ({
-        blockId: block.id,
-        questions: (block.data as unknown as QuestionFormData).questions,
-        answers: answers[ordinal],
-        ordinal,
-      }))
-      .filter((form) => form.answers !== undefined);
-
-  it('writes every pending form in one pass', () => {
-    const pending = pendingFor(threeForms, [{ a1: 'first' }, { b1: 'second' }, { c1: 'third' }]);
-    const applied = applyAllAnswers(threeForms, pending);
-    expect(applied.ok).toBe(true);
-    const saved = formsOf((applied as { ok: true; source: string }).source);
-    expect(
-      saved.map((form) => (form.data as unknown as QuestionFormData).questions[0].answer),
-    ).toEqual(['first', 'second', 'third']);
-  });
-
-  it('leaves the forms that have no pending answers untouched', () => {
-    const pending = pendingFor(threeForms, [undefined!, { b1: 'only me' }, undefined!]);
-    const applied = applyAllAnswers(threeForms, pending) as { ok: true; source: string };
-    expect(applied.ok).toBe(true);
-    const saved = formsOf(applied.source);
-    expect((saved[0].data as unknown as QuestionFormData).questions[0].answer).toBeUndefined();
-    expect((saved[1].data as unknown as QuestionFormData).questions[0].answer).toBe('only me');
-    expect((saved[2].data as unknown as QuestionFormData).questions[0].answer).toBeUndefined();
-    // Untouched forms keep their exact source text — a save rewrites only what changed.
-    expect(applied.source).toContain(
-      '<QuestionForm questions={[{ id: "a1", title: "One", mode: "freeform" }]} />',
-    );
-  });
-
-  it('aborts on the form it cannot locate instead of writing a partial document', () => {
-    const pending = [
-      ...pendingFor(threeForms, [{ a1: 'first' }]),
-      { blockId: 'ghost', questions: [], answers: {}, ordinal: 9 },
-    ];
-    expect(applyAllAnswers(threeForms, pending)).toEqual({ ok: false, blockId: 'ghost' });
-  });
-
-  it('collectQuestionForms numbers forms in source order, nested ones included', () => {
-    const nested = [
-      '---',
-      'kind: plan',
-      '---',
-      '',
-      '<Columns>',
-      '<Column label="L">',
-      '',
-      '<QuestionForm questions={[{ id: "n1", title: "Nested", mode: "freeform" }]} />',
-      '',
-      '</Column>',
-      '</Columns>',
-      '',
-      '<QuestionForm questions={[{ id: "t1", title: "Top", mode: "freeform" }]} />',
-      '',
-    ].join('\n');
-    const forms = collectQuestionForms(parsePlanMdx(nested).blocks);
-    expect(forms.map((form) => form.ordinal)).toEqual([0, 1]);
-    expect(
-      forms.map((form) => (form.block.data as unknown as QuestionFormData).questions[0].id),
-    ).toEqual(['n1', 't1']);
+    ]) {
+      const opened = { source: other, doc: parsePlanMdx(source), parse: parsePlanMdx };
+      expect(applyAllAnswers(opened, pending)).toBeNull();
+    }
   });
 
   it('seedAnswers/answersEqual make a saved form read as clean', () => {
-    const saved = applyAnswers(
-      threeForms,
-      formsOf(threeForms)[0].id,
-      (formsOf(threeForms)[0].data as unknown as QuestionFormData).questions,
-      undefined,
-      { a1: 'first' },
-      0,
-    )!;
-    const questions = (formsOf(saved)[0].data as unknown as QuestionFormData).questions;
-    expect(seedAnswers(questions)).toEqual({ a1: 'first' });
+    const questions = questionsOf(formsOf(save(doc(FORM_OF('a')), [{ a: 'first' }]))[0]);
+    expect(seedAnswers(questions)).toEqual({ a: 'first' });
     // The draft the reader still holds matches what the note now says.
-    expect(answersEqual({ a1: 'first' }, seedAnswers(questions))).toBe(true);
-    expect(answersEqual({ a1: 'changed' }, seedAnswers(questions))).toBe(false);
+    expect(answersEqual({ a: 'first' }, seedAnswers(questions))).toBe(true);
+    expect(answersEqual({ a: 'changed' }, seedAnswers(questions))).toBe(false);
   });
 
   it('answersEqual treats an absent answer and an empty one as the same', () => {
@@ -403,5 +249,65 @@ describe('whole-document answer save', () => {
     expect(answersEqual({ q: '  ' }, {})).toBe(true);
     expect(answersEqual({ q: ['x'] }, {})).toBe(false);
     expect(answersEqual({ q: ['x', 'y'] }, { q: ['y', 'x'] })).toBe(false);
+    expect(answersEqual({ constructor: 'x' } as never, {})).toBe(false);
+  });
+});
+
+describe('keyBlocks', () => {
+  const block = (text: string, type = 'rich-text') => ({ id: 'by-position', type, data: { text } });
+  const first = keyBlocks([], [block('a'), block('b'), block('c')]);
+  const keysOf = (blocks: ReturnType<typeof block>[]) =>
+    keyBlocks(first, blocks).map(({ key }) => key);
+
+  it('keeps the blocks around one that is added or removed', () => {
+    expect(first.map(({ key }) => key)).toEqual([0, 1, 2]);
+    expect(keysOf([block('a'), block('new', 'callout'), block('b'), block('c')])).toEqual([
+      0, 3, 1, 2,
+    ]);
+    expect(keysOf([block('a'), block('c')])).toEqual([0, 2]);
+    expect(keysOf([])).toEqual([]);
+  });
+
+  it('takes a block of the same type at the same place for a changed one', () => {
+    expect(keysOf([block('a'), block('changed'), block('c')])).toEqual([0, 1, 2]);
+    expect(keysOf([block('a'), block('b', 'callout'), block('c')])).toEqual([0, 3, 2]);
+  });
+
+  it('keeps the longest part of a text that another block cuts', () => {
+    const parts = [block('cut'), block('new', 'callout'), block('b, longer')];
+    expect(keysOf([block('a'), ...parts, block('c')])).toEqual([0, 3, 4, 1, 2]);
+  });
+
+  it('keeps what stands between two changes', () => {
+    expect(
+      keysOf([
+        block('new', 'callout'),
+        block('a'),
+        block('b'),
+        block('c'),
+        block('end', 'callout'),
+      ]),
+    ).toEqual([3, 0, 1, 2, 4]);
+    expect(keysOf([block('new'), block('a'), block('b'), block('c, changed')])).toEqual([
+      3, 0, 1, 2,
+    ]);
+  });
+
+  it('keeps columns whose blocks only have other ids', () => {
+    const columns = (id: string) => ({
+      id,
+      type: 'columns',
+      data: { columns: [{ blocks: [{ ...block('in'), id }] }] },
+    });
+    const before = keyBlocks([], [columns('one'), block('a')]);
+    const after = keyBlocks(before, [columns('two'), block('a')]);
+    expect(after.map(({ key }) => key)).toEqual([0, 1]);
+    const added = keyBlocks(before, [block('x', 'callout'), columns('two'), block('a')]);
+    expect(added.map(({ key }) => key)).toEqual([2, 0, 1]);
+  });
+
+  it('never gives one key to two blocks', () => {
+    const keys = keysOf([block('a'), block('a'), block('b'), block('b'), block('c'), block('c')]);
+    expect(new Set(keys).size).toBe(6);
   });
 });

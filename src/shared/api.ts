@@ -422,9 +422,10 @@ export interface CondashApi {
   onAutoSyncStatus(callback: (status: AutoSyncStatus) => void): () => void;
   /** Read-only sync snapshot of the conception checkout (uncommitted-file
    *  count, unpushed-commit count, recent commits) for the status-bar auto-sync
-   *  indicator. Disjoint from the engine — never takes the sync lock. Zeroed
-   *  when no conception is active or git can't be read. */
-  syncStatusSnapshot(): Promise<SyncStatusSnapshot>;
+   *  indicator. Disjoint from the engine — never takes the sync lock. Null when
+   *  git cannot read them. Zeroed, with a null `readAt`, when no conception is
+   *  active or it is in no git repository. */
+  syncStatusSnapshot(): Promise<SyncStatusSnapshot | null>;
   /** Aggregate shipped-skills sync state for the status-bar indicator: whether
    *  condash-shipped skills are installed and how many files are missing /
    *  outdated. Read-only. Not-installed defaults when no conception is active. */
@@ -547,6 +548,8 @@ export interface CondashApi {
   /** A key that the user pressed with Ctrl, Alt or Cmd in the page of a webview, or
    *  `null` once the window has lost the keyboard. Returns an unsubscribe. */
   onPageKey(callback: (key: PageKey | null) => void): () => void;
+  /** The window got the focus, wherever it is inside. Returns an unsubscribe. */
+  onWindowFocus(callback: () => void): () => void;
   /** The page has just refused to go, in its `beforeunload`. Returns an unsubscribe. */
   onLeaveRefused(callback: (refused: LeaveAction) => void): () => void;
 }

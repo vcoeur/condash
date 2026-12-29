@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 interface TestGlobals {
   __testConception?: string | null;
   __testConfig?: Record<string, unknown>;
+  __testShots?: string;
 }
 const testGlobals = globalThis as TestGlobals;
 
@@ -24,6 +25,7 @@ vi.mock('./settings', () => ({
   readSettings: vi.fn(async () => ({
     lastConceptionPath: testGlobals.__testConception ?? null,
     recentConceptionPaths: [],
+    terminal: { screenshot_dir: testGlobals.__testShots },
   })),
 }));
 
@@ -37,6 +39,7 @@ import {
   requirePathUnder,
   requirePathUnderWorkspace,
   requireReadableSkillPath,
+  requireScreenshotDir,
 } from './path-bounds';
 
 let tmp: string;
@@ -59,6 +62,7 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
   delete testGlobals.__testConception;
   delete testGlobals.__testConfig;
+  delete testGlobals.__testShots;
   delete process.env.CONDASH_USER_SKILLS_ROOT;
   delete process.env.CONDASH_USER_AGENTS_MD;
 });
@@ -227,5 +231,20 @@ describe('locatePath', () => {
     expect(await locate(join(conception, 'link.txt'))).toBe('outside');
     expect(await locate(join(conception, 'gone.md'))).toBe('missing');
     expect(await locatePath(join(conception, 'note.md'), join(tmp, 'alias'))).toBe('inside');
+  });
+});
+
+describe('requireScreenshotDir', () => {
+  it('answers null when no directory is configured, or when it is not there', async () => {
+    expect(await requireScreenshotDir('')).toBeNull();
+    expect(await requireScreenshotDir(outside)).toBeNull();
+    testGlobals.__testShots = join(tmp, 'gone');
+    expect(await requireScreenshotDir(join(tmp, 'gone'))).toBeNull();
+  });
+
+  it('accepts the configured directory only', async () => {
+    testGlobals.__testShots = outside;
+    expect(await requireScreenshotDir(outside)).toBe(await fs.realpath(outside));
+    await expect(requireScreenshotDir(conception)).rejects.toThrow(/does not match/);
   });
 });

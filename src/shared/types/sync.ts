@@ -77,9 +77,7 @@ export interface SyncCommit {
 }
 
 /** Lightweight sync snapshot of the conception checkout — what the status-bar
- *  auto-sync indicator renders alongside the engine's {@link AutoSyncStatus}.
- *  Every field degrades to a zero/empty value when git can't be read, so the
- *  indicator never breaks on a transient git hiccup. */
+ *  auto-sync indicator renders alongside the engine's {@link AutoSyncStatus}. */
 export interface SyncStatusSnapshot {
   /** Uncommitted (settleable) files in the conception working tree — the
    *  "N to sync" count. Excludes gitignored paths. */
@@ -90,6 +88,9 @@ export interface SyncStatusSnapshot {
   hasUpstream: boolean;
   /** Most-recent commits, newest first (capped). */
   recentCommits: SyncCommit[];
+  /** Epoch ms of the reading of the counts, which are kept for a while. Null when the
+   *  conception is not in a git repository, where there is nothing to read. */
+  readAt: number | null;
 }
 
 /** Renderer-safe snapshot of the engine, pushed on every state change. */

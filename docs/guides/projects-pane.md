@@ -31,7 +31,7 @@ Each card is its own box, on a surface set apart from the pane behind it; it cha
 
 - **The title**, on one line, cut with an ellipsis when it is too long.
 - **The kind**, a small grey icon that starts the second line: a diamond for a project, a triangle for an incident, a page for a document. Hover it for the word. A README whose `kind:` was not understood has none.
-- **The apps**, after it: one coloured label per app, without the `#`. After them come a badge per open pull request on the item's branch, the red badge of an unknown status, and the count of steps done.
+- **The apps**, after it: one coloured label per app, without the `#`. After them come a badge per open pull request on the item's branch, whose tooltip tells how long ago GitHub was asked, the red badge of an unknown status, and the count of steps done.
 - **What the item waits for**, at the right end: [one icon](#next), only when the README says so.
 - **The linked terminal tabs**, on a line of their own, only when there are some ([below](#card-tab-links)).
 

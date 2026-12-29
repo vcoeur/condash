@@ -6,7 +6,7 @@
  * patch wrappers).
  */
 
-import { createSignal, For, Show, type JSX } from 'solid-js';
+import { createEffect, createSignal, For, on, Show, type JSX } from 'solid-js';
 import { isSectionMarker, type RawRepo } from '@shared/config-types';
 import { type BindTextFn, OPEN_WITH_SLOTS, type RawConfig } from './data';
 import { EditableRows } from './editable-rows';
@@ -19,6 +19,8 @@ interface RepositoriesSectionProps {
   parsed: () => RawConfig;
   bindText: BindTextFn;
   patch: (mutator: (config: RawConfig) => void) => Promise<void>;
+  /** Told when the drag of a row starts and ends. */
+  onDragging: (isDragging: boolean) => void;
 }
 
 export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Element {
@@ -48,18 +50,17 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
       return next;
     });
 
-  /** Move `from` to `to`, clamping `to` into the valid range. Used by the
-   *  drag-and-drop drop handler — `to` is the target slot, which may be
-   *  past the array's end when dropping below the last row. */
-  const moveRepoTo = (from: number, to: number): Promise<void> =>
-    updateRepos((entries) => {
-      if (from === to) return entries;
+  /** Move the dropped row `from` to the position `to`. */
+  const moveRepoTo = (from: number, to: number): void => {
+    const isInList = (index: number): boolean => index >= 0 && index < repos().length;
+    if (from === to || !isInList(from) || !isInList(to)) return;
+    void updateRepos((entries) => {
       const next = entries.slice();
       const [removed] = next.splice(from, 1);
-      const clamped = Math.max(0, Math.min(to, next.length));
-      next.splice(clamped, 0, removed);
+      next.splice(to, 0, removed);
       return next;
     });
+  };
 
   const updateRepoEntry = (index: number, patch: (entry: RawRepo) => RawRepo): Promise<void> =>
     updateRepos((entries) => entries.map((e, i) => (i === index ? patch(e) : e)));
@@ -69,6 +70,14 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
   // Both reset on dragend so a cancelled drag doesn't leave stale outlines.
   const [dragIndex, setDragIndex] = createSignal<number | null>(null);
   const [dropIndex, setDropIndex] = createSignal<number | null>(null);
+  const endDrag = (): void => {
+    setDragIndex(null);
+    setDropIndex(null);
+  };
+  createEffect(() => props.onDragging(dragIndex() !== null));
+  // A save that ends during a drag may bring another list, where the position is that of
+  // another row. The dragged row may be gone, and then no `dragend` comes.
+  createEffect(on(repos, endDrag));
   const dnd = {
     onDragStart: (index: number) => {
       setDragIndex(index);
@@ -80,18 +89,14 @@ export function RepositoriesSection(props: RepositoriesSectionProps): JSX.Elemen
     onDrop: (index: number) => {
       const from = dragIndex();
       if (from === null) return;
-      setDragIndex(null);
-      setDropIndex(null);
+      endDrag();
       // When dragging downward, the source slot moved up by 1 once we
       // remove it; compensate so "drop above row 5" lands at index 4 (not
       // index 5 — which would skip over the source's old neighbour).
       const target = from < index ? index - 1 : index;
-      void moveRepoTo(from, target);
+      moveRepoTo(from, target);
     },
-    onDragEnd: () => {
-      setDragIndex(null);
-      setDropIndex(null);
-    },
+    onDragEnd: endDrag,
     isDragging: (index: number): boolean => dragIndex() === index,
     isDropTarget: (index: number): boolean => dropIndex() === index && dragIndex() !== index,
   };
