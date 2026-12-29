@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { conceptionConfigSchema } from '../../main/config-schema';
 import type { RawRepo } from '@shared/config-types';
-import { findWrongItem, problemOfRepo } from './item-problems';
+import { findWrongItem, problemOfLauncher, problemOfRepo } from './item-problems';
 
 describe('problemOfRepo', () => {
   const sub = { name: 'front' };
@@ -19,9 +19,20 @@ describe('problemOfRepo', () => {
     [{ name: '', env: ['.env'] }],
     [{ name: '', submodules: [] }],
     [{ name: 'app', submodules: [sub, { name: '', handle: 'back' }] }],
-  ])('finds what the check of the file refuses: %j', (entry) => {
+  ])('agrees with the check of the file on %j', (entry) => {
     const isValid = conceptionConfigSchema.safeParse({ repositories: [entry] }).success;
     expect(problemOfRepo(entry) === undefined).toBe(isValid);
+  });
+});
+
+describe('problemOfLauncher', () => {
+  it.each([
+    [{ command: 'x' }, 'an id is required'],
+    [{ label: 'X' }, 'an id is required'],
+    [{ id: 'x' }, undefined],
+    [{}, undefined],
+  ])('tells what %j lacks', (launcher, problem) => {
+    expect(problemOfLauncher(launcher)).toBe(problem);
   });
 });
 

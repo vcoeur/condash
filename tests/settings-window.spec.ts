@@ -612,6 +612,28 @@ test(
 );
 
 test(
+  'Enter in a corrected text of a greyed setting leaves the focus there, until it is left',
+  withSettings(async ({ window: page }) => {
+    await openGroup(page, 'Memory limits');
+    const isLimited = page.getByRole('switch', { name: 'Limit each tab' });
+    const limit = page.getByLabel('Tab: stop above');
+    await isLimited.click();
+    await limit.fill('8');
+    await isLimited.click();
+    await limit.fill('8G');
+    await page.keyboard.press('Enter');
+    // Long enough for the focus to be moved from a field that is disabled.
+    await page.waitForTimeout(300);
+    await expect(limit).toBeFocused();
+    await expect(limit).toBeEnabled();
+    await page.keyboard.press('Tab');
+    await expect(limit).toBeDisabled();
+    await expect(limit).toHaveValue('8G');
+    await expect(search(page)).not.toBeFocused();
+  }),
+);
+
+test(
   '"Use default" is offered for a value whose default is nothing, but not for a list of items',
   withSettings(async (booted) => {
     const { window: page } = booted;
@@ -816,6 +838,192 @@ test(
     // Once the page stands still too.
     await page.waitForTimeout(300);
     await expect(marked).toHaveText('Repositories');
+  }),
+);
+
+type Scope = 'global' | 'conception';
+const settingsFile: Record<Scope, (booted: BootedApp) => string> = {
+  global: globalFile,
+  conception: conceptionFile,
+};
+const FILE_NAME: Record<Scope, string> = {
+  global: 'settings.json',
+  conception: '.condash/settings.json',
+};
+
+/** Change keys of a file as another program does. Gives its new text. */
+async function rewrite(path: string, change: object): Promise<string> {
+  const text = JSON.stringify({ ...(await readConfig(path)), ...change }, null, 2) + '\n';
+  await writeFile(path, text);
+  return text;
+}
+const back = (page: Page): Promise<void> =>
+  page.getByRole('button', { name: 'Back', exact: true }).click();
+const modal = (page: Page): Locator => page.locator('.settings-modal');
+
+/** Open Settings on a file that another program wrote. */
+const withFile =
+  (
+    scope: Scope,
+    change: object,
+    run: (booted: BootedApp, path: string, text: string) => Promise<void>,
+  ): (() => Promise<void>) =>
+  async () => {
+    test.setTimeout(90_000);
+    const booted = await bootApp({ extraConfig: CONCEPTION, globalConfig: GLOBAL });
+    try {
+      const path = settingsFile[scope](booted);
+      const text = await rewrite(path, change);
+      await sendMenu(booted.app, 'open-settings');
+      await run(booted, path, text);
+    } finally {
+      await booted.cleanup();
+    }
+  };
+
+for (const [scope, nulls] of [
+  ['global', { terminal: null }],
+  ['global', { agents: null }],
+  ['conception', { repositories: null }],
+  ['conception', { long_lived_branches: null }],
+] as [Scope, object][]) {
+  test(
+    `Settings opens on ${JSON.stringify(nulls)}, writes nothing by itself, and saves an edit`,
+    withFile(scope, nulls, async (booted, path, text) => {
+      const { window: page } = booted;
+      await expect(page.locator('.settings-section[inert]')).toHaveCount(0);
+      await expect(errors(page)).toHaveCount(0);
+      await expect(changesButton(page)).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(modal(page)).toHaveCount(0);
+      expect(await readFile(path, 'utf8')).toBe(text);
+
+      await openSettings(booted);
+      const [label, value] =
+        scope === 'global'
+          ? ['Leave recent edits alone for', '35']
+          : ['Repositories folder', '/tmp/other'];
+      await page.getByLabel(label).fill(value);
+      await saveAll(page);
+      await back(page);
+      await expect(modal(page)).toHaveCount(0);
+      const saved = await readConfig(path);
+      expect(JSON.stringify(saved)).toContain(value);
+      for (const key of Object.keys(nulls)) expect(saved).not.toHaveProperty(key);
+    }),
+  );
+}
+
+for (const [scope, wrong, message] of [
+  ['conception', { repositories: {} }, '“repositories” must be a list'],
+  [
+    'conception',
+    { repositories: [{ submodules: {} }] },
+    '“repositories[0].submodules” must be a list',
+  ],
+  ['global', { terminal: 'x' }, '“terminal” must be an object'],
+] as [Scope, object, string][]) {
+  test(
+    `Settings names what is wrong in ${JSON.stringify(wrong)}, leaves the file alone, and closes`,
+    withFile(scope, wrong, async ({ window: page }, path, text) => {
+      await expect(errors(page)).toContainText(`Cannot read ${FILE_NAME[scope]} — ${message}.`);
+      const usable = page.locator(
+        `.settings-section[data-scope="${scope}"]:not([inert], #settings-section-recents)`,
+      );
+      await expect(usable).toHaveCount(0);
+      await back(page);
+      await expect(modal(page)).toHaveCount(0);
+      expect(await readFile(path, 'utf8')).toBe(text);
+    }),
+  );
+}
+
+test(
+  'a colour taken from the picker is staged, and once undone the window follows its file again',
+  withSettings(async (booted) => {
+    const { app, window: page } = booted;
+    await openGroup(page, 'Colours');
+    await page.getByRole('button', { name: 'Edit colours' }).click();
+    await page.locator('.settings-color-picker').first().fill('#123456');
+    await expect(page.getByLabel('Foreground', { exact: true })).toHaveValue('#123456');
+    await changesButton(page).click();
+    await expect(changesList(page)).toContainText('#123456');
+    await changesList(page).getByRole('button', { name: /^Undo/ }).click();
+    await expect(changesButton(page)).toHaveCount(0);
+
+    await rewrite(globalFile(booted), { terminal: { shell: '/bin/dash' } });
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('window-focused'),
+    );
+    await expect(page.getByLabel('Shell', { exact: true })).toHaveValue('/bin/dash');
+  }),
+);
+
+test(
+  'a launcher without an id key is shown, with its problem',
+  withSettings(
+    async (booted) => {
+      const { window: page } = booted;
+      const launcher = listItems(page, 'agents').first();
+      await expect(launcher).toContainText('an id is required');
+      await expect(launcher).toContainText('one --fast');
+      await expect(launcher).toHaveAttribute('data-invalid', 'true');
+      await openItem(launcher);
+      await launcher.locator('[aria-invalid="true"]').fill('one');
+      await saveAll(page);
+      expect((await readConfig(globalFile(booted))).agents).toEqual([
+        { id: 'one', label: '', command: 'one --fast' },
+      ]);
+    },
+    async (booted) => {
+      await rewrite(globalFile(booted), { agents: [{ command: 'one --fast' }] });
+    },
+  ),
+);
+
+test(
+  'a list that another program turns into null during an edit is gone, and the edit is saved',
+  withSettings(async (booted) => {
+    const { window: page } = booted;
+    const path = conceptionFile(booted);
+    await page.getByLabel('Repositories folder').fill('/tmp/other');
+    await page.getByLabel('Repositories folder').blur();
+    await rewrite(path, { repositories: null, long_lived_branches: null });
+    await saveAll(page);
+    expect(await readConfig(path)).toEqual({
+      workspace_path: '/tmp/other',
+      retired_apps: CONCEPTION.retired_apps,
+    });
+    // Without an edit, the window follows the file.
+    await rewrite(path, { workspace_path: '/tmp/third', repositories: null });
+    await expect(page.getByLabel('Repositories folder')).toHaveValue('/tmp/third');
+    await back(page);
+    await expect(modal(page)).toHaveCount(0);
+  }),
+);
+
+test(
+  'a list that another program turns into an object holds back the save, and Settings still closes',
+  withSettings(async (booted) => {
+    const { window: page } = booted;
+    const path = conceptionFile(booted);
+    await page.getByLabel('Repositories folder').fill('/tmp/other');
+    await page.getByLabel('Repositories folder').blur();
+    const text = await rewrite(path, { repositories: {} });
+    await save(page).click();
+    await expect(errors(page).filter({ hasText: 'File on disk has drifted' })).toHaveCount(1);
+    expect(await readFile(path, 'utf8')).toBe(text);
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(errors(page)).toContainText(
+      'Cannot read .condash/settings.json again — “repositories” must be a list.',
+    );
+    await expect(listItems(page, 'repositories')).toHaveCount(3);
+
+    await page.getByLabel('Repositories folder').fill('/tmp/other');
+    await back(page);
+    await page.getByRole('button', { name: 'Discard and close' }).click();
+    await expect(modal(page)).toHaveCount(0);
+    expect(await readFile(path, 'utf8')).toBe(text);
   }),
 );
 

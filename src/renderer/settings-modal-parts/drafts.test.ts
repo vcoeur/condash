@@ -590,6 +590,62 @@ describe('createSettingsDrafts', () => {
     expect(isTyped()).toBe(true);
     shell.onBlur();
     expect(isTyped()).toBe(false);
+    // As Enter does, which stages the text and leaves the focus in the field.
+    type('/bin/zsh');
+    shell.onChange();
+    expect(drafts.globalParsed().terminal?.shell).toBe('/bin/zsh');
+    expect(isTyped()).toBe(true);
+    shell.onBlur();
+    expect(isTyped()).toBe(false);
+    dispose();
+  });
+
+  describe('a null in a file', () => {
+    const nulls = { terminal: null, agents: null, open_with: { main_ide: null } };
+    const treeNulls = { repositories: null, long_lived_branches: null };
+
+    it('is no edit, and goes with the save of another setting', async () => {
+      files.global = textOf({ theme: 'light', ...nulls });
+      files.tree = textOf({ workspace_path: '/src', ...treeNulls });
+      const before = { ...files };
+      const { drafts, dispose } = setUp();
+      await settle();
+      expect(drafts.hasUnsaved()).toBe(false);
+      expect(files).toEqual(before);
+      void drafts.patchSettings((config) => void (config.theme = 'dark'));
+      void drafts.patchConfig((config) => void (config.workspace_path = '/new'));
+      expect(await drafts.flushDrafts()).toBe(true);
+      expect(JSON.parse(files.global)).toEqual({ theme: 'dark' });
+      expect(JSON.parse(files.tree)).toEqual({ workspace_path: '/new' });
+      dispose();
+    });
+
+    it('is a deletion when another program writes it during an edit', async () => {
+      files.tree = textOf({ workspace_path: '/src', repositories: ['app'] });
+      const { drafts, treeFileChanges, dispose } = setUp();
+      await settle();
+      void drafts.patchConfig((config) => void (config.workspace_path = '/new'));
+      treeFileChanges(textOf({ workspace_path: '/src', ...treeNulls }));
+      await settle();
+      expect(drafts.unsavedChanges()).toHaveLength(1);
+      expect(await drafts.flushDrafts()).toBe(true);
+      expect(JSON.parse(files.tree)).toEqual({ workspace_path: '/new' });
+      dispose();
+    });
+  });
+
+  it('keeps the last settings of a file whose list is by now something else', async () => {
+    const { drafts, treeFileChanges, dispose } = setUp();
+    await settle();
+    const wrong = textOf({ repositories: {} });
+    treeFileChanges(wrong);
+    await settle();
+    expect(drafts.refreshErrors().conception).toBe('“repositories” must be a list');
+    expect(drafts.parsed()).toEqual({ workspace_path: '/src' });
+    expect(drafts.hasUnsaved()).toBe(false);
+    void drafts.patchConfig((config) => void (config.workspace_path = '/new'));
+    expect(await drafts.flushDrafts()).toBe(false);
+    expect(files.tree).toBe(wrong);
     dispose();
   });
 

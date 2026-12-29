@@ -86,8 +86,8 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
   const [globalDraft, setGlobalDraft] = createSignal<RawConfig | null>(null);
   const [conceptionDraft, setConceptionDraft] = createSignal<RawConfig | null>(null);
   const [textDrafts, setTextDrafts] = createSignal<Record<string, TextDraft>>({});
-  /** The field typed in since it got the focus. It has no draft when its text is back at the
-   *  saved one, and the next key may still come. */
+  /** The field typed in since it got the focus. It has no draft when its text is staged by
+   *  Enter or is back at the saved one, and the next key may still come. */
   const [typedField, setTypedField] = createSignal<string | null>(null);
   const [isDraggingRepo, setDraggingRepo] = createSignal(false);
 
@@ -401,7 +401,8 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
         const draft = { text, field, problem, isUnreadable: !isReadable };
         setTextDrafts((drafts) => ({ ...drafts, [id]: draft }));
       },
-      onChange: endTyping,
+      // Also sent by Enter, which leaves the field focused: the next key may still come.
+      onChange: () => stageTextDraft(id),
       // The browser sends no `change` for a text that ends as it began.
       onBlur: endTyping,
     };

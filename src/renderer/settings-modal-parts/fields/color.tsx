@@ -27,12 +27,12 @@ function ColorField(props: { setting: CatalogSetting }): JSX.Element {
   let cell!: HTMLDivElement;
   let picker!: HTMLInputElement;
   const color = (): string => ((valueOf(props.setting) as string | undefined) ?? '').trim();
-  /** As if it were typed: it replaces a text that is wrong. */
+  /** As if it were typed and the field left: it replaces a text that is wrong. */
   const type = (value: string): void => {
     const field = cell.querySelector<HTMLInputElement>('input[type="text"]')!;
     field.value = value;
     field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    field.dispatchEvent(new Event('change', { bubbles: true }));
+    field.dispatchEvent(new FocusEvent('blur'));
   };
   return (
     <div ref={cell} class="settings-color">

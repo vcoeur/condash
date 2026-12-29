@@ -18,9 +18,10 @@ export function problemOfRepo(entry: RawRepo): string | undefined {
   return hasWrongPart ? 'a name or path is required inside it' : undefined;
 }
 
-/** A launcher without an id is never offered. A blank one is still to be filled. */
-export function problemOfLauncher({ id, label, command }: Agent): string | undefined {
-  const isIdMissing = !id.trim() && (label.trim() || command.trim());
+/** A launcher without an id is never offered. A blank one is still to be filled. One written
+ *  by hand may lack any of its texts. */
+export function problemOfLauncher({ id, label, command }: Partial<Agent>): string | undefined {
+  const isIdMissing = !id?.trim() && (label?.trim() || command?.trim());
   return isIdMissing ? 'an id is required' : undefined;
 }
 
