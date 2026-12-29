@@ -47,9 +47,10 @@ async function leaveAndComeBack(
     const { otherWindow } = globalThis as unknown as { otherWindow: Electron.BrowserWindow };
     const main = BrowserWindow.getAllWindows().find((window) => window !== otherWindow)!;
     const back = new Promise((resolve) => main.once('focus', () => resolve(null)));
-    otherWindow.destroy();
     main.focus();
     await back;
+    // Only now: Electron often crashes when the window that has the focus is destroyed.
+    otherWindow.destroy();
   });
 }
 
@@ -173,6 +174,20 @@ test(
       );
     }).toPass();
     await expect(pill).toHaveText('3 to sync');
+
+    // Without a reading, no change is not known: it does not say that all is synced.
+    await answerWith(app, 'syncStatusSnapshot', {
+      ...snapshot,
+      pendingCount: 0,
+      readAt: Date.now(),
+    });
+    await readAgain();
+    await expect(pill).toHaveText('Synced');
+    await answerWith(app, 'syncStatusSnapshot', null);
+    await readAgain();
+    await expect(pill).toHaveText('Sync');
+    await expect(pill.locator('.status-dot')).toHaveClass(/status-dot--unknown/);
+    await expect(pill).toHaveAttribute('title', /^Cannot read the sync state now — 0 uncommitted/);
   }),
 );
 
@@ -188,26 +203,27 @@ test('the skills of the user are read again on focus, and only while their pane 
       async ({ app, window: page }) => {
         const skill = (name: string): Locator =>
           page.locator('.skills-pane .tree-dir-name', { hasText: name });
-        await sendMenu(app, 'show-skills');
         const reads = await holdFirstCalls(app, 'readSkillsTree', 0);
+        await sendMenu(app, 'show-skills');
+        await expect.poll(reads.count).toBe(1);
         // The skills of the conception are watched: nothing to check.
         await leaveAndComeBack(app);
         await page.locator('.skills-pane .seg-item', { hasText: 'User' }).click();
         await expect(skill('first')).toBeVisible();
-        expect(await reads.count()).toBe(1);
+        expect(await reads.count()).toBe(2);
 
         await leaveAndComeBack(app, () => addSkill('second'));
         await expect(skill('second')).toBeVisible();
-        expect(await reads.count()).toBe(2);
+        expect(await reads.count()).toBe(3);
 
         await sendMenu(app, 'show-knowledge');
         await expect(page.locator('.knowledge-pane')).toBeVisible();
         await leaveAndComeBack(app, () => addSkill('third'));
         await leaveAndComeBack(app);
-        expect(await reads.count()).toBe(2);
+        expect(await reads.count()).toBe(3);
         await sendMenu(app, 'show-skills');
         await expect(skill('third')).toBeVisible();
-        expect(await reads.count()).toBe(3);
+        expect(await reads.count()).toBe(4);
       },
       {
         env: {
@@ -390,6 +406,107 @@ test.describe('Settings', () => {
       );
       expect(place).toBe(true);
     }, options),
+  );
+
+  const rows = (page: Page): Locator =>
+    page.locator('#settings-section-repositories .settings-repo-row');
+  const rowNames = (page: Page): Promise<string[]> =>
+    page
+      .locator('#settings-section-repositories .settings-repo-name')
+      .evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value));
+  const drag = (page: Page, index: number, type: string): Promise<void> =>
+    rows(page)
+      .nth(index)
+      .evaluate((row, name) => {
+        const dataTransfer = new DataTransfer();
+        row.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer }));
+      }, type);
+  const named = (names: string): { name: string }[] => [...names].map((name) => ({ name }));
+  const letters = {
+    ...options,
+    extraConfig: { ...options.extraConfig, repositories: named('abcde') },
+  };
+
+  test(
+    'a row being dragged keeps its list, and the file is followed again after',
+    withApp(async (booted) => {
+      const { window: page } = booted;
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(String(error)));
+      await openSettings(booted);
+      const changeWhileDragged = async (names: string): Promise<void> => {
+        const event = await nextConfigEvent(page);
+        await change(conceptionFile(booted), { repositories: named(names) });
+        await event.arrived();
+        await settled(page);
+      };
+
+      await drag(page, 4, 'dragstart');
+      await changeWhileDragged('ab');
+      expect(await rowNames(page)).toEqual([...'abcde']);
+      await drag(page, 4, 'dragend');
+      await expect.poll(() => rowNames(page)).toEqual([...'ab']);
+
+      await drag(page, 1, 'dragstart');
+      await changeWhileDragged('zab');
+      await drag(page, 0, 'dragover');
+      await drag(page, 0, 'drop');
+      expect(await rowNames(page)).toEqual([...'ba']);
+      await page.getByRole('button', { name: 'Discard', exact: true }).click();
+      await expect.poll(() => rowNames(page)).toEqual([...'zab']);
+      expect(errors).toEqual([]);
+    }, letters),
+  );
+
+  test(
+    'a save that ends during a drag and brings another list ends the drag',
+    withApp(async (booted) => {
+      const { app, window: page } = booted;
+      await openSettings(booted);
+      await workspacePath(page).fill('/tmp/typed-workspace');
+      await change(conceptionFile(booted), { repositories: named('zab') });
+      // The save reads the file that changed, to merge with it.
+      const reads = await holdFirstCalls(app, 'readNote', 1);
+      await save(page).click();
+      await expect.poll(reads.count).toBe(1);
+      await drag(page, 1, 'dragstart');
+      await reads.releaseWithOriginal(0);
+      await expect.poll(() => rowNames(page)).toEqual([...'zab']);
+      // No `dragend` comes from a row that is gone: the file is followed all the same.
+      await change(conceptionFile(booted), { repositories: named('zabc') });
+      await expect.poll(() => rowNames(page)).toEqual([...'zabc']);
+      await drag(page, 0, 'drop');
+      expect(await rowNames(page)).toEqual([...'zabc']);
+      await expect(save(page)).toBeDisabled();
+    }, letters),
+  );
+
+  test(
+    'a theme changed outside stays once Settings is closed, and a preview does not',
+    withApp(
+      async (booted) => {
+        const { app, window: page } = booted;
+        const theme = page.locator('html');
+        await openSettings(booted);
+        await leaveAndComeBack(app, () => change(globalFile(booted), { theme: 'dark' }));
+        await expect(theme).toHaveAttribute('data-theme', 'dark');
+        await page.keyboard.press('Escape');
+        await expect(settings(page)).toHaveCount(0);
+        await expect(theme).toHaveAttribute('data-theme', 'dark');
+
+        // Changed while Settings was closed: read when it opens.
+        await change(globalFile(booted), { theme: 'light' });
+        await openSettings(booted);
+        await expect(theme).toHaveAttribute('data-theme', 'light');
+        await settings(page).locator('.theme-card[data-theme-id="dark"]').click();
+        await expect(theme).toHaveAttribute('data-theme', 'dark');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Discard and close' }).click();
+        await expect(settings(page)).toHaveCount(0);
+        await expect(theme).toHaveAttribute('data-theme', 'light');
+      },
+      { ...options, globalConfig: { ...options.globalConfig, theme: 'light' } },
+    ),
   );
 
   for (const [name, spoil] of Object.entries({

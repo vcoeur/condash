@@ -236,7 +236,7 @@ export function Card(props: {
               type="button"
               class="meta-icon pr-badge"
               classList={{ draft: pr.isDraft }}
-              title={`${pr.isDraft ? 'Draft PR' : 'Open PR'} #${pr.number}: ${pr.title} — ${pullRequestAge.checked(pr.checkedAt)}`}
+              title={`${pr.isDraft ? 'Draft PR' : 'Open PR'} #${pr.number}: ${pr.title}${pullRequestAge.checked(pr.checkedAt)}`}
               {...pullRequestAge.events}
               onClick={() => void window.condash.openExternal(pr.url)}
             >

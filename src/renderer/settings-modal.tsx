@@ -166,6 +166,7 @@ export function SettingsModal(props: {
   /** The field typed in since it got the focus. It has no draft when its text is back at the
    *  saved one, and the next key may still come. */
   const [typedField, setTypedField] = createSignal<string | null>(null);
+  const [isDraggingRepo, setDraggingRepo] = createSignal(false);
   /** What closes Settings, held while it asks about unsaved edits. An object of its own
    *  for each request, to tell it from a later one. */
   const [pendingLeave, setPendingLeave] = createSignal<{
@@ -266,7 +267,17 @@ export function SettingsModal(props: {
   );
   /** A file that is not ready holds no edit. */
   const mayReplace = (scope: SettingsScope): boolean =>
-    fileOf(scope).status !== 'ready' || (!isDirty() && typedField() === null);
+    fileOf(scope).status !== 'ready' || (!isDirty() && typedField() === null && !isDraggingRepo());
+
+  /** The rest of the app takes the theme of the file that Settings shows: it would come back
+   *  to the old one when Settings closes and drops its preview. */
+  const adoptTheme = ({ config }: ReadyFile): void => {
+    if (config.theme && config.theme !== props.theme) props.onChangeTheme(config.theme);
+  };
+  const showFile = (scope: SettingsScope, file: FileState): void => {
+    setFileOf(scope, file);
+    if (scope === 'global' && file.status === 'ready') adoptTheme(file);
+  };
 
   /** Show what a file holds now. An edit starts from the content on screen: an answer that
    *  comes after an edit or a save is dropped, and the file is read once more. */
@@ -287,7 +298,7 @@ export function SettingsModal(props: {
       if (file.status !== 'ready' || file.text === shown.text) return;
     }
     if (shown.status === 'unreadable' && file.status === 'ready') setError(null);
-    setFileOf(scope, file);
+    showFile(scope, file);
   };
   const markOutOfDate: Record<SettingsScope, () => void> = {
     global: followPath({
@@ -476,7 +487,7 @@ export function SettingsModal(props: {
       return;
     }
     setError(null);
-    setFileOf(scope, file);
+    showFile(scope, file);
   };
 
   /**
@@ -672,7 +683,7 @@ export function SettingsModal(props: {
               // Live-fire theme + card-min-width once the global file changed,
               // so the rest of the app picks up the new CSS variables.
               const g = written.config;
-              if (g.theme && g.theme !== props.theme) props.onChangeTheme(g.theme);
+              adoptTheme(written);
               if (g.uiFonts) props.onChangeUiFonts(g.uiFonts);
               if (g.cardMinWidth) props.onChangeCardMinWidth(g.cardMinWidth);
               props.onGlobalSaved();
@@ -1160,7 +1171,12 @@ export function SettingsModal(props: {
                   platform={platform}
                 />
 
-                <RepositoriesSection parsed={parsed} bindText={bindText} patch={patchConfig} />
+                <RepositoriesSection
+                  parsed={parsed}
+                  bindText={bindText}
+                  patch={patchConfig}
+                  onDragging={setDraggingRepo}
+                />
               </SearchProvider>
             </FileStateContext.Provider>
           </div>

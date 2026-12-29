@@ -154,7 +154,8 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     if (a?.blockedEpisode || a?.phase === 'integration-needed') return 'integration-needed';
     if (s && (s.pendingCount > 0 || s.ahead > 0)) return 'pending';
     if (a && !a.enabled) return 'off';
-    if (!s) return 'unknown';
+    // The last reading had nothing to sync, and nothing tells that it is still so.
+    if (!s || isSyncUnreadable()) return 'unknown';
     return 'synced';
   };
 
@@ -200,8 +201,8 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     }
     parts.push(a?.enabled ? 'auto-sync on' : 'auto-sync off');
     const unreadable = isSyncUnreadable() ? 'Cannot read the sync state now — ' : '';
-    const age = s?.readAt ? `${syncAge.checked(s.readAt)} — ` : '';
-    return `${failure}${unreadable}${parts.join(' · ')} — ${age}click for recent commits`;
+    const age = s?.readAt ? syncAge.checked(s.readAt) : '';
+    return `${failure}${unreadable}${parts.join(' · ')}${age} — click for recent commits`;
   };
 
   const skillsState = (): SkillsState => {

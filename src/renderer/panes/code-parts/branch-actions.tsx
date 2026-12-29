@@ -177,7 +177,7 @@ export function BranchActions(props: {
                 <button
                   class="branch-action-menu-item"
                   role="menuitem"
-                  title={`${pr().isDraft ? 'Draft PR' : 'Open PR'} #${pr().number}: ${pr().title} — ${pullRequestAge.checked(pr().checkedAt)}`}
+                  title={`${pr().isDraft ? 'Draft PR' : 'Open PR'} #${pr().number}: ${pr().title}${pullRequestAge.checked(pr().checkedAt)}`}
                   {...pullRequestAge.events}
                   onClick={() => {
                     menu.close();
