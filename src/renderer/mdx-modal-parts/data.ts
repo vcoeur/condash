@@ -7,6 +7,7 @@ import type {
   PlanDocument,
   Question,
   QuestionFormData,
+  SourcePlace,
 } from '@shared/plan-blocks/schemas';
 import { escapeHtml } from '../escape-html';
 import { changedSpans } from '../text-difference';
@@ -282,27 +283,11 @@ export function tryParseJson(text: string): { value?: unknown; error?: string } 
   }
 }
 
-/** Serialize a JSON-ish value to a static MDX literal the plan parser accepts:
- *  identifier-keyed objects, arrays, and JSON string/number/boolean scalars.
- *  Every key in a question object is a valid identifier, so none are quoted. */
-export function serializeLiteral(value: unknown): string {
-  if (typeof value === 'string') return JSON.stringify(value);
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return `[${value.map(serializeLiteral).join(', ')}]`;
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).filter(
-      ([, item]) => item !== undefined,
-    );
-    return `{ ${entries.map(([key, item]) => `${key}: ${serializeLiteral(item)}`).join(', ')} }`;
-  }
-  return 'null';
-}
-
-/** The question forms whose answers can be saved, in the order of the document, those in
- *  columns included. */
+/** The question forms that take answers, in the order of the document, those in columns
+ *  included. */
 export function collectQuestionForms(blocks: readonly PlanBlock[]): PlanBlock[] {
   return blocks.flatMap((block) => {
-    if (block.type === 'question-form') return block.place ? [block] : [];
+    if (block.type === 'question-form') return [block];
     if (block.type !== 'columns') return [];
     return (block.data as unknown as ColumnsData).columns.flatMap((column) =>
       collectQuestionForms(column.blocks),
@@ -360,90 +345,140 @@ export function keyBlocks(
   return blocks.map((block, index) => ({ ...block, key: keys.get(index) ?? (lastKey += 1) }));
 }
 
-/** The answers of one form, by question id: an option id, option ids, or free text. An
- *  empty one clears the answer. */
+/** Answers by question id: an option id, option ids, or free text. An empty one clears the
+ *  answer. */
+export type Answers = Record<string, string | string[]>;
+
 export interface PendingFormAnswers {
   form: PlanBlock;
-  answers: Record<string, string | string[]>;
+  answers: Answers;
 }
 
-const questionFormOf = (form: PlanBlock): QuestionFormData =>
-  form.data as unknown as QuestionFormData;
+/** A document, and the text that it was read from. */
+export interface ReadDocument {
+  source: string;
+  doc: PlanDocument;
+  /** What read it: loaded with the first document. */
+  parse: (text: string) => PlanDocument;
+}
 
-/** The text of a form with its answers. It gives its id, so that it keeps it. */
-function writeForm({ form, answers }: PendingFormAnswers): string {
-  const { questions, submitLabel } = questionFormOf(form);
-  const answered = questions.map(({ answer: _, ...question }): Question => {
-    const value = answers[question.id];
-    const isFilled = typeof value === 'string' ? value.trim() !== '' : (value ?? []).length > 0;
-    return isFilled ? { ...question, answer: value } : question;
+const questionsOf = (form: PlanBlock): Question[] =>
+  (form.data as unknown as QuestionFormData).questions;
+
+/** A question may have the name of something that every object has, such as `constructor`. */
+const answerIn = (answers: Answers, id: string): string | string[] | undefined =>
+  Object.hasOwn(answers, id) ? answers[id] : undefined;
+
+function filledParts(value: string | string[] | undefined): string[] {
+  if (Array.isArray(value)) return value;
+  return value === undefined || value.trim() === '' ? [] : [value];
+}
+
+function isSameAnswer(
+  one: string | string[] | undefined,
+  other: string | string[] | undefined,
+): boolean {
+  const [left, right] = [filledParts(one), filledParts(other)];
+  return left.length === right.length && left.every((part, index) => part === right[index]);
+}
+
+/** What each question of a form holds after a save: the same value as before, unless the
+ *  reader changed it. */
+function answersAfter(form: PlanBlock, answers: Answers): (string | string[] | undefined)[] {
+  const before = seedAnswers(questionsOf(form));
+  return questionsOf(form).map(({ id, answer }) => {
+    const value = answerIn(answers, id);
+    if (isSameAnswer(value, answerIn(before, id))) return answer;
+    return filledParts(value).length > 0 ? value : undefined;
   });
-  const parts = [`id={${JSON.stringify(form.id)}}`, `questions={${serializeLiteral(answered)}}`];
-  if (submitLabel !== undefined) parts.push(`submitLabel={${JSON.stringify(submitLabel)}}`);
-  return `<QuestionForm ${parts.join(' ')} />`;
+}
+
+interface Edit extends SourcePlace {
+  text: string;
+}
+
+function editsOf({ form, answers }: PendingFormAnswers): Edit[] {
+  const { idAt, questions } = form.place!;
+  // The answers are kept under this id, so the form keeps it.
+  const edits: Edit[] =
+    idAt === undefined ? [] : [{ start: idAt, end: idAt, text: ` id=${JSON.stringify(form.id)}` }];
+  answersAfter(form, answers).forEach((value, index) => {
+    const { addAt, answer } = questions[index];
+    if (value === questionsOf(form)[index].answer) return;
+    if (value === undefined) {
+      edits.push(...(answer?.cuts ?? []).map((cut) => ({ ...cut, text: '' })));
+    } else if (answer) edits.push({ ...answer.value, text: JSON.stringify(value) });
+    else edits.push({ start: addAt, end: addAt, text: `, answer: ${JSON.stringify(value)}` });
+  });
+  return edits;
+}
+
+/** What a document says once these answers are in its forms, to compare two of them. An answer
+ *  can move the lines of the issues, so these are left out. */
+function contentWith(doc: PlanDocument, pending: readonly PendingFormAnswers[]): string {
+  const answersOf = new Map(pending.map(({ form, answers }) => [form.id, answers]));
+  const contentOfBlock = (block: PlanBlock): unknown => {
+    const { type, id, data } = block;
+    if (type === 'columns') {
+      const columns = (data as unknown as ColumnsData).columns.map((column) => ({
+        ...column,
+        blocks: column.blocks.map(contentOfBlock),
+      }));
+      return [type, id, { ...data, columns }];
+    }
+    if (type !== 'question-form') return [type, id, data];
+    const after = answersAfter(block, answersOf.get(id) ?? seedAnswers(questionsOf(block)));
+    const questions = questionsOf(block).map(({ answer: _, ...question }, index) => [
+      question,
+      after[index],
+    ]);
+    return [type, id, { ...data, questions }];
+  };
+  return JSON.stringify([
+    doc.blocks.map(contentOfBlock),
+    doc.issues.map(({ severity, message }) => [severity, message]),
+  ]);
 }
 
 /**
- * Write the answers of all the forms into the text of the document.
+ * Write the answers of all the forms into the text of the document. Only the answers that the
+ * reader changed are touched, and the result is read again: it must say the same as before in
+ * everything else.
  *
- * @param source The text that the forms were read from.
- * @param parse The parser of the documents, which is loaded on demand.
- * @returns The new text, or the form whose place holds something else: nothing is written
- *   then, since its answers would erase what is there.
+ * @returns The new text, or null when that is not so: nothing must be written then.
  */
 export function applyAllAnswers(
-  source: string,
+  { source, doc, parse }: ReadDocument,
   pending: readonly PendingFormAnswers[],
-  parse: (text: string) => PlanDocument,
-): { ok: true; source: string } | { ok: false; blockId: string } {
-  const questionsOf = (form: PlanBlock): string => JSON.stringify(questionFormOf(form).questions);
-  let next = source;
+): string | null {
+  if (pending.some(({ form }) => !form.place)) return null;
   // From the end, so that the places before stay right.
-  const byPlace = [...pending].sort(
-    (one, other) => other.form.place!.start - one.form.place!.start,
+  const edits = pending.flatMap(editsOf).sort((one, other) => other.start - one.start);
+  const next = edits.reduce(
+    (text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end),
+    source,
   );
-  for (const one of byPlace) {
-    const { start, end } = one.form.place!;
-    const [found, ...others] = parse(source.slice(start, end)).blocks;
-    const isSame =
-      found?.type === 'question-form' &&
-      others.length === 0 &&
-      questionsOf(found) === questionsOf(one.form);
-    if (!isSame) return { ok: false, blockId: one.form.id };
-    next = next.slice(0, start) + writeForm(one) + next.slice(end);
-  }
-  return { ok: true, source: next };
+  return contentWith(parse(next), []) === contentWith(doc, pending) ? next : null;
 }
 
 /** The answers a freshly-parsed form starts from — the `answer` already written
  *  into each question. Both the form block (as its initial value) and the
  *  viewer's dirty check (as the baseline) derive from this one function. */
-export function seedAnswers(questions: readonly Question[]): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
-  for (const question of questions) {
-    if (question.answer === undefined) continue;
-    // A copy: an update of the document changes its lists in place.
-    out[question.id] = Array.isArray(question.answer) ? [...question.answer] : question.answer;
-  }
-  return out;
+export function seedAnswers(questions: readonly Question[]): Answers {
+  return Object.fromEntries(
+    questions.flatMap(({ id, answer }) => {
+      if (answer === undefined) return [];
+      // A copy: an update of the document changes its lists in place.
+      return [[id, Array.isArray(answer) ? [...answer] : answer]];
+    }),
+  );
 }
 
 /** Whether two answer maps hold the same answers. An absent key and an empty
  *  value are the same thing — both clear the question — so clearing a never-set
  *  answer doesn't read as an unsaved edit. */
-export function answersEqual(
-  a: Record<string, string | string[]>,
-  b: Record<string, string | string[]>,
-): boolean {
-  const filled = (value: string | string[] | undefined): string[] => {
-    if (value === undefined) return [];
-    if (Array.isArray(value)) return [...value];
-    return value.trim() === '' ? [] : [value];
-  };
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const left = filled(a[key]);
-    const right = filled(b[key]);
-    if (left.length !== right.length || left.some((item, i) => item !== right[i])) return false;
-  }
-  return true;
+export function answersEqual(one: Answers, other: Answers): boolean {
+  return [...Object.keys(one), ...Object.keys(other)].every((id) =>
+    isSameAnswer(answerIn(one, id), answerIn(other, id)),
+  );
 }

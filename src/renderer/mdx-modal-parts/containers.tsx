@@ -24,6 +24,7 @@ import type {
   TabsData,
   WireframeData,
 } from '@shared/plan-blocks/schemas';
+import type { Answers } from './data';
 import { usePlanDoc } from './doc-context';
 import { MermaidBlock, RichTextBlock } from './prose';
 import { AnnotatedCodeBlock, CodeBlock, DiffBlock } from './code-blocks';
@@ -53,8 +54,8 @@ import {
  *  container blocks so a form nested in `columns` is as editable as a top-level
  *  one, and every form's answers land in the same place. */
 export interface AnswerBinding {
-  pending: (block: PlanBlock) => Record<string, string | string[]> | undefined;
-  onChange: (block: PlanBlock, answers: Record<string, string | string[]>) => void;
+  pending: (block: PlanBlock) => Answers | undefined;
+  onChange: (block: PlanBlock, answers: Answers) => void;
 }
 
 /** The blocks that put the document's own HTML, SVG or CSS in the page of the app. */

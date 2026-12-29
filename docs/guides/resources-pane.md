@@ -67,7 +67,7 @@ Each in-app viewer (PDF, HTML, image) carries the same reveal + open-in-OS escap
 When a file changes while it is open, its viewer shows the new version:
 
 - **HTML** — the page is loaded again and scrolls back to where it was. What you typed in it, and the scroll of a part inside it, are lost. A change of a style sheet, a script or an image next to the page does not load it again. A file that becomes empty is most often being written: the page stays until the next change, or until you press **Reload**.
-- **PDF** — loaded again, from page 1 and with the default zoom: the PDF viewer keeps them to itself.
+- **PDF** — loaded again when its content differs, from page 1 and with the default zoom: the PDF viewer keeps them to itself. A PDF written again with the same content stays at its page.
 - **Image** — replaced once the new version is complete. Until then, the last one stays and the header says **Changed on disk**.
 
 When the file is deleted, the header says **Deleted on disk** and the viewer keeps what it shows. The files of `resources/local/` are not watched: they are checked when the condash window gets the focus. For a PDF there, only its deletion is noticed: open it again to see a new version.

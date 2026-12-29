@@ -18,7 +18,7 @@ export function PdfModal(props: {
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
-  /** What the file of a PDF in `knowledge/` holds, as text: good enough to compare. */
+  /** What the file holds, as text: good enough to compare. */
   let shownText: string | null | undefined;
   // Build the `file://` URL in main via `pathToFileURL`. That's the only
   // path-to-URL conversion that handles Windows drive letters and percent-
@@ -29,7 +29,7 @@ export function PdfModal(props: {
     () => props.path,
     async (path) => {
       // Before the page loads, to tell later whether it is out of date.
-      const text = isUnnamed(path) ? await readDisk(path) : undefined;
+      const text = await readDisk(path);
       if (path === props.path) shownText = text;
       return window.condash.pdfToFileUrl(path);
     },
@@ -53,15 +53,12 @@ export function PdfModal(props: {
     const { path } = props;
     // The check loads a file that is back.
     const isBack = diskState() === 'deleted';
-    if (isUnnamed(path)) {
-      const text = await readDisk(path);
-      if (path !== props.path || text === null) return;
-      // One that is too large to be read as text loads again each time.
-      const isSame = text !== undefined && text === shownText;
-      shownText = text;
-      if (isSame) return;
-    } else if (await isMissing(path)) return;
-    if (!isBack && path === props.path) loadAgain();
+    const text = await readDisk(path);
+    if (path !== props.path || text === null) return;
+    // One that is too large to be read as text loads again each time.
+    const isSame = text !== undefined && text === shownText;
+    shownText = text;
+    if (!isSame && !isBack) loadAgain();
   };
   const isResolved = (): boolean => !resolved.loading;
   followPath({

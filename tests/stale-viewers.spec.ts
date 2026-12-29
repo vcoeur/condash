@@ -614,6 +614,53 @@ test(
   ),
 );
 
+const AROUND = `<QuestionForm title="Decisions" questions={[/* to self */ { id: "why", title: "Why", mode: "freeform" }]}>
+
+The text of the author.
+
+</QuestionForm>
+`;
+
+test(
+  'a save keeps the text of the author inside a form',
+  withApp(
+    async ({ window: page }, fileOf) => {
+      const modal = await open(page, 'plan.mdx');
+      await modal.locator('.plan-answer-text').fill('mine');
+      await page.keyboard.press('Control+s');
+      const saved = AROUND.replace('<QuestionForm', '<QuestionForm id="question-form-1"').replace(
+        '"freeform"',
+        '"freeform", answer: "mine"',
+      );
+      await expect.poll(() => readFile(fileOf('plan.mdx'), 'utf8')).toBe(saved);
+      await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+      await expect(modal.locator('.plan-answer-text')).toHaveValue('mine');
+    },
+    { files: { 'plan.mdx': AROUND } },
+  ),
+);
+
+const TWICE =
+  '<QuestionForm id="form" questions={[{ id: "why", title: "Why", mode: "freeform", answer: "one", answer: "two" }]} />\n';
+
+test(
+  'a save that could damage the note writes nothing and keeps the answers',
+  withApp(
+    async ({ window: page }, fileOf) => {
+      const modal = await open(page, 'plan.mdx');
+      const answer = modal.locator('.plan-answer-text');
+      await expect(answer).toHaveValue('two');
+      await answer.fill('');
+      await page.keyboard.press('Control+s');
+      await expect(modal.getByRole('alert')).toContainText('nothing was written');
+      await expect(modal.locator('.modal-dirty')).toBeVisible();
+      await expect(answer).toHaveValue('');
+      expect(await readFile(fileOf('plan.mdx'), 'utf8')).toBe(TWICE);
+    },
+    { files: { 'plan.mdx': TWICE } },
+  ),
+);
+
 test(
   'a plan deleted with unsaved answers says so plainly, and Reload never drops them for nothing',
   withApp(async ({ app, window: page }, fileOf) => {
@@ -814,6 +861,23 @@ test(
     await writeFile(file, PDF('1 0 0'));
     await expect.poll(() => colourShown(app)).toBe('255,0,0');
     await expect(notice(modal, 'Deleted on disk')).toHaveCount(0);
+  }),
+);
+
+test(
+  'a PDF written again with the same content is not loaded again',
+  withApp(async ({ app, window: page }, fileOf) => {
+    const file = fileOf('sheet.pdf');
+    await open(page, 'sheet.pdf');
+    await expect.poll(() => colourShown(app)).toBe('255,0,0');
+    const loads = await countLoads(app);
+    const events = await eventsOf(page, file);
+    await writeFile(file, PDF('1 0 0'));
+    await events.arrived();
+    await page.waitForTimeout(500);
+    expect(await loads()).toBe(0);
+    await writeFile(file, PDF('0 1 0'));
+    await expect.poll(() => colourShown(app)).toBe('0,255,0');
   }),
 );
 

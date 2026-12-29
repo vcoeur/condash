@@ -9,6 +9,7 @@ import type {
 } from 'mdast-util-mdx-jsx';
 import { parse as parseYaml } from 'yaml';
 import { specForTag } from './registry';
+import { formPlaceOf } from './form-place';
 import { evaluateAttributeProgram, NonLiteralError } from './literal-eval';
 import { containsElement, SVG_STRIPPED_ELEMENTS, svgRootTag } from './svg-markup';
 import {
@@ -19,7 +20,6 @@ import {
   type PlanDocument,
   type PlanFrontmatter,
   type PlanIssue,
-  type SourcePlace,
 } from './schemas';
 
 /**
@@ -38,8 +38,9 @@ import {
 export function parsePlanMdx(source: string): PlanDocument {
   const issues: PlanIssue[] = [];
   // A byte order mark hides the frontmatter, and is not counted in the places of the tree.
-  const text = source.replace(/^\uFEFF/, '');
-  const { frontmatter, body, bodyStartLine } = splitFrontmatter(text, issues);
+  const withoutMark = (text: string): string => text.replace(/^\uFEFF/, '');
+  const { frontmatter, bodyStartLine, ...rest } = splitFrontmatter(withoutMark(source), issues);
+  const body = withoutMark(rest.body);
 
   let tree: Root;
   try {
@@ -289,7 +290,9 @@ function normalizeElement(el: MdxJsxFlowElement, state: NormalizeState): PlanBlo
   }
 
   const block = { type: spec.type, id: claimId(state, rawId, spec.type, line), data };
-  return spec.type === 'question-form' ? { ...block, place: placeOf(el, state) } : block;
+  return spec.type === 'question-form'
+    ? { ...block, place: formPlaceOf(el, state.body, state.bodyStart) }
+    : block;
 }
 
 /** Evaluate a JSX attribute list to a plain props record. Throws NonLiteralError
@@ -669,13 +672,6 @@ function lineOf(
 ): number | undefined {
   const line = node.position?.start.line;
   return line === undefined ? undefined : line + state.bodyStartLine - 1;
-}
-
-function placeOf(el: MdxJsxFlowElement, state: NormalizeState): SourcePlace | undefined {
-  const start = el.position?.start.offset;
-  const end = el.position?.end.offset;
-  if (start === undefined || end === undefined) return undefined;
-  return { start: start + state.bodyStart, end: end + state.bodyStart };
 }
 
 function sliceOf(el: MdxJsxFlowElement, state: NormalizeState): string | undefined {
