@@ -2,7 +2,19 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { test, expect, type Page } from '@playwright/test';
-import { bootTerminals, moveToRightColumn, repaintsSettled, tab } from './fixtures/terminal-tabs';
+import {
+  bootTerminals,
+  expectTypingReaches,
+  moveToRightColumn,
+  repaintsSettled,
+  tab,
+} from './fixtures/terminal-tabs';
+
+declare global {
+  interface Window {
+    __sendHeldCreate?: () => void;
+  }
+}
 
 // xterm decodes an inline image asynchronously, and the text after it waits. The
 // snapshot of a hidden tab holds only parsed text, and no image: a tab with an image
@@ -124,10 +136,11 @@ test('an image and the text after it are still there after a change of tab', asy
   }
 });
 
+/** Remove the image of the tab, once it reads a line. */
+const CLEAR_ON_ENTER = `read x; printf '\\033[H\\033[2J\\033[3J'; echo CLEARED; exec cat`;
+
 test('a hidden terminal kept for its image is released when the image is gone', async () => {
-  const { booted, page, id, open } = await bootWithImage(
-    `read x; printf '\\033[H\\033[2J\\033[3J'; echo CLEARED; exec cat`,
-  );
+  const { booted, page, id, open } = await bootWithImage(CLEAR_ON_ENTER);
   try {
     await open('cat');
     expect(await isMounted(page, id)).toBe(true);
@@ -139,6 +152,106 @@ test('a hidden terminal kept for its image is released when the image is gone', 
     await booted.cleanup();
   }
 });
+
+test('the release of a hidden terminal leaves the text selected in a project', async () => {
+  const { booted, page, id, open } = await bootWithImage(CLEAR_ON_ENTER);
+  try {
+    await open('cat');
+    await page.locator('article.row').first().click();
+    await page.locator('.project-title').click({ clickCount: 3 });
+    const focusAndSelection = () =>
+      page.evaluate(() => [document.activeElement!.tagName, getSelection()!.toString().trim()]);
+    const before = await focusAndSelection();
+    expect(before).toEqual(['BODY', expect.stringMatching(/./)]);
+    await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
+    await expect.poll(() => isMounted(page, id)).toBe(false);
+    await page.waitForTimeout(500);
+    expect(await focusAndSelection()).toEqual(before);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+/** Hold the request that a release sends to the worker, and waits for. */
+const holdRelease = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message: { type: string }) {
+      if (message.type !== 'create') return post.call(this, message);
+      Worker.prototype.postMessage = post;
+      window.__sendHeldCreate = () => post.call(this, message);
+    };
+  });
+
+/** Click in a terminal while the release of `released` is held, then let it end. */
+async function clickDuringRelease(page: Page, released: string, clicked: string): Promise<void> {
+  await page.waitForFunction(() => window.__sendHeldCreate);
+  await page.locator(`#terminal-${clicked} .xterm-screen`).click();
+  await page.evaluate(() => window.__sendHeldCreate!());
+  await expect.poll(() => isMounted(page, released)).toBe(false);
+}
+
+test('a terminal clicked during the release of a hidden one receives the typing', async () => {
+  const { booted, page, id, open } = await bootWithImage(CLEAR_ON_ENTER);
+  try {
+    const left = await open('cat');
+    const right = await open('cat');
+    await moveToRightColumn(page, right);
+    await tab(page, left).click();
+    await repaintsSettled(page);
+    await tab(page, right).click();
+    await repaintsSettled(page);
+    expect(await isMounted(page, id)).toBe(true);
+    await holdRelease(page);
+    await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
+    await clickDuringRelease(page, id, left);
+    await expectTypingReaches(page, left, [left, right]);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+// One pass can both change the tab and release a hidden terminal.
+for (const askedFirst of ['change of tab', 'release']) {
+  test(`a click during a release leaves selected the tab just chosen, ${askedFirst} asked first`, async () => {
+    const { booted, page, id, open } = await bootWithImage(CLEAR_ON_ENTER);
+    try {
+      const chosen = await open('cat');
+      const old = await open('cat');
+      expect(await isMounted(page, id)).toBe(true);
+      if (askedFirst === 'change of tab') {
+        // A closed pane releases nothing: the choice of a tab opens it and does both.
+        await page.keyboard.press('Control+`');
+        await expect(page.locator('.terminal-pane.closed')).toHaveCount(1);
+        await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
+        await expect.poll(() => textLines(page, id)).toEqual(['CLEARED']);
+        await holdRelease(page);
+        await tab(page, chosen).click();
+      } else {
+        await holdRelease(page);
+        // Choose the tab once the release is asked for, before it starts.
+        await page.evaluate(
+          ([sid, next]) => {
+            const terminal = window.__condashXterms!.get(sid)!;
+            const listener = terminal.onWriteParsed(() => {
+              const line = terminal.buffer.active.getLine(0)!.translateToString(true);
+              if (line !== 'CLEARED') return;
+              listener.dispose();
+              document.querySelector<HTMLElement>(`.terminal-tab[data-sid="${next}"]`)!.click();
+            });
+          },
+          [id, chosen],
+        );
+        await page.evaluate((sid) => window.condash.termWrite(sid, '\n'), id);
+      }
+      await clickDuringRelease(page, id, old);
+      await expectTypingReaches(page, chosen, [chosen, old]);
+      await expect(tab(page, chosen)).toHaveClass(/active/);
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
 
 test('a hidden tab with images loses and repeats no line, before and after its images go', async () => {
   test.setTimeout(60_000);

@@ -358,7 +358,7 @@ export function createTerminalController(props: TerminalPaneProps) {
   const mustKeep = (h: XtermHandle): boolean => {
     const wouldLose = (): boolean => h.restoring || h.mounted.holdsImage();
     const mayGo = (): boolean => !wouldLose() && !h.mounted.hasUnparsed();
-    if (wouldLose()) h.kept ??= h.term.onWriteParsed(() => mayGo() && focusActive());
+    if (wouldLose()) h.kept ??= h.term.onWriteParsed(() => mayGo() && releaseKept());
     return !!h.kept && !mayGo();
   };
 
@@ -366,8 +366,9 @@ export function createTerminalController(props: TerminalPaneProps) {
    *  `mustKeep` holds back; every other tab is owned by a headless worker Terminal.
    *  Promoting a tab pulls a serialized snapshot from the worker and hydrates a
    *  fresh DOM Terminal; demoting a tab serializes the DOM Terminal, seeds the
-   *  worker, and disposes the DOM. */
-  const syncVisibility = async (): Promise<void> => {
+   *  worker, and disposes the DOM. The active terminal then takes the focus, unless
+   *  `movesFocus` is false. */
+  const syncVisibility = async (movesFocus = true): Promise<void> => {
     if (!props.open) {
       // Pane closed: release GPU contexts, but do not dispose the terminals so the
       // buffer stays live. A closing window gives the focus back before the next
@@ -543,13 +544,19 @@ export function createTerminalController(props: TerminalPaneProps) {
       }
     }
 
-    focusActiveDom();
+    if (movesFocus) focusActiveDom();
   };
 
   /** Public sync entry used by search and handle methods that need the active
    *  terminal focused after a UI change. */
   const focusActive = (): void => {
     visibilityChain = visibilityChain.then(() => syncVisibility()).catch(() => undefined);
+  };
+
+  /** Give the worker the kept terminals that may go. The user asked for nothing, so the
+   *  focus stays where it is. */
+  const releaseKept = (): void => {
+    visibilityChain = visibilityChain.then(() => syncVisibility(false)).catch(() => undefined);
   };
 
   /** The user is back in the terminal, which takes the focus from whatever has it. */
