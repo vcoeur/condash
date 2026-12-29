@@ -40,7 +40,7 @@ import { createProjectNote, readNote } from '../note';
 import { parseReadmeCached } from '../parse-cache';
 import { readProjectForExport, readProjectImage } from '../project-export';
 import { getProjectForgeLink } from '../project-forge-link';
-import { requirePathUnder } from '../path-bounds';
+import { locatePath, requirePathUnder } from '../path-bounds';
 import { partitionSettingsScopes } from '../scope-partition-migrate';
 import { readSettings, readSettingsText, settingsPath } from '../settings';
 import { findProjectReadmes } from '../walk';
@@ -190,6 +190,12 @@ export function registerProjectsIpc(): void {
 
   ipcMain.handle('getProject', async (event, path: string) => {
     requireMainWindowSender(event);
+    requireNonEmptyString('getProject', path);
+    // Renamed or deleted since the page heard of it.
+    const { lastConceptionPath } = await readSettings();
+    if (lastConceptionPath && (await locatePath(path, lastConceptionPath)) === 'missing') {
+      return null;
+    }
     await assertUnderConception(path);
     return getProject(path);
   });

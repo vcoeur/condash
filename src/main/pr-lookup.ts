@@ -73,7 +73,7 @@ interface GhPrRow {
 
 /** Map one validated `gh pr list` row to a `PullRequestInfo`, or null when a
  *  required field is missing / wrong-typed. Shared by both parsers. */
-function toPullRequestInfo(row: GhPrRow): PullRequestInfo | null {
+function toPullRequestInfo(row: GhPrRow, checkedAt: number): PullRequestInfo | null {
   if (typeof row.number !== 'number') return null;
   if (typeof row.url !== 'string' || row.url.length === 0) return null;
   return {
@@ -81,13 +81,14 @@ function toPullRequestInfo(row: GhPrRow): PullRequestInfo | null {
     url: row.url,
     title: typeof row.title === 'string' ? row.title : '',
     isDraft: row.isDraft === true,
+    checkedAt,
   };
 }
 
 /** Parse `gh pr list --json …` stdout into the first well-formed PR, or null
  *  when the array is empty, unparseable, or missing the fields we need. Pure;
  *  exported for tests. */
-export function parseGhPrList(stdout: string): PullRequestInfo | null {
+export function parseGhPrList(stdout: string, checkedAt: number): PullRequestInfo | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -95,14 +96,14 @@ export function parseGhPrList(stdout: string): PullRequestInfo | null {
     return null;
   }
   if (!Array.isArray(parsed) || parsed.length === 0) return null;
-  return toPullRequestInfo(parsed[0] as GhPrRow);
+  return toPullRequestInfo(parsed[0] as GhPrRow, checkedAt);
 }
 
 /** Parse `gh pr list --json …,headRefName` stdout into every well-formed open
  *  PR, each carrying its head branch. Rows missing a required field or a
  *  string `headRefName` are dropped; an empty / unparseable payload yields an
  *  empty array. Pure; exported for tests. */
-export function parseOpenPrList(stdout: string): OpenPullRequest[] {
+export function parseOpenPrList(stdout: string, checkedAt: number): OpenPullRequest[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -113,7 +114,7 @@ export function parseOpenPrList(stdout: string): OpenPullRequest[] {
   const out: OpenPullRequest[] = [];
   for (const raw of parsed) {
     const row = raw as GhPrRow;
-    const info = toPullRequestInfo(row);
+    const info = toPullRequestInfo(row, checkedAt);
     if (!info) continue;
     if (typeof row.headRefName !== 'string' || row.headRefName.length === 0) continue;
     out.push({ ...info, headRefName: row.headRefName });
@@ -158,7 +159,7 @@ export async function lookupPullRequest(
       ],
       { cwd: path, timeout: LOOKUP_TIMEOUT_MS, spawnDeadlineMs: LOOKUP_TIMEOUT_MS },
     );
-    value = parseGhPrList(stdout);
+    value = parseGhPrList(stdout, Date.now());
   } catch {
     value = null;
   }
@@ -201,7 +202,7 @@ export async function listOpenPullRequests(cwd: string): Promise<OpenPullRequest
         ],
         { cwd, timeout: LOOKUP_TIMEOUT_MS, spawnDeadlineMs: LOOKUP_TIMEOUT_MS },
       );
-      value = parseOpenPrList(stdout);
+      value = parseOpenPrList(stdout, Date.now());
     } catch {
       value = [];
     }

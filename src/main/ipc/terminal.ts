@@ -206,6 +206,6 @@ export function registerTerminalIpc(): void {
     // both sides so a symlinked target outside the configured root is
     // rejected too.
     const canonical = await requireScreenshotDir(dir);
-    return latestScreenshot(canonical);
+    return canonical && latestScreenshot(canonical);
   });
 }

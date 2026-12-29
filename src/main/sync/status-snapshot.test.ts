@@ -3,12 +3,12 @@
  * (field split + unpushed marking) and one real-git integration of
  * `getSyncStatusSnapshot` (pending count + recent commits with no upstream).
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exec } from '../exec';
-import { invalidateAll } from '../git-status-cache';
+import { getUpstreamStatus, invalidateAll } from '../git-status-cache';
 import { LOG_FIELD_SEP, getSyncStatusSnapshot, parseRecentCommits } from './status-snapshot';
 
 describe('parseRecentCommits', () => {
@@ -67,7 +67,7 @@ describe('getSyncStatusSnapshot (real git)', () => {
   });
 
   it('counts pending files and lists recent commits with no upstream', async () => {
-    const snapshot = await getSyncStatusSnapshot(repo);
+    const snapshot = (await getSyncStatusSnapshot(repo))!;
     expect(snapshot.pendingCount).toBe(1);
     expect(snapshot.ahead).toBe(0);
     expect(snapshot.hasUpstream).toBe(false);
@@ -75,5 +75,116 @@ describe('getSyncStatusSnapshot (real git)', () => {
     expect(snapshot.recentCommits[0].subject).toBe('first commit');
     // No upstream → nothing is "ahead" → the commit reads as pushed.
     expect(snapshot.recentCommits[0].pushed).toBe(true);
+  });
+
+  it('tells when git read the counts, not when they were asked for', async () => {
+    invalidateAll();
+    const readAt = (await getSyncStatusSnapshot(repo))!.readAt!;
+    vi.spyOn(Date, 'now').mockReturnValue(readAt + 40_000);
+    expect((await getSyncStatusSnapshot(repo))!.readAt).toBe(readAt);
+    vi.restoreAllMocks();
+  });
+
+  it('tells a failure from a folder that git does not know', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'condash-sync-plain-'));
+    expect(await getSyncStatusSnapshot(plain)).toMatchObject({ pendingCount: 0, readAt: null });
+    // Git does not take this for a repository, and nothing in it was one.
+    mkdirSync(join(plain, '.git', 'worktrees'), { recursive: true });
+    invalidateAll();
+    expect(await getSyncStatusSnapshot(plain)).toMatchObject({ pendingCount: 0, readAt: null });
+    rmSync(plain, { recursive: true });
+    invalidateAll();
+    expect(await getSyncStatusSnapshot(plain)).toBeNull();
+
+    const broken = join(repo, 'broken');
+    mkdirSync(broken);
+    await exec('git', ['init', '-b', 'main'], { cwd: broken });
+    writeFileSync(join(broken, '.git', 'index'), 'not an index');
+    expect(await getSyncStatusSnapshot(broken)).toBeNull();
+  });
+});
+
+describe('getSyncStatusSnapshot on a repository with an upstream', () => {
+  const NO_OBJECT = '1'.repeat(40);
+  let work: string;
+  let repo: string;
+  const git = (...args: string[]) => exec('git', args, { cwd: repo });
+  const spoil = (file: string, text: string): void => writeFileSync(join(repo, '.git', file), text);
+
+  beforeEach(async () => {
+    work = mkdtempSync(join(tmpdir(), 'condash-sync-upstream-'));
+    repo = join(work, 'repo');
+    mkdirSync(repo);
+    await exec('git', ['init', '--bare', '-b', 'main', 'remote.git'], { cwd: work });
+    await git('init', '-b', 'main');
+    await git('config', 'user.email', 'test@example.com');
+    await git('config', 'user.name', 'Test');
+    await git('remote', 'add', 'origin', join(work, 'remote.git'));
+    await git('commit', '--allow-empty', '-m', 'first');
+    await git('push', '-u', 'origin', 'main');
+    await git('commit', '--allow-empty', '-m', 'second');
+    invalidateAll();
+  });
+
+  afterEach(() => {
+    chmodSync(join(repo, '.git'), 0o755);
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  it('counts the commits to push', async () => {
+    expect(await getSyncStatusSnapshot(repo)).toMatchObject({ ahead: 1, hasUpstream: true });
+  });
+
+  it.each<[string, () => void]>([
+    ['a remote ref that is no commit id', () => spoil('refs/remotes/origin/main', 'broken\n')],
+    ['a remote ref to a missing commit', () => spoil('refs/remotes/origin/main', NO_OBJECT)],
+    ['a branch that is no commit id', () => spoil('refs/heads/main', 'broken\n')],
+    ['a branch to a missing commit', () => spoil('refs/heads/main', NO_OBJECT)],
+    ['an empty HEAD', () => spoil('HEAD', '')],
+    ['a broken configuration', () => spoil('config', '[broken')],
+    ['a .git that cannot be read', () => chmodSync(join(repo, '.git'), 0o000)],
+  ])('answers nothing for %s', async (_name, damage) => {
+    damage();
+    expect(await getSyncStatusSnapshot(repo)).toBeNull();
+    expect(await getUpstreamStatus(repo)).toBeNull();
+  });
+
+  it('answers nothing for a folder of a damaged repository', async () => {
+    mkdirSync(join(repo, 'folder'));
+    spoil('HEAD', '');
+    expect(await getSyncStatusSnapshot(join(repo, 'folder'))).toBeNull();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['no upstream', () => git('branch', '--unset-upstream')],
+    ['a detached HEAD', () => git('checkout', '--detach')],
+    ['a branch without a commit', () => git('checkout', '--orphan', 'fresh')],
+    ['a HEAD on no branch', () => git('symbolic-ref', 'HEAD', 'refs/remotes/origin/main')],
+    ['an upstream that is gone', () => git('update-ref', '-d', 'refs/remotes/origin/main')],
+    ['an upstream that is not fetched', () => git('config', 'branch.main.merge', 'refs/other/x')],
+  ])('still counts the changes with %s', async (_name, prepare) => {
+    writeFileSync(join(repo, 'changed.txt'), 'text');
+    await prepare();
+    expect(await getSyncStatusSnapshot(repo)).toMatchObject({
+      pendingCount: 1,
+      ahead: 0,
+      hasUpstream: false,
+      readAt: expect.any(Number),
+    });
+  });
+
+  it('still counts the changes of a clone made empty, once it has fetched', async () => {
+    await exec('git', ['init', '--bare', '-b', 'main', 'empty.git'], { cwd: work });
+    await exec('git', ['clone', 'empty.git', 'clone'], { cwd: work });
+    await git('push', join(work, 'empty.git'), 'main');
+    const clone = join(work, 'clone');
+    await exec('git', ['fetch'], { cwd: clone });
+    writeFileSync(join(clone, 'changed.txt'), 'text');
+    expect(await getSyncStatusSnapshot(clone)).toMatchObject({
+      pendingCount: 1,
+      ahead: 0,
+      hasUpstream: false,
+      readAt: expect.any(Number),
+    });
   });
 });

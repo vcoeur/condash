@@ -23,6 +23,7 @@ function deferred<T>(): Deferred<T> {
 /** Owner + fetch queue: every fetch takes one deferred out of the queue. */
 function makeOwner() {
   const applied: string[] = [];
+  let failures = 0;
   const queue: Deferred<string>[] = [];
   const owner = createSnapshotOwner<string>({
     fetch: () => {
@@ -31,8 +32,9 @@ function makeOwner() {
       return d.promise;
     },
     apply: (value) => applied.push(value),
+    onFailure: () => (failures += 1),
   });
-  return { owner, applied, queue };
+  return { owner, applied, queue, failures: () => failures };
 }
 
 describe('createSnapshotOwner — context generation', () => {
@@ -107,6 +109,18 @@ describe('createSnapshotOwner — single flight, one trailing read', () => {
 });
 
 describe('createSnapshotOwner — failure retains last-good', () => {
+  it('tells of a failure, unless its context was left', async () => {
+    const { owner, queue, failures } = makeOwner();
+    void owner.refresh();
+    void owner.recontext();
+    queue[0]!.reject(new Error('left'));
+    await flush();
+    expect(failures()).toBe(0);
+    queue[1]!.reject(new Error('current'));
+    await flush();
+    expect(failures()).toBe(1);
+  });
+
   it('a failed read leaves the applied snapshot intact and does not retry on its own', async () => {
     const { owner, applied, queue } = makeOwner();
     const first = owner.refresh();

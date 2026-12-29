@@ -20,6 +20,7 @@ import { POLL_MS } from '@shared/status-poll';
 import { createPositionedPopover } from './popover';
 import { createSnapshotOwner } from './status-bar-ownership';
 import { Button } from './actions';
+import { createTooltipAge } from './age';
 /** Command the Install button runs — matches the Skills-pane hint. */
 const SKILLS_INSTALL_CMD = 'condash skills install';
 
@@ -51,6 +52,8 @@ interface StatusBarIndicatorsProps {
 
 export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
   const [sync, setSync] = createSignal<SyncStatusSnapshot | null>(null);
+  const [isSyncUnreadable, setSyncUnreadable] = createSignal(false);
+  const syncAge = createTooltipAge();
   const [auto, setAuto] = createSignal<AutoSyncStatus | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [installing, setInstalling] = createSignal(false);
@@ -63,8 +66,16 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
   // even when they resolve last. Failures keep the last snapshot — a
   // transient read must not blank the bar.
   const syncOwner = createSnapshotOwner<SyncStatusSnapshot>({
-    fetch: () => window.condash.syncStatusSnapshot(),
-    apply: (snapshot) => setSync(snapshot),
+    fetch: async () => {
+      const snapshot = await window.condash.syncStatusSnapshot();
+      if (!snapshot) throw new Error('git cannot read the conception');
+      return snapshot;
+    },
+    apply: (snapshot) => {
+      setSync(snapshot);
+      setSyncUnreadable(false);
+    },
+    onFailure: () => setSyncUnreadable(true),
   });
   const skillsOwner = createSnapshotOwner<SkillsSyncStatus>({
     fetch: () => window.condash.skillsSyncStatus(),
@@ -118,6 +129,9 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     clearInstallTimers();
     setInstalling(false);
     props.onSkillsChange(null);
+    // Its figures and their age are those of the conception that was left.
+    setSync(null);
+    setSyncUnreadable(false);
     void syncOwner.recontext();
     void skillsOwner.recontext();
   });
@@ -140,7 +154,8 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
     if (a?.blockedEpisode || a?.phase === 'integration-needed') return 'integration-needed';
     if (s && (s.pendingCount > 0 || s.ahead > 0)) return 'pending';
     if (a && !a.enabled) return 'off';
-    if (!s && !a) return 'unknown';
+    // The last reading had nothing to sync, and nothing tells that it is still so.
+    if (!s || isSyncUnreadable()) return 'unknown';
     return 'synced';
   };
 
@@ -185,7 +200,9 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
       if (s.hasUpstream) parts.push(`${s.ahead} unpushed`);
     }
     parts.push(a?.enabled ? 'auto-sync on' : 'auto-sync off');
-    return `${failure}${parts.join(' · ')} — click for recent commits`;
+    const unreadable = isSyncUnreadable() ? 'Cannot read the sync state now — ' : '';
+    const age = s?.readAt ? syncAge.checked(s.readAt) : '';
+    return `${failure}${unreadable}${parts.join(' · ')}${age} — click for recent commits`;
   };
 
   const skillsState = (): SkillsState => {
@@ -323,6 +340,7 @@ export function StatusBarIndicators(props: StatusBarIndicatorsProps) {
           onClick={toggleCommits}
           title={syncTitle()}
           aria-label={syncTitle()}
+          {...syncAge.events}
         >
           <span class={`status-dot status-dot--${syncState()}`} />
           <span class="status-pill-label">{syncLabel()}</span>

@@ -19,14 +19,15 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { SimpleGit } from 'simple-git';
 import type { UpstreamStatus } from '../shared/types';
+import { exec } from './exec';
 import { withGitSlot } from './git-concurrency';
 import { perfLog } from './perf-log';
 
-// `simple-git` is dynamic-imported at its two call sites (below) rather than
+// `simple-git` is dynamic-imported at its call site (below) rather than
 // statically, so importing this module — which happens on the pre-window boot
 // path via `repo-watchers` / `ipc/repos` — doesn't evaluate simple-git's module
-// graph before first paint. It loads on the first `git status` / upstream
-// lookup (a post-window Code-pane read). Mirrors the CLI's lazy-dispatch split.
+// graph before first paint. It loads on the first `git status`
+// (a post-window Code-pane read). Mirrors the CLI's lazy-dispatch split.
 async function loadSimpleGit(): Promise<typeof import('simple-git').simpleGit> {
   return (await import('simple-git')).simpleGit;
 }
@@ -39,12 +40,14 @@ type CacheSlot =
   | { kind: 'done'; dirty: number | null; capturedAt: number }
   | { kind: 'pending'; promise: Promise<number | null> };
 
+/** `none`: there is nothing to compare the branch with. `unreadable`: git failed. */
+export type UpstreamReading = UpstreamStatus | 'none' | 'unreadable';
+
 /** Twin of `cache` for upstream lookups. Same TTL, separate map so the two
  *  refresh paths (worktree edits vs. push/fetch) don't invalidate each
- *  other unnecessarily. The value is `null` when the branch has no
- *  upstream tracking ref or the lookup failed. */
+ *  other unnecessarily. */
 interface UpstreamCacheEntry {
-  upstream: UpstreamStatus | null;
+  upstream: UpstreamReading;
   capturedAt: number;
 }
 const upstreamCache = new Map<string, UpstreamCacheEntry>();
@@ -209,6 +212,14 @@ async function runDirtyCount(path: string, opts: DirtyCountOptions): Promise<num
   }
 }
 
+/** When what the cache holds of a working tree was read: its older half, or now when it
+ *  holds nothing any more. */
+export function statusReadAt(path: string): number {
+  const dirty = cache.get(path);
+  const dirtyAt = dirty?.kind === 'done' ? dirty.capturedAt : Infinity;
+  return Math.min(Date.now(), dirtyAt, upstreamCache.get(path)?.capturedAt ?? Infinity);
+}
+
 /** Drop every cached entry. Called from the Refresh button and any other
  * explicit "I want fresh data" path. */
 export function invalidateAll(): void {
@@ -232,64 +243,85 @@ export function invalidateForPath(path: string): void {
   }
 }
 
-/** Look up upstream tracking summary for a working tree. Returns null when
- *  the branch has no upstream (fresh local branch, detached HEAD) or when
- *  git couldn't run. Cached for the same TTL as the dirty-count lookup —
- *  invalidated by `invalidateForPath` (driven by FS-watcher signals on
- *  `.git/refs/{heads,remotes}/`, `.git/packed-refs`, `.git/FETCH_HEAD`,
+/** The upstream tracking summary of a working tree, null when there is none to show:
+ *  {@link readUpstream} tells why. */
+export async function getUpstreamStatus(path: string): Promise<UpstreamStatus | null> {
+  const upstream = await readUpstream(path);
+  return typeof upstream === 'string' ? null : upstream;
+}
+
+/** Look up the upstream of a working tree. Cached for the same TTL as the
+ *  dirty-count lookup — invalidated by `invalidateForPath` (driven by FS-watcher
+ *  signals on `.git/refs/{heads,remotes}/`, `.git/packed-refs`, `.git/FETCH_HEAD`,
  *  `.git/config`).
  *
  *  Two git calls per miss:
  *    - `rev-parse --abbrev-ref --symbolic-full-name @{u}` for the ref name
- *      (errors when no upstream is set — we treat that as null).
  *    - `rev-list --count @{u}..HEAD` for the ahead count. */
-export async function getUpstreamStatus(path: string): Promise<UpstreamStatus | null> {
+export async function readUpstream(path: string): Promise<UpstreamReading> {
   const now = Date.now();
   const cached = upstreamCache.get(path);
   if (cached && now - cached.capturedAt < STATUS_TTL_MS) return cached.upstream;
   const span = perfLog.startSpan();
   try {
-    return await computeUpstreamStatus(path, now);
+    const upstream = await computeUpstream(path);
+    upstreamCache.set(path, { upstream, capturedAt: now });
+    return upstream;
   } finally {
     // Misses only — a cache hit returns above and must not inflate the count.
     perfLog.endSpan('gitUpstream', span);
   }
 }
 
-/** The uncached body of {@link getUpstreamStatus} (two git spawns). */
-async function computeUpstreamStatus(path: string, now: number): Promise<UpstreamStatus | null> {
+type RunGit = (...args: string[]) => Promise<string>;
+
+/** The uncached body of {@link readUpstream}. */
+async function computeUpstream(path: string): Promise<UpstreamReading> {
+  const git: RunGit = async (...args) =>
+    (await withGitSlot(() => exec('git', args, { cwd: path }))).stdout.trim();
+  let upstreamRef: string;
   try {
-    const simpleGit = await loadSimpleGit();
-    const git = simpleGit({ baseDir: path });
-    let upstreamRef: string | null = null;
-    try {
-      const out = await withGitSlot(() =>
-        git.raw(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']),
-      );
-      const trimmed = out.trim();
-      if (trimmed.length > 0 && trimmed !== '@{u}') upstreamRef = trimmed;
-    } catch {
-      // No upstream tracking — branch is local-only or detached HEAD.
-      upstreamCache.set(path, { upstream: null, capturedAt: now });
-      return null;
+    upstreamRef = await git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}');
+  } catch (err) {
+    const reason = String((err as { stderr?: string }).stderr);
+    // Also what git says of a branch that it cannot read.
+    if (reason.includes('HEAD does not point to a branch')) {
+      return (await isOnNoBranch(git)) ? 'none' : 'unreadable';
     }
-    if (!upstreamRef) {
-      upstreamCache.set(path, { upstream: null, capturedAt: now });
-      return null;
-    }
-    let ahead = 0;
-    try {
-      const out = await withGitSlot(() => git.raw(['rev-list', '--count', '@{u}..HEAD']));
-      const n = Number.parseInt(out.trim(), 10);
-      ahead = Number.isFinite(n) ? n : 0;
-    } catch {
-      ahead = 0;
-    }
-    const upstream: UpstreamStatus = { upstreamRef, ahead };
-    upstreamCache.set(path, { upstream, capturedAt: now });
-    return upstream;
-  } catch {
-    upstreamCache.set(path, { upstream: null, capturedAt: now });
-    return null;
+    return isWithoutUpstream(reason) ? 'none' : 'unreadable';
   }
+  try {
+    const ahead = Number.parseInt(await git('rev-list', '--count', '@{u}..HEAD'), 10);
+    return { upstreamRef, ahead };
+  } catch {
+    // Asked only now, so that the other repositories do not pay for it.
+    return (await isWithoutCommit(git)) ? 'none' : 'unreadable';
+  }
+}
+
+/** Whether git, which `exec` runs in English, found no upstream: none is set, the branch has
+ *  no commit yet, or the upstream is not fetched or is gone. */
+function isWithoutUpstream(reason: string): boolean {
+  if (reason.includes('ignoring broken ref')) return false;
+  return /no upstream configured|no such branch|not stored as a remote-tracking branch|unknown revision/.test(
+    reason,
+  );
+}
+
+/** Whether HEAD is detached, or on a ref that is no branch. `symbolic-ref -q` exits with 1
+ *  on a detached HEAD, and with 128 on a failure. */
+async function isOnNoBranch(git: RunGit): Promise<boolean> {
+  return git('symbolic-ref', '-q', 'HEAD').then(
+    (ref) => !ref.startsWith('refs/heads/'),
+    (err: { code?: unknown }) => err.code === 1,
+  );
+}
+
+/** Whether the branch has no commit yet, as in a clone made while the remote was empty. Such
+ *  a branch has nothing to push. A branch to a missing commit still gives its id here. */
+async function isWithoutCommit(git: RunGit): Promise<boolean> {
+  return git('rev-parse', '-q', '--verify', 'HEAD').then(
+    () => false,
+    (err: { code?: unknown }) => err.code === 1,
+  );
 }

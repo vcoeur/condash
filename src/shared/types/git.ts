@@ -93,6 +93,8 @@ export interface PullRequestInfo {
   /** True when the PR is a draft — the menu item badges it so a draft
    *  reads differently from a ready-for-review PR. */
   isDraft: boolean;
+  /** Epoch ms of the answer of GitHub, which is kept for a while. */
+  checkedAt: number;
 }
 
 /** An open PR carrying its head branch — one element of the per-repo open-PR

@@ -4,11 +4,12 @@
  * and the most recent commits (each marked pushed/unpushed).
  *
  * This is read-only observation, disjoint from the sweeper (`run.ts`) — it
- * never takes the sync lock and never mutates the tree. Every git failure
- * degrades to a zero/empty field rather than throwing, so a transient git
- * hiccup can never break the status bar.
+ * never takes the sync lock and never mutates the tree. It never throws: the
+ * status bar asks every few seconds, and each error would go to the log.
  */
-import { getDirtyCount, getUpstreamStatus } from '../git-status-cache';
+import { readdir, realpath } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { getDirtyCount, readUpstream, statusReadAt } from '../git-status-cache';
 import type { SyncCommit, SyncStatusSnapshot } from '../../shared/types';
 
 /** How many recent commits the popover shows. */
@@ -42,19 +43,56 @@ export function parseRecentCommits(out: string, ahead: number): SyncCommit[] {
  * Read the sync snapshot for `conceptionPath`. Runs the dirty-count and
  * upstream lookups (both TTL-cached, shared with the Code pane) in parallel,
  * then a single `git log` for the recent commits.
+ *
+ * @returns Null when git cannot read the changes of the conception or its commits to push,
+ *   which is not the same as none.
  */
-export async function getSyncStatusSnapshot(conceptionPath: string): Promise<SyncStatusSnapshot> {
+export async function getSyncStatusSnapshot(
+  conceptionPath: string,
+): Promise<SyncStatusSnapshot | null> {
   const [pendingCount, upstream] = await Promise.all([
     getDirtyCount(conceptionPath),
-    getUpstreamStatus(conceptionPath),
+    readUpstream(conceptionPath),
   ]);
-  const ahead = upstream?.ahead ?? 0;
+  const isUnreadable =
+    pendingCount === null ? await isInRepository(conceptionPath) : upstream === 'unreadable';
+  if (isUnreadable) return null;
+  const ahead = typeof upstream === 'string' ? 0 : upstream.ahead;
   return {
     pendingCount: pendingCount ?? 0,
     ahead,
-    hasUpstream: upstream !== null,
+    hasUpstream: typeof upstream !== 'string',
     recentCommits: await readRecentCommits(conceptionPath, ahead),
+    readAt: pendingCount === null ? null : statusReadAt(conceptionPath),
   };
+}
+
+/** Whether the folder is in a repository, even a damaged one, which git does not know. Also
+ *  true when nothing can tell, such as for a folder that is missing. */
+async function isInRepository(path: string): Promise<boolean> {
+  try {
+    let folder = await realpath(path);
+    while (!(await hasRepository(folder))) {
+      if (folder === dirname(folder)) return false;
+      folder = dirname(folder);
+    }
+  } catch {
+    // The answer stays "in a repository".
+  }
+  return true;
+}
+
+/** Git needs these three. One that is left tells a damaged repository from a mere folder. */
+const PARTS_OF_GIT = ['HEAD', 'objects', 'refs'];
+
+async function hasRepository(folder: string): Promise<boolean> {
+  try {
+    const names = await readdir(join(folder, '.git'));
+    return PARTS_OF_GIT.some((part) => names.includes(part));
+  } catch (err) {
+    // Any other error is about something that is there, such as the `.git` file of a worktree.
+    return (err as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
 }
 
 async function readRecentCommits(path: string, ahead: number): Promise<SyncCommit[]> {

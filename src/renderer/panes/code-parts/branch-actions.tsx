@@ -1,6 +1,7 @@
 import { createResource, For, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { OpenWithSlotKey, OpenWithSlots, RepoEntry, Worktree } from '@shared/types';
+import { createTooltipAge } from '../../age';
 import { createDropdownMenu } from '../../dropdown-menu';
 import {
   ChevronDownIcon,
@@ -61,6 +62,8 @@ export function BranchActions(props: {
   const [pullRequest] = createResource(prLookupSource, (src) =>
     window.condash.lookupPullRequest(src.path, src.branch),
   );
+
+  const pullRequestAge = createTooltipAge();
 
   const runName = (): string => {
     const branch = props.worktree.branch;
@@ -174,7 +177,8 @@ export function BranchActions(props: {
                 <button
                   class="branch-action-menu-item"
                   role="menuitem"
-                  title={`${pr().isDraft ? 'Draft PR' : 'Open PR'} #${pr().number}: ${pr().title}`}
+                  title={`${pr().isDraft ? 'Draft PR' : 'Open PR'} #${pr().number}: ${pr().title}${pullRequestAge.checked(pr().checkedAt)}`}
+                  {...pullRequestAge.events}
                   onClick={() => {
                     menu.close();
                     void window.condash.openExternal(pr().url);
