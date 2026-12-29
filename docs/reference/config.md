@@ -441,7 +441,7 @@ Per-entry starter prompts rendered in the Projects pane's **+ New** dropdown. Th
 
 ### `terminal.xterm` { #terminalxterm }
 
-Visual + behavioural knobs for the xterm.js renderer. All keys are optional; missing keys fall through to xterm's defaults. Edit through the **Settings → Terminal** section — `terminal` is a personal/per-machine key, so the editor writes the global `settings.json` (**not** `.condash/settings.json`) and reloads existing tabs without a relaunch.
+Visual + behavioural knobs for the xterm.js renderer. All keys are optional; missing keys fall through to xterm's defaults. Edit through the **Settings → Terminal** section — `terminal` is a personal/per-machine key, so the editor writes the global `settings.json` (**not** `.condash/settings.json`). A saved change applies to the terminals you open next, without a relaunch; a tab that is already open usually takes it when you switch to another tab and back.
 
 ```json
 {

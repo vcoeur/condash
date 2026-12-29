@@ -601,7 +601,10 @@ export function createTerminalController(props: TerminalPaneProps) {
     xterms,
     pendingMounts,
     hostFor,
-    xtermPrefs: props.xtermPrefs,
+    // Read at each mount: the settings load after this object is created.
+    get xtermPrefs() {
+      return props.xtermPrefs;
+    },
     handleXtermKey,
     setTabs,
     activeIdIn,
