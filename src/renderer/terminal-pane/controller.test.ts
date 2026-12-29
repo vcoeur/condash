@@ -22,6 +22,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoot } from 'solid-js';
+import type { TerminalXtermPrefs } from '@shared/types';
 import type { Column } from './types';
 
 // ---------------------------------------------------------------- fake xterm
@@ -49,7 +50,12 @@ const geometry = {
 };
 
 let bufferType: 'normal' | 'alternate' = 'normal';
-let mountedTerms: { id: string; term: FakeTerm; geometry?: { cols: number; rows: number } }[] = [];
+let mountedTerms: {
+  id: string;
+  term: FakeTerm;
+  geometry?: { cols: number; rows: number };
+  prefs?: TerminalXtermPrefs;
+}[] = [];
 /** The pty's winsize as main reports it over `termGeometry`, or null when the
  *  verb is unavailable (an older preload). */
 let ptyGeometry: { cols: number; rows: number } | null = null;
@@ -257,6 +263,7 @@ interface Harness {
     registerHost(col: Column, el: HTMLDivElement): void;
   };
   setOpen(open: boolean): void;
+  setXtermPrefs(prefs: TerminalXtermPrefs): void;
   touchLayout(): void;
   dispose(): void;
 }
@@ -276,6 +283,8 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
     // `updateLayout` reallocates on every patch, so the effect re-runs even when
     // the boolean it reads is unchanged.
     const [layoutTick, setLayoutTick] = createSignal(0, { equals: false });
+    // Undefined at first, as in the app: the settings load after the pane is created.
+    const [xtermPrefs, setXtermPrefs] = createSignal<TerminalXtermPrefs>();
 
     const props = {
       get open() {
@@ -288,6 +297,9 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
       registerHandle: () => {},
       agents: [],
       autoRefreshOnTabSwitch: opts.autoRefreshOnTabSwitch,
+      get xtermPrefs() {
+        return xtermPrefs();
+      },
     };
 
     const controller = createTerminalController(
@@ -325,6 +337,7 @@ async function createHarness(opts: { autoRefreshOnTabSwitch?: boolean } = {}): P
       activeIdWrites,
       controller,
       setOpen,
+      setXtermPrefs,
       touchLayout: () => setLayoutTick((n) => n + 1),
       dispose: disposeRoot,
     };
@@ -362,7 +375,11 @@ beforeEach(() => {
     (
       _el: unknown,
       id: string,
-      options: { replay?: string; geometry?: { cols: number; rows: number } },
+      options: {
+        replay?: string;
+        geometry?: { cols: number; rows: number };
+        prefs?: TerminalXtermPrefs;
+      },
     ) => {
       if (failMountFor === id) {
         failMountFor = null;
@@ -376,7 +393,7 @@ beforeEach(() => {
         term.rows = options.geometry.rows;
       }
       if (options.replay) term.write(options.replay);
-      mountedTerms.push({ id, term, geometry: options.geometry });
+      mountedTerms.push({ id, term, geometry: options.geometry, prefs: options.prefs });
       return {
         term,
         fit: {
@@ -447,6 +464,16 @@ describe('controller: closing the active tab (O3a — atomic active-id write)', 
     // The neighbour is mounted and was nudged: a one-row dip, then a restore.
     const resizes = promoted()!.resizes.slice(before);
     expect(resizes.some(([, rows]) => rows === geometry.propose!.rows - 1)).toBe(true);
+  });
+});
+
+describe('controller: xterm preferences', () => {
+  it('mounts with the settings that loaded after the controller was created', async () => {
+    const harness = await createHarness();
+    harness.setXtermPrefs({ font_size: 19 });
+    harness.sessions(['a']);
+    await settle();
+    expect(mountedTerms.map(({ prefs }) => prefs)).toEqual([{ font_size: 19 }]);
   });
 });
 
