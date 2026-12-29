@@ -95,7 +95,20 @@ export async function migrateLegacyConfig(conception: string): Promise<Migration
   // both via `withFileQueue`) can't interleave with the migration. `target`
   // and `source` are distinct paths and each queue is acquired-then-released
   // before the next, so there is no nesting and no deadlock.
-  await withFileQueue(target, () => atomicWrite(target, content));
+  const isWritten = await withFileQueue(target, async () => {
+    // A save can have created it since the first check.
+    if (await pathExists(target)) return false;
+    await atomicWrite(target, content);
+    return true;
+  });
+  if (!isWritten) {
+    return {
+      conception,
+      migrated: false,
+      gitignoreUpdated: false,
+      reason: 'primary-already-exists',
+    };
+  }
 
   const now = new Date();
   const tombstone =

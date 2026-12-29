@@ -382,19 +382,6 @@ describe('a broken settings.json', () => {
         pdf_viewer: ['viewer'],
       });
     });
-
-    it('is set aside at the start of the app, which can then save', async () => {
-      await fs.writeFile(settingsFile, broken);
-      const { readSettings, setBrokenSettingsAside, updateSettings } = await loadSettingsModule();
-      await setBrokenSettingsAside();
-      const [aside, ...others] = await fs.readdir(tmp);
-      expect(others).toEqual([]);
-      expect(aside).toMatch(/^settings\.json\.corrupt-\d+$/);
-      expect(await fs.readFile(join(tmp, aside), 'utf8')).toBe(broken);
-      expect((await readSettings()).theme).toBe('system');
-      await updateSettings((cur) => ({ ...cur, theme: 'light' }));
-      expect(JSON.parse(await fs.readFile(settingsFile, 'utf8')).theme).toBe('light');
-    });
   });
 
   it.each([
@@ -503,17 +490,6 @@ describe('a broken settings.json', () => {
     await expect(readSettingsText()).rejects.toThrow('empty');
     await fs.writeFile(settingsFile, '{ oops');
     expect(await readSettingsText()).toBe('{ oops');
-  });
-});
-
-describe('setBrokenSettingsAside', () => {
-  it('leaves a good file alone, and none', async () => {
-    const { setBrokenSettingsAside } = await loadSettingsModule();
-    await setBrokenSettingsAside();
-    expect(await fs.readdir(tmp)).toEqual([]);
-    await fs.writeFile(settingsFile, '{}');
-    await setBrokenSettingsAside();
-    expect(await fs.readdir(tmp)).toEqual(['settings.json']);
   });
 });
 

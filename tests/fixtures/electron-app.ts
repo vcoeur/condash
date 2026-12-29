@@ -224,6 +224,8 @@ export async function bootApp(
         await resumed.dispose();
       }
       const window = await app.firstWindow();
+      // A step without an end would run into the limit of the test, which skips its cleanup.
+      window.setDefaultTimeout(20_000);
       // Without a listener, Playwright answers a refused `beforeunload` itself, and fails:
       // Electron has already answered.
       window.on('dialog', () => undefined);
