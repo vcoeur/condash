@@ -8,6 +8,7 @@ import type {
   TerminalPrefs,
   TerminalXtermPrefs,
   Theme,
+  TreeEvent,
   ResolvedUiFonts,
   UiFontCategory,
   UiFontCategoryPrefs,
@@ -59,6 +60,7 @@ import { IconClose } from './icons';
 import { errorMessage } from './error-message';
 import { DialogPanel } from './modal';
 import { useModalEscHandler } from './modal-helpers';
+import { followPath } from './path-changes';
 import './settings-modal.css';
 
 /**
@@ -101,6 +103,8 @@ function labelOf(field: TextField): string {
 
 export function SettingsModal(props: {
   conceptionPath: string;
+  /** The latest events of the conception. */
+  treeEvents: TreeEvent[];
   theme: Theme;
   onChangeTheme: (theme: Theme) => void;
   /** Overlay a theme on the running UI without committing it — the picker
@@ -159,6 +163,9 @@ export function SettingsModal(props: {
   const [globalDraft, setGlobalDraft] = createSignal<RawConfig | null>(null);
   const [conceptionDraft, setConceptionDraft] = createSignal<RawConfig | null>(null);
   const [textDrafts, setTextDrafts] = createSignal<Record<string, TextDraft>>({});
+  /** The field typed in since it got the focus. It has no draft when its text is back at the
+   *  saved one, and the next key may still come. */
+  const [typedField, setTypedField] = createSignal<string | null>(null);
   /** What closes Settings, held while it asks about unsaved edits. An object of its own
    *  for each request, to tell it from a later one. */
   const [pendingLeave, setPendingLeave] = createSignal<{
@@ -252,7 +259,53 @@ export function SettingsModal(props: {
       return { status: 'unreadable', error: errorMessage(err) };
     }
   };
-  SCOPE_ORDER.forEach((scope) => void read(scope).then((file) => setFileOf(scope, file)));
+
+  /** Why a file that was read once cannot be read again. */
+  const [refreshErrors, setRefreshErrors] = createSignal<Partial<Record<SettingsScope, string>>>(
+    {},
+  );
+  /** A file that is not ready holds no edit. */
+  const mayReplace = (scope: SettingsScope): boolean =>
+    fileOf(scope).status !== 'ready' || (!isDirty() && typedField() === null);
+
+  /** Show what a file holds now. An edit starts from the content on screen: an answer that
+   *  comes after an edit or a save is dropped, and the file is read once more. */
+  const refresh = async (scope: SettingsScope): Promise<void> => {
+    const shown = fileOf(scope);
+    let file = await read(scope);
+    if (fileOf(scope) !== shown || !mayReplace(scope)) {
+      markOutOfDate[scope]();
+      return;
+    }
+    if (shown.status === 'ready') {
+      if (shown.text && file.status === 'ready' && !file.text) {
+        file = { status: 'unreadable', error: 'the file was deleted' };
+      }
+      // The last settings stay on screen: a save cannot replace the file, and says so.
+      const error = file.status === 'unreadable' ? file.error : undefined;
+      setRefreshErrors((errors) => ({ ...errors, [scope]: error }));
+      if (file.status !== 'ready' || file.text === shown.text) return;
+    }
+    if (shown.status === 'unreadable' && file.status === 'ready') setError(null);
+    setFileOf(scope, file);
+  };
+  const markOutOfDate: Record<SettingsScope, () => void> = {
+    global: followPath({
+      events: () => undefined,
+      path: () => null,
+      mayRead: () => mayReplace('global'),
+      read: () => refresh('global'),
+    }),
+    conception: followPath({
+      events: () => props.treeEvents,
+      path: () => writePath,
+      mayRead: () => mayReplace('conception'),
+      read: () => refresh('conception'),
+    }),
+  };
+  SCOPE_ORDER.forEach((scope) => markOutOfDate[scope]());
+  // Nothing watches the global file.
+  onCleanup(window.condash.onWindowFocus(markOutOfDate.global));
 
   // Used to pick OS-appropriate placeholder text for path / shell fields.
   const [appInfo] = createResource(
@@ -444,17 +497,24 @@ export function SettingsModal(props: {
     findProblem?: FindProblem,
   ): ReturnType<BindTextFn> => {
     boundFields.set(id, { persisted, save });
+    const endTyping = (): void => {
+      stageTextDraft(id);
+      setTypedField((typed) => (typed === id ? null : typed));
+    };
     onCleanup(() => {
       boundFields.delete(id);
       // A field that is only updated is bound again by then.
       queueMicrotask(() => {
-        if (!boundFields.has(id)) dropTextDraft(id);
+        if (boundFields.has(id)) return;
+        dropTextDraft(id);
+        setTypedField((typed) => (typed === id ? null : typed));
       });
     });
     const value = (): string => textDrafts()[id]?.text ?? persisted() ?? '';
     return {
       value: value(),
       onInput: ({ currentTarget: field }) => {
+        setTypedField(id);
         // A text that is no number reads as empty, and binding that would erase it.
         const isReadable = !field.validity.badInput;
         if (isReadable && field.value === (persisted() ?? '')) {
@@ -466,9 +526,9 @@ export function SettingsModal(props: {
         const text = isReadable ? field.value : value();
         setTextDrafts((drafts) => ({ ...drafts, [id]: { text, field, problem } }));
       },
-      onChange: () => stageTextDraft(id),
+      onChange: endTyping,
       // The browser sends no `change` for a text that ends as it began.
-      onBlur: () => stageTextDraft(id),
+      onBlur: endTyping,
     };
   };
   const bindText: BindTextFn = Object.assign(bindField, {
@@ -954,6 +1014,16 @@ export function SettingsModal(props: {
                 <Button size="sm" onClick={() => void readAgain(scope)}>
                   Read again
                 </Button>
+              </div>
+            </Show>
+          )}
+        </For>
+        <For each={SCOPE_ORDER}>
+          {(scope) => (
+            <Show when={refreshErrors()[scope]}>
+              <div class="modal-error" role="alert">
+                Cannot read {SCOPE_FILE[scope]} again — {refreshErrors()[scope]}. Its settings show
+                as they were last read.
               </div>
             </Show>
           )}

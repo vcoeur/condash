@@ -14,6 +14,7 @@ import type { BindTextFn, RawConfig } from './data';
 import { NumberField } from './fields';
 import { SectionShell } from './section-shell';
 import { Button } from '../actions';
+import { relativeTime } from '../age';
 
 interface SyncSectionProps {
   bindText: BindTextFn;
@@ -21,17 +22,6 @@ interface SyncSectionProps {
   parsed: () => RawConfig;
   /** Stage a mutation to the global draft. */
   patch: (mutator: (config: RawConfig) => void) => Promise<void>;
-}
-
-/** "3 min ago" / "in 4 min" / "just now" for an epoch-ms timestamp. */
-function relTime(epochMs: number | null): string {
-  if (!epochMs) return '—';
-  const deltaSec = Math.round((epochMs - Date.now()) / 1000);
-  const ahead = deltaSec > 0;
-  const abs = Math.abs(deltaSec);
-  if (abs < 45) return ahead ? 'in <1 min' : 'just now';
-  const mins = Math.round(abs / 60);
-  return ahead ? `in ${mins} min` : `${mins} min ago`;
 }
 
 function phaseLabel(status: AutoSyncStatus): string {
@@ -171,14 +161,14 @@ export function SyncSection(props: SyncSectionProps): JSX.Element {
               {phaseLabel(current)}
               <Show when={current.enabled && current.nextRunAt}>
                 {' · next '}
-                {relTime(current.nextRunAt)}
+                {relativeTime(current.nextRunAt)}
               </Show>
               <Show when={current.lastResult} keyed>
                 {(result) => (
                   <>
                     {' · last: '}
                     {result.committed} commit{result.committed === 1 ? '' : 's'}
-                    {result.pushed ? ', pushed' : ''} {relTime(current.lastRunAt)}
+                    {result.pushed ? ', pushed' : ''} {relativeTime(current.lastRunAt)}
                   </>
                 )}
               </Show>

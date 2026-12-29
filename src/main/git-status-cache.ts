@@ -209,6 +209,14 @@ async function runDirtyCount(path: string, opts: DirtyCountOptions): Promise<num
   }
 }
 
+/** When what the cache holds of a working tree was read: its older half, or now when it
+ *  holds nothing any more. */
+export function statusReadAt(path: string): number {
+  const dirty = cache.get(path);
+  const dirtyAt = dirty?.kind === 'done' ? dirty.capturedAt : Infinity;
+  return Math.min(Date.now(), dirtyAt, upstreamCache.get(path)?.capturedAt ?? Infinity);
+}
+
 /** Drop every cached entry. Called from the Refresh button and any other
  * explicit "I want fresh data" path. */
 export function invalidateAll(): void {

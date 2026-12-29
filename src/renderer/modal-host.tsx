@@ -430,6 +430,7 @@ export function ModalHost(props: ModalHostProps) {
         <SettingsModal
           guardWindow={props.guardWindow}
           conceptionPath={conceptionPath()!}
+          treeEvents={props.liveViewEvents()}
           initialSection={settingsSection() ?? undefined}
           theme={theme()}
           onChangeTheme={handleThemeChange}

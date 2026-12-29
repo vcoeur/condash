@@ -4,11 +4,10 @@
  * and the most recent commits (each marked pushed/unpushed).
  *
  * This is read-only observation, disjoint from the sweeper (`run.ts`) — it
- * never takes the sync lock and never mutates the tree. Every git failure
- * degrades to a zero/empty field rather than throwing, so a transient git
- * hiccup can never break the status bar.
+ * never takes the sync lock and never mutates the tree. It never throws: the
+ * status bar asks every few seconds, and each error would go to the log.
  */
-import { getDirtyCount, getUpstreamStatus } from '../git-status-cache';
+import { getDirtyCount, getUpstreamStatus, statusReadAt } from '../git-status-cache';
 import type { SyncCommit, SyncStatusSnapshot } from '../../shared/types';
 
 /** How many recent commits the popover shows. */
@@ -42,19 +41,36 @@ export function parseRecentCommits(out: string, ahead: number): SyncCommit[] {
  * Read the sync snapshot for `conceptionPath`. Runs the dirty-count and
  * upstream lookups (both TTL-cached, shared with the Code pane) in parallel,
  * then a single `git log` for the recent commits.
+ *
+ * @returns Null when git cannot read the changes of the conception, which is not the
+ *   same as no changes.
  */
-export async function getSyncStatusSnapshot(conceptionPath: string): Promise<SyncStatusSnapshot> {
+export async function getSyncStatusSnapshot(
+  conceptionPath: string,
+): Promise<SyncStatusSnapshot | null> {
   const [pendingCount, upstream] = await Promise.all([
     getDirtyCount(conceptionPath),
     getUpstreamStatus(conceptionPath),
   ]);
+  if (pendingCount === null && (await isInRepository(conceptionPath))) return null;
   const ahead = upstream?.ahead ?? 0;
   return {
     pendingCount: pendingCount ?? 0,
     ahead,
     hasUpstream: upstream !== null,
     recentCommits: await readRecentCommits(conceptionPath, ahead),
+    readAt: pendingCount === null ? null : statusReadAt(conceptionPath),
   };
+}
+
+/** Also true when git cannot tell: it is missing, or the folder is. */
+async function isInRepository(path: string): Promise<boolean> {
+  try {
+    const { simpleGit } = await import('simple-git');
+    return await simpleGit({ baseDir: path }).checkIsRepo();
+  } catch {
+    return true;
+  }
 }
 
 async function readRecentCommits(path: string, ahead: number): Promise<SyncCommit[]> {

@@ -2,6 +2,7 @@ import { createMemo, For, Show } from 'solid-js';
 import type { Project } from '@shared/types';
 import { KNOWN_STATUSES } from '@shared/types';
 import { appColorClass, appHandle } from '@shared/app-color';
+import { createTooltipAge } from '../../age';
 import { IconExternal } from '../../icons';
 import { prsForProject } from '../../pr-index-store';
 import { isStarred } from '../../star-store';
@@ -127,6 +128,8 @@ export function Card(props: {
     }
   };
 
+  const pullRequestAge = createTooltipAge();
+
   const linkToFocusedTab = (): void => {
     const active = activeSession();
     if (!active) return;
@@ -233,7 +236,8 @@ export function Card(props: {
               type="button"
               class="meta-icon pr-badge"
               classList={{ draft: pr.isDraft }}
-              title={`${pr.isDraft ? 'Draft PR' : 'Open PR'} #${pr.number}: ${pr.title}`}
+              title={`${pr.isDraft ? 'Draft PR' : 'Open PR'} #${pr.number}: ${pr.title} — ${pullRequestAge.checked(pr.checkedAt)}`}
+              {...pullRequestAge.events}
               onClick={() => void window.condash.openExternal(pr.url)}
             >
               <IconExternal />

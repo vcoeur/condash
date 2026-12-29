@@ -424,7 +424,7 @@ export interface CondashApi {
    *  count, unpushed-commit count, recent commits) for the status-bar auto-sync
    *  indicator. Disjoint from the engine — never takes the sync lock. Zeroed
    *  when no conception is active or git can't be read. */
-  syncStatusSnapshot(): Promise<SyncStatusSnapshot>;
+  syncStatusSnapshot(): Promise<SyncStatusSnapshot | null>;
   /** Aggregate shipped-skills sync state for the status-bar indicator: whether
    *  condash-shipped skills are installed and how many files are missing /
    *  outdated. Read-only. Not-installed defaults when no conception is active. */

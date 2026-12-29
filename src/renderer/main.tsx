@@ -46,6 +46,7 @@ import { createReposStore } from './repos-store';
 import { createSessionsStore } from './sessions-store';
 import { createProjectsStore } from './projects-store';
 import { createPrIndexSync, PR_INDEX_DEBOUNCE_MS } from './pr-index-store';
+import { followPath } from './path-changes';
 import { reconcileStarred, reloadStarred, starredSlugs } from './star-store';
 import { createTreeStore } from './tree-store';
 import { createGlobalKeyboard } from './global-keyboard';
@@ -395,7 +396,6 @@ function App() {
 
   // --- Agents (tab-strip spawn dropdown + action-template bindings) -----
   // The `agents` settings list, re-fetched whenever the conception changes.
-  // `reloadAgents` refreshes the dropdown after a settings edit.
   const [agentsResource, { refetch: reloadAgents }] = createResource(conceptionPath, async () => {
     try {
       return await window.condash.listAgents();
@@ -403,7 +403,13 @@ function App() {
       return [];
     }
   });
-  const agents = () => agentsResource() ?? [];
+  // By value: an open menu must not be redrawn when another setting changes.
+  const agents = createMemo(() => agentsResource() ?? [], [], {
+    equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+  });
+  const reloadSettings = async (): Promise<void> => {
+    await Promise.all([reloadConfig(), reloadAgents()]);
+  };
 
   const [liveViewEvents, setLiveViewEvents] = createSignal<TreeEvent[]>([]);
 
@@ -508,7 +514,7 @@ function App() {
     knowledgeStore,
     resourcesStore,
     skillsStore,
-    reloadConfig,
+    reloadConfig: reloadSettings,
     reloadRepos,
   });
 
@@ -674,6 +680,20 @@ function App() {
     projects,
     () => !!conceptionPath() && layout().projects && !shouldShowWelcome(),
     PR_INDEX_DEBOUNCE_MS,
+  );
+
+  // The skills of the user are outside of what the watcher follows.
+  const markSkillsOutOfDate = followPath({
+    events: () => undefined,
+    path: () => null,
+    mayRead: () => paneOnScreen() === 'skills' && !anyHeightModalOpen() && !shouldShowWelcome(),
+    // The tree on screen stays when it cannot be read.
+    read: () => skillsStore.reload().catch(() => undefined),
+  });
+  onCleanup(
+    window.condash.onWindowFocus(() => {
+      if (skillsActiveScope() === 'user') markSkillsOutOfDate();
+    }),
   );
 
   // --- Conception lifecycle (pick / refresh / init / quit) --------------
@@ -1139,7 +1159,7 @@ function App() {
 
       <ModalHost
         liveViewEvents={liveViewEvents}
-        reloadConfig={reloadConfig}
+        reloadConfig={reloadSettings}
         settingsButton={() => settingsButton}
         openProject={openProjectFromWindow}
         openProjectNote={openProjectNote}

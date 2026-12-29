@@ -3,10 +3,10 @@
  * (field split + unpushed marking) and one real-git integration of
  * `getSyncStatusSnapshot` (pending count + recent commits with no upstream).
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { exec } from '../exec';
 import { invalidateAll } from '../git-status-cache';
 import { LOG_FIELD_SEP, getSyncStatusSnapshot, parseRecentCommits } from './status-snapshot';
@@ -67,7 +67,7 @@ describe('getSyncStatusSnapshot (real git)', () => {
   });
 
   it('counts pending files and lists recent commits with no upstream', async () => {
-    const snapshot = await getSyncStatusSnapshot(repo);
+    const snapshot = (await getSyncStatusSnapshot(repo))!;
     expect(snapshot.pendingCount).toBe(1);
     expect(snapshot.ahead).toBe(0);
     expect(snapshot.hasUpstream).toBe(false);
@@ -75,5 +75,27 @@ describe('getSyncStatusSnapshot (real git)', () => {
     expect(snapshot.recentCommits[0].subject).toBe('first commit');
     // No upstream → nothing is "ahead" → the commit reads as pushed.
     expect(snapshot.recentCommits[0].pushed).toBe(true);
+  });
+
+  it('tells when git read the counts, not when they were asked for', async () => {
+    invalidateAll();
+    const readAt = (await getSyncStatusSnapshot(repo))!.readAt!;
+    vi.spyOn(Date, 'now').mockReturnValue(readAt + 40_000);
+    expect((await getSyncStatusSnapshot(repo))!.readAt).toBe(readAt);
+    vi.restoreAllMocks();
+  });
+
+  it('tells a failure from a folder that git does not know', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'condash-sync-plain-'));
+    expect(await getSyncStatusSnapshot(plain)).toMatchObject({ pendingCount: 0, readAt: null });
+    rmSync(plain, { recursive: true });
+    invalidateAll();
+    expect(await getSyncStatusSnapshot(plain)).toBeNull();
+
+    const broken = join(repo, 'broken');
+    mkdirSync(broken);
+    await exec('git', ['init', '-b', 'main'], { cwd: broken });
+    writeFileSync(join(broken, '.git', 'index'), 'not an index');
+    expect(await getSyncStatusSnapshot(broken)).toBeNull();
   });
 });

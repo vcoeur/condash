@@ -413,6 +413,8 @@ interface ListFile {
 interface UnreadFile extends ListFile {
   /** Make Settings unable to read the file, and able again. */
   block: (fixture: Fixture) => Promise<() => Promise<void>>;
+  /** Have the file read again, when that is not a click on the button. */
+  readAgain?: (button: Locator) => Promise<void>;
 }
 
 /** Click where the button is, as a user would, although it does not answer. */
@@ -487,6 +489,9 @@ const UNREAD: Record<string, UnreadFile> = {
       await chmod(conceptionPath(fixture), 0o000);
       return () => chmod(conceptionPath(fixture), 0o600);
     },
+    // The watcher may tell of the new mode first, and the button is gone.
+    readAgain: (button) =>
+      button.evaluateAll((buttons) => buttons.forEach((found) => (found as HTMLElement).click())),
   },
   'the conception file, which is broken,': {
     ...CONCEPTION_FILE,
@@ -495,6 +500,8 @@ const UNREAD: Record<string, UnreadFile> = {
       await writeFile(conceptionPath(fixture), '{ oops');
       return () => writeFile(conceptionPath(fixture), text);
     },
+    // Settings follows the file.
+    readAgain: async () => undefined,
   },
   'the global file': {
     ...GLOBAL_FILE,
@@ -527,15 +534,17 @@ for (const [name, file] of Object.entries(UNREAD)) {
       const path = file.path(fixture);
       const original = await addTo(path, file.lists);
       const unblock = await file.block(fixture);
+      const button = errors(page).getByRole('button', { name: 'Read again', exact: true });
       try {
         await sendMenu(app, 'open-settings');
         await expect(errors(page)).toHaveCount(1);
         await expectNoEdit(page, file);
+        await button.focus();
       } finally {
         await unblock();
       }
       expect(await readFile(path, 'utf8')).toBe(original);
-      await errors(page).getByRole('button', { name: 'Read again', exact: true }).click();
+      await (file.readAgain ? file.readAgain(button) : button.click());
       await expect(errors(page)).toHaveCount(0);
       await expect(saveButton(page)).toBeDisabled();
       // The button is gone, and the keyboard is still in the window.
@@ -552,17 +561,15 @@ test(
     const path = conceptionPath(fixture);
     await addTo(path, { repositories: REPOSITORIES });
     const readAgain = errors(page).getByRole('button', { name: 'Read again', exact: true });
-    await chmod(path, 0o000);
-    try {
-      await sendMenu(app, 'open-settings');
-      await expect(errors(page)).toContainText('Cannot read');
-      await readAgain.click();
-      await expect(errors(page).last()).toContainText('Still cannot read');
-    } finally {
-      await chmod(path, 0o600);
-    }
-    const gate = await holdFirstCalls(app, 'readNote', 1);
+    const text = await readFile(path, 'utf8');
+    await writeFile(path, '{ oops');
+    await sendMenu(app, 'open-settings');
+    await expect(errors(page)).toContainText('Cannot read');
     await readAgain.click();
+    await expect(errors(page).last()).toContainText('Still cannot read');
+    const gate = await holdFirstCalls(app, 'readNote', 1);
+    await writeFile(path, text);
+    // Settings follows the file: this answer is the late one.
     await expect.poll(gate.count).toBe(1);
     await readAgain.click();
     await expect(errors(page)).toHaveCount(0);

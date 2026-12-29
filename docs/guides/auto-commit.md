@@ -69,7 +69,7 @@ The first blocked integration in an episode sends a desktop notification with wa
 
 The status bar carries the same engine, condensed:
 
-- **A sync pill** — a state dot plus a label: `Synced`, `12 to sync`, `3 to push`, `Syncing…`, `Sync failed`, `Integration needed`, or `Auto-sync off`. Its tooltip spells out uncommitted and unpushed counts, and the error after a failed sweep. **Click it** to open a **Recent commits** popover listing the conception's latest commits with their SHAs and subjects; unpushed ones are tagged.
+- **A sync pill** — a state dot plus a label: `Synced`, `12 to sync`, `3 to push`, `Syncing…`, `Sync failed`, `Integration needed`, or `Auto-sync off`. Its tooltip spells out uncommitted and unpushed counts, how long ago they were read, and the error after a failed sweep. When git cannot read them, it says so and the last counts stay. **Click it** to open a **Recent commits** popover listing the conception's latest commits with their SHAs and subjects; unpushed ones are tagged.
 - **A Sync now button** beside it, and another inside the popover — one immediate sweep, exactly what the Settings button does.
 
 ## When a sweep can't run

@@ -34,7 +34,7 @@ The actions live on each **branch row**, not on the card:
 
 1. **Run** / **Stop** — only when that repo has a `run:` command configured; it spawns a dev server as a PTY-owned child of condash and streams its output into a collapsible xterm in **Active runs**. Pressed with the keyboard, the button keeps the focus as it changes from one to the other. See [inline dev-server runner](../reference/inline-runner.md).
 2. **Open a shell here** — spawns a condash terminal tab with its cwd in that checkout.
-3. **Open with… ▾** — a dropdown holding your configured launchers (main IDE, secondary IDE, external terminal), plus **Open in file manager**, **Pull branch**, and **Open PR #N** when `gh` finds one.
+3. **Open with… ▾** — a dropdown holding your configured launchers (main IDE, secondary IDE, external terminal), plus **Open in file manager**, **Pull branch**, and **Open PR #N** when `gh` finds one. Its tooltip tells how long ago GitHub was asked.
 
 None of these open or edit a source file in condash itself — they hand the checkout to your own tools.
 

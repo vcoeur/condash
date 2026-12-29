@@ -16,6 +16,7 @@ const pr = (number: number, headRefName: string, isDraft = false): OpenPullReque
   title: `PR ${number}`,
   isDraft,
   headRefName,
+  checkedAt: 0,
 });
 
 describe('matchProjectPrs', () => {

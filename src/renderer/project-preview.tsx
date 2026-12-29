@@ -94,7 +94,9 @@ export function ProjectPreview(props: ProjectPreviewProps) {
   );
   const [timeline, setTimeline] = createStore<Keyed<TimelineEntry>[]>([]);
   createComputed(() => {
-    const entries = fullProject()?.timeline ?? [];
+    const entries = fullProject()?.timeline;
+    // Not read yet, or its README is gone: what is shown stays.
+    if (!entries) return;
     setTimeline(
       reconcile(
         withKeys(entries, ({ date, text }) => `${date} ${text}`),

@@ -4,11 +4,12 @@ import { getSyncStatusSnapshot } from '../sync/status-snapshot';
 import type { SyncStatusSnapshot } from '../../shared/types';
 import { requireMainWindowSender, withConception } from './utils';
 
-const EMPTY_SNAPSHOT: SyncStatusSnapshot = {
+const EMPTY_SNAPSHOT: SyncStatusSnapshot | null = {
   pendingCount: 0,
   ahead: 0,
   hasUpstream: false,
   recentCommits: [],
+  readAt: null,
 };
 
 /** Wire the auto-sync read + action IPC handlers. The status push channel is

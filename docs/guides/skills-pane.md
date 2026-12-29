@@ -29,7 +29,7 @@ The header carries a segmented control with two scopes (and a **refresh** button
 
 Both are **[agedum](../reference/skill.md#the-harness-launcher-agedum) sources**. condash never reads the compiled per-harness outputs (`.claude/`, `.kimi/`, `.opencode/`, …) — only the agent-neutral source tree. Each scope pins its `AGENTS.md` as a read-only callout at the top of the tree, then lists the skills below.
 
-The selected scope is remembered per-machine in `settings.json` (`skillsActiveScope`) and each scope keeps its own scroll position. The **refresh** button re-reads the active scope on demand — useful for the User scope, whose paths aren't watched the way the conception tree is.
+The selected scope is remembered per-machine in `settings.json` (`skillsActiveScope`) and each scope keeps its own scroll position. The Conception scope follows its files. Those of the User scope are not watched: the pane reads them again when the condash window gets the focus. The **refresh** button reads the active scope at any time, for instance after a change made from the terminal of condash itself.
 
 ## What the tree shows
 

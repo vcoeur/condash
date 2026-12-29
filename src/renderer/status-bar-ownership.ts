@@ -36,6 +36,8 @@ export interface SnapshotOwner {
 export function createSnapshotOwner<T>(deps: {
   fetch: () => Promise<T>;
   apply: (value: T) => void;
+  /** A read for the current context failed. */
+  onFailure?: () => void;
 }): SnapshotOwner {
   let disposed = false;
   /** Bumped on every context switch; in-flight responses from a prior
@@ -69,6 +71,7 @@ export function createSnapshotOwner<T>(deps: {
         // Failure retains the last applied snapshot; only a trigger that
         // arrived during this read still owes its trailing read.
         inFlight -= 1;
+        if (!disposed && readGeneration === generation) deps.onFailure?.();
         maybeTrail(readGeneration);
       },
     );

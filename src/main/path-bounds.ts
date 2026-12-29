@@ -206,23 +206,17 @@ async function readWorkspaceRoots(conceptionPath: string): Promise<string[]> {
  * this handler exists to surface the freshest file in that directory — so
  * any other input is either a misuse or a compromised-renderer attempt to
  * stat arbitrary directories.
+ *
+ * @returns The real path, or null when no directory is configured or it is not there.
  */
-export async function requireScreenshotDir(dir: string): Promise<string> {
-  if (typeof dir !== 'string' || dir.length === 0) {
-    throw new Error('dir must be a non-empty string');
-  }
+export async function requireScreenshotDir(dir: string): Promise<string | null> {
   const settings = await readSettings();
   const configured = settings.terminal?.screenshot_dir;
-  if (!configured) {
-    throw new Error('no terminal.screenshot_dir is configured');
-  }
-  let real: string;
-  let configuredReal: string;
-  try {
-    [real, configuredReal] = await Promise.all([fs.realpath(dir), fs.realpath(configured)]);
-  } catch {
-    throw new Error('dir does not resolve');
-  }
+  if (!configured || !dir) return null;
+  const [real, configuredReal] = await Promise.all([
+    realpathOrNull(dir),
+    realpathOrNull(configured),
+  ]);
   if (real !== configuredReal) {
     throw new Error('dir does not match the configured screenshot directory');
   }
