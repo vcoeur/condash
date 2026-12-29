@@ -30,6 +30,17 @@ The pane pushes the dashboard up — it does not overlay. Toggling the pane clos
 
 The pane starts as a single column. The right column materialises only when at least one tab lives there (created from the right strip's `+` button or dragged across from the left). During a tab drag, a **`Drop to split →`** zone appears on the right edge so you can promote single → split without first creating an empty right pane. Collapsing the last right tab returns to a single column.
 
+### Move a tab { #move-a-tab }
+
+- **With the mouse.** Drag a tab onto another one to put it just before that one, on the empty part of a strip to put it at the end, or on the drop zone to open the second column.
+- **From its menu.** Right-click the tab, or press `Shift+F10` on it, then choose **Move left**, **Move right** or **Move to the right column** / **Move to the left column**. An entry is absent when there is nowhere to go, and the only tab of the left column cannot leave it. This also works on Wayland, where dragging a tab does not.
+
+The moved tab becomes the selected one, and the column it left shows another of its tabs. The column of a tab survives a reload of the window; its place among the others does not.
+
+### Resize
+
+Drag the top edge of the pane to change its height, or the line between the two columns to change their widths. With the keyboard, go to one of them with `Tab`, then press the arrows. A focused shell keeps `Tab` for itself. For the widths, press `` Ctrl+` `` first: the terminal hides, and `Tab` then reaches the tabs of both columns and the line between them. For the height, press `Ctrl+F` first: `Tab` then leaves the Find bar and goes through the rest of the window before it comes to the top edge.
+
 Each side header carries:
 
 - **Spawn dropdown** — a single button that opens a menu listing your **agents**. The first option is always `New shell` (spawns the configured shell); below it is one entry per agent, shown by its `label`, from the [`agents` settings list](agent-clis-and-models.md). Selecting an agent spawns a tab running its `command`. The menu is rendered through a Solid `<Portal>` to `document.body` (with `position: fixed` coordinates from `createDropdownMenu({ align: 'left' })`) so it escapes `.terminal-pane`'s `contain: layout paint` and the strip's `overflow: auto` — both of which would otherwise clip the menu down to the strip's 32 px height. When favourites push the rest behind a `More ▸` fly-out (see [Config → Agents](../reference/config.md#agents)), a long fly-out is likewise capped to the viewport and wraps into multiple columns — flipping left or up as needed — so the whole list stays on-screen instead of running off the bottom edge.
@@ -41,7 +52,7 @@ Tab titles depend on how the tab was spawned:
 - **Launcher option** — labelled with the entry's `title` if set, otherwise the `command` (e.g. `Claude`, `claude`, `python -m notebook`). The label is **pinned**: OSC 7 cwd updates do *not* override it.
 - **Code-card "open in term"** — labelled `<repo> · <branch>` (e.g. `condash · my-feature`). Also pinned, so the branch stays visible even after the shell `cd`s inside the worktree.
 
-A manual double-click rename always wins: `Enter` or a click elsewhere saves the new name, `Escape` keeps the old one. The tab may change meanwhile, with a new title from its program for example: what you are typing stays. The full path shows in the title attribute.
+A manual rename, by a double-click anywhere on the tab, `F2` on a focused tab or its menu, always wins: `Enter` or a click elsewhere saves the new name, `Escape` keeps the old one. The tab may change meanwhile, with a new title from its program for example: what you are typing stays. The full path shows in the title attribute.
 
 **A clean `exit 0` auto-closes its tab, and so does a Stop you asked for** — the one exception being a Stop during which the cgroup OOM killer fired, which counts as abnormal precisely because "something here ran out of memory" is news you didn't have. An abnormal exit *keeps* its row, badged with a verdict (out of memory, SIGKILL, `exited — code N`, …) and a **Restart** button, so a tab that died while you were away can still be read. See [Troubleshooting → A terminal tab disappeared](troubleshooting.md#a-terminal-tab-disappeared) for the verdicts. If you want the buffer before a close lands, use the toolbar's **Save buffer** button (powered by xterm's serialize addon).
 
@@ -52,7 +63,7 @@ The full title precedence is **manual rename → cwd basename (unpinned) → win
 A tab can be **linked** to project cards — see [The Projects pane → Linking a card to terminal tabs](projects-pane.md#card-tab-links) for the card side (the **Link** button, the line of tabs on the card, its right-click menu, and the Active-tab filter). On the tab side, links surface in two places, and the tab itself stays **undecorated** — its zebra colour, label, and tooltip are exactly as they would be unlinked:
 
 - **Hover popover** — hovering a linked tab lists its linked projects (by dated slug) under a **Linked projects** heading. The popover replaces the plain title tooltip while it is up.
-- **Context menu** — right-clicking a linked tab shows a **Linked projects** block between Refresh and Close: one **Unlink from `<slug>`** item per project and, when there are several, an **Unlink all projects (n)** item. A single-linked tab shows just its one item — unlink-one and unlink-all coincide.
+- **Context menu** — right-clicking a linked tab shows a **Linked projects** block just above Close: one **Unlink from `<slug>`** item per project and, when there are several, an **Unlink all projects (n)** item. A single-linked tab shows just its one item — unlink-one and unlink-all coincide.
 
 A tab's output also drives **suggestions**: condash reads the recent output it already captures for each tab, and when a tab keeps naming one non-`done` project — by dated slug, short slug, or branch — that project's card offers **Link (suggested)** on its Link button. This is why a tab need not sit in a worktree to be recognised: what the tab *says* is the signal, not where it is. The suggestion decorates only that button and never the tab, nothing leaves the machine, and the matched text is never displayed.
 
@@ -70,7 +81,7 @@ These two combos are intercepted by the xterm custom-key hook **before the bytes
 
 | Shortcut | Effect |
 |---|---|
-| `Ctrl+F` | Open the **search bar** at the top of the active tab — find-as-you-type with case / regex toggles. `Esc` to close. |
+| `Ctrl+F` | Open the **search bar** at the top of the active tab — find-as-you-type with case / regex toggles. `Esc` to close, from the field or a button. |
 | `Ctrl+Up` / `Ctrl+Down` | **Jump to the previous / next OSC 133 prompt boundary.** Requires shell integration — see [Shell integration](#shell-integration) below. Without integration, the keys fall through to the shell. |
 
 `Ctrl+C` / `Ctrl+V` are also handled specially — see [Screenshot-paste](#screenshot-paste) below and the copy/SIGINT note in [Troubleshooting](troubleshooting.md#ctrlc-copies-instead-of-sending-sigint-or-vice-versa).
@@ -178,7 +189,7 @@ See [`terminal.xterm` in the config reference](../reference/config.md#terminalxt
 
 ## Switching tabs from the keyboard
 
-Two shortcuts show the tab before or after the active one, in the same column. They go round at the ends, and they do not move a tab: to move one to the other side, drag it.
+Two shortcuts show the tab before or after the active one, in the same column. They go round at the ends, and they do not move a tab: to move one, see [Move a tab](#move-a-tab).
 
 | Action | Default shortcut | Config key |
 |---|---|---|
@@ -186,6 +197,8 @@ Two shortcuts show the tab before or after the active one, in the same column. T
 | Show the next tab | `Ctrl+Right` | `terminal.move_tab_right_shortcut` |
 
 These are **global** shortcuts and they yield to a focused terminal (and to any text input) — see the note under [Power-user shortcuts](#power-user-shortcuts). Click outside the xterm first, or rebind them to a combination your shell doesn't use.
+
+`Tab` also reaches the tabs, as one stop per column (from a shell, press `` Ctrl+` `` first): the arrows go from tab to tab, `Enter` shows the terminal, `F2` renames and `Shift+F10` opens the menu. See [Tabs and dividers](../reference/shortcuts.md#terminal-tabs).
 
 The shortcut syntax follows the HTML `KeyboardEvent.key` convention: `Ctrl+Shift+X`, `Alt+1`, etc. Modifiers allowed: `Ctrl`, `Shift`, `Alt`, `Meta`.
 

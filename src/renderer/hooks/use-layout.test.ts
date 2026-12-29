@@ -1,7 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRoot } from 'solid-js';
 import type { LayoutState } from '@shared/types';
-import { clampSplit, maskTerminal, splitColumns, useLayout } from './use-layout';
+import {
+  clampProjectsWidth,
+  clampSplit,
+  maskTerminal,
+  splitColumns,
+  useLayout,
+} from './use-layout';
 
 vi.mock('../bootstrap', () => ({ getBootstrap: () => new Promise(() => {}) }));
 
@@ -9,6 +15,7 @@ describe('rail and programmatic layout changes', () => {
   it('toggles every working pane without changing Projects and keeps selection idempotent', () => {
     const setLayout = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('window', { condash: { setLayout } });
+    vi.stubGlobal('document', { activeElement: null });
     let dispose!: () => void;
     const controller = createRoot((cleanup) => {
       dispose = cleanup;
@@ -129,6 +136,56 @@ describe('clampSplit', () => {
 
   it('falls back to the default for a non-finite value', () => {
     expect(clampSplit(Number.NaN)).toBe(0.32);
+  });
+});
+
+describe('the arrows on the Projects divider', () => {
+  /** A layout in a band of this width, and what it saved. */
+  const setUp = (bandWidth: number, projectsSplit: number) => {
+    const setLayout = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('window', { condash: { setLayout } });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private notify: (entries: unknown[]) => void) {}
+        observe = () => this.notify([{ contentRect: { width: bandWidth } }]);
+        disconnect = () => {};
+      },
+    );
+    const layout = createRoot(() => useLayout({ flashToast: vi.fn() }));
+    layout.updateLayout({ projectsSplit });
+    layout.registerBand({
+      getBoundingClientRect: () => ({ width: bandWidth }),
+    } as HTMLElement);
+    setLayout.mockClear();
+    return { layout, setLayout };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('change the width by that many pixels, and save it', () => {
+    const { layout, setLayout } = setUp(1000, 0.5);
+    layout.changeSplitBy(20);
+    expect(layout.projectsWidth()).toEqual({ value: 520, min: 400, max: 799 });
+    expect(setLayout.mock.lastCall![0].projectsSplit).toBeCloseTo(0.52);
+  });
+
+  it('stop at the limits, and keep a stored split that the window caps', () => {
+    const { layout, setLayout } = setUp(1000, 0.95);
+    layout.changeSplitBy(20);
+    expect(setLayout).not.toHaveBeenCalled();
+    layout.changeSplitBy(-20);
+    expect(layout.projectsWidth().value).toBeCloseTo(779);
+    for (let presses = 0; presses < 30; presses++) layout.changeSplitBy(-20);
+    expect(layout.projectsWidth().value).toBeCloseTo(400);
+  });
+
+  it('change nothing in a band too narrow for both minimums', () => {
+    const { layout, setLayout } = setUp(500, 0.5);
+    layout.changeSplitBy(20);
+    layout.changeSplitBy(-20);
+    expect(setLayout).not.toHaveBeenCalled();
+    expect(layout.projectsWidth()).toEqual({ value: 299, min: 299, max: 299 });
+    expect(clampProjectsWidth(50, 100)).toBe(0);
   });
 });
 

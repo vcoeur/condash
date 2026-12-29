@@ -24,8 +24,11 @@ import { Show } from 'solid-js';
 import type { Agent, TermSide, TermSpawnRequest, TerminalXtermPrefs } from '@shared/types';
 import { TerminalColumn } from './terminal-pane/column';
 import { DRAG_MIME } from './terminal-pane/drag-drop';
+import { MAX_SPLIT_RATIO, MIN_PANE_HEIGHT, MIN_SPLIT_RATIO } from './terminal-pane/persistence';
+import { otherColumn } from './terminal-pane/tab-strip';
 import { type Column } from './terminal-pane/types';
 import { createTerminalController } from './terminal-pane/controller';
+import { Divider } from './divider';
 import { leaveFocusToTerminal } from './modal-helpers';
 import './panes/app-pill.css';
 import './terminal-pane.css';
@@ -110,6 +113,7 @@ export function TerminalPane(props: TerminalPaneProps) {
     focusActive,
     giveFocusToTerminal,
     closeTab,
+    moveTab,
     spawnUserShell,
     resolveAgent,
     saveActiveBuffer,
@@ -120,6 +124,7 @@ export function TerminalPane(props: TerminalPaneProps) {
     resize,
     isSplit,
     paneHeight,
+    maxPaneHeight,
     splitRatio,
     registerHost,
     setNextSpawnColumn,
@@ -131,6 +136,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       col={col}
       tabs={tabsIn(col)}
       activeId={activeIdIn(col)}
+      otherActiveId={activeIdIn(otherColumn(col))}
       isActiveColumn={activeColumn() === col}
       renamingId={renamingId()}
       agents={props.agents}
@@ -151,6 +157,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       onRenameEnd={focusActive}
       onReturnToTerminal={giveFocusToTerminal}
       onCloseTab={closeTab}
+      onMoveTab={moveTab}
       onSpawnShell={(c, agentId) => {
         setNextSpawnColumn(c);
         setActiveColumn(c);
@@ -182,10 +189,16 @@ export function TerminalPane(props: TerminalPaneProps) {
       ref={registerPaneSection}
     >
       <Show when={props.open}>
-        <div
+        <Divider
           class="terminal-pane-resize"
-          onMouseDown={(e) => resize.startHeightDrag(e)}
+          orientation="horizontal"
+          label="Height of the terminal"
+          min={MIN_PANE_HEIGHT}
+          max={maxPaneHeight()}
+          value={paneHeight()}
           title="Drag to resize"
+          onDragStart={resize.startHeightDrag}
+          onStep={resize.changeHeightBy}
         />
       </Show>
       <div
@@ -202,10 +215,16 @@ export function TerminalPane(props: TerminalPaneProps) {
       >
         {renderColumn('left')}
         <Show when={isSplit()}>
-          <div
+          <Divider
             class="terminal-splitter"
-            onMouseDown={(e) => columnsRoot && resize.startSplitterDrag(e, columnsRoot)}
+            orientation="vertical"
+            label="Width of the left terminal column"
+            min={MIN_SPLIT_RATIO * 100}
+            max={MAX_SPLIT_RATIO * 100}
+            value={splitRatio() * 100}
             title="Drag to resize columns"
+            onDragStart={(e) => columnsRoot && resize.startSplitterDrag(e, columnsRoot)}
+            onStep={(pixels) => columnsRoot && resize.changeSplitBy(pixels, columnsRoot)}
           />
           {renderColumn('right')}
         </Show>

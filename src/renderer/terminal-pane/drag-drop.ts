@@ -1,5 +1,6 @@
 import { type Accessor, createSignal, type Setter } from 'solid-js';
 import { setMeta } from './persistence';
+import { tabElement, type TabPlace } from './tab-strip';
 import type { Column, Tab } from './types';
 
 /** dataTransfer MIME for cross-column tab drag — keep it specific so
@@ -18,8 +19,8 @@ export interface DragDropDeps {
   /** Move an existing xterm element to a new column's host (called after a
    *  successful column-change drop so the xterm canvas follows the tab). */
   moveMount: (id: string, newColumn: Column) => void;
-  /** Set the active tab in `col`. */
-  setActiveIn: (col: Column, id: string | null) => void;
+  /** Select a tab in the column it moved to, and another one in the column it left. */
+  selectMovedTab: (id: string, column: Column) => void;
   setActiveColumn: (col: Column) => void;
   /** Re-fit + focus the active xterm after a layout change. */
   focusActive: () => void;
@@ -32,6 +33,8 @@ export interface DragDropController {
   dropTarget: Accessor<DropTarget>;
   setDropTarget: Setter<DropTarget>;
   clearDragState: () => void;
+  /** Move a tab and select it. Its terminal then takes the focus, or the tab itself. */
+  moveTab: (id: string, place: TabPlace, focus?: 'terminal' | 'tab') => void;
   onDragStart: (e: DragEvent, id: string) => void;
   onDragEndTab: () => void;
   onDragOverTab: (e: DragEvent, targetId: string, targetColumn: Column) => void;
@@ -54,10 +57,11 @@ export function createDragDropController(deps: DragDropDeps): DragDropController
     setDropTarget({ id: null, column: null });
   };
 
-  /** Move tab `srcId`. If `beforeId` set, insert before that tab; else
-   *  append to the end of `column`'s strip. Updates xterm host parent if
-   *  the column changed. */
-  const moveTab = (srcId: string, target: { beforeId?: string; column: Column }) => {
+  const moveTab = (
+    srcId: string,
+    target: TabPlace,
+    focus: 'terminal' | 'tab' = 'terminal',
+  ): void => {
     deps.setTabs((prev) => {
       const list = prev.slice();
       const srcIdx = list.findIndex((t) => t.id === srcId);
@@ -76,6 +80,8 @@ export function createDragDropController(deps: DragDropDeps): DragDropController
       }
       return list;
     });
+    // At once, since the move took the focus from the row, and the terminal would take it.
+    if (focus === 'tab') tabElement(srcId)?.focus();
     // Wait for the right column to mount if it didn't exist before (split
     // just got promoted by this drop) — host elements register on render.
     queueMicrotask(() => {
@@ -90,9 +96,9 @@ export function createDragDropController(deps: DragDropDeps): DragDropController
           pinned: tab.pinned,
         });
       }
-      deps.setActiveIn(target.column, srcId);
+      deps.selectMovedTab(srcId, target.column);
       deps.setActiveColumn(target.column);
-      queueMicrotask(deps.focusActive);
+      if (focus === 'terminal') queueMicrotask(deps.focusActive);
     });
   };
 
@@ -130,6 +136,8 @@ export function createDragDropController(deps: DragDropDeps): DragDropController
 
   const onDropOnTab = (e: DragEvent, targetId: string, targetColumn: Column) => {
     e.preventDefault();
+    // The strip under the tab would move it again, to its end.
+    e.stopPropagation();
     const srcId = e.dataTransfer?.getData(DRAG_MIME);
     clearDragState();
     if (!srcId || srcId === targetId) return;
@@ -149,6 +157,7 @@ export function createDragDropController(deps: DragDropDeps): DragDropController
     dropTarget,
     setDropTarget,
     clearDragState,
+    moveTab,
     onDragStart,
     onDragEndTab,
     onDragOverTab,

@@ -23,8 +23,8 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** Drag the height handle through `positions`; returns the saved height. */
-function dragHeight(savedHeight: number, positions: number[]): number {
+/** The handlers over plain signals, and what they saved. */
+function setUp(savedHeight: number) {
   const [saved, setSaved] = createSignal(savedHeight);
   const [splitRatio, setSplitRatio] = createSignal(0.5);
   const handlers = createResizeHandlers({
@@ -36,6 +36,12 @@ function dragHeight(savedHeight: number, positions: number[]): number {
     setSplitRatio,
     refitAll: () => {},
   });
+  return { handlers, saved, splitRatio };
+}
+
+/** Drag the height handle through `positions`; returns the saved height. */
+function dragHeight(savedHeight: number, positions: number[]): number {
+  const { handlers, saved } = setUp(savedHeight);
   handlers.startHeightDrag({ button: 0, clientY: 100, preventDefault: () => {} } as MouseEvent);
   for (const clientY of positions) listeners.get('mousemove')!({ clientY });
   listeners.get('mouseup')!({ clientY: positions.at(-1) ?? 100 });
@@ -52,5 +58,27 @@ describe('terminal height drag', () => {
   it('follows the pointer from the third pixel, also back over the start', () => {
     expect(dragHeight(200, [103])).toBe(197);
     expect(dragHeight(200, [90, 99])).toBe(201);
+  });
+});
+
+describe('the arrows on a divider', () => {
+  it('stop at the limits of the height, and keep a height that the window caps', () => {
+    const { handlers, saved } = setUp(130);
+    handlers.changeHeightBy(-20);
+    expect(saved()).toBe(120);
+    const capped = setUp(900);
+    capped.handlers.changeHeightBy(20);
+    expect(capped.saved()).toBe(900);
+    capped.handlers.changeHeightBy(-20);
+    expect(capped.saved()).toBe(320);
+  });
+
+  it('stop at the limits of the columns', () => {
+    const { handlers, splitRatio } = setUp(200);
+    const container = { getBoundingClientRect: () => ({ width: 200 }) } as HTMLElement;
+    handlers.changeSplitBy(20, container);
+    expect(splitRatio()).toBeCloseTo(0.6);
+    for (let presses = 0; presses < 9; presses++) handlers.changeSplitBy(20, container);
+    expect(splitRatio()).toBe(0.85);
   });
 });

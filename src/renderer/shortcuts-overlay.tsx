@@ -71,6 +71,11 @@ const GROUPS: ShortcutGroup[] = [
     entries: [
       { keys: 'Ctrl + Left/Right', description: 'Previous or next tab in the column' },
       { keys: 'Ctrl + F', description: 'Search the active terminal buffer' },
+      { keys: 'Left / Right', description: 'On a tab: previous or next tab' },
+      { keys: 'Enter', description: 'On a tab: show its terminal' },
+      { keys: 'F2', description: 'On a tab: rename it' },
+      { keys: 'Shift + F10', description: 'On a tab: its menu, which also moves it' },
+      { keys: 'Arrows', description: 'On a divider: move it' },
     ],
   },
 ];

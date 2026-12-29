@@ -70,6 +70,7 @@ import { useTreeEvents } from './hooks/use-tree-events';
 import { useProjectTabs } from './hooks/use-project-tabs';
 import type { Deliverable, SkillsSyncStatus } from '@shared/types';
 import { ActivityRail } from './activity-rail';
+import { Divider } from './divider';
 import { RightSideLine } from './right-side-line';
 import { ProjectPreview } from './project-preview';
 import { ProjectsIcon, SettingsIcon } from './icons';
@@ -197,6 +198,9 @@ function App() {
     setTerminalAutoCollapsed,
     topBandStyle,
     startSplitterDrag,
+    changeSplitBy,
+    projectsWidth,
+    registerBand,
   } = useLayout({ flashToast });
 
   const showWorking = (next: WorkingSurface): void => {
@@ -736,10 +740,6 @@ function App() {
     flashToast,
   });
 
-  // --- Top-band ref for the splitter drag (must live on App so the
-  //     callback ref captures the DOM node into a closure that the hook
-  //     can read) ---
-  let topBandRef: HTMLDivElement | undefined;
   const handlesEnabled = (): boolean => !!conceptionPath();
 
   return (
@@ -839,7 +839,7 @@ function App() {
               <div
                 class="top-band"
                 classList={{ 'top-band-hidden': !layout().projects && layout().working === 'none' }}
-                ref={(el) => (topBandRef = el)}
+                ref={registerBand}
                 style={topBandStyle()}
               >
                 <section
@@ -882,13 +882,17 @@ function App() {
                   </Show>
                 </section>
 
-                <div
+                <Divider
                   class="top-band-splitter"
-                  style={{
-                    display: layout().projects && layout().working !== 'none' ? undefined : 'none',
-                  }}
-                  onMouseDown={(e) => startSplitterDrag(e, topBandRef)}
+                  orientation="vertical"
+                  label="Width of the Projects pane"
+                  min={projectsWidth().min}
+                  max={projectsWidth().max}
+                  value={projectsWidth().value}
                   title="Drag to resize"
+                  hidden={!layout().projects || layout().working === 'none'}
+                  onDragStart={startSplitterDrag}
+                  onStep={changeSplitBy}
                 />
 
                 <div

@@ -1,9 +1,9 @@
-import { createMemo, createSignal } from 'solid-js';
+import { createMemo, createSignal, onCleanup } from 'solid-js';
 import type { LayoutState, WorkingSurface } from '@shared/types';
 import { DEFAULT_PROJECTS_SPLIT, MAX_PROJECTS_SPLIT, MIN_PROJECTS_SPLIT } from '@shared/types';
 import { getBootstrap } from '../bootstrap';
 import { createSaveReport } from './save-report';
-import { hasTerminalTab, leaveFocusToTerminal } from '../modal-helpers';
+import { hasTerminalTab, hideTerminal, leaveFocusToTerminal } from '../modal-helpers';
 
 /** Renderer-side default; mirrors the main-process `DEFAULT_LAYOUT`. Used as
  *  the pre-load signal value and to back-fill fields a persisted layout
@@ -57,6 +57,13 @@ export function splitColumns(fraction: number): string {
   return `min(max(${MIN_PROJECTS_PX}px, ${percent}%), ${cap}) ${SPLITTER_PX}px 1fr`;
 }
 
+/** The width of the Projects pane in a band, the nearest to `desired` that `splitColumns`
+ *  can show. In pixels. */
+export function clampProjectsWidth(desired: number, bandWidth: number): number {
+  const cap = bandWidth - MIN_RIGHT_PX - SPLITTER_PX;
+  return Math.max(0, Math.min(cap, Math.max(MIN_PROJECTS_PX, desired)));
+}
+
 /**
  * Apply the modal auto-collapse mask to a persisted layout for display: while
  * `autoCollapsed` the terminal reads as closed; otherwise the layout passes
@@ -106,7 +113,13 @@ export interface UseLayout {
    *  frame and skips the Solid signal during the drag to keep INP
    *  bounded on heavily-populated pages. Final width is committed to
    *  layout state on mouseup. */
-  startSplitterDrag: (event: MouseEvent, band: HTMLDivElement | undefined) => void;
+  startSplitterDrag: (event: MouseEvent) => void;
+  /** Change the width of the Projects pane, as a drag of that many pixels does. */
+  changeSplitBy: (pixels: number) => void;
+  /** The width of the Projects pane and its limits in this window, in pixels. */
+  projectsWidth: () => { value: number; min: number; max: number };
+  /** The `ref` of the top band, whose width sets these limits. */
+  registerBand: (band: HTMLElement) => void;
 }
 
 export function useLayout(deps: UseLayoutDeps): UseLayout {
@@ -145,7 +158,7 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
   };
 
   const toggleTerminal = (): void => {
-    if (layout().terminal) updateLayout({ terminal: false });
+    if (layout().terminal) hideTerminal(() => updateLayout({ terminal: false }));
     else if (hasTerminalTab()) showTerminal();
     // No terminal would ever take the focus.
     else ensureTerminalOpen();
@@ -172,13 +185,41 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
         : '1fr',
   });
 
-  const startSplitterDrag = (event: MouseEvent, band: HTMLDivElement | undefined): void => {
+  let band: HTMLElement | undefined;
+  let bandObserver: ResizeObserver | undefined;
+  const [bandWidth, setBandWidth] = createSignal(0);
+  const registerBand = (element: HTMLElement): void => {
+    band = element;
+    bandObserver?.disconnect();
+    bandObserver = new ResizeObserver(([entry]) => setBandWidth(entry.contentRect.width));
+    bandObserver.observe(element);
+  };
+  onCleanup(() => bandObserver?.disconnect());
+
+  const projectsWidth = (): { value: number; min: number; max: number } => ({
+    value: clampProjectsWidth(clampSplit(layout().projectsSplit) * bandWidth(), bandWidth()),
+    min: clampProjectsWidth(0, bandWidth()),
+    max: clampProjectsWidth(Infinity, bandWidth()),
+  });
+
+  const changeSplitBy = (pixels: number): void => {
     if (!band) return;
+    // The observer reports a resize of the window some frames late.
+    setBandWidth(band.getBoundingClientRect().width);
+    const { value } = projectsWidth();
+    const next = clampProjectsWidth(value + pixels, bandWidth());
+    // No visible change: keep a stored split that the window is currently capping.
+    if (next !== value) updateLayout({ projectsSplit: clampSplit(next / bandWidth()) });
+  };
+
+  const startSplitterDrag = (event: MouseEvent): void => {
+    const draggedBand = band;
+    if (!draggedBand) return;
     // Left mouse only — right/middle should fall through to the OS
     // context menu / paste, not start a resize.
     if (event.button !== 0) return;
     event.preventDefault();
-    const rect = band.getBoundingClientRect();
+    const rect = draggedBand.getBoundingClientRect();
     // The handle can be grabbed beside its line: keep that distance, or the line
     // jumps under the pointer on the first move.
     const handle = event.currentTarget as HTMLElement;
@@ -190,15 +231,15 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
       rafId = null;
       if (pendingX === null) return;
       const desired = pendingX - grabOffset - rect.left;
-      const cap = rect.width - MIN_RIGHT_PX - SPLITTER_PX;
-      const clamped = Math.max(0, Math.min(cap, Math.max(MIN_PROJECTS_PX, desired)));
+      const clamped = clampProjectsWidth(desired, rect.width);
       // Persist what was actually *rendered*, and only while the band is wide
       // enough for the gesture to say anything: below both minimums the pane
-      // stays at `cap` for every pointer position, so the drag is no preference.
-      if (cap > MIN_PROJECTS_PX) lastSplit = clampSplit(clamped / rect.width);
+      // stays at one width for every pointer position, so the drag is no preference.
+      if (clampProjectsWidth(Infinity, rect.width) > MIN_PROJECTS_PX)
+        lastSplit = clampSplit(clamped / rect.width);
       // Straight to the DOM in px during the drag — the pointer is the source
       // of truth here, and skipping the signal keeps INP bounded.
-      band.style.gridTemplateColumns = `${Math.round(clamped)}px ${SPLITTER_PX}px 1fr`;
+      draggedBand.style.gridTemplateColumns = `${Math.round(clamped)}px ${SPLITTER_PX}px 1fr`;
     };
     const onMove = (e: MouseEvent): void => {
       pendingX = e.clientX;
@@ -224,7 +265,7 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
       // the resolved template back explicitly too: the drag left a px value on
       // the element, and relying on Solid to diff it away would leave the pane
       // pinned if the new fraction happened to render the same string.
-      band.style.gridTemplateColumns = splitColumns(lastSplit);
+      draggedBand.style.gridTemplateColumns = splitColumns(lastSplit);
       updateLayout({ projectsSplit: lastSplit });
     };
     window.addEventListener('mousemove', onMove);
@@ -244,5 +285,8 @@ export function useLayout(deps: UseLayoutDeps): UseLayout {
     setTerminalAutoCollapsed,
     topBandStyle,
     startSplitterDrag,
+    changeSplitBy,
+    projectsWidth,
+    registerBand,
   };
 }

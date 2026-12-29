@@ -288,3 +288,64 @@ test('the Projects pane is never narrower than 400px, restored or dragged', asyn
     await booted.cleanup();
   }
 });
+
+test('the arrows move the splitter, within the limits of the mouse', async () => {
+  test.setTimeout(90_000);
+  const booted = await bootApp({
+    extraConfig: {},
+    globalConfig: {
+      layout: { projects: true, working: 'code', terminal: false, projectsSplit: 0.5 },
+    },
+  });
+  const globalPath = join(booted.userDataDir, 'condash', 'settings.json');
+  try {
+    const page = booted.window;
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const splitter = page.getByRole('separator', { name: 'Width of the Projects pane' });
+    const paneWidth = async (): Promise<number> =>
+      (await splitterBox(booted)).x - (await bandBox(booted)).x;
+    const attribute = async (name: string) => Number(await splitter.getAttribute(name));
+    const bandWidth = (await bandBox(booted)).width;
+    await expect.poll(paneWidth).toBeCloseTo(bandWidth / 2, 0);
+    await expect(splitter).toHaveAttribute('aria-orientation', 'vertical');
+
+    await page.locator('.projects-toolbar-refresh').focus();
+    for (let presses = 0; presses < 20; presses++) {
+      await page.keyboard.press('Tab');
+      if (await splitter.evaluate((element) => element === document.activeElement)) break;
+    }
+    await expect(splitter).toBeFocused();
+    await expect(splitter).toHaveCSS('box-shadow', /2px 0px/);
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(paneWidth).toBeCloseTo(bandWidth / 2 + 20, 0);
+    expect(await attribute('aria-valuenow')).toBe(Math.round(bandWidth / 2 + 20));
+    await expect(splitter).toBeFocused();
+    await expect
+      .poll(async () => JSON.parse(await readFile(globalPath, 'utf8')).layout?.projectsSplit)
+      .toBeCloseTo((bandWidth / 2 + 20) / bandWidth, 3);
+
+    for (let presses = 0; presses < 50; presses++) await page.keyboard.press('ArrowLeft');
+    await expect.poll(paneWidth).toBeCloseTo(400, 0);
+    expect(await attribute('aria-valuemin')).toBe(400);
+    expect(await attribute('aria-valuenow')).toBe(400);
+    for (let presses = 0; presses < 60; presses++) await page.keyboard.press('ArrowRight');
+    await expect.poll(paneWidth).toBeCloseTo(bandWidth - 201, 0);
+    expect(await attribute('aria-valuenow')).toBe(await attribute('aria-valuemax'));
+
+    // The limits follow the window, and a drag moves the value too.
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await expect.poll(() => attribute('aria-valuemax')).toBe((await bandBox(booted)).width - 201);
+    await page.mouse.move((await splitterBox(booted)).x + 0.5, 400);
+    await page.mouse.down();
+    await page.mouse.move((await bandBox(booted)).x + 500, 400, { steps: 5 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => Math.abs((await attribute('aria-valuenow')) - 500))
+      .toBeLessThan(2);
+  } finally {
+    await booted.cleanup();
+  }
+});

@@ -52,7 +52,16 @@ export function createSearchController(deps: SearchControllerDeps): SearchContro
 
   const SearchBar = () => (
     <Show when={searchOpen()}>
-      <div class="terminal-search-bar">
+      <div
+        class="terminal-search-bar"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closeSearch();
+          }
+          e.stopPropagation();
+        }}
+      >
         <input
           ref={(el) => (inputRef = el)}
           class="terminal-search-input"
@@ -61,14 +70,9 @@ export function createSearchController(deps: SearchControllerDeps): SearchContro
           value={searchQuery()}
           onInput={(e) => setSearchQuery(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              closeSearch();
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
-              runSearch(e.shiftKey ? 'prev' : 'next');
-            }
-            e.stopPropagation();
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            runSearch(e.shiftKey ? 'prev' : 'next');
           }}
         />
         <button

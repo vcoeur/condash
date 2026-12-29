@@ -30,6 +30,7 @@ import {
 } from './persistence';
 import { createResizeHandlers } from './resize';
 import { createSearchController } from './search';
+import { placeAfterMove, tabElement, type TabMove } from './tab-strip';
 import { createTransitionBuffers } from './transition-buffers';
 import { type Column, displayName, type Tab } from './types';
 import {
@@ -72,6 +73,7 @@ export function createTerminalController(props: TerminalPaneProps) {
   const [savedPaneHeight, setSavedPaneHeight] = createSignal(initialLayout.paneHeight);
   const [windowHeight, setWindowHeight] = createSignal(window.innerHeight);
   const paneHeight = (): number => clampPaneHeight(savedPaneHeight(), windowHeight());
+  const maxPaneHeight = (): number => clampPaneHeight(Infinity, windowHeight());
   const [splitRatio, setSplitRatio] = createSignal(initialLayout.splitRatio);
 
   // Track the column where the next default-spawn should land — set when the
@@ -93,7 +95,8 @@ export function createTerminalController(props: TerminalPaneProps) {
   let leftHost: HTMLDivElement | undefined;
   let rightHost: HTMLDivElement | undefined;
 
-  const tabsIn = (col: Column): Tab[] => tabs().filter((t) => t.side === 'my' && t.column === col);
+  const myTabs = (): Tab[] => tabs().filter((t) => t.side === 'my');
+  const tabsIn = (col: Column): Tab[] => myTabs().filter((t) => t.column === col);
   const activeIdIn = (col: Column): string | null => activeIds()[col];
 
   const setActiveIn = (col: Column, id: string | null) =>
@@ -748,6 +751,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     }
     if (toDrop.length > 0) {
       const dropped = new Set(toDrop);
+      const wasOnDroppedTab = toDrop.some((id) => tabElement(id) === document.activeElement);
       setTabs((prev) => prev.filter((t) => !dropped.has(t.id)));
       const remaining = tabs().filter((t) => t.side === 'my');
       // ONE signal write for the new active ids. Nulling the dropped ids and
@@ -760,7 +764,11 @@ export function createTerminalController(props: TerminalPaneProps) {
       setActiveIds((prev) => activeIdsAfterDrop(prev, remaining, dropped));
       leaveEmptyColumn();
       // A program that ends at once can close its tab before its terminal is ready.
-      if (!activeIdIn(activeColumn())) stopWaitingForTerminal();
+      const selectedId = activeIdIn(activeColumn());
+      if (!selectedId) stopWaitingForTerminal();
+      // No terminal takes the focus while the pane is hidden: the tab that replaces this
+      // one does, after a Restart from its menu.
+      else if (wasOnDroppedTab && !props.open) tabElement(selectedId)?.focus();
       queueMicrotask(focusActive);
     }
     // Every relation of a sid that left the roster dies with it — a closed
@@ -1088,10 +1096,18 @@ export function createTerminalController(props: TerminalPaneProps) {
     tabs,
     setTabs,
     moveMount: movemount,
-    setActiveIn,
+    selectMovedTab: (id, column) =>
+      setActiveIds((prev) => ({
+        ...activeIdsAfterDrop(prev, myTabs(), new Set([id])),
+        [column]: id,
+      })),
     setActiveColumn,
     focusActive: giveFocusToTerminal,
   });
+  const moveTab = (id: string, move: TabMove, keepFocus: boolean): void => {
+    const place = placeAfterMove(myTabs(), id, move);
+    if (place) dnd.moveTab(id, place, keepFocus ? 'tab' : 'terminal');
+  };
 
   // ---- save buffer ("export run output") ----
   const saveActiveBuffer = (): void => {
@@ -1369,7 +1385,8 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (!tab) return;
     if (activeIdIn(tab.column) !== id) setActiveIn(tab.column, id);
     if (activeColumn() !== tab.column) setActiveColumn(tab.column);
-    leaveFocusToTerminal();
+    // A hidden terminal would not take it, and the focus would be on nothing.
+    if (props.open) leaveFocusToTerminal();
     repaintSession(id);
   };
 
@@ -1475,6 +1492,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     setRenamingId,
     commitRename,
     closeTab,
+    moveTab,
     spawnUserShell,
     resolveAgent,
     saveActiveBuffer,
@@ -1485,6 +1503,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     resize,
     isSplit,
     paneHeight,
+    maxPaneHeight,
     splitRatio,
     registerHost,
     setNextSpawnColumn,

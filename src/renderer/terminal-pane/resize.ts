@@ -28,6 +28,10 @@ export interface ResizeDeps {
 export function createResizeHandlers(deps: ResizeDeps): {
   startSplitterDrag: (e: MouseEvent, container: HTMLElement) => void;
   startHeightDrag: (e: MouseEvent) => void;
+  /** Change the height of the pane, as a drag of that many pixels does. */
+  changeHeightBy: (pixels: number) => void;
+  /** Change the width of the left column, as a drag of that many pixels does. */
+  changeSplitBy: (pixels: number, container: HTMLElement) => void;
   onWindowResize: () => void;
 } {
   // fit() only calls term.resize() when the computed cols/rows actually change,
@@ -57,15 +61,33 @@ export function createResizeHandlers(deps: ResizeDeps): {
     writeLayout({ paneHeight: deps.savedPaneHeight(), splitRatio: deps.splitRatio() });
   };
 
+  const setRatio = (ratio: number): void => {
+    deps.setSplitRatio(Math.max(MIN_SPLIT_RATIO, Math.min(MAX_SPLIT_RATIO, ratio)));
+    scheduleRefit();
+  };
+  const setHeight = (height: number): void => {
+    const next = clampPaneHeight(height, window.innerHeight);
+    // No visible change: keep a saved height the window is currently capping.
+    if (next === deps.paneHeight()) return;
+    deps.setSavedPaneHeight(next);
+    scheduleRefit();
+  };
+
+  const changeHeightBy = (pixels: number): void => {
+    setHeight(deps.paneHeight() + pixels);
+    persist();
+  };
+  const changeSplitBy = (pixels: number, container: HTMLElement): void => {
+    setRatio(deps.splitRatio() + pixels / container.getBoundingClientRect().width);
+    persist();
+  };
+
   const startSplitterDrag = (startEvent: MouseEvent, container: HTMLElement): void => {
     if (startEvent.button !== 0) return;
     startEvent.preventDefault();
     const rect = container.getBoundingClientRect();
     const onMove = (e: MouseEvent) => {
-      const ratio = (e.clientX - rect.left) / rect.width;
-      const clamped = Math.max(MIN_SPLIT_RATIO, Math.min(MAX_SPLIT_RATIO, ratio));
-      deps.setSplitRatio(clamped);
-      scheduleRefit();
+      setRatio((e.clientX - rect.left) / rect.width);
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -88,12 +110,7 @@ export function createResizeHandlers(deps: ResizeDeps): {
     const onMove = (e: MouseEvent) => {
       const delta = startY - e.clientY;
       if (Math.abs(delta) >= DRAG_THRESHOLD_PX) dragging = true;
-      if (!dragging) return;
-      const next = clampPaneHeight(startHeight + delta, window.innerHeight);
-      // No visible change: keep a saved height the window is currently capping.
-      if (next === deps.paneHeight()) return;
-      deps.setSavedPaneHeight(next);
-      scheduleRefit();
+      if (dragging) setHeight(startHeight + delta);
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -113,5 +130,5 @@ export function createResizeHandlers(deps: ResizeDeps): {
     refit();
   };
 
-  return { startSplitterDrag, startHeightDrag, onWindowResize };
+  return { startSplitterDrag, startHeightDrag, changeHeightBy, changeSplitBy, onWindowResize };
 }

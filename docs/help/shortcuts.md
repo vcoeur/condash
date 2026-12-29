@@ -30,6 +30,16 @@ The few you'll actually use.
 | `Ctrl+F` (in xterm) | In-pane output search |
 | `Ctrl+Up` / `Ctrl+Down` | Jump between OSC 133 prompts (needs shell integration) |
 
+`Tab` reaches the tabs, as one stop, and the dividers:
+
+| Shortcut | Action |
+|---|---|
+| `Left` / `Right` / `Home` / `End` | On a tab: go to another tab, without showing it |
+| `Enter` / `Space` | On a tab: show its terminal and type in it |
+| `F2` | On a tab: rename it; `Enter` saves, `Esc` cancels |
+| `Shift+F10` / menu key | On a tab: open its menu, which also moves the tab |
+| Arrows | On a divider: move it |
+
 The terminal toggle, screenshot-paste, and move-tab shortcuts are
 configurable in the **Terminal** section of **File → Settings**.
 
