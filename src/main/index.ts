@@ -12,7 +12,7 @@ import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { canStart } from './settings-start';
 import { setOpenConception } from './open-conception';
-import { setWatchedConception } from './watcher';
+import { checkUnwatchedOnScreen, clearScreen, setWatchedConception } from './watcher';
 import { safeSend } from './safe-send';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
@@ -297,10 +297,16 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
   // under a live page loses the output not sent yet.
   win.webContents.on('did-navigate', () => {
     resetFlowsForWebContents(win.webContents);
+    clearScreen();
   });
+  win.webContents.on('render-process-gone', clearScreen);
+  win.on('closed', clearScreen);
 
   reportRefusedLeave(win);
-  win.on('focus', () => safeSend(win.webContents, EVENT_CHANNELS.windowFocused, null));
+  win.on('focus', () => {
+    safeSend(win.webContents, EVENT_CHANNELS.windowFocused, null);
+    checkUnwatchedOnScreen();
+  });
 
   win.once('ready-to-show', () => win.show());
 

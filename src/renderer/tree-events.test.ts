@@ -122,12 +122,16 @@ describe('applyTreeEvents — scoped reloads (R1)', () => {
     expect(deps.refetchRepos).not.toHaveBeenCalled();
   });
 
-  it('an ignore event does nothing at all', async () => {
-    const deps = await makeDeps();
-    await applyTreeEvents([{ kind: 'ignore' }], deps);
+  it('a file of no store is told to the viewers and reloads nothing', async () => {
+    const invalidateViews = vi.fn();
+    const deps = { ...(await makeDeps()), invalidateViews };
+    const events: TreeEvent[] = [{ kind: 'file', path: '/c/README.md' }];
+    await applyTreeEvents(events, deps);
+    expect(invalidateViews).toHaveBeenCalledWith(events);
     expect(getProject).not.toHaveBeenCalled();
     expect(deps.store.projects()).toEqual([]);
     expect(deps.reloadProjects).not.toHaveBeenCalled();
+    expect(deps.refetchRepos).not.toHaveBeenCalled();
   });
 });
 

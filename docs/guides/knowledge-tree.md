@@ -97,7 +97,7 @@ An open note, skill or text file follows its file:
 - **When the file is deleted**, the header says **Deleted on disk** and the window keeps the last text. With unsaved edits, a message says that they cannot be saved: copy your text before you close the window. **Reload** is off until the file is back. If the file comes back, the note follows it again.
 - **When the file cannot be read again**, the header says **Changed on disk**; **Reload** shows the reason.
 
-This holds for the files of the conception. The files of `resources/local/`, those in a `local/` folder of a project and the skills of the User scope are not watched: they are checked when the condash window gets the focus, after a save, or with **Reload**. A document outside the conception is read once and does not follow its file.
+This holds also in `resources/local/`, in the `local/` folder of a project, in `docs/` or at the root of the conception, and when the folder of the file goes and comes back. But after `projects/`, `knowledge/`, `resources/` or the skills folder itself was deleted and put back, start condash again. The skills of the User scope are outside of the conception and are not watched: they are checked when the condash window gets the focus, after a save, or with **Reload**. A document outside the conception is read once and does not follow its file.
 
 **Images.** The images of a document are read from the conception only, `resources/` and `local/` folders included, by a relative or an absolute path. In place of any other image, the document shows its alternative text with the mark of a missing image. A Mermaid diagram that names such an image stays as its source.
 

@@ -1,6 +1,28 @@
 import type { ElectronApplication } from '@playwright/test';
 
 /**
+ * Keep from the app every `focus` of its window that `leaveAndComeBack` does not ask for: what
+ * the screen shows from now on cannot come from one.
+ */
+export async function hideFocus(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    const shared = globalThis as unknown as { nextFocus?: { isAwaited: boolean } };
+    if (shared.nextFocus) return;
+    const [main] = BrowserWindow.getAllWindows();
+    const nextFocus = { isAwaited: false };
+    shared.nextFocus = nextFocus;
+    const emit = main.emit.bind(main);
+    main.emit = (name, ...args) => {
+      if (name === 'focus') {
+        if (!nextFocus.isAwaited) return false;
+        nextFocus.isAwaited = false;
+      }
+      return emit(name, ...args);
+    };
+  });
+}
+
+/**
  * Leave the window of condash for another one, and come back. The app hears one `focus`, once
  * `whileAway` is done.
  *
@@ -12,24 +34,10 @@ export async function leaveAndComeBack(
   app: ElectronApplication,
   whileAway: () => Promise<unknown> = async () => undefined,
 ): Promise<void> {
+  await hideFocus(app);
   await app.evaluate(async ({ BrowserWindow }) => {
     const [main] = BrowserWindow.getAllWindows();
-    const shared = globalThis as unknown as {
-      otherWindow: Electron.BrowserWindow;
-      nextFocus?: { isAwaited: boolean };
-    };
-    if (!shared.nextFocus) {
-      const nextFocus = { isAwaited: false };
-      shared.nextFocus = nextFocus;
-      const emit = main.emit.bind(main);
-      main.emit = (name, ...args) => {
-        if (name === 'focus') {
-          if (!nextFocus.isAwaited) return false;
-          nextFocus.isAwaited = false;
-        }
-        return emit(name, ...args);
-      };
-    }
+    const shared = globalThis as unknown as { otherWindow: Electron.BrowserWindow };
     main.focus();
     const left = new Promise((resolve) => main.once('blur', () => resolve(null)));
     shared.otherWindow = new BrowserWindow({ width: 200, height: 200 });

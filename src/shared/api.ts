@@ -332,6 +332,16 @@ export interface CondashApi {
    */
   onTreeEvents(callback: (events: TreeEvent[]) => void): () => void;
   /**
+   * Say that a file or a folder of the conception is on screen, so that `onTreeEvents` tells
+   * its changes even where the watcher does not look, such as in `local/`. Each call
+   * needs its `unfollowOnScreen`; a page that goes away ends all of its own.
+   *
+   * @returns Once that is so: true when the path must be read again, since it may have
+   *   changed meanwhile, and false when the watcher tells its changes anyway.
+   */
+  followOnScreen(path: string): Promise<boolean>;
+  unfollowOnScreen(path: string): Promise<void>;
+  /**
    * Subscribe to per-repo events emitted when a repo's working tree or
    * `.git/{index,HEAD,refs/heads}` changes. The renderer uses these to
    * patch a single `RepoEntry.dirty` (or a worktree's dirty count) in
