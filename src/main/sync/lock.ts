@@ -919,6 +919,38 @@ export async function inspectRecoveryEvidence(
   return [...evidence, ...tokenEvidence];
 }
 
+/**
+ * Tell a recovery that runs from one that was abandoned, without writing anything.
+ *
+ * A recovery holds the arbitration lease from before its first evidence until after its
+ * last, and lets go of it when it fails. The process in its token proves nothing: an app
+ * whose recovery failed stays alive.
+ *
+ * @returns Who holds the lock while a recovery runs; otherwise the evidence left behind,
+ *   if any. A lease that cannot be examined counts as left behind.
+ */
+export async function inspectUnfinishedRecovery(
+  gitDir: string,
+): Promise<
+  | { isRunning: true; heldBy: LockHolder | null }
+  | { isRunning: false; evidence: RecoveryEvidence[] }
+> {
+  const evidence = await inspectRecoveryEvidence(gitDir);
+  if (!evidence.length) return { isRunning: false, evidence };
+  const arbitration = await acquireRecoveryLease(gitDir, { creation: 'existing-only' }).catch(
+    () => null,
+  );
+  if (arbitration?.kind === 'busy')
+    return { isRunning: true, heldBy: await readHolder(join(gitDir, LOCK_BASENAME)) };
+  if (arbitration?.kind !== 'acquired') return { isRunning: false, evidence };
+  try {
+    // The recovery may have ended since the first look.
+    return { isRunning: false, evidence: await inspectRecoveryEvidence(gitDir) };
+  } finally {
+    await arbitration.lease.close().catch(() => {});
+  }
+}
+
 async function refuseRecoveryEvidence(gitDir: string): Promise<void> {
   const evidence = await inspectRecoveryEvidence(gitDir);
   if (evidence.length) throw new Error(`Unresolved index recovery: ${evidence[0].path}`);

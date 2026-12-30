@@ -195,3 +195,56 @@ test(
     expect(saved.agents[0]).toMatchObject({ id: 'changed' });
   }),
 );
+
+test(
+  'an unknown key in a launcher, an action or a heading is named, and nothing is written',
+  withFixture(async (fixture) => {
+    const { app, window: page } = fixture;
+    const path = settingsPath(fixture);
+    const read = JSON.parse(await readFile(path, 'utf8'));
+    const action = { label: 'Fix', template: 'fix {slug}' };
+    const known = { ...read, agents: AGENTS, terminal: { projectActions: [action] } };
+    const note = 'mine';
+    for (const { place, settings } of [
+      { place: 'agents.1', settings: { agents: [AGENTS[0], { ...AGENTS[1], note }] } },
+      {
+        place: 'terminal.projectActions.0',
+        settings: { terminal: { projectActions: [{ ...action, note }] } },
+      },
+    ]) {
+      await test.step(place, async () => {
+        const text = JSON.stringify({ ...known, ...settings }, null, 2) + '\n';
+        await writeFile(path, text);
+        await sendMenu(app, 'open-settings');
+        await quietPeriod(page).fill('15');
+        await saveButton(page).click();
+        await expect(errors(page)).toContainText(
+          `settings.json: ${place} — Unrecognized key: "note"`,
+        );
+        await page.screenshot({ path: test.info().outputPath(`${place}.png`) });
+        await expectUntouched(fixture, text);
+
+        // The draft stays, and is saved once the key is gone.
+        await writeFile(path, JSON.stringify(known, null, 2) + '\n');
+        await saveButton(page).click();
+        await expect
+          .poll(async () => (await readSaved(fixture)).autoSync?.quietPeriodSeconds)
+          .toBe(15);
+        expect((await readSaved(fixture)).agents).toEqual(AGENTS);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.settings-modal')).toHaveCount(0);
+      });
+    }
+
+    const conceptionPath = join(fixture.conceptionDir, '.condash', 'settings.json');
+    const text = JSON.stringify({ repositories: [{ section: 'Sites', note }, 'app'] }, null, 2);
+    await writeFile(conceptionPath, text);
+    await sendMenu(app, 'open-settings');
+    await page.getByLabel('Worktrees folder').fill('/tmp/trees');
+    await saveButton(page).click();
+    await expect(errors(page)).toContainText(
+      '.condash/settings.json: repositories.0 — Unrecognized key: "note"',
+    );
+    expect(await readFile(conceptionPath, 'utf8')).toBe(text);
+  }),
+);

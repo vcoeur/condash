@@ -36,8 +36,7 @@ vi.mock('./condash-dir-migrate', () => ({
   migrateLegacyConfig: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./scope-partition-migrate', () => ({
-  partitionSettingsScopes: vi.fn().mockResolvedValue({}),
-  scopeMigrationDidWork: () => false,
+  partitionScopesAndReport: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./conception-paths', () => ({
   resolveConceptionPaths: () => ({ resources: 'resources', skills: '.agents/skills' }),

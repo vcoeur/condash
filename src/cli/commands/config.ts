@@ -238,16 +238,17 @@ function topLevelKeyOf(dotted: string): string {
 async function schemaWarnings(config: Record<string, unknown>, target: string): Promise<string[]> {
   // Lazy-load the zod schemas so the read verbs (`config get`/`list`) never
   // construct them — only `config set` reaches this write-time validation.
-  const { conceptionConfigSchema, globalSettingsSchema } = await import('../../main/config-schema');
+  const { conceptionConfigSchema, describeSchemaIssue, globalSettingsSchema } =
+    await import('../../main/config-schema');
   const schema = target === 'settings.json' ? globalSettingsSchema : conceptionConfigSchema;
   // Validate a clone: migrateRawSettings mutates in place, and the legacy-key
   // stripping it does must not silently alter what was just written.
   const result = schema.safeParse(migrateRawSettings(structuredClone(config)));
   if (result.success) return [];
-  return result.error.issues.map((issue) => {
-    const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-    return `${target}: ${where} — ${issue.message}; the GUI Settings save will reject this file until it is fixed`;
-  });
+  return result.error.issues.map(
+    (issue) =>
+      `${target}: ${describeSchemaIssue(issue)}; the GUI Settings save will reject this file until it is fixed`,
+  );
 }
 
 function printHelp(verb: string | null): void {

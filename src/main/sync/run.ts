@@ -67,13 +67,16 @@ import {
 import {
   acquireSyncLock,
   inspectRecoveryEvidence,
+  inspectUnfinishedRecovery,
   promoteSyncLock,
+  type AcquireResult,
   type LockHolder,
   type SyncLock,
 } from './lock';
 import {
   readRecoveryManifest,
   RecoveryJournal,
+  RecoveryRunningError,
   RecoveryBudget,
   RECOVERY_LIMITS,
   selectRecoveryCandidatePaths,
@@ -208,6 +211,9 @@ export async function syncRun(
         hooks,
       });
     } catch (error) {
+      if (error instanceof RecoveryRunningError) return lockedReport(null, options.dryRun);
+      const recovery = await inspectUnfinishedRecovery(gitDir);
+      if (recovery.isRunning) return lockedReport(recovery.heldBy, options.dryRun);
       throw new SyncRefusedError(
         formatGitDiagnostic(
           `Unresolved index recovery; manual reconciliation required. Evidence=${JSON.stringify(evidence[0].path)} ${formatGitDiagnostic(error)}`,
@@ -672,35 +678,23 @@ async function withLock(
 ): Promise<SyncReport> {
   assertSyncRootEnvironment();
   const gitDir = await resolveGitDir(conceptionPath);
-  await assertNoUnfinishedRecovery(gitDir);
-  const acquired = await acquireSyncLock(gitDir).catch(async (error: unknown) => {
-    // A journal can appear between discovery and exclusive creation; preserve the same entry-point refusal.
-    await assertNoUnfinishedRecovery(gitDir);
+  const reportHeld = (heldBy: LockHolder | null): SyncReport => {
+    if (silentWhenLocked) return lockedReport(heldBy, dryRun);
+    const who = heldBy ? ` (pid ${heldBy.pid})` : '';
+    throw new SyncRefusedError(`Another condash sync holds the lock${who}`);
+  };
+  const running = await findRunningRecovery(gitDir);
+  if (running) return reportHeld(running.heldBy);
+  let acquired: AcquireResult;
+  try {
+    acquired = await acquireSyncLock(gitDir);
+  } catch (error) {
+    // A journal can appear between discovery and exclusive creation; answer as above.
+    const started = await findRunningRecovery(gitDir);
+    if (started) return reportHeld(started.heldBy);
     throw error;
-  });
-  if (!acquired.acquired) {
-    if (!silentWhenLocked) {
-      const who = acquired.heldBy ? ` (pid ${acquired.heldBy.pid})` : '';
-      throw new SyncRefusedError(`Another condash sync holds the lock${who}`);
-    }
-    return {
-      locked: true,
-      heldBy: acquired.heldBy,
-      dryRun,
-      commits: [],
-      skipped: [],
-      regeneratedTrees: [],
-      indexesDeferred: false,
-      deferredIndexTrees: [],
-      deferredIndexPaths: [],
-      ahead: null,
-      behind: null,
-      diverged: false,
-      pushed: false,
-      pushError: null,
-      integrateError: null,
-    };
   }
+  if (!acquired.acquired) return reportHeld(acquired.heldBy);
   let transferred = false;
   try {
     const rest = await body(gitDir, acquired.lock, () => {
@@ -712,15 +706,39 @@ async function withLock(
   }
 }
 
+/** The report of a sweep that did nothing, because another one holds the lock. */
+function lockedReport(heldBy: LockHolder | null, dryRun: boolean): SyncReport {
+  return {
+    locked: true,
+    heldBy,
+    dryRun,
+    commits: [],
+    skipped: [],
+    regeneratedTrees: [],
+    indexesDeferred: false,
+    deferredIndexTrees: [],
+    deferredIndexPaths: [],
+    ahead: null,
+    behind: null,
+    diverged: false,
+    pushed: false,
+    pushError: null,
+    integrateError: null,
+  };
+}
+
 function assertSyncRootEnvironment(): void {
   for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'])
     if (process.env[key] !== undefined)
       throw new SyncRefusedError(`Sync root/index redirection is unsupported: ${key}`);
 }
 
-async function assertNoUnfinishedRecovery(gitDir: string): Promise<void> {
-  const evidence = await inspectRecoveryEvidence(gitDir);
-  if (!evidence.length) return;
+/** @throws SyncRefusedError when a recovery left evidence behind and no longer runs. */
+async function findRunningRecovery(gitDir: string): Promise<{ heldBy: LockHolder | null } | null> {
+  const recovery = await inspectUnfinishedRecovery(gitDir);
+  if (recovery.isRunning) return recovery;
+  const { evidence } = recovery;
+  if (!evidence.length) return null;
   const first = evidence[0];
   let details = `phase=${JSON.stringify(first.phase)} generation=${first.generation ?? 'unknown'}`;
   let reason = first.reason;

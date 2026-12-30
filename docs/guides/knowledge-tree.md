@@ -99,6 +99,8 @@ An open note, skill or text file follows its file:
 
 This holds for the files of the conception. The files of `resources/local/`, those in a `local/` folder of a project and the skills of the User scope are not watched: they are checked when the condash window gets the focus, after a save, or with **Reload**. A document outside the conception is read once and does not follow its file.
 
+**Images.** The images of a document are read from the conception only, `resources/` and `local/` folders included, by a relative or an absolute path. In place of any other image, the document shows its alternative text with the mark of a missing image. A Mermaid diagram that names such an image stays as its source.
+
 The other viewers follow their file too: see [visual notes](plan-documents.md) for the unsaved answers, and [the Resources pane](resources-pane.md#viewers-follow-their-file) for web pages, PDF and images. An image or another file that an open note shows does not update by itself: open the note again.
 
 ### Verification stamps

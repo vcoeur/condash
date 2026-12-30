@@ -5,7 +5,8 @@
  * handlers, and dangerous tags; a hook downgrades `position:fixed` so a
  * fragment can't overlay app chrome outside its block. External resource
  * loads are already dead at the CSP layer (`img-src 'self' data:
- * condash-file:`, no remote `connect-src`).
+ * condash-file:`, no remote `connect-src`); `limitLocalImages` in the main process
+ * refuses the images of the disk that are outside the conception.
  *
  * DOMPurify is lazy-loaded with the first sanitize call — it rides the
  * mdx-parts chunk out of the boot path either way, but the import cost is

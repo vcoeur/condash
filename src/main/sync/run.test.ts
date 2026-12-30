@@ -520,6 +520,101 @@ git update-ref HEAD "$commit"
     90_000,
   );
 
+  describe('a sweep that starts while a recovery runs', () => {
+    /** Every file that the recovery keeps in the Git directory, with its content. */
+    async function evidenceOf(): Promise<Record<string, string>> {
+      const files: Record<string, string> = {};
+      const read = async (path: string): Promise<void> => {
+        const stat = await fs.lstat(path).catch(() => null);
+        if (!stat) return;
+        const key = `${path} ${stat.ino} ${stat.mtimeMs}`;
+        if (!stat.isDirectory()) files[key] = (await fs.readFile(path)).toString('base64');
+        else for (const name of await fs.readdir(path)) await read(join(path, name));
+      };
+      for (const name of [
+        'condash-index-recovery',
+        'condash-sync.lock',
+        'condash-index-recovery.lock',
+      ])
+        await read(join(root, '.git', name));
+      return files;
+    }
+
+    /** Run the entries of a sweep and a milestone in the middle of the recovery. */
+    async function expectToldToWait(): Promise<void> {
+      const before = await evidenceOf();
+      const head = await git(root, 'rev-parse', 'HEAD');
+      for (const other of [options, { ...options, dryRun: true }, { ...options, push: false }])
+        expect(await syncRun(root, other)).toMatchObject({ locked: true, commits: [] });
+      const milestone = syncCommit(root, 'projects/2026-07/2026-07-10-alpha', 'other', options);
+      await expect(milestone).rejects.toBeInstanceOf(SyncRefusedError);
+      await expect(milestone).rejects.toThrow('Another condash sync holds the lock');
+      expect(await evidenceOf()).toEqual(before);
+      expect(await git(root, 'rev-parse', 'HEAD')).toBe(head);
+    }
+
+    const duringEdge = (edge: string) => {
+      const seen = { count: 0 };
+      const boundary = async (point: string): Promise<void> => {
+        if (point !== edge || seen.count++) return;
+        await expectToldToWait();
+      };
+      return { seen, hooks: { boundary } };
+    };
+
+    it.each([
+      'journal-root.mkdir:after',
+      'journal-active.mkdir:after',
+      'token.purpose.fsync:before',
+      'target.parent.fsync:before',
+      'manifest.complete.rename:before',
+      'token.release.unlink:before',
+    ])(
+      'says that another sync runs, and disturbs nothing, at %s',
+      async (edge) => {
+        await scenario();
+        const { seen, hooks } = duringEdge(edge);
+        const report = await syncRun(root, options, hooks);
+        expect(seen.count).toBeGreaterThan(0);
+        expect(report.integrateError).toBeNull();
+        expect(report.pushed).toBe(true);
+        expect(await lockApi.inspectRecoveryEvidence(join(root, '.git'))).toEqual([]);
+      },
+      90_000,
+    );
+
+    it('says the same while a recovery is put off, and while it is taken up again', async () => {
+      await scenario();
+      await fs.writeFile(join(root, '.git/hooks/post-merge'), '#!/bin/sh\n', { mode: 0o755 });
+      const slow = { ...options, quietPeriodSeconds: 90 };
+      const putOff = duringEdge('token.release.unlink:after');
+      expect((await syncRun(root, slow, putOff.hooks)).indexesDeferred).toBe(true);
+      expect(putOff.seen.count).toBeGreaterThan(0);
+
+      const takenUp = duringEdge('claim.before-token');
+      const report = await syncRun(root, options, takenUp.hooks);
+      expect(takenUp.seen.count).toBeGreaterThan(0);
+      expect(report.integrateError).toBeNull();
+      expect(report.pushed).toBe(true);
+    }, 180_000);
+
+    it('still asks for a manual repair once the recovery has stopped, though its process lives', async () => {
+      await scenario();
+      const report = await syncRun(root, options, {
+        boundary: async (edge) => {
+          if (edge === 'target.parent.fsync:before') throw new Error('stopped');
+        },
+      });
+      expect(report.integrateError).toContain('manual reconciliation required');
+      const before = await evidenceOf();
+      const milestone = () =>
+        syncCommit(root, 'projects/2026-07/2026-07-10-alpha', 'other', options);
+      for (const entry of [() => syncRun(root, options), milestone])
+        await expect(entry()).rejects.toThrow('manual reconciliation required');
+      expect(await evidenceOf()).toEqual(before);
+    }, 90_000);
+  });
+
   describe('on an ordinary Debian/Ubuntu account', () => {
     type Condition = 'umask' | 'files' | 'gitDir' | 'autocrlf';
     const all: Condition[] = ['umask', 'files', 'gitDir', 'autocrlf'];

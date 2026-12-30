@@ -2561,6 +2561,9 @@ export async function prepareRecoveryJournalBootstrap(
   return { anchors, rootIdentity, gitDirIdentity };
 }
 
+/** Another process runs this recovery now. */
+export class RecoveryRunningError extends Error {}
+
 /** Recovery-only strict data/manifest/target protocol. Entry-point orchestration is intentionally absent. */
 export class RecoveryJournal {
   private currentDirectory: string;
@@ -3019,6 +3022,7 @@ export class RecoveryJournal {
     hooks?: RecoveryPersistenceHooks;
   }): Promise<RecoveryJournal> {
     const arbitration = await acquireRecoveryLease(options.gitDir);
+    if (arbitration.kind === 'busy') throw new RecoveryRunningError();
     if (arbitration.kind !== 'acquired')
       throw new Error(`Recovery claim arbitration ${arbitration.kind}`);
     let lock: SyncLock | null = null;
