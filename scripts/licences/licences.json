@@ -22,12 +22,18 @@
       "texts": ["jetbrains-mono.txt"]
     }
   ],
+  "copies": {
+    "@upsetjs/venn.js": [{ "name": "fmin", "version": "0.0.4" }],
+    "cytoscape": [{ "name": "heap" }, { "name": "lodash" }]
+  },
   "packages": {
     "@chevrotain/gast": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
     "@chevrotain/regexp-to-ast": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
     "@chevrotain/utils": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
     "chevrotain": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
     "chevrotain-allstar": { "licence": "MIT", "texts": ["chevrotain-allstar.txt"] },
+    "fmin": { "licence": "BSD-3-Clause", "texts": ["fmin.txt"] },
+    "heap": { "licence": "MIT", "author": "Xueqiao Xu", "texts": ["heap.txt"] },
     "inwasm-runtime": { "licence": "MIT", "author": "Joerg Breitbart" },
     "langium": { "licence": "MIT", "texts": ["langium.txt"] },
     "path-browserify": { "licence": "MIT", "texts": ["path-browserify.txt"] },

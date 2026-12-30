@@ -128,4 +128,4 @@ kill:
 	@lsof -ti:$(DEV_PORT) | xargs -r kill -9 || true
 
 clean:
-	rm -rf dist dist-electron dist-notices release
+	rm -rf dist dist-electron dist-cli dist-notices release

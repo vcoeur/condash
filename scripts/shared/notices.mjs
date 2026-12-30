@@ -11,11 +11,13 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function licenceTexts(directory, { recursive = false } = {}) {
-  return readdirSync(directory, { withFileTypes: true, recursive })
+/** In subfolders too: a package keeps there the licences of what it has copied. */
+function licenceTexts(directory) {
+  return readdirSync(directory, { withFileTypes: true, recursive: true })
     .filter(({ name }) => LICENCE_FILE.test(name) && !CODE_FILE.test(name))
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => !relative(directory, path).includes('node_modules'))
     .sort()
     .map((path) => readFileSync(path, 'utf8'));
 }
@@ -30,14 +32,14 @@ function authorName({ author }) {
   return (author?.name ?? author ?? '').replace(/\s*[<(].*$/, '');
 }
 
-function readPackage(directory, options) {
+function readPackage(directory) {
   const manifest = readJson(join(directory, 'package.json'));
   return {
     name: manifest.name,
     version: manifest.version,
     licence: licenceName(manifest),
     author: authorName(manifest),
-    texts: licenceTexts(directory, options),
+    texts: licenceTexts(directory),
   };
 }
 
@@ -73,7 +75,9 @@ function librariesInside(path) {
 }
 
 /**
- * Describes each library of the app once per version.
+ * Describes each library of the app once per version: those that the bundles took, those
+ * copied inside them, and all that these depend on. A library can hold the code of its
+ * dependencies without a trace, so a name too many is better than a missing licence.
  *
  * @param {object} input
  * @param {string} input.root the repo
@@ -100,9 +104,26 @@ export function findLibraries({ root, files, installedModules, licencesDirectory
     };
   }
 
-  for (const name of installedModules) {
-    add(readPackage(join(root, 'node_modules', name), { recursive: true }));
+  const visited = new Set();
+  function addPackage(directory) {
+    if (visited.has(directory)) return;
+    visited.add(directory);
+    const library = readPackage(directory);
+    const isUnlicensed = !library.licence && library.texts.length === 0;
+    const entry = isUnlicensed && added.packages[library.name];
+    add(entry ? { ...library, ...readAdded(entry) } : library);
+    addDependencies(directory);
   }
+  function addDependencies(directory) {
+    const { dependencies = {} } = readJson(join(directory, 'package.json'));
+    for (const name of Object.keys(dependencies)) {
+      const installed = findInstalled(name, directory);
+      if (!installed) throw new Error(`${name} is not installed, and ${directory} depends on it`);
+      addPackage(installed);
+    }
+  }
+
+  for (const name of installedModules) addPackage(join(root, 'node_modules', name));
   const packages = new Map();
   for (const file of files) {
     const path = join(root, file).replaceAll('\\', '/');
@@ -116,13 +137,11 @@ export function findLibraries({ root, files, installedModules, licencesDirectory
     }
   }
   for (const [directory, paths] of packages) {
-    const container = readPackage(directory);
-    const isUnlicensed = !container.licence && container.texts.length === 0;
-    const entry = isUnlicensed && added.packages[container.name];
-    add(entry ? { ...container, ...readAdded(entry) } : container);
-    const { dependencies, devDependencies } = readJson(join(directory, 'package.json'));
-    const ranges = { ...devDependencies, ...dependencies };
-    for (const { name, version } of paths.flatMap(librariesInside)) {
+    addPackage(directory);
+    const container = readJson(join(directory, 'package.json'));
+    const ranges = { ...container.devDependencies, ...container.dependencies };
+    const copies = [...paths.flatMap(librariesInside), ...(added.copies[container.name] ?? [])];
+    for (const { name, version } of copies) {
       if (name === container.name) continue;
       const installed = findInstalled(name, directory);
       const known = added.packages[name]
@@ -136,6 +155,7 @@ export function findLibraries({ root, files, installedModules, licencesDirectory
         version: version ?? ranges[name] ?? '(version not given)',
         inside: `${container.name} ${container.version}`,
       });
+      if (installed) addDependencies(installed);
     }
   }
   if (problems.length > 0) {
@@ -167,7 +187,7 @@ export function formatNotices(libraries) {
   }
   const withoutText = libraries.filter(({ texts }) => texts.length === 0);
   const parts = [
-    `condash contains the ${libraries.length} libraries and fonts listed here. The text of each\nlicence follows the list, under the names of the libraries that it covers.`,
+    `condash contains the libraries and fonts listed here, ${libraries.length} with those that they depend on.\nThe text of each licence follows the list, under the names of the libraries that it covers.`,
     libraries.map(title).join('\n'),
     ...[...sections.values()].map(
       ({ titles, text }) => `${RULE}\n${titles.join('\n')}\n${RULE}\n\n${text}`,

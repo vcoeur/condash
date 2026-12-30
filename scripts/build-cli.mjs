@@ -10,6 +10,9 @@
 // `__dirname`, which is the folder of the piece it is in. No piece may import
 // `electron` statically: it stays external, and loading the piece would fail
 // outside the Electron runtime.
+//
+// `--outdir <folder>` builds elsewhere and touches neither dist-cli/ nor
+// dist-notices/, for a test that runs while others read them.
 
 import { execSync } from 'node:child_process';
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,10 +53,12 @@ const cliVersion = resolveCliVersion();
 const watchMode = process.argv.includes('--watch');
 const devMode = watchMode || process.argv.includes('--dev');
 
-const outdir = resolve(root, 'dist-cli');
+const outdirFlag = process.argv.indexOf('--outdir');
+const isAppBuild = outdirFlag === -1;
+const outdir = isAppBuild ? resolve(root, 'dist-cli') : resolve(process.argv[outdirFlag + 1]);
 const launcherEntry = resolve(outdir, 'condash.cjs');
 // The names of the pieces change with their content, so a former build would stay.
-rmSync(outdir, { recursive: true, force: true });
+if (isAppBuild) rmSync(outdir, { recursive: true, force: true });
 
 const { metafile } = await build({
   bundle: true,
@@ -83,8 +88,10 @@ const { metafile } = await build({
   absWorkingDir: root,
   metafile: true,
 });
-addEsbuildFiles(metafile);
-saveBundledFiles('cli');
+if (isAppBuild) {
+  addEsbuildFiles(metafile);
+  saveBundledFiles('cli');
+}
 
 writeFileSync(
   launcherEntry,

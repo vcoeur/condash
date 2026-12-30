@@ -1,20 +1,28 @@
 import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { TOP_HELP } from './help';
 
 // Subprocesses never inherit the user's root selectors.
-const binary = resolve('dist-cli/condash.cjs');
 let root: string;
+/** What a package holds of the CLI, far from any node_modules and from `dist-cli/`,
+ *  which other tests read meanwhile. */
+let app: string;
 let fallback: string;
 let invalid: string;
 let env: NodeJS.ProcessEnv;
 beforeAll(async () => {
-  const build = spawnSync(process.execPath, ['scripts/build-cli.mjs'], { encoding: 'utf8' });
-  expect(build.status, build.stderr).toBe(0);
   root = await fs.mkdtemp(join(tmpdir(), 'condash-cli-path-'));
+  app = join(root, 'app');
+  const build = spawnSync(
+    process.execPath,
+    ['scripts/build-cli.mjs', '--outdir', join(app, 'dist-cli')],
+    { encoding: 'utf8' },
+  );
+  expect(build.status, build.stderr).toBe(0);
+  await fs.cp('conception-template', join(app, 'conception-template'), { recursive: true });
   fallback = join(root, 'fallback');
   invalid = join(root, 'invalid');
   await fs.mkdir(join(fallback, '.condash'), { recursive: true });
@@ -39,8 +47,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
-function run(args: string[], overrides: NodeJS.ProcessEnv = {}) {
-  return spawnSync(process.execPath, [binary, ...args], {
+function run(args: string[], overrides: NodeJS.ProcessEnv = {}, folder = app) {
+  return spawnSync(process.execPath, [join(folder, 'dist-cli', 'condash.cjs'), ...args], {
     cwd: fallback,
     env: { ...env, ...overrides },
     encoding: 'utf8',
@@ -105,52 +113,49 @@ it('keeps help, version, init and conception-path exemptions', () => {
   }
 });
 
-/** Copies what a package holds of the CLI, far from any node_modules. */
-async function installCopy(name: string): Promise<string> {
-  const app = join(root, name);
-  await fs.cp('dist-cli', join(app, 'dist-cli'), { recursive: true });
-  await fs.cp('conception-template', join(app, 'conception-template'), { recursive: true });
-  return app;
-}
-function runCopy(app: string, args: string[]) {
-  return spawnSync(process.execPath, [join(app, 'dist-cli', 'condash.cjs'), ...args], {
-    cwd: fallback,
-    env,
-    encoding: 'utf8',
-  });
-}
 it('loads only the pieces of the command it runs', async () => {
-  const app = await installCopy('one-command');
-  const pieces = await fs.readdir(join(app, 'dist-cli'));
+  const copy = join(root, 'without-projects');
+  await fs.cp(app, copy, { recursive: true });
+  const pieces = await fs.readdir(join(copy, 'dist-cli'));
   const ofProjects = pieces.filter((file) => /^projects-[A-Z0-9]+\.mjs$/.test(file));
   expect(ofProjects).toHaveLength(1);
-  await fs.rm(join(app, 'dist-cli', ofProjects[0]));
-  expect(runCopy(app, ['--version']).stdout).toMatch(/^condash \S+\n$/);
-  expect(runCopy(app, ['knowledge', '--help']).status).toBe(0);
-  const projects = runCopy(app, ['projects', '--help']);
+  await fs.rm(join(copy, 'dist-cli', ofProjects[0]));
+  expect(run(['--version'], {}, copy).stdout).toMatch(/^condash \S+\n$/);
+  expect(run(['knowledge', '--help'], {}, copy).status).toBe(0);
+  const projects = run(['projects', '--help'], {}, copy);
   expect(projects.status).toBe(1);
   expect(projects.stderr).toContain(ofProjects[0]);
 });
-it('runs every command from an installed copy, without node_modules', async () => {
-  const app = await installCopy('every-command');
-  const nouns = [...TOP_HELP.matchAll(/^ {2}(?!condash )([a-z]+) {2,}\S/gm)].map(
-    (match) => match[1],
-  );
-  expect(nouns).toContain('sync');
+it('loads all the code of a sync before it starts', async () => {
+  const pieces = await fs.readdir(join(app, 'dist-cli'));
+  const loaded = new Set(pieces.filter((file) => /^sync-[A-Z0-9]+\.mjs$/.test(file)));
+  expect(loaded.size).toBe(1);
+  const loadedLater: string[] = [];
+  for (const piece of loaded) {
+    const code = await fs.readFile(join(app, 'dist-cli', piece), 'utf8');
+    for (const [, name] of code.matchAll(/(?:from|import)"\.\/([^"]+)"/g)) loaded.add(name);
+    for (const [, name] of code.matchAll(/import\("\.\/([^"]+)"\)/g)) loadedLater.push(name);
+  }
+  expect(loaded.size).toBeGreaterThan(1);
+  // jsdiff, for the manual review of a recovery, which no command runs.
+  expect(loadedLater.filter((name) => !name.startsWith('libesm-'))).toEqual([]);
+});
+it('runs every command from an installed copy, without node_modules', () => {
+  const nouns = [...TOP_HELP.matchAll(/^ {2}(?!condash )([a-z]+) +\S/gm)].map((match) => match[1]);
+  expect(nouns).toEqual(expect.arrayContaining(['applications', 'sync']));
   for (const noun of nouns) {
-    const help = runCopy(app, ['help', noun]);
+    const help = run(['help', noun]);
     expect(help.status, `${noun}: ${help.stderr}`).toBe(0);
     expect(help.stdout, noun).toContain('condash');
   }
 }, 30_000);
 it('finds the shipped template from the place of its pieces', async () => {
-  const app = await installCopy('template');
   const target = join(root, 'new-conception');
-  expect(runCopy(app, ['init', '--path', target]).stderr).toBe('');
+  expect(run(['init', '--path', target]).stderr).toBe('');
   expect((await fs.readdir(target)).sort()).toEqual(
     expect.arrayContaining(['AGENTS.md', 'projects']),
   );
-  const install = runCopy(app, ['skills', 'install', '--conception', target, '--json']);
+  const install = run(['skills', 'install', '--conception', target, '--json']);
   expect(install.status, install.stderr).toBe(0);
   const skill = '.agents/skills/projects/SKILL.md';
   expect(await fs.readFile(join(target, skill), 'utf8')).toBe(

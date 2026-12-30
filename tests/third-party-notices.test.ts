@@ -9,30 +9,37 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { findLibraries, formatNotices } from '../scripts/shared/notices.mjs';
 
-// Reads the last build, as the other tests of the built files do.
 const root = resolve(__dirname, '..');
 const noticesFile = join(root, 'dist-notices/THIRD-PARTY-NOTICES.txt');
+const bundleFolders = ['dist', 'dist-electron', 'dist-cli'].map((name) => join(root, name));
+// CI builds first, so there a missing build is a failure.
+const isBuilt = [noticesFile, ...bundleFolders].every((path) => existsSync(path));
+const describeBuild = describe.skipIf(!isBuilt && !process.env.CI);
 const builderRequire = createRequire(join(root, 'node_modules/electron-builder/package.json'));
 const { getFileMatchers } = builderRequire('app-builder-lib/out/fileMatcher.js');
 
-describe('the notices of the last build', () => {
-  const notices = readFileSync(noticesFile, 'utf8');
-  const listed = new Set(
-    notices
-      .split('\n---')[0]
-      .split('\n')
-      .map((line) => line.replace(/ (\(version not given\)|[\d^~]).*$/, '')),
-  );
-  const bundles = ['dist', 'dist-electron', 'dist-cli']
-    .flatMap((directory) =>
-      readdirSync(join(root, directory), { recursive: true, withFileTypes: true }),
-    )
-    .filter((entry) => /\.([cm]?js|css)$/.test(entry.name))
-    .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'));
+describeBuild('the notices of the last build', () => {
+  let notices: string;
+  let listed: Set<string>;
+  let bundles: string[];
+
+  beforeAll(() => {
+    notices = readFileSync(noticesFile, 'utf8');
+    listed = new Set(
+      notices
+        .split('\n---')[0]
+        .split('\n')
+        .map((line) => line.replace(/ (\(version not given\)|[\d^~]).*$/, '')),
+    );
+    bundles = bundleFolders
+      .flatMap((folder) => readdirSync(folder, { recursive: true, withFileTypes: true }))
+      .filter((entry) => /\.([cm]?js|css)$/.test(entry.name))
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'));
+  });
 
   // Found in the bundles themselves, not in what the bundlers say.
   it.each([
@@ -59,6 +66,10 @@ describe('the notices of the last build', () => {
     ['js-yaml', 'YAMLException'],
     ['opentype.js', 'opentype'],
     ['sixel', 'sixel'],
+    // The same, and only scripts/licences/licences.json tells.
+    ['heap', 'pushpop'],
+    ['lodash', '__lodash_hash_undefined__'],
+    ['fmin', 'minErrorDelta'],
   ])('name %s', (library, mark) => {
     expect(
       bundles.some((text) => text.includes(mark)),
@@ -85,6 +96,14 @@ describe('the notices of the last build', () => {
     );
     expect(packages.length).toBeGreaterThan(0);
     expect([...new Set(packages)].filter((name) => !listed.has(name))).toEqual([]);
+  });
+
+  it('name what roughjs has copied into its bundle', () => {
+    const { dependencies } = JSON.parse(
+      readFileSync(join(root, 'node_modules/roughjs/package.json'), 'utf8'),
+    );
+    expect(Object.keys(dependencies)).toContain('hachure-fill');
+    expect([...listed]).toEqual(expect.arrayContaining(Object.keys(dependencies)));
   });
 
   it('keep the texts of what is compiled into node-pty', () => {
@@ -122,7 +141,7 @@ describe('finding the licences', () => {
 
   beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), 'condash-notices-'));
-    write('licences/licences.json', { files: [], packages: {} });
+    describeByHand({});
   });
 
   function write(path: string, content: string | object) {
@@ -131,6 +150,9 @@ describe('finding the licences', () => {
       join(repo, path),
       typeof content === 'string' ? content : JSON.stringify(content),
     );
+  }
+  function describeByHand(entries: object) {
+    write('licences/licences.json', { files: [], copies: {}, packages: {}, ...entries });
   }
   function find(...files: string[]) {
     for (const file of files) if (!existsSync(join(repo, file))) write(file, '');
@@ -179,7 +201,7 @@ describe('finding the licences', () => {
   it('refuses a library with neither a text nor a licence name', () => {
     write('node_modules/unknown/package.json', { name: 'unknown', version: '1.0.0' });
     expect(() => find('node_modules/unknown/a.js')).toThrow('unknown@1.0.0');
-    write('licences/licences.json', { files: [], packages: { unknown: { licence: 'MIT' } } });
+    describeByHand({ packages: { unknown: { licence: 'MIT' } } });
     expect(formatNotices(find('node_modules/unknown/a.js'))).toContain('\nunknown 1.0.0 (MIT)\n');
   });
 
@@ -202,12 +224,65 @@ describe('finding the licences', () => {
       sources: ['../src/own.ts', '../node_modules/mapped/index.js'],
     });
     expect(() => find('node_modules/big/dist.js')).toThrow('@scope/inner@4.5.6, inside big 1.0.0');
-    write('licences/licences.json', {
-      files: [],
+    describeByHand({
       packages: { '@scope/inner': { licence: 'MIT' }, mapped: { licence: 'ISC' } },
     });
     const text = formatNotices(find('node_modules/big/dist.js'));
     expect(text).toContain('@scope/inner 4.5.6 (MIT), inside big 1.0.0');
     expect(text).toContain('mapped ^3.0.0 (ISC), inside big 1.0.0');
+  });
+
+  it('lists all that a library depends on, as Node finds it', () => {
+    for (const [directory, version, dependencies] of [
+      ['node_modules/top', '1.0.0', { middle: '^1.0.0' }],
+      ['node_modules/middle', '1.0.0', { deep: '^2.0.0', top: '^1.0.0' }],
+      ['node_modules/middle/node_modules/deep', '2.0.0', {}],
+      ['node_modules/deep', '1.0.0', {}],
+    ] as const) {
+      const name = directory.split('/').at(-1);
+      write(`${directory}/package.json`, { name, version, license: 'MIT', dependencies });
+      write(`${directory}/LICENSE`, `Copyright of ${name} ${version}`);
+    }
+    const text = formatNotices(find('node_modules/top/a.js'));
+    expect(text).toContain('\n\ndeep 2.0.0 (MIT)\nmiddle 1.0.0 (MIT)\ntop 1.0.0 (MIT)\n\n---');
+    expect(text).toContain('Copyright of deep 2.0.0');
+  });
+
+  it('refuses a dependency that is not installed', () => {
+    write('node_modules/top/package.json', {
+      name: 'top',
+      version: '1.0.0',
+      license: 'MIT',
+      dependencies: { gone: '^1.0.0' },
+    });
+    expect(() => find('node_modules/top/a.js')).toThrow('gone is not installed');
+  });
+
+  it('lists the copies that only licences.json names', () => {
+    write('node_modules/big/package.json', {
+      name: 'big',
+      version: '1.0.0',
+      license: 'MIT',
+      devDependencies: { ranged: '^3.0.0' },
+    });
+    const copies = { big: [{ name: 'ranged' }, { name: 'patched', version: '0.0.4' }] };
+    describeByHand({ copies });
+    expect(() => find('node_modules/big/a.js')).toThrow('patched@0.0.4, inside big 1.0.0');
+    describeByHand({
+      copies,
+      packages: { ranged: { licence: 'ISC' }, patched: { licence: 'MIT' } },
+    });
+    const text = formatNotices(find('node_modules/big/a.js'));
+    expect(text).toContain('ranged ^3.0.0 (ISC), inside big 1.0.0');
+    expect(text).toContain('patched 0.0.4 (MIT), inside big 1.0.0');
+  });
+
+  it('reads the licences in the subfolders of a package, not those of its own packages', () => {
+    write('node_modules/one/package.json', { name: 'one', version: '1.0.0', license: 'MIT' });
+    write('node_modules/one/dist/LICENSES.txt', 'Licence of a copy');
+    write('node_modules/one/node_modules/two/LICENSE', 'Licence of two');
+    const text = formatNotices(find('node_modules/one/a.js'));
+    expect(text).toContain('Licence of a copy');
+    expect(text).not.toContain('Licence of two');
   });
 });

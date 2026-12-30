@@ -7,6 +7,8 @@
 // npm gives most of the texts. scripts/licences/ holds the others: those of the fonts
 // in src/renderer/vendor/, and of the libraries that a package on npm has copied
 // into its own files. The script fails for a library with no text and no licence name.
+// It finds a copy by the source map or the comments of its container, or else by the
+// `dependencies` of this one; `copies` in licences.json names those that neither shows.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
