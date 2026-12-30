@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync, transformSync } from 'esbuild';
+import { addBundledFiles, addEsbuildFiles } from './bundled-files.mjs';
 
 const MODULE_ID = 'virtual:note-export-assets';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -35,7 +36,9 @@ function readFonts() {
   if (rules.length === 0) throw new Error('styles.css has no @font-face rule');
   const embedded = rules.map((rule) =>
     rule.replace(/url\('([^']+)'\)/, (_, path) => {
-      const font = readFileSync(resolve(dirname(APP_CSS), path));
+      const fontPath = resolve(dirname(APP_CSS), path);
+      const font = readFileSync(fontPath);
+      addBundledFiles([fontPath]);
       return `url(data:font/woff2;base64,${font.toString('base64')})`;
     }),
   );
@@ -47,16 +50,19 @@ function readStyles(paths) {
 }
 
 function buildPageScript() {
-  const { outputFiles } = buildSync({
+  const { outputFiles, metafile } = buildSync({
     entryPoints: [PAGE_SCRIPT],
     bundle: true,
     write: false,
+    metafile: true,
+    absWorkingDir: root,
     minify: true,
     format: 'iife',
     target: BROWSERS,
     legalComments: 'none',
     alias: { '@shared': resolve(root, 'src/shared') },
   });
+  addEsbuildFiles(metafile);
   const script = outputFiles[0].text.trim();
   if (/<\/script|<!--/i.test(script)) throw new Error('the page script would end its own element');
   return script;
