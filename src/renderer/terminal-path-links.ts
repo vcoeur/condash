@@ -191,9 +191,11 @@ export function createTerminalPathLinkProvider(
 ): ILinkProvider {
   let latest = 0;
   let previous: Promise<void> = Promise.resolve();
-  // The words of the row under the pointer only: another row is asked about anew.
+  // The words of the row under the pointer, and of the one before it: a click must find its
+  // link at once after `lookAgain` (terminal-document-links) has visited the next row.
   let known = new Map<string, KnownWord>();
   let knownFor = '';
+  let before = { known, place: '' };
 
   return {
     provideLinks(y, callback) {
@@ -201,8 +203,10 @@ export function createTerminalPathLinkProvider(
       // The row on screen: output may scroll the buffer under a pointer at rest.
       const place = `${y - term.buffer.active.viewportY} ${context()}`;
       if (place !== knownFor) {
-        known = new Map();
+        const last = { known, place: knownFor };
+        known = before.place === place ? before.known : new Map();
         knownFor = place;
+        before = last;
       }
       const answers = known;
 

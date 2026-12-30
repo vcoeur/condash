@@ -139,8 +139,10 @@ export function createDragDropController(deps: DragDropDeps): DragDropController
     // The strip under the tab would move it again, to its end.
     e.stopPropagation();
     const srcId = e.dataTransfer?.getData(DRAG_MIME);
+    // On itself, the tab stays: its drag ends as if it was dropped outside.
+    if (srcId === targetId) return;
     clearDragState();
-    if (!srcId || srcId === targetId) return;
+    if (!srcId) return;
     moveTab(srcId, { beforeId: targetId, column: targetColumn });
   };
 
