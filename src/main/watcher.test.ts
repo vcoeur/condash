@@ -1,4 +1,7 @@
-import chokidar from 'chokidar';
+import chokidar, { type FSWatcher } from 'chokidar';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setWatchedConception } from './watcher';
 import { applyIndexFsEvent, clearSearchIndex, rebuildSearchIndex } from './search/index-cache';
@@ -75,6 +78,75 @@ it('does not watch the task files of the removed Automations', () => {
   expect(watched).toContain('/c/projects');
   expect(watched).not.toContain('/c/tasks');
 });
+
+it('watches nothing in the local/ folders of a project, but sees them and the project move', async () => {
+  vi.useRealTimers();
+  const root = await mkdtemp(join(tmpdir(), 'condash-watcher-'));
+  const month = join(root, 'projects', '2026-10');
+  const item = join(month, '2026-10-01-one');
+  const local = join(item, 'local');
+  const waitForEvent = (event: object): Promise<void> =>
+    vi.waitFor(() => expect(delivered()).toContainEqual(event), { timeout: 5000 });
+  const noteChange = (folder: string, name: string): object => ({
+    kind: 'project',
+    op: 'change',
+    path: join(folder, 'README.md'),
+    changedPath: join(folder, 'notes', name),
+  });
+  try {
+    await mkdir(join(local, 'shots'), { recursive: true });
+    await mkdir(join(item, 'notes', 'local'), { recursive: true });
+    await writeFile(join(item, 'README.md'), '# One\n');
+    await writeFile(join(local, 'before.md'), 'before\n');
+    const { default: actual } = await vi.importActual<typeof import('chokidar')>('chokidar');
+    let watcher!: FSWatcher;
+    vi.mocked(chokidar.watch).mockImplementationOnce(
+      (paths, options) => (watcher = actual.watch(paths, options)),
+    );
+    await setWatchedConception(root, { deferIndexBuild: true });
+    await new Promise<void>((resolve) => watcher.once('ready', () => resolve()));
+    // chokidar can miss what is written just after that: write until it tells.
+    await vi.waitFor(
+      async () => {
+        await writeFile(join(item, 'notes', '00.md'), `${Date.now()}`);
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(delivered()).toContainEqual(noteChange(item, '00.md'));
+      },
+      { timeout: 10_000 },
+    );
+
+    await writeFile(join(local, 'before.md'), 'after\n');
+    await writeFile(join(local, 'new.md'), 'new\n');
+    await writeFile(join(local, 'shots', 'new.md'), 'new\n');
+    await writeFile(join(item, 'notes', 'local', 'new.md'), 'new\n');
+    for (const name of ['01.md', '02.md']) {
+      await writeFile(join(item, 'notes', name), 'note\n');
+      await waitForEvent(noteChange(item, name));
+    }
+    const seen = vi.mocked(applyIndexFsEvent).mock.calls.map(([, , path]) => path);
+    expect(seen.filter((path) => path.includes('/local/'))).toEqual([]);
+    expect(watcher.getWatched()[local]).toEqual([]);
+    expect(Object.keys(watcher.getWatched())).not.toContain(join(local, 'shots'));
+
+    vi.mocked(safeSend).mockClear();
+    await rm(local, { recursive: true });
+    await waitForEvent({ kind: 'projects-reload' });
+    vi.mocked(safeSend).mockClear();
+    await mkdir(local);
+    await waitForEvent({ kind: 'projects-reload' });
+
+    await writeFile(join(local, 'last.md'), 'last\n');
+    const renamed = join(month, '2026-10-01-renamed');
+    await rename(item, renamed);
+    await waitForEvent({ kind: 'project', op: 'unlink', path: join(item, 'README.md') });
+    await waitForEvent({ kind: 'project', op: 'add', path: join(renamed, 'README.md') });
+    await rm(renamed, { recursive: true });
+    await waitForEvent({ kind: 'project', op: 'unlink', path: join(renamed, 'README.md') });
+  } finally {
+    await setWatchedConception(null);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 it('retains exact pending note/resource events across same-root configuration edits', async () => {
   emit('/c/projects/2026-10/one/notes/a.md');

@@ -9,10 +9,11 @@ import {
   collectSkillFiles,
 } from './walk';
 import {
+  everyTermMatches,
+  extractFirstHeadingOrLine,
   matchFile,
   type MatchOutput,
-  extractFirstHeadingOrLine,
-  readmeMatchesTerms,
+  readSnippets,
 } from './match';
 import { toLowerCaseSameLength } from './lowercase';
 import { parseQuery } from './query';
@@ -26,8 +27,8 @@ import { resolveConceptionPaths } from '../conception-paths';
  * on" query and well under the point where the modal starts feeling slow. */
 const RAW_HIT_CAP = 100;
 
-/** Cap on concurrent `fs.readFile` calls in the on-disk scan (the
- * pre-index fallback). 32 is comfortably above what node's default uv thread
+/** Cap on concurrent `fs.readFile` calls, for the snippets and in the on-disk
+ * scan (the pre-index fallback). 32 is comfortably above what node's default uv thread
  * pool can chew through and well below the typical ulimit -n. */
 const READ_CONCURRENCY = 32;
 
@@ -36,10 +37,10 @@ const READ_CONCURRENCY = 32;
  * terms (used by the renderer for multi-token highlighting) + truncation
  * metadata for the "Showing 100 of N" footer.
  *
- * Pipeline: parse → match → sort → cap. The four markdown sources are matched
- * against the **in-memory index** (`index-cache.ts`) — no per-query walk / read
- * / lowercase — falling back to an on-disk scan only while the index is still
- * building (boot window).
+ * Pipeline: parse → match → sort → cap → snippets. The four markdown sources are
+ * matched against the **in-memory index** (`index-cache.ts`) — no per-query walk
+ * / lowercase, and no read but that of the hits returned — falling back to an
+ * on-disk scan only while the index is still building (boot window).
  */
 export async function search(
   conceptionPath: string,
@@ -68,7 +69,13 @@ export async function search(
 
   const totalBeforeCap = matched.length;
   const truncated = totalBeforeCap > RAW_HIT_CAP;
-  const hits = matched.slice(0, RAW_HIT_CAP).map((m) => m.hit);
+  const hits = await runWithConcurrency(
+    matched.slice(0, RAW_HIT_CAP).map(({ hit }) => async () => ({
+      ...hit,
+      snippets: await readSnippets(hit, terms),
+    })),
+    READ_CONCURRENCY,
+  );
 
   return { hits, terms, totalBeforeCap, truncated };
 }
@@ -77,7 +84,7 @@ export async function search(
  * Which project READMEs match `query` — the Projects-pane filter bar's search.
  * Same query grammar as `search`, but a boolean predicate rather than a ranked
  * match: every term must occur in the item's `README.md` content or in its
- * slug (`readmeMatchesTerms`) — notes are not consulted, and the rest of the
+ * slug (`everyTermMatches`) — notes are not consulted, and the rest of the
  * path never counts, so `readme` / `md` / a month directory match nothing by
  * themselves. **Uncapped**: a filter has to be exhaustive where the ranked
  * search only has to be useful, so the `RAW_HIT_CAP` that keeps the search
@@ -107,9 +114,7 @@ export async function searchProjectReadmes(
         return null;
       }
       const slug = projectSlugLower(toPosix(file.projectPath));
-      return readmeMatchesTerms(toLowerCaseSameLength(raw), slug, terms)
-        ? toPosix(file.path)
-        : null;
+      return everyTermMatches(toLowerCaseSameLength(raw), slug, terms) ? toPosix(file.path) : null;
     }),
     READ_CONCURRENCY,
   );

@@ -10,8 +10,12 @@ import type { SearchTerm } from '../../shared/types';
  * The lexer is intentionally minimal — no escape characters, no operators,
  * no field-scoped queries. Anything we add later (`-foo` exclusion,
  * `tag:condash` field scope, …) plugs in here without touching the matcher.
+ *
+ * Every term is well-formed text: Node aborts, which nothing can catch, when the bytes
+ * of the index are searched for half of an emoji.
  */
-export function parseQuery(query: string): SearchTerm[] {
+export function parseQuery(rawQuery: string): SearchTerm[] {
+  const query = rawQuery.replace(/\p{Surrogate}/gu, '\ufffd');
   const out: SearchTerm[] = [];
   const n = query.length;
   let i = 0;

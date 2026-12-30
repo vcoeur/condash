@@ -271,7 +271,7 @@ describe('search index-cache', () => {
       const prepared = await actualMatch.prepareFile(ref);
       await firstGate;
       return prepared
-        ? { ...prepared, raw: '# Foo\n\noldword body\n', lowerContent: '# foo\n\noldword body\n' }
+        ? { ...prepared, lowerText: Buffer.from('# foo\n\noldword body\n') }
         : prepared;
     });
     const first = applyIndexFsEvent(dir, 'change', readme);

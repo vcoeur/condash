@@ -7,9 +7,9 @@
 //
 // The guiding rule: an ordinary in-tree edit must reload as little as possible.
 // Only a genuinely unrecognised path falls to `unknown`, which fires the full
-// whole-dashboard fan-out. In-project files (notes, local/, …) patch one card;
-// index regens are ignored; project dir add/remove reloads only the project
-// list.
+// whole-dashboard fan-out. In-project files (notes, …) patch one card; index
+// regens and what is in a `local/` folder are ignored; project dir add/remove
+// reloads only the project list.
 
 import { join } from 'node:path';
 import { isHtmlNote } from '../shared/file-category';
@@ -51,6 +51,20 @@ export function buildWatchPaths(conception: string): WatchPaths {
   };
 }
 
+const IN_LOCAL_OF_ITEM = /^[^/]+\/[^/]+\/(?:.*\/)?local\//;
+
+/**
+ * Whether a path is in a `local/` folder of a project, at any depth, as git and
+ * the search index leave them out. Not the folder itself: the Files section shows
+ * when it comes and goes.
+ */
+export function isInProjectLocal(posixPath: string, { projectsPrefix }: WatchPaths): boolean {
+  return (
+    posixPath.startsWith(projectsPrefix) &&
+    IN_LOCAL_OF_ITEM.test(posixPath.slice(projectsPrefix.length))
+  );
+}
+
 function chokidarToOp(eventName: ChokidarEvent): 'add' | 'change' | 'unlink' | null {
   if (eventName === 'add') return 'add';
   if (eventName === 'change') return 'change';
@@ -84,6 +98,7 @@ export function classify(
   if (pathP === resourcesLocal || pathP.startsWith(`${resourcesLocal}/`)) {
     return { kind: 'ignore' };
   }
+  if (isInProjectLocal(pathP, paths)) return { kind: 'ignore' };
 
   // Directory add/remove — route to the one scoped reload for whichever tree
   // the dir sits under, never the whole-dashboard + repo-sweep fan-out.
@@ -130,7 +145,7 @@ export function classify(
     if (parts.length === 3 && parts[2] === 'README.md') {
       return { kind: 'project', op, path };
     }
-    // <month>/<slug>/<anything-else> — a note, a local/ file, a nested README.
+    // <month>/<slug>/<anything-else> — a note, a script, a nested README.
     // Patch that one card: its README is unchanged so getProject is a
     // parse-cache hit and the reconcile is a no-op, but crucially we skip the
     // whole-dashboard reload. Always `change`, never a removal — the README

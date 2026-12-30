@@ -1,12 +1,13 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import { saveEnded } from './fixtures/settings-window';
+import { leaveAndComeBack } from './fixtures/window-focus';
 
 /** What is on screen follows the disk by itself, and the reader keeps their place. */
 
@@ -304,6 +305,287 @@ test.describe('the open project', () => {
       ]);
       expect(await held.count()).toBeLessThanOrEqual(3);
     }),
+  );
+
+  test(
+    'reads its local/ folder and a document of it again when the window gets the focus',
+    withApp(
+      async ({ app, window: page, conceptionDir: root }) => {
+        const local = join(projectDir(root), 'local');
+        await openProject(page);
+        const folder = (name: string): Locator =>
+          files(page).locator('.file-tree-dir .file-tree-main', { hasText: name });
+        const row = (name: string): Locator =>
+          files(page).getByRole('button', { name, exact: true });
+        await folder('local').click();
+        await folder('notes').click();
+        await expect(row('scratch.md')).toBeVisible();
+        await expect(row('01-first.md')).toHaveCount(0);
+
+        await leaveAndComeBack(app, async () => {
+          await writeFile(join(local, 'new.md'), '# New\n');
+          await writeFile(join(local, 'shots', 'deep.md'), '# Deep\n');
+        });
+        await expect(row('new.md')).toBeVisible();
+        await expect(row('01-first.md')).toHaveCount(0);
+        await folder('shots').click();
+        await expect(row('deep.md')).toBeVisible();
+
+        // Nothing changed: the list is read, and nothing moves on the page.
+        const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
+        await preview(page).evaluate((element) => {
+          new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
+            element,
+            { subtree: true, childList: true, characterData: true },
+          );
+        });
+        await leaveAndComeBack(app);
+        await expect.poll(reads.count).toBe(1);
+        await settled(page);
+        await expect(page.locator('html[data-redrawn]')).toHaveCount(0);
+        await reads.uninstall();
+
+        await row('scratch.md').click();
+        await expect(rendered(page)).toContainText('old scratch');
+        await leaveAndComeBack(app, () =>
+          writeFile(join(local, 'scratch.md'), '# Scratch\n\nnew scratch\n'),
+        );
+        await expect(rendered(page)).toContainText('new scratch');
+      },
+      {
+        prepare: async (root) => {
+          const local = join(projectDir(root), 'local');
+          await mkdir(join(local, 'shots'), { recursive: true });
+          await writeFile(join(local, 'scratch.md'), '# Scratch\n\nold scratch\n');
+        },
+      },
+    ),
+  );
+
+  test(
+    'reads its local/ folder again when it is back on screen or a folder is unfolded, without the focus',
+    withApp(
+      async ({ app, window: page, conceptionDir: root }) => {
+        const local = join(projectDir(root), 'local');
+        const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
+        const folder = (name: string): Locator =>
+          files(page).locator('.file-tree-dir .file-tree-main', { hasText: name });
+        const row = (name: string): Locator =>
+          files(page).getByRole('button', { name, exact: true });
+        await openProject(page);
+        await expect(row('01-first.md')).toBeVisible();
+        await settled(page);
+        expect(await reads.count()).toBe(1);
+
+        // The list on screen does not hold what came since: unfolding reads it.
+        await writeFile(join(local, 'one.md'), '# One\n');
+        await folder('local').click();
+        await expect(row('one.md')).toBeVisible();
+        expect(await reads.count()).toBe(2);
+        await writeFile(join(local, 'shots', 'two.md'), '# Two\n');
+        await folder('shots').click();
+        await expect(row('two.md')).toBeVisible();
+        expect(await reads.count()).toBe(3);
+        // Folding reads nothing, nor does a folder that is watched.
+        await folder('notes').click();
+        await folder('notes').click();
+        await expect(row('01-first.md')).toBeVisible();
+        await folder('notes').click();
+        await settled(page);
+        expect(await reads.count()).toBe(3);
+
+        await openProject(page, 'Other project');
+        await writeFile(join(local, 'three.md'), '# Three\n');
+        await openProject(page);
+        await expect(row('three.md')).toBeVisible();
+        expect(await reads.count()).toBe(5);
+        // What was folded or not stays so.
+        await expect(row('two.md')).toBeVisible();
+        await expect(row('01-first.md')).toHaveCount(0);
+
+        // Nothing changed: nothing moves on the page.
+        await openProject(page, 'Other project');
+        await expect.poll(reads.count).toBe(6);
+        await page
+          .locator('.project-preview', { hasText: 'Sample project' })
+          .locator('[data-section="files"]')
+          .evaluate((element) => {
+            new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
+              element,
+              { subtree: true, childList: true, characterData: true },
+            );
+          });
+        await openProject(page);
+        await expect.poll(reads.count).toBe(7);
+        await settled(page);
+        await expect(page.locator('html[data-redrawn]')).toHaveCount(0);
+      },
+      {
+        prepare: async (root) => {
+          await mkdir(join(projectDir(root), 'local', 'shots'), { recursive: true });
+        },
+      },
+    ),
+  );
+
+  /** The two Reload buttons of a file that could not be read. */
+  const reloadIn = (page: Page, place: 'header' | 'body'): Locator =>
+    noteWindow(page)
+      .locator(place === 'header' ? '.modal-head' : '.modal-body')
+      .getByRole('button', { name: 'Reload', exact: true });
+  /** Do what has the list of the files read again, and wait until the new list is on screen:
+   *  only that one holds the file written just before. A row clicked next is not taken away by it. */
+  const untilListedAgain = async (
+    page: Page,
+    root: string,
+    newFile: string,
+    act: () => Promise<void>,
+  ): Promise<void> => {
+    await writeFile(join(projectDir(root), 'local', newFile), 'new\n');
+    await act();
+    await expect(files(page).getByRole('button', { name: newFile, exact: true })).toBeVisible();
+  };
+  const openLocalFolder = async (page: Page, root: string): Promise<void> => {
+    await openProject(page);
+    await expect(section(page, 'files')).toContainText('01-first.md');
+    await untilListedAgain(page, root, 'unfolded.md', () =>
+      files(page).locator('.file-tree-dir .file-tree-main', { hasText: 'local' }).click(),
+    );
+  };
+  const expectNoNotice = async (page: Page): Promise<void> => {
+    await expect(body(page)).not.toContainText('Failed to read');
+    await expect(noteWindow(page).locator('.modal-error, .modal-banner--warn')).toHaveCount(0);
+  };
+
+  for (const { whileGone, onceBack } of [
+    { whileGone: null, onceBack: 'header' },
+    { whileGone: null, onceBack: 'body' },
+    { whileGone: 'header', onceBack: 'header' },
+    { whileGone: 'body', onceBack: 'body' },
+    { whileGone: 'header', onceBack: 'body' },
+    { whileGone: 'body', onceBack: 'header' },
+  ] as const) {
+    const first = whileGone === null ? '' : `the Reload of the ${whileGone}, then `;
+    test(
+      `a listed file that is gone says so, and opens once it is back with ${first}the Reload of the ${onceBack}`,
+      withApp(
+        async ({ window: page, conceptionDir: root }) => {
+          const errors: string[] = [];
+          page.on('pageerror', (error) => errors.push(error.message));
+          await openLocalFolder(page, root);
+          for (const name of ['gone.md', 'gone.txt']) {
+            const path = join(projectDir(root), 'local', name);
+            const row = files(page).getByRole('button', { name, exact: true });
+            await expect(row).toBeVisible();
+            await unlink(path);
+            await row.click();
+            await expect(body(page)).toContainText('Failed to read');
+            await expect(body(page)).toContainText(name);
+            await expect(body(page)).not.toContainText('Loading');
+            if (whileGone !== null) {
+              await reloadIn(page, whileGone).click();
+              await settled(page);
+              await expect(body(page)).not.toContainText('Loading');
+              await expect(body(page)).toContainText('Failed to read');
+            }
+
+            await writeFile(path, 'back again\n');
+            await reloadIn(page, onceBack).click();
+            await expect(rendered(page)).toContainText('back again');
+            await expectNoNotice(page);
+
+            // The other one opens read-only.
+            if (name === 'gone.md') {
+              await edit(page);
+              await editor(page).click();
+              await page.keyboard.type('x');
+              await expect(noteWindow(page).locator('.modal-dirty')).toBeVisible();
+              await expectNoNotice(page);
+              await page.keyboard.press('Control+s');
+              await expect(noteWindow(page).locator('.modal-dirty')).toHaveCount(0);
+              expect(await readFile(path, 'utf8')).toContain('x');
+            }
+            await untilListedAgain(page, root, `closed-${name}`, () =>
+              page.keyboard.press('Escape'),
+            );
+            await expect(noteWindow(page)).toHaveCount(0);
+          }
+          expect(errors).toEqual([]);
+        },
+        {
+          prepare: async (root) => {
+            const local = join(projectDir(root), 'local');
+            await mkdir(local, { recursive: true });
+            for (const name of ['gone.md', 'gone.txt']) await writeFile(join(local, name), 'old\n');
+          },
+        },
+      ),
+    );
+  }
+
+  test('a file that may not be read says so, and keeps no error once it may and Reload opens it', async () => {
+    test.skip(
+      process.platform === 'win32' || process.getuid?.() === 0,
+      'the rights of a file do not stop this user',
+    );
+    await withApp(
+      async ({ window: page, conceptionDir: root }) => {
+        const path = join(projectDir(root), 'local', 'closed.md');
+        await openLocalFolder(page, root);
+        await files(page).getByRole('button', { name: 'closed.md', exact: true }).click();
+        await expect(body(page)).toContainText('EACCES');
+        await reloadIn(page, 'header').click();
+        await settled(page);
+        await expect(body(page)).toContainText('EACCES');
+
+        await chmod(path, 0o644);
+        await reloadIn(page, 'body').click();
+        await expect(rendered(page)).toContainText('the text');
+        await expectNoNotice(page);
+      },
+      {
+        prepare: async (root) => {
+          const local = join(projectDir(root), 'local');
+          await mkdir(local, { recursive: true });
+          await writeFile(join(local, 'closed.md'), 'the text\n');
+          await chmod(join(local, 'closed.md'), 0o000);
+        },
+      },
+    )();
+  });
+
+  test(
+    'Ctrl+S does nothing on a file that could not be read, and Reload then opens its editor',
+    withApp(
+      async ({ window: page, conceptionDir: root }) => {
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        const path = join(projectDir(root), 'local', 'gone.md');
+        await openLocalFolder(page, root);
+        const row = files(page).getByRole('button', { name: 'gone.md', exact: true });
+        await expect(row).toBeVisible();
+        await unlink(path);
+        await row.click();
+        await expect(body(page)).toContainText('Failed to read');
+        await noteWindow(page).getByRole('button', { name: 'Switch to edit mode' }).click();
+        await page.keyboard.press('Control+s');
+        await settled(page);
+        expect(errors).toEqual([]);
+
+        await writeFile(path, 'back again\n');
+        await reloadIn(page, 'header').click();
+        await expect(editor(page)).toContainText('back again');
+        await expectNoNotice(page);
+        expect(errors).toEqual([]);
+      },
+      {
+        prepare: async (root) => {
+          const local = join(projectDir(root), 'local');
+          await mkdir(local, { recursive: true });
+          await writeFile(join(local, 'gone.md'), 'old\n');
+        },
+      },
+    ),
   );
 
   test(

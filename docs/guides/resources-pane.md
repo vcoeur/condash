@@ -70,7 +70,7 @@ When a file changes while it is open, its viewer shows the new version:
 - **PDF** — loaded again when its content differs, from page 1 and with the default zoom: the PDF viewer keeps them to itself. A PDF written again with the same content stays at its page.
 - **Image** — replaced once the new version is complete. Until then, the last one stays and the header says **Changed on disk**.
 
-When the file is deleted, the header says **Deleted on disk** and the viewer keeps what it shows. The files of `resources/local/` are not watched: they are checked when the condash window gets the focus. For a PDF there, only its deletion is noticed: open it again to see a new version.
+When the file is deleted, the header says **Deleted on disk** and the viewer keeps what it shows. The files of `resources/local/` and those in a `local/` folder of a project are not watched: they are checked when the condash window gets the focus, and after something that held back an update, such as a drawing in full screen. For a PDF there, only its deletion is noticed: open it again to see a new version.
 
 Markdown and visual notes have [unsaved edits to protect](knowledge-tree.md#open-document-freshness).
 

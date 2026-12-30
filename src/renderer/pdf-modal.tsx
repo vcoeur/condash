@@ -76,7 +76,7 @@ export function PdfModal(props: {
     path: () => props.path,
     mayRead: isResolved,
     read: followDisk,
-    isCheckedOnFocus: false,
+    isCheckedWhenUnwatched: false,
   });
 
   return (

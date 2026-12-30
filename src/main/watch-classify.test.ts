@@ -36,13 +36,32 @@ describe('classify — in-project files become a scoped card patch (R1)', () => 
     });
   });
 
-  it('treats any other in-project file (local/, nested) as a card patch', () => {
-    expect(cl('change', '/c/projects/2026-07/slug/local/shot.png')).toEqual({
-      kind: 'project',
-      op: 'change',
-      path: README,
-      changedPath: '/c/projects/2026-07/slug/local/shot.png',
-    });
+  it('treats any other in-project file (nested, or with a local-ish name) as a card patch', () => {
+    for (const name of ['pictures/shot.png', 'locale/fr.txt', 'local', 'local.md']) {
+      expect(cl('change', `/c/projects/2026-07/slug/${name}`)).toEqual({
+        kind: 'project',
+        op: 'change',
+        path: README,
+        changedPath: `/c/projects/2026-07/slug/${name}`,
+      });
+    }
+  });
+});
+
+describe('classify — what is in a local/ folder of a project is a no-op', () => {
+  // The watcher leaves it out, since it can be most of the files of the tree.
+  it('ignores files and folders in it, at any depth', () => {
+    for (const folder of ['local', 'notes/local', 'local/deep/local']) {
+      expect(cl('change', `/c/projects/2026-07/slug/${folder}/shot.png`)).toEqual({
+        kind: 'ignore',
+      });
+      expect(cl('addDir', `/c/projects/2026-07/slug/${folder}/shots`)).toEqual({ kind: 'ignore' });
+    }
+  });
+
+  it('still tells that the folder itself comes or goes', () => {
+    expect(cl('addDir', '/c/projects/2026-07/slug/local')).toEqual({ kind: 'projects-reload' });
+    expect(cl('unlinkDir', '/c/projects/2026-07/slug/local')).toEqual({ kind: 'projects-reload' });
   });
 });
 

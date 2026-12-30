@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { leaveAndComeBack } from './fixtures/window-focus';
 
 /** The windows on visual notes, web pages, PDF and images follow their file by themselves. */
 
@@ -175,30 +176,6 @@ const colourShown = (app: ElectronApplication): Promise<string> =>
     const [blue, green, red] = image.toBitmap().subarray(at, at + 3);
     return `${red},${green},${blue}`;
   });
-
-/** Leave the window of condash for another one, and come back. */
-async function leaveAndComeBack(
-  app: ElectronApplication,
-  whileAway: () => Promise<void>,
-): Promise<void> {
-  await app.evaluate(async ({ BrowserWindow }) => {
-    const [main] = BrowserWindow.getAllWindows();
-    const left = new Promise((resolve) => main.once('blur', () => resolve(null)));
-    const other = new BrowserWindow({ width: 200, height: 200 });
-    Object.assign(globalThis, { otherWindow: other });
-    other.focus();
-    await left;
-  });
-  await whileAway();
-  await app.evaluate(async ({ BrowserWindow }) => {
-    const { otherWindow } = globalThis as unknown as { otherWindow: Electron.BrowserWindow };
-    const main = BrowserWindow.getAllWindows().find((window) => window !== otherWindow)!;
-    const back = new Promise((resolve) => main.once('focus', () => resolve(null)));
-    otherWindow.destroy();
-    main.focus();
-    await back;
-  });
-}
 
 /** Count from now on how often the page of a preview starts to load. */
 async function countLoads(app: ElectronApplication): Promise<() => Promise<number>> {
@@ -542,6 +519,32 @@ for (const {
         await exports.releaseWithValue(0, null);
         await expect(modal).toContainText('the third text');
       }),
+    );
+
+    test(
+      'is checked after a drawing in full screen when it is not watched',
+      withApp(
+        async ({ window: page }, fileOf) => {
+          const modal = await open(page, name);
+          await modal.locator(field).fill('mine');
+          await modal.locator(drawing).click();
+          await expect(page.locator(fullScreen)).toBeVisible();
+          await writeFile(fileOf(name), content({ intro: 'the new text' }));
+          await page.keyboard.press('Escape');
+          await expect(notice(modal, 'Changed on disk')).toBeVisible();
+          await expect(modal).toContainText('the old text');
+          await expect(modal.locator(field)).toHaveValue('mine');
+
+          await modal.locator(field).fill('');
+          await expect(modal).toContainText('the new text');
+          await modal.locator(drawing).click();
+          await expect(page.locator(fullScreen)).toBeVisible();
+          await writeFile(fileOf(name), content({ intro: 'the third text' }));
+          await page.keyboard.press('Escape');
+          await expect(modal).toContainText('the third text');
+        },
+        { folder: 'local' },
+      ),
     );
   });
 }
@@ -960,6 +963,26 @@ test(
       await expect.poll(() => imageWidth(modal)).toBe(200);
     },
     { files: { 'drawing.svg': IMAGE(100).slice(0, 90) } },
+  ),
+);
+
+test(
+  'a note that is not watched and cannot be shown is checked once for each focus',
+  withApp(
+    async ({ app, window: page }, fileOf) => {
+      const modal = await open(page, 'visual.note.html');
+      await expect(modal.getByRole('alert')).toContainText('Could not open the note');
+      const reads = await holdFirstCalls(app, 'readNote', 0);
+      await leaveAndComeBack(app);
+      await expect.poll(reads.count).toBeGreaterThan(0);
+      await page.waitForTimeout(500);
+      expect(await reads.count()).toBeLessThanOrEqual(2);
+      await leaveAndComeBack(app, () =>
+        writeFile(fileOf('visual.note.html'), NOTE({ intro: 'the new text' })),
+      );
+      await expect(modal).toContainText('the new text');
+    },
+    { folder: 'local', files: { 'visual.note.html': TOO_DEEP } },
   ),
 );
 

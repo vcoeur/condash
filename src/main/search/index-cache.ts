@@ -2,19 +2,20 @@
 // resources, skills). Built at conception-open, queried in RAM, and kept fresh
 // incrementally by the chokidar watcher — so a keystroke search never re-walks
 // + re-reads + re-lowercases the tree (the dominant per-query cost; see the
-// perf research project's measurement note).
+// perf research project's measurement note). Each file keeps one text, its
+// lowercased bytes: only the hits shown are read again, for their snippets.
 import { join, relative } from 'node:path';
 import { toPosix } from '../../shared/path';
 import type { SearchTerm } from '../../shared/types';
 import { resolveConceptionPaths } from '../conception-paths';
 import { runWithConcurrency } from './concurrency';
 import {
+  everyTermMatches,
   matchPrepared,
   prepareFile,
   type FileRef,
   type MatchOutput,
   type PreparedFile,
-  readmeMatchesTerms,
 } from './match';
 import {
   collectKnowledgeFiles,
@@ -134,7 +135,7 @@ export function searchIndex(
 /**
  * README-only boolean pass over the index for the Projects-pane filter: the
  * posix path of every indexed project `README.md` whose content or slug
- * satisfies every term (`readmeMatchesTerms`). No scoring, no snippets, notes
+ * satisfies every term (`everyTermMatches`). No scoring, no snippets, notes
  * skipped up front. Returns `null` when no index is built yet — the caller
  * falls back to the disk scan.
  *
@@ -162,7 +163,7 @@ export async function indexedReadmesMatching(
     }
     const file = files[i];
     if (file.source !== 'project' || !file.projectPath || !isReadmePath(file.path)) continue;
-    if (readmeMatchesTerms(file.lowerContent, projectSlugLower(file.projectPath), terms)) {
+    if (everyTermMatches(file.lowerText, projectSlugLower(file.projectPath), terms)) {
       out.push(file.path);
     }
   }

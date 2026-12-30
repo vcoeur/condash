@@ -84,7 +84,7 @@ Rules:
 - Ellipses indicate truncation on either side.
 - Every occurrence of every query term inside the snippet is highlighted, not just the anchor.
 
-A hit with no snippet matched only in the path; it still shows, labelled by its source.
+Snippets quote the file as it is on disk at that moment. A hit with no snippet matched only in the path, or its file has just changed or been deleted; it still shows, labelled by its source.
 
 ## Result layout
 
