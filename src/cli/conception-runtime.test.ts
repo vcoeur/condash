@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { TOP_HELP } from './help';
 
 // Subprocesses never inherit the user's root selectors.
 const binary = resolve('dist-cli/condash.cjs');
@@ -102,4 +103,57 @@ it('keeps help, version, init and conception-path exemptions', () => {
   ]) {
     expect(run(args, { CONDASH_CONCEPTION_PATH: invalid }).status).toBe(0);
   }
+});
+
+/** Copies what a package holds of the CLI, far from any node_modules. */
+async function installCopy(name: string): Promise<string> {
+  const app = join(root, name);
+  await fs.cp('dist-cli', join(app, 'dist-cli'), { recursive: true });
+  await fs.cp('conception-template', join(app, 'conception-template'), { recursive: true });
+  return app;
+}
+function runCopy(app: string, args: string[]) {
+  return spawnSync(process.execPath, [join(app, 'dist-cli', 'condash.cjs'), ...args], {
+    cwd: fallback,
+    env,
+    encoding: 'utf8',
+  });
+}
+it('loads only the pieces of the command it runs', async () => {
+  const app = await installCopy('one-command');
+  const pieces = await fs.readdir(join(app, 'dist-cli'));
+  const ofProjects = pieces.filter((file) => /^projects-[A-Z0-9]+\.mjs$/.test(file));
+  expect(ofProjects).toHaveLength(1);
+  await fs.rm(join(app, 'dist-cli', ofProjects[0]));
+  expect(runCopy(app, ['--version']).stdout).toMatch(/^condash \S+\n$/);
+  expect(runCopy(app, ['knowledge', '--help']).status).toBe(0);
+  const projects = runCopy(app, ['projects', '--help']);
+  expect(projects.status).toBe(1);
+  expect(projects.stderr).toContain(ofProjects[0]);
+});
+it('runs every command from an installed copy, without node_modules', async () => {
+  const app = await installCopy('every-command');
+  const nouns = [...TOP_HELP.matchAll(/^ {2}(?!condash )([a-z]+) {2,}\S/gm)].map(
+    (match) => match[1],
+  );
+  expect(nouns).toContain('sync');
+  for (const noun of nouns) {
+    const help = runCopy(app, ['help', noun]);
+    expect(help.status, `${noun}: ${help.stderr}`).toBe(0);
+    expect(help.stdout, noun).toContain('condash');
+  }
+}, 30_000);
+it('finds the shipped template from the place of its pieces', async () => {
+  const app = await installCopy('template');
+  const target = join(root, 'new-conception');
+  expect(runCopy(app, ['init', '--path', target]).stderr).toBe('');
+  expect((await fs.readdir(target)).sort()).toEqual(
+    expect.arrayContaining(['AGENTS.md', 'projects']),
+  );
+  const install = runCopy(app, ['skills', 'install', '--conception', target, '--json']);
+  expect(install.status, install.stderr).toBe(0);
+  const skill = '.agents/skills/projects/SKILL.md';
+  expect(await fs.readFile(join(target, skill), 'utf8')).toBe(
+    await fs.readFile(join('conception-template', skill), 'utf8'),
+  );
 });

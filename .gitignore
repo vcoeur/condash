@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-electron/
 dist-cli/
+dist-notices/
 *.tsbuildinfo
 release/
 .vite/

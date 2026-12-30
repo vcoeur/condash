@@ -1,0 +1,54 @@
+{
+  "files": [
+    {
+      "start": "src/renderer/vendor/fonts/figtree-",
+      "name": "Figtree (font)",
+      "version": "2.002",
+      "licence": "OFL-1.1",
+      "texts": ["figtree.txt"]
+    },
+    {
+      "start": "src/renderer/vendor/fonts/cormorant-",
+      "name": "Cormorant (font)",
+      "version": "4.000",
+      "licence": "OFL-1.1",
+      "texts": ["cormorant.txt"]
+    },
+    {
+      "start": "src/renderer/vendor/fonts/jetbrains-mono-",
+      "name": "JetBrains Mono (font)",
+      "version": "2.211",
+      "licence": "OFL-1.1",
+      "texts": ["jetbrains-mono.txt"]
+    }
+  ],
+  "packages": {
+    "@chevrotain/gast": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
+    "@chevrotain/regexp-to-ast": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
+    "@chevrotain/utils": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
+    "chevrotain": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
+    "chevrotain-allstar": { "licence": "MIT", "texts": ["chevrotain-allstar.txt"] },
+    "inwasm-runtime": { "licence": "MIT", "author": "Joerg Breitbart" },
+    "langium": { "licence": "MIT", "texts": ["langium.txt"] },
+    "path-browserify": { "licence": "MIT", "texts": ["path-browserify.txt"] },
+    "sixel": { "licence": "MIT", "texts": ["sixel.txt"] },
+    "vscode-jsonrpc": {
+      "licence": "MIT",
+      "texts": ["vscode-languageserver.txt", "vscode-languageserver-notice.txt"]
+    },
+    "vscode-languageserver-protocol": {
+      "licence": "MIT",
+      "texts": ["vscode-languageserver.txt", "vscode-languageserver-protocol-notice.txt"]
+    },
+    "vscode-languageserver-textdocument": {
+      "licence": "MIT",
+      "texts": ["vscode-languageserver.txt", "vscode-languageserver-notice.txt"]
+    },
+    "vscode-languageserver-types": {
+      "licence": "MIT",
+      "texts": ["vscode-languageserver.txt", "vscode-languageserver-notice.txt"]
+    },
+    "vscode-uri": { "licence": "MIT", "texts": ["vscode-uri.txt"] },
+    "xterm-wasm-parts": { "licence": "MIT", "texts": ["xterm-wasm-parts.txt"] }
+  }
+}

@@ -96,7 +96,7 @@ make test-changed  # the Playwright spec files changed since origin/main (after 
 - **Vitest** (`make test-unit`) — `src/**/*.test.ts`. Fast. Pure-function tests (parsers, path helpers, regexes). `environment: 'node'`.
 
   Spawn-deadline heartbeat fixtures publish complete timestamps by synchronous same-directory staging and rename. Their forced-interleaving test checks the published value during truncation and partial staging writes without weakening the deadline liveness assertions.
-- **knip** (`make deadcode`) — the dead-code / over-export guard, configured in `knip.json`. It fails the build on dead source files, dead / unlisted / unresolved dependencies, and duplicate exports (the grade that keeps re-added back-compat aliases and orphaned modules out). The pre-existing unused-export / unused-type backlog is graded `warn`: reported for a future sweep, but non-failing. The intentionally-tracked-but-unimported `electron-updater` dependency is allowlisted in `knip.json`. This check is part of the CI fast lane, so it runs on every PR.
+- **knip** (`make deadcode`) — the dead-code / over-export guard, configured in `knip.json`. It fails the build on dead source files, dead / unlisted / unresolved dependencies, and duplicate exports (the grade that keeps re-added back-compat aliases and orphaned modules out). The pre-existing unused-export / unused-type backlog is graded `warn`: reported for a future sweep, but non-failing. The intentionally-tracked-but-unimported `electron-updater` devDependency is allowlisted in `knip.json`. This check is part of the CI fast lane, so it runs on every PR.
 - **Playwright** (`make test`) — `tests/*.spec.ts`. Drives the real Electron app. Slower, more authoritative. While working, run only the related files (`npm run test -- <spec>`, after a build); the pre-push gate runs the ones the branch changes, and the full suite runs on the pull request. The Playwright fixture launches Electron with `CONDASH_FORCE_PROD=1` so the renderer loads the real `dist/` build, not the Vite dev server.
 
   Media flags belong in `bootApp({ electronArgs: [...] })` at process launch, including restarts; `beforeFirstWindow` gates app readiness, not Chromium startup.
@@ -124,11 +124,15 @@ On Linux, `_build.yml` first checks that the AppImage it built really starts: `n
 After packaging and that check, `_build.yml` runs `node scripts/finalize-update-manifests.mjs release` once before uploading artifacts. The script refreshes the Linux AppImage's generated size and SHA-512, including legacy metadata, while preserving its filename and the `.deb` entry. Every `latest*.yml` reference must then match a regular installer file's exact flat name, size and SHA-512; macOS and Windows metadata are validated without rewriting. NSIS explicitly emits `condash.Setup.<version>.exe` so its actual filename and manifest agree. Missing/unsafe names, malformed manifests or other reference/name/size/hash drift fail the build before upload. For read-only local verification, run the same command with `--check`; it rejects stale AppImage metadata too. Auto-update remains disabled, and this metadata check never installs or launches an artifact.
 
 ```
-make build       # → dist-electron/main/index.js, dist-electron/preload/index.js, dist/
+make build       # → dist-electron/main/index.js, dist-electron/preload/index.js, dist/, dist-cli/, dist-notices/
 make package     # → release/{*.AppImage, *.deb, *.dmg, *.exe, latest*.yml}
 ```
 
-Native modules (`electron`, `node-pty`) stay external — esbuild leaves them as `require()` calls so they load from `node_modules`. `electron-rebuild` rebuilds them against the bundled Electron's Node ABI; `electron-builder` runs it again at package time.
+`electron` and the native module `node-pty` stay external — esbuild leaves them as `require()` calls. `node-pty` loads from `node_modules`, where `electron-rebuild` builds it against the bundled Electron's Node ABI at install time; `electron-builder` packages it as it is (`npmRebuild: false`).
+
+Every other package is copied into the bundles, so `node-pty` is the only one in `dependencies`: electron-builder puts in the installer all that is listed there. A new package goes in `devDependencies`, whether the main process or the renderer uses it, unless it is native. `tests/package-dependencies.test.ts` fails otherwise.
+
+The bundles hold the code of these packages without their licence files, so the build ends by writing `dist-notices/THIRD-PARTY-NOTICES.txt`: the name, version and licence of every library and font in the app. The installed app has it beside `LICENSES.chromium.html` (in `condash.app/Contents/` on macOS). The build fails when a library gives neither a licence text nor a licence name: add it to `scripts/licences/licences.json`.
 
 CI follows a two-gate model: a **pull request gate** (its fast half also runs on every push to `main`), and a **release gate** that runs the full suite again on the exact commit being published, then builds the installers. Three reusable workflows — `_fast.yml`, `_playwright.yml`, `_build.yml` — carry the actual work, so the build steps (and the AppImage launch check) live in exactly one place.
 

@@ -99,7 +99,7 @@ test-changed:
 # this is the gate that keeps re-added back-compat aliases and orphaned files
 # out); the pre-existing unused-export/type backlog is `warn` (reported, does
 # not fail) pending a dedicated follow-up sweep. `electron-updater` is an
-# intentionally-tracked-but-unimported dependency, allowlisted in knip.json.
+# intentionally-tracked-but-unimported devDependency, allowlisted in knip.json.
 deadcode:
 	npx knip
 
@@ -128,4 +128,4 @@ kill:
 	@lsof -ti:$(DEV_PORT) | xargs -r kill -9 || true
 
 clean:
-	rm -rf dist dist-electron release
+	rm -rf dist dist-electron dist-notices release
