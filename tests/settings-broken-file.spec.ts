@@ -206,9 +206,9 @@ test(
     const known = { ...read, agents: AGENTS, terminal: { projectActions: [action] } };
     const note = 'mine';
     for (const { place, settings } of [
-      { place: 'agents.1', settings: { agents: [AGENTS[0], { ...AGENTS[1], note }] } },
+      { place: 'agents, item 2', settings: { agents: [AGENTS[0], { ...AGENTS[1], note }] } },
       {
-        place: 'terminal.projectActions.0',
+        place: 'terminal.projectActions, item 1',
         settings: { terminal: { projectActions: [{ ...action, note }] } },
       },
     ]) {
@@ -243,7 +243,7 @@ test(
     await page.getByLabel('Worktrees folder').fill('/tmp/trees');
     await saveButton(page).click();
     await expect(errors(page)).toContainText(
-      '.condash/settings.json: repositories.0 — Unrecognized key: "note"',
+      '.condash/settings.json: repositories, item 1 — Unrecognized key: "note"',
     );
     expect(await readFile(conceptionPath, 'utf8')).toBe(text);
   }),

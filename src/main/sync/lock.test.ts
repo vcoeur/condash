@@ -257,6 +257,28 @@ describe('recovery lease, discovery and owned release (real processes)', () => {
     await replacement.lock.release();
   });
 
+  it('releases its lock although another sync holds the lease for a moment', async () => {
+    const result = await acquireSyncLock(gitDir);
+    if (!result.acquired) throw new Error('Fixture acquire failed');
+    const look = await acquireRecoveryLease(gitDir);
+    if (look.kind !== 'acquired') throw new Error('Fixture lease unavailable');
+    const release = result.lock.release();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await result.lock.assertOwned();
+    await look.lease.close();
+    await release;
+    await expect(fs.stat(join(gitDir, LOCK))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('gives up after a while when the lease stays taken, and leaves its lock', async () => {
+    const result = await acquireSyncLock(gitDir, { acquireLease: async () => ({ kind: 'busy' }) });
+    if (!result.acquired) throw new Error('Fixture acquire failed');
+    const start = Date.now();
+    await result.lock.release();
+    expect(Date.now() - start).toBeGreaterThanOrEqual(5000);
+    await result.lock.assertOwned();
+  }, 10_000);
+
   it.each(['malformed', 'dead', 'aged-live'])(
     'retains the %s lock unchanged when arbitration is unavailable',
     async (holder) => {

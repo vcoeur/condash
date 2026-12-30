@@ -101,6 +101,36 @@ describe('configSchema repoEntry', () => {
   });
 });
 
+describe('the place that a refused save names', () => {
+  it.each<[string, () => string, string]>([
+    [
+      'an item',
+      () => validateAndCanonicaliseGlobalSettings('{"agents":[{"id":1}]}'),
+      'settings.json: agents, item 1, id — ',
+    ],
+    [
+      'an item of an item',
+      () =>
+        validateAndCanonicaliseConceptionConfig(
+          '{"repositories":["app",{"name":"site","submodules":["web",{"path":"api","note":1}]}]}',
+        ),
+      '.condash/settings.json: repositories, item 2, submodules, item 2 — ',
+    ],
+    [
+      'a key without a list',
+      () => validateAndCanonicaliseGlobalSettings('{"terminal":{"memory":{"max":1}}}'),
+      'settings.json: terminal.memory.max — ',
+    ],
+    [
+      'the whole file',
+      () => validateAndCanonicaliseGlobalSettings('{"note":1}'),
+      'settings.json: <root> — ',
+    ],
+  ])('counts the items of a list from 1: %s', (_case, save, start) => {
+    expect(save).toThrow(start);
+  });
+});
+
 describe('globalSettings agents', () => {
   // `agents` is a global-only key now — the conception schema rejects it.
   it('accepts the optional favorite + promptFlags flags', () => {

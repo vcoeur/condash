@@ -2,6 +2,7 @@ import { BrowserWindow, Menu, shell } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
+import { reloadPage } from './leaving';
 import { safeSend } from './safe-send';
 import type { LayoutState } from '../shared/types';
 import type { MenuCommand } from '../shared/api';
@@ -173,13 +174,15 @@ export function buildMenu(
     },
     { type: 'separator' },
     {
-      role: 'reload',
       label: 'Reload window',
       // Reload normally lives at Ctrl+R, but we hand that accelerator to the
       // Resources panel (more useful in day-to-day work). Reload moves to
       // Ctrl+Shift+R, which still aligns with browser muscle memory for
       // a hard reload.
       accelerator: 'CommandOrControl+Shift+R',
+      click: () => {
+        if (mainWindowRef && !mainWindowRef.isDestroyed()) reloadPage(mainWindowRef);
+      },
     },
     { role: 'toggleDevTools' },
     { type: 'separator' },

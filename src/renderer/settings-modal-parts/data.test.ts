@@ -126,24 +126,28 @@ describe('buildSavePayload — keys that the schemas do not know', () => {
     [
       'a launcher',
       { agents: [{ id: 'one', label: 'One', command: 'one', note } as Agent] },
-      'agents.0',
+      'agents, item 1',
     ],
     [
       'a project action',
       { terminal: { projectActions: [row, { ...row, note } as ActionTemplate] } },
-      'terminal.projectActions.1',
+      'terminal.projectActions, item 2',
     ],
     [
       'a new-project action',
       { terminal: { newProjectActions: [{ ...row, note } as ActionTemplate] } },
-      'terminal.newProjectActions.0',
+      'terminal.newProjectActions, item 1',
     ],
-    ['a heading', { repositories: [{ section: 'Sites', note } as RawRepo] }, 'repositories.0'],
-    ['a repository', { repositories: [{ name: 'app', note } as RawRepo] }, 'repositories.0'],
+    [
+      'a heading',
+      { repositories: [{ section: 'Sites', note } as RawRepo] },
+      'repositories, item 1',
+    ],
+    ['a repository', { repositories: [{ name: 'app', note } as RawRepo] }, 'repositories, item 1'],
     [
       'a repository inside another',
       { repositories: [{ name: 'app', submodules: [{ path: 'web', note } as RawSubmoduleRepo] }] },
-      'repositories.0.submodules.0',
+      'repositories, item 1, submodules, item 1',
     ],
   ])('keeps the one of %s, so that the save is refused and names it', (_place, config, place) => {
     const payload = buildSavePayload(config);

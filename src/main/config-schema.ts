@@ -614,6 +614,17 @@ export function parseCommittedAppsRegistry(json: string): CommittedAppsRegistry 
 // `DEFAULT_RESOURCES_PATH` / `DEFAULT_SKILLS_PATH` live in the zod-free
 // `config-migrate.ts` so read-path importers don't construct the schemas above.
 
+/** Name a place in a settings file. Items count from 1, as in the messages of Settings. */
+function describePlace(path: PropertyKey[]): string {
+  let place = '';
+  path.forEach((part, index) => {
+    const isItem = typeof part === 'number';
+    if (index > 0) place += isItem || typeof path[index - 1] === 'number' ? ', ' : '.';
+    place += isItem ? `item ${part + 1}` : String(part);
+  });
+  return place || '<root>';
+}
+
 /**
  * Say what a schema refuses, and where.
  *
@@ -630,7 +641,7 @@ export function describeSchemaIssue(issue: z.core.$ZodIssue, parents: PropertyKe
       .sort((left, right) => countUnknownKeys(left) - countUnknownKeys(right));
     if (closest) return describeSchemaIssue(closest[0], path);
   }
-  return `${path.length > 0 ? path.join('.') : '<root>'} — ${issue.message}`;
+  return `${describePlace(path)} — ${issue.message}`;
 }
 
 /**

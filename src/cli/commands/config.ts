@@ -162,8 +162,8 @@ export async function runConfig(
     } else {
       writeGlobal = owned === 'global';
     }
-    let written: Record<string, unknown> = {};
     if (writeGlobal) {
+      let written: Record<string, unknown> = {};
       // Route through the main settings writer for its atomic
       // tmp→fsync→rename and its in-process write queue. Note the queue only
       // serialises writes from *this* process — a concurrently running GUI
@@ -189,9 +189,12 @@ export async function runConfig(
       // doesn't exist yet, so the first `set` never drops existing keys.
       await mutateConceptionConfig(conceptionPath, (current) => {
         setByDottedPath(current, key, parsedValue);
-        written = structuredClone(current);
       });
-      const conceptionWarnings = await schemaWarnings(written, '.condash/settings.json');
+      // Read again: the personal keys of a legacy file have moved since the mutator ran.
+      const conceptionWarnings = await schemaWarnings(
+        await readConceptionConfigRaw(conceptionPath),
+        '.condash/settings.json',
+      );
       emit(
         ctx,
         { ok: true, target: '.condash/settings.json', key },

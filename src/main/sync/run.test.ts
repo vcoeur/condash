@@ -585,8 +585,7 @@ git update-ref HEAD "$commit"
 
     it('says the same while a recovery is put off, and while it is taken up again', async () => {
       await scenario();
-      await fs.writeFile(join(root, '.git/hooks/post-merge'), '#!/bin/sh\n', { mode: 0o755 });
-      const slow = { ...options, quietPeriodSeconds: 90 };
+      await deferByHook();
       const putOff = duringEdge('token.release.unlink:after');
       expect((await syncRun(root, slow, putOff.hooks)).indexesDeferred).toBe(true);
       expect(putOff.seen.count).toBeGreaterThan(0);
@@ -597,6 +596,146 @@ git update-ref HEAD "$commit"
       expect(report.integrateError).toBeNull();
       expect(report.pushed).toBe(true);
     }, 180_000);
+
+    const slow = { ...options, quietPeriodSeconds: 90 };
+    const PUT_OFF = 'waits for the next `condash sync run`';
+    const deferByHook = () =>
+      fs.writeFile(join(root, '.git/hooks/post-merge'), '#!/bin/sh\n', { mode: 0o755 });
+
+    /** Stop each sync but the first at its second look, until the test lets it go on. */
+    function holdSecondLooks() {
+      const look = lockApi.inspectUnfinishedRecovery;
+      const held: (() => void)[] = [];
+      let arrived = () => {};
+      const spy = vi.spyOn(lockApi, 'inspectUnfinishedRecovery').mockImplementationOnce(look);
+      spy.mockImplementation(async (gitDir) => {
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+          arrived();
+        });
+        return look(gitDir);
+      });
+      return {
+        nextArrival: () => new Promise<void>((resolve) => (arrived = resolve)),
+        letGo: () => held.shift()?.(),
+      };
+    }
+
+    it('waits for the next tick when the recovery is put off between its two looks', async () => {
+      await scenario();
+      await deferByHook();
+      const looks = holdSecondLooks();
+      const waiting: { edge: string; sweep: Promise<unknown> }[] = [];
+      const answers: Record<string, unknown> = {};
+      const edges = new Set<string>();
+      let isEnding = false;
+      const report = await syncRun(root, slow, {
+        boundary: async (edge) => {
+          // Before it is put off, a recovery looks the same at every point: one is enough.
+          isEnding ||= edge.startsWith('manifest.deferred');
+          // The lease is free from here: a sweep that starts now resumes the recovery.
+          if (edge === 'token.release.helper:after') return;
+          if (edges.has(edge) || !(isEnding || edge === 'journal-active.mkdir:after')) return;
+          edges.add(edge);
+          const arrival = looks.nextArrival().then(() => 'held');
+          const sweep = syncRun(root, options).catch((error: Error) => error.message);
+          const first = await Promise.race([arrival, sweep]);
+          if (first === 'held') waiting.push({ edge, sweep });
+          else answers[edge] = first;
+        },
+      });
+      expect(report.integrateError).toBeNull();
+      expect(report.indexesDeferred).toBe(true);
+      expect(waiting.map(({ edge }) => edge)).toEqual(
+        expect.arrayContaining([
+          'journal-active.mkdir:after',
+          'manifest.deferred.rename:after',
+          'deferred.before-release',
+          'token.release.unlink:before',
+        ]),
+      );
+      expect(edges).toContain('token.release.helper:before');
+      const before = await evidenceOf();
+      for (const { edge, sweep } of waiting) {
+        looks.letGo();
+        answers[edge] = await sweep;
+      }
+      const wrong = Object.entries(answers).filter(
+        ([, answer]) => (answer as { locked?: boolean }).locked !== true,
+      );
+      expect(wrong).toEqual([]);
+      expect(await evidenceOf()).toEqual(before);
+
+      vi.mocked(lockApi.inspectUnfinishedRecovery).mockRestore();
+      expect((await syncRun(root, options)).pushed).toBe(true);
+    }, 180_000);
+
+    it.each(['puts it off again', 'ends it'])(
+      'waits for the next tick when another sweep %s before it can resume the recovery',
+      async (outcome) => {
+        await scenario();
+        await deferByHook();
+        expect((await syncRun(root, slow)).indexesDeferred).toBe(true);
+        const claim = RecoveryJournal.claim.bind(RecoveryJournal);
+        let other: Awaited<ReturnType<typeof syncRun>> | null = null;
+        const spy = vi.spyOn(RecoveryJournal, 'claim').mockImplementationOnce(async (claimed) => {
+          other = await syncRun(root, outcome === 'ends it' ? options : slow);
+          return claim(claimed);
+        });
+        expect(await syncRun(root, options)).toMatchObject({ locked: true, commits: [] });
+        expect(other).toMatchObject({ locked: false, pushed: outcome === 'ends it' });
+        spy.mockRestore();
+        expect(await syncRun(root, options)).toMatchObject({ locked: false, integrateError: null });
+        expect(await lockApi.inspectRecoveryEvidence(join(root, '.git'))).toEqual([]);
+      },
+      180_000,
+    );
+
+    it('says that a recovery put off waits for the next run, to those that cannot resume it', async () => {
+      await scenario();
+      await deferByHook();
+      expect((await syncRun(root, slow)).indexesDeferred).toBe(true);
+      const before = await evidenceOf();
+      const entries = [
+        () => syncCommit(root, 'projects/2026-07/2026-07-10-alpha', 'other', options),
+        () => syncRun(root, { ...options, dryRun: true }),
+        () => syncRun(root, { ...options, push: false }),
+        () => syncRun(root, { ...options, integration: 'off' }),
+      ];
+      for (const entry of entries) {
+        const refusal = entry();
+        await expect(refusal).rejects.toBeInstanceOf(SyncRefusedError);
+        await expect(refusal).rejects.toThrow(PUT_OFF);
+        await expect(refusal).rejects.not.toThrow('manual');
+      }
+      expect(await evidenceOf()).toEqual(before);
+    }, 90_000);
+
+    it('still asks for a manual repair of a recovery put off that cannot be resumed', async () => {
+      await scenario();
+      await deferByHook();
+      expect((await syncRun(root, slow)).indexesDeferred).toBe(true);
+      await git(root, 'commit', '-q', '--allow-empty', '-m', 'moved');
+      await expect(syncRun(root, options)).rejects.toThrow('manual reconciliation required');
+      const active = join(root, '.git/condash-index-recovery/active');
+      const { data } = await readRecoveryManifest(active);
+      await fs.rm(join(active, data[0].file));
+      for (const other of [options, { ...options, dryRun: true }])
+        await expect(syncRun(root, other)).rejects.toThrow('manual reconciliation required');
+    }, 90_000);
+
+    it('waits for the next tick when what stopped the lock is gone a moment later', async () => {
+      await scenario();
+      expect((await syncRun(root, options)).pushed).toBe(true);
+      const acquire = lockApi.acquireSyncLock;
+      vi.spyOn(lockApi, 'acquireSyncLock').mockImplementationOnce(async (gitDir) => {
+        // The lock of another sync, between its creation and the writing of its token.
+        const path = join(gitDir, 'condash-sync.lock');
+        await fs.writeFile(path, '', { mode: 0o600 });
+        return acquire(gitDir).finally(() => fs.rm(path));
+      });
+      expect(await syncRun(root, options)).toMatchObject({ locked: true, commits: [] });
+    }, 90_000);
 
     it('still asks for a manual repair once the recovery has stopped, though its process lives', async () => {
       await scenario();

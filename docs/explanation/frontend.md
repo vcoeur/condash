@@ -124,14 +124,17 @@ Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gat
 
 **Closing the window, reloading it and quitting from outside the page ask too.** They do not start in the page, so its `beforeunload` (`use-conception.ts`) refuses them while something is unsaved or a note or folder is being created, and lets everything else through at once. Main hears the refusal (`will-prevent-unload`, `src/main/leaving.ts`) and tells the page which of the three it was. The page then asks as for **File → Quit**, and does the same thing again once every window agrees.
 
-- Main keeps no copy of what is unsaved: a page that is frozen or has crashed refuses nothing, so it never holds the window, nor the reload after a crash.
+- Main keeps no copy of what is unsaved, so it waits for the answer of the page, however long the page is busy. Chromium alone would not: after 500 ms it takes silence for a yes, and the refusal that comes later changes nothing. The switch `disable-hang-monitor` takes this limit away, for the whole app.
+- A page that has not answered a close or a quit after 5 s may be frozen: main asks the user, in a system dialog, whether to wait or to close anyway. The dialog goes away if the page answers. Nothing closes by itself. A reload of a frozen page does nothing until the page answers; the window can still be closed.
+- While main waits, another close is not passed on, because Chromium would close at once. One asked during a reload comes after it. That is why the menu reloads through `reloadPage` and not through the `reload` role.
+- A page that has crashed refuses nothing, so it never holds the window, nor the reload after the crash.
 - While a question is on screen, another close or reload changes nothing: the first request is the one that is answered.
 - A switch of conception that waits for the same note goes first. The page then leaves at once if the switch is under way, and says that it does not leave if the switch is asking about a window.
 - The terminals stop in `will-quit`, once the window has closed, and never in `before-quit`, which comes before the page can refuse.
-- `SIGTERM`, `SIGINT` and `SIGHUP` do not ask, and unsaved text is lost: the session ends, and nobody may be there to answer.
+- `SIGTERM`, `SIGINT` and `SIGHUP` do not ask, and unsaved text is lost: the session ends, and nobody may be there to answer. A busy page has 1 s to end, as Chromium gave it.
 - The page of a preview has a `beforeunload` of its own, which main does not listen to. A reload that Vite starts after an edit asks nothing; one after its server restarts asks.
 
-Covered by `tests/window-close.spec.ts`. In Playwright, close an app that may hold unsaved text with `closeApp` (`tests/fixtures/electron-app.ts`): `app.close()` would wait for an answer.
+Covered by `tests/window-close.spec.ts`, and by `tests/window-close-busy.spec.ts` for a busy page: that one starts the app without Playwright (`tests/fixtures/app-without-debugger.ts`), because Chromium has no time limit for a page that a debugger watches. In Playwright, close an app that may hold unsaved text with `closeApp` (`tests/fixtures/electron-app.ts`): `app.close()` would wait for an answer.
 
 **Settings never writes a file that it has not read.** Each file has one state (`FileState`, `settings-modal-parts/file-state.ts`): *reading*, *ready* with its content, or *unreadable* with its error (refused, not a JSON object, or not there yet for a conception). Only a ready file is edited, merged or written: a draft started without its content would take its own lists for the whole lists and drop what is in the file. Until then, `SettingsSection` makes the sections of that file `inert`, and dims them only after a moment, so a normal read shows nothing. The state of the conception file holds the path it was read from, which can be a legacy `condash.json`: a text is never compared for another path. **Read again** reads an unreadable file once more. Covered, with the fields, by `tests/settings-unsaved-fields.spec.ts`.
 

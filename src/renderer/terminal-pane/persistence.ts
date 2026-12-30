@@ -97,7 +97,8 @@ if (typeof window !== 'undefined') {
 
 export function readMeta(): Record<string, PersistedTabMeta> {
   try {
-    const raw = localStorage.getItem(META_KEY);
+    // A write that still waits holds the tabs saved just before.
+    const raw = pendingValues.get(META_KEY) ?? localStorage.getItem(META_KEY);
     return raw ? (JSON.parse(raw) as Record<string, PersistedTabMeta>) : {};
   } catch {
     return {};
