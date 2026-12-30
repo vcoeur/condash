@@ -15,8 +15,13 @@ import { spawn, execFile, type ChildProcess, type SpawnOptions } from 'node:chil
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { isResolvedRecoveryArchive } from './index-recovery';
+import {
+  canRecoveryBeResumed,
+  isResolvedRecoveryArchive,
+  readRecoveryManifest,
+} from './index-recovery';
 import { accessListRefusal, groupWriteRefusal } from './private-group';
 
 const LOCK_BASENAME = 'condash-sync.lock';
@@ -24,6 +29,14 @@ const LOCK_BASENAME = 'condash-sync.lock';
 /** A lock this old is assumed abandoned even if its pid happens to be alive
  *  (pids get reused). A sweep never legitimately runs for an hour. */
 const STALE_AFTER_MS = 60 * 60 * 1000;
+
+/** How long a release waits for the lease. While an ordinary lock is held, others take the
+ *  lease only to look at it: no recovery can start. */
+const RELEASE_WAIT_MS = 5000;
+const RELEASE_RETRY_MS = 50;
+
+/** A recovery is unfinished, so the lock was not taken. */
+export class UnresolvedRecoveryError extends Error {}
 
 export interface LockHolder {
   pid: number;
@@ -240,6 +253,14 @@ async function tryCreate(
     if (recovery) await closeToken(handle, path, recovery.hooks, 'token.create.close');
     else await handle.close();
   }
+  const acquireLeaseToRelease = async (): Promise<RecoveryLeaseResult> => {
+    const deadline = Date.now() + RELEASE_WAIT_MS;
+    while (true) {
+      const arbitration = await (checks.acquireLease ?? acquireRecoveryLease)(join(path, '..'));
+      if (arbitration.kind !== 'busy' || Date.now() >= deadline) return arbitration;
+      await delay(RELEASE_RETRY_MS);
+    }
+  };
   const lock: SyncLock = {
     path,
     token,
@@ -254,7 +275,7 @@ async function tryCreate(
         } catch {
           // This is cleanup only: replacing a lost helper never restores recovery mutation authority.
           await promoted.close();
-          const cleanup = await (checks.acquireLease ?? acquireRecoveryLease)(join(path, '..'));
+          const cleanup = await acquireLeaseToRelease();
           if (cleanup.kind !== 'acquired')
             throw new Error(`Owned recovery-lock release requires arbitration: ${cleanup.kind}`);
           try {
@@ -268,7 +289,7 @@ async function tryCreate(
         await releaseOwned(lock);
         return;
       }
-      const arbitration = await (checks.acquireLease ?? acquireRecoveryLease)(join(path, '..'));
+      const arbitration = await acquireLeaseToRelease();
       if (arbitration.kind === 'busy') return;
       try {
         // Without arbitration every cooperating takeover refuses; only this still-owned ordinary lock may release.
@@ -919,9 +940,50 @@ export async function inspectRecoveryEvidence(
   return [...evidence, ...tokenEvidence];
 }
 
+/**
+ * Tell a recovery that runs from one that was abandoned, without writing anything.
+ *
+ * A recovery holds the arbitration lease from before its first evidence until after its
+ * last, and lets go of it when it fails. The process in its token proves nothing: an app
+ * whose recovery failed stays alive.
+ *
+ * @returns Who holds the lock while a recovery runs; otherwise the evidence left behind,
+ *   if any, and whether it is a recovery that was put off, which the next sweep resumes.
+ *   A lease that cannot be examined counts as left behind.
+ */
+export async function inspectUnfinishedRecovery(
+  gitDir: string,
+): Promise<
+  | { isRunning: true; heldBy: LockHolder | null }
+  | { isRunning: false; isPutOff: boolean; evidence: RecoveryEvidence[] }
+> {
+  const evidence = await inspectRecoveryEvidence(gitDir);
+  if (!evidence.length) return { isRunning: false, isPutOff: false, evidence };
+  const arbitration = await acquireRecoveryLease(gitDir, { creation: 'existing-only' }).catch(
+    () => null,
+  );
+  if (arbitration?.kind === 'busy')
+    return { isRunning: true, heldBy: await readHolder(join(gitDir, LOCK_BASENAME)) };
+  if (arbitration?.kind !== 'acquired') return { isRunning: false, isPutOff: false, evidence };
+  try {
+    // The recovery may have ended since the first look. Without the lease, another sweep
+    // could resume it while its record is read.
+    const left = await inspectRecoveryEvidence(gitDir);
+    return { isRunning: false, isPutOff: await isPutOffRecovery(left), evidence: left };
+  } finally {
+    await arbitration.lease.close().catch(() => {});
+  }
+}
+
+async function isPutOffRecovery(evidence: RecoveryEvidence[]): Promise<boolean> {
+  if (evidence.length !== 1 || evidence[0].phase !== 'deferred') return false;
+  return readRecoveryManifest(evidence[0].path).then(canRecoveryBeResumed, () => false);
+}
+
 async function refuseRecoveryEvidence(gitDir: string): Promise<void> {
   const evidence = await inspectRecoveryEvidence(gitDir);
-  if (evidence.length) throw new Error(`Unresolved index recovery: ${evidence[0].path}`);
+  if (evidence.length)
+    throw new UnresolvedRecoveryError(`Unresolved index recovery: ${evidence[0].path}`);
 }
 
 /** Acquire a supervised Linux flock using a validated inherited inode, without a shell or forked holder. */

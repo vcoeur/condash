@@ -208,6 +208,42 @@ describe('setProjectStar / getStarredProjects', () => {
   });
 });
 
+describe('a star on a conception whose settings are in an old condash.json', () => {
+  it('leaves only the settings of the conception in its file, which Settings can then save', async () => {
+    const printed = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const legacy = {
+      workspace_path: '/tmp/src',
+      theme: 'dark',
+      agents: [],
+      terminal: { shell: '/bin/zsh' },
+    };
+    await fs.writeFile(join(tmp, 'condash.json'), JSON.stringify(legacy));
+    const personal = JSON.parse(await fs.readFile(settingsPathValue, 'utf8'));
+    await fs.writeFile(settingsPathValue, JSON.stringify({ ...personal, theme: 'light' }));
+
+    await setStar('2026-08-18-alpha', true);
+
+    const own = { workspace_path: '/tmp/src', starredProjects: ['2026-08-18-alpha'] };
+    expect(await readConceptionConfig()).toEqual(own);
+    expect(JSON.parse(await fs.readFile(settingsPathValue, 'utf8'))).toEqual({
+      ...personal,
+      theme: 'light',
+      agents: [],
+      terminal: { shell: '/bin/zsh' },
+    });
+    expect(printed.mock.calls.join('')).toContain('dropped: theme');
+    const saved = { ...own, worktrees_path: '/tmp/trees' };
+    await handlers.writeNote(
+      trustedEvent,
+      conceptionConfigPathValue,
+      await fs.readFile(conceptionConfigPathValue, 'utf8'),
+      JSON.stringify(saved),
+    );
+    expect(await readConceptionConfig()).toEqual(saved);
+    printed.mockRestore();
+  });
+});
+
 describe('writeNote on a conception without .condash/settings.json', () => {
   const save = (expected: string, next: Record<string, unknown>): Promise<unknown> =>
     handlers.writeNote(trustedEvent, conceptionConfigPathValue, expected, JSON.stringify(next));
@@ -229,6 +265,20 @@ describe('writeNote on a conception without .condash/settings.json', () => {
       workspace_path: '/tmp/new',
       worktrees_path: '/tmp/kept',
     });
+  });
+
+  it('names what it drops of the old condash.json, as opening the conception does', async () => {
+    const printed = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const legacy = { workspace_path: '/tmp/old', theme: 'dark' };
+    await fs.writeFile(join(tmp, 'condash.json'), JSON.stringify(legacy));
+    const personal = { lastConceptionPath: tmp, theme: 'light' };
+    await fs.writeFile(settingsPathValue, JSON.stringify(personal));
+    await expect(save('', { workspace_path: '/tmp/new' })).rejects.toThrow('reload');
+    expect(printed.mock.calls.join('')).toBe(
+      'condash: settings scope migration (dropped: theme)\n',
+    );
+    expect(JSON.parse(await fs.readFile(settingsPathValue, 'utf8'))).toEqual(personal);
+    printed.mockRestore();
   });
 
   it('still refuses a path outside, and a missing file that is no settings file', async () => {

@@ -2561,6 +2561,20 @@ export async function prepareRecoveryJournalBootstrap(
   return { anchors, rootIdentity, gitDirIdentity };
 }
 
+/** Whether a record is that of a recovery that was put off, complete and let go of. */
+export function canRecoveryBeResumed(record: RecoveryManifest): boolean {
+  return (
+    record.version === 2 &&
+    record.phase === 'deferred' &&
+    record.relinquished === true &&
+    record.intents.every((intent) => intent.status !== 'pending') &&
+    record.paths.every((path) => path.protection.adopted)
+  );
+}
+
+/** Another process runs this recovery now. */
+export class RecoveryRunningError extends Error {}
+
 /** Recovery-only strict data/manifest/target protocol. Entry-point orchestration is intentionally absent. */
 export class RecoveryJournal {
   private currentDirectory: string;
@@ -3019,6 +3033,7 @@ export class RecoveryJournal {
     hooks?: RecoveryPersistenceHooks;
   }): Promise<RecoveryJournal> {
     const arbitration = await acquireRecoveryLease(options.gitDir);
+    if (arbitration.kind === 'busy') throw new RecoveryRunningError();
     if (arbitration.kind !== 'acquired')
       throw new Error(`Recovery claim arbitration ${arbitration.kind}`);
     let lock: SyncLock | null = null;
@@ -3045,13 +3060,10 @@ export class RecoveryJournal {
       if (!same(JSON.parse(originalManifest.bytes.toString('utf8')), record))
         throw new Error('Deferred manifest changed during claim');
       if (
-        record.phase !== 'deferred' ||
-        record.relinquished !== true ||
+        !canRecoveryBeResumed(record) ||
         record.generation !== options.generation ||
         record.root !== options.root ||
-        record.gitDir !== options.gitDir ||
-        record.intents.some((intent) => intent.status === 'pending') ||
-        record.paths.some((path) => !path.protection.adopted)
+        record.gitDir !== options.gitDir
       )
         throw new Error('Recovery record is not an exact relinquished deferred generation');
       const invocation = {

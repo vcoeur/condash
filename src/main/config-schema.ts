@@ -601,9 +601,7 @@ export function parseCommittedAppsRegistry(json: string): CommittedAppsRegistry 
   }
   const result = committedAppsRegistrySchema.safeParse(parsed);
   if (!result.success) {
-    const issue = result.error.issues[0];
-    const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-    throw new Error(`condash-apps.json: ${where} — ${issue.message}`);
+    throw new Error(`condash-apps.json: ${describeSchemaIssue(result.error.issues[0])}`);
   }
   return result.data as CommittedAppsRegistry;
 }
@@ -615,6 +613,36 @@ export function parseCommittedAppsRegistry(json: string): CommittedAppsRegistry 
 
 // `DEFAULT_RESOURCES_PATH` / `DEFAULT_SKILLS_PATH` live in the zod-free
 // `config-migrate.ts` so read-path importers don't construct the schemas above.
+
+/** Name a place in a settings file. Items count from 1, as in the messages of Settings. */
+function describePlace(path: PropertyKey[]): string {
+  let place = '';
+  path.forEach((part, index) => {
+    const isItem = typeof part === 'number';
+    if (index > 0) place += isItem || typeof path[index - 1] === 'number' ? ', ' : '.';
+    place += isItem ? `item ${part + 1}` : String(part);
+  });
+  return place || '<root>';
+}
+
+/**
+ * Say what a schema refuses, and where.
+ *
+ * A row of `repositories` has several forms, and zod says no more of it than "Invalid
+ * input": describe what keeps it from being the form that knows most of its keys.
+ */
+export function describeSchemaIssue(issue: z.core.$ZodIssue, parents: PropertyKey[] = []): string {
+  const path = [...parents, ...issue.path];
+  if (issue.code === 'invalid_union') {
+    const countUnknownKeys = (issues: z.core.$ZodIssue[]): number =>
+      issues.flatMap((other) => (other.code === 'unrecognized_keys' ? other.keys : [])).length;
+    const [closest] = issue.errors
+      .filter(([first]) => first.code !== 'invalid_type' || first.path.length > 0)
+      .sort((left, right) => countUnknownKeys(left) - countUnknownKeys(right));
+    if (closest) return describeSchemaIssue(closest[0], path);
+  }
+  return `${describePlace(path)} — ${issue.message}`;
+}
 
 /**
  * Parse → validate → re-serialise the settings of a conception, so the bytes that hit
@@ -630,9 +658,7 @@ export function validateAndCanonicaliseConceptionConfig(
   const parsed = migrateRawSettings(parseJson(json, file));
   const result = conceptionConfigSchema.safeParse(parsed);
   if (!result.success) {
-    const issue = result.error.issues[0];
-    const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-    throw new Error(`${file}: ${where} — ${issue.message}`);
+    throw new Error(`${file}: ${describeSchemaIssue(result.error.issues[0])}`);
   }
   return JSON.stringify(result.data, null, 2) + '\n';
 }
@@ -646,9 +672,7 @@ export function validateAndCanonicaliseGlobalSettings(json: string): string {
   const parsed = migrateRawSettings(parseJson(json, 'settings.json'));
   const result = globalSettingsSchema.safeParse(parsed);
   if (!result.success) {
-    const issue = result.error.issues[0];
-    const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-    throw new Error(`settings.json: ${where} — ${issue.message}`);
+    throw new Error(`settings.json: ${describeSchemaIssue(result.error.issues[0])}`);
   }
   return JSON.stringify(result.data, null, 2) + '\n';
 }

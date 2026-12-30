@@ -1,12 +1,13 @@
-import { app, BrowserWindow, dialog, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, net, protocol, session, shell, type Session } from 'electron';
 import { spawnSync } from 'node:child_process';
 import { existsSync, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { guardAnswer } from './condash-file-policy';
 import { decideDispatch } from './dispatch';
+import { locatePath } from './path-bounds';
 import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { canStart } from './settings-start';
@@ -365,6 +366,27 @@ async function answerNoteAssetRequest(request: Request): Promise<Response> {
   return net.fetch(pathToFileURL(resolved).toString());
 }
 
+/**
+ * Load an image named by its path only when it is inside the conception. The app is a
+ * `file:` page, so its content policy lets a document name any image of the disk.
+ */
+function limitLocalImages({ webRequest }: Session): void {
+  webRequest.onBeforeRequest(
+    { urls: ['file://*/*'], types: ['image'] },
+    async ({ url }, callback) => callback({ cancel: !(await isImageOfConception(url)) }),
+  );
+}
+
+async function isImageOfConception(address: string): Promise<boolean> {
+  // Another computer, on Windows: looking for the file would already contact it.
+  if (!cachedConceptionPath || new URL(address).host) return false;
+  try {
+    return (await locatePath(fileURLToPath(address), cachedConceptionPath)) === 'inside';
+  } catch {
+    return false;
+  }
+}
+
 // `child.startsWith(parent + sep)` test that handles both `/` and `\` so a
 // Windows realpath result with backslashes still gets the trailing-separator
 // terminator that prevents `/foo-evil/` from matching `/foo`.
@@ -553,6 +575,7 @@ app.whenReady().then(async () => {
   registerIpc();
   registerNoteAssetProtocol();
   watchFileRequests(session.defaultSession);
+  limitLocalImages(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
   // notifications and full screen included. No page, the app's own included,
   // may use the microphone or the camera, or read the clipboard. Every other

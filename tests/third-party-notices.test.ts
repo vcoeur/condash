@@ -4,12 +4,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { findLibraries, formatNotices } from '../scripts/shared/notices.mjs';
 
@@ -111,6 +112,10 @@ describeBuild('the notices of the last build', () => {
     expect(notices).toContain('Ryan Prichard');
     expect(notices).toContain('Node.js API collaborators');
   });
+
+  it('name the author of heap, whose licence names nobody', () => {
+    expect(notices).toMatch(/\nheap .*\n-+\n\nAuthor: Xueqiao Xu\n/);
+  });
 });
 
 describe('packaging of the notices', () => {
@@ -143,6 +148,8 @@ describe('finding the licences', () => {
     repo = mkdtempSync(join(tmpdir(), 'condash-notices-'));
     describeByHand({});
   });
+
+  afterEach(() => rmSync(repo, { recursive: true }));
 
   function write(path: string, content: string | object) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });

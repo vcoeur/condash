@@ -160,6 +160,15 @@ describe('appendRecentTail / recentTail — F10 rolling-buffer cap', () => {
     expect(recentTail(over)).toBe(over.slice(-MAX_BUFFER));
   });
 
+  it('neither leaves the end of an image that a cut would show as text', () => {
+    const image = `\x1b]1337;File=inline=1:${'QUJD'.repeat(30_000)}\x07`;
+    expect(recentTail(appendRecentTail('', `${image}after`))).toBe('after');
+    // Received in pieces, and read before its end.
+    const partial = appendRecentTail('', image.slice(0, 100_000));
+    expect(partial.length).toBeLessThan(10);
+    expect(appendRecentTail(partial, image.slice(100_000))).not.toMatch(/^[A-Z]/i);
+  });
+
   it('reader output is byte-identical to a naive per-chunk cap over a stream', () => {
     // Feed many chunks through the hysteresis append and confirm the reader's
     // view always equals the old "(buffer + data).slice(-MAX_BUFFER)" each step.

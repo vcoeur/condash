@@ -9,7 +9,7 @@ import { reportWatcherError } from './watcher-status';
 import type { TreeEvent } from '../shared/types';
 import { conceptionConfigCandidates } from './condash-dir';
 import { migrateLegacyConfig } from './condash-dir-migrate';
-import { partitionSettingsScopes, scopeMigrationDidWork } from './scope-partition-migrate';
+import { partitionScopesAndReport } from './scope-partition-migrate';
 import { resolveConceptionPaths } from './conception-paths';
 import {
   applyIndexFsEvent,
@@ -239,23 +239,7 @@ async function replaceWatchedConception(
   // Partition settings into the post-revamp layout: each key in exactly one
   // file (personal → settings.json, this-tree → .condash/settings.json).
   // Idempotent; writes nothing once both files are already partitioned.
-  await partitionSettingsScopes(conceptionPath)
-    .then((result) => {
-      if (scopeMigrationDidWork(result)) {
-        const parts: string[] = [];
-        if (result.movedToGlobal.length) parts.push(`→global: ${result.movedToGlobal.join(', ')}`);
-        if (result.movedToConception.length)
-          parts.push(`→conception: ${result.movedToConception.join(', ')}`);
-        if (result.merged.length)
-          parts.push(`merged: ${result.merged.map((merge) => merge.key).join(', ')}`);
-        if (result.dropped.length)
-          parts.push(`dropped: ${result.dropped.map((drop) => drop.key).join(', ')}`);
-        process.stderr.write(`condash: settings scope migration (${parts.join('; ')})\n`);
-      }
-    })
-    .catch((err) => {
-      process.stderr.write(`condash: partitionSettingsScopes failed: ${err}\n`);
-    });
+  await partitionScopesAndReport(conceptionPath);
   if (generation !== watcherGeneration) return;
 
   const { roots, paths, given, ignored } = watchPolicy(conceptionPath);

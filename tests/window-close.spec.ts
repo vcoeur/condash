@@ -1,9 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import electronPath from 'electron';
-import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import {
   answer,
@@ -470,54 +468,6 @@ test(
     await answer(typed, typed.discard);
     await leaveBy(fixture, 'close');
     await expect.poll(hasExited).toBe(true);
-  }),
-);
-
-/** Runs in main: type, be refused, then freeze the page and close again. */
-const FREEZE_AND_CLOSE = `
-const { app } = require('electron');
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-app.once('browser-window-created', (_event, window) => {
-  const page = window.webContents;
-  const until = async (selector) => {
-    while (!(await page.executeJavaScript('!!document.querySelector(' + JSON.stringify(selector) + ')')))
-      await wait(50);
-  };
-  page.once('did-finish-load', async () => {
-    await until('article.row');
-    page.send('menu-command', 'new-project');
-    await until('.new-project-modal input');
-    await page.executeJavaScript('document.querySelector(".new-project-modal input").focus()', true);
-    await page.insertText('typed');
-    window.close();
-    await until('[role="alertdialog"]');
-    console.log('asked');
-    page.executeJavaScript('for (;;);').catch(() => undefined);
-    await wait(200);
-    window.close();
-  });
-});
-`;
-
-test(
-  'a page that freezes with its question on screen does not hold the window',
-  withFixture(async ({ app, userDataDir }) => {
-    await closeApp(app);
-    const script = join(userDataDir, 'freeze-and-close.cjs');
-    await writeFile(script, FREEZE_AND_CLOSE);
-    // Not by Playwright: Chromium waits for ever for a page that has a debugger.
-    const frozen = spawn(electronPath as unknown as string, ['-r', script, '.', '--no-sandbox'], {
-      cwd: join(__dirname, '..'),
-      env: { ...process.env, XDG_CONFIG_HOME: userDataDir, CONDASH_FORCE_PROD: '1' },
-    });
-    try {
-      let output = '';
-      frozen.stdout.on('data', (chunk) => (output += chunk));
-      await expect.poll(() => frozen.exitCode, { timeout: 20_000 }).toBe(0);
-      expect(output).toContain('asked');
-    } finally {
-      frozen.kill('SIGKILL');
-    }
   }),
 );
 

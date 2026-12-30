@@ -33,6 +33,7 @@ import { perfLog } from './perf-log';
 import { spawnEnv, spawnPtyEnv } from './shell-env';
 import { safeSend } from './safe-send';
 import { cleanTerminalText } from './terminal-clean-text';
+import { cutOutput } from './terminal-cut';
 import { OscTranscriptExtractor } from './osc-transcript';
 import { readFileTranscript, sidecarTranscriptPath } from './file-transcript';
 import { TerminalFlow } from './terminal-flow';
@@ -174,8 +175,8 @@ const BUFFER_SLACK = 16_000;
 const sessions = new Map<string, Session>();
 
 /**
- * Append `data` to a rolling-tail buffer, reslicing to the last MAX_BUFFER
- * chars only once the tail overruns MAX_BUFFER + BUFFER_SLACK. Pure (no session
+ * Append `data` to a rolling-tail buffer, cutting it to the last MAX_BUFFER
+ * chars (`cutOutput`) only once the tail overruns MAX_BUFFER + BUFFER_SLACK. Pure (no session
  * state) so the cap behaviour is unit-testable without a live pty.
  *
  * @param tail The current rolling tail.
@@ -184,7 +185,7 @@ const sessions = new Map<string, Session>();
  */
 export function appendRecentTail(tail: string, data: string): string {
   const next = tail + data;
-  return next.length > MAX_BUFFER + BUFFER_SLACK ? next.slice(-MAX_BUFFER) : next;
+  return next.length > MAX_BUFFER + BUFFER_SLACK ? cutOutput(next, MAX_BUFFER) : next;
 }
 
 /**
@@ -194,10 +195,11 @@ export function appendRecentTail(tail: string, data: string): string {
  * buffer. Pure, for unit testing alongside `appendRecentTail`.
  *
  * @param tail The rolling tail (possibly overrun past MAX_BUFFER).
- * @returns The last MAX_BUFFER chars, or the whole tail when shorter.
+ * @returns The last MAX_BUFFER chars without a sequence cut at the start, or the whole
+ *   tail when shorter.
  */
 export function recentTail(tail: string): string {
-  return tail.length > MAX_BUFFER ? tail.slice(-MAX_BUFFER) : tail;
+  return cutOutput(tail, MAX_BUFFER);
 }
 
 function appendBuffer(session: Session, data: string): void {

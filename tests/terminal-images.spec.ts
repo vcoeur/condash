@@ -22,8 +22,9 @@ declare global {
 
 const TEXT = ['BEFORE', 'AFTER-1', 'AFTER-2', 'AFTER-3'];
 
-/** A magenta PNG, a colour that no theme has. */
-function magentaPng(width: number, height: number): Buffer {
+/** A magenta PNG, a colour that no theme has.
+ *  @param level Of compression: with 0, it is as large as its pixels. */
+function magentaPng(width: number, height: number, level?: number): Buffer {
   const chunk = (type: string, data: Buffer): Buffer => {
     const body = Buffer.concat([Buffer.from(type), data]);
     const length = Buffer.alloc(4);
@@ -40,7 +41,7 @@ function magentaPng(width: number, height: number): Buffer {
   return Buffer.concat([
     Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
     chunk('IHDR', header),
-    chunk('IDAT', deflateSync(Buffer.alloc(row.length * height, row))),
+    chunk('IDAT', deflateSync(Buffer.alloc(row.length * height, row), { level })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
@@ -332,6 +333,25 @@ test('a reload keeps the image and the text of a tab on screen, two columns', as
     await moveToRightColumn(page, await open('cat'));
     await reload(page, id);
     await expectImageAndText(page, id, TEXT);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a reload shows nothing of an image too large to be kept, and all the text after it', async () => {
+  const { booted, page, id } = await bootWithImage('while read file; do cat "$file"; done');
+  try {
+    const image = magentaPng(300, 100, 0).toString('base64');
+    const file = join(booted.conceptionDir, 'large.txt');
+    const after = ['LAST-1', 'LAST-2'];
+    await writeFile(
+      file,
+      [`\x1b]1337;File=inline=1;height=2:${image}\x07`, ...after, ''].join('\r\n'),
+    );
+    await page.evaluate(([sid, path]) => window.condash.termWrite(sid, `${path}\n`), [id, file]);
+    await expect.poll(() => textLines(page, id)).toEqual([...TEXT, ...after]);
+    await reload(page, id);
+    await expect.poll(() => textLines(page, id)).toEqual(after);
   } finally {
     await booted.cleanup();
   }

@@ -184,6 +184,26 @@ export async function partitionSettingsScopes(
   );
 }
 
+/** Partition the two files, and print what moved or was dropped. A failure is printed too:
+ *  no caller depends on the partition. */
+export async function partitionScopesAndReport(conception: string): Promise<void> {
+  try {
+    const result = await partitionSettingsScopes(conception);
+    if (!scopeMigrationDidWork(result)) return;
+    const parts: string[] = [];
+    if (result.movedToGlobal.length) parts.push(`→global: ${result.movedToGlobal.join(', ')}`);
+    if (result.movedToConception.length)
+      parts.push(`→conception: ${result.movedToConception.join(', ')}`);
+    if (result.merged.length)
+      parts.push(`merged: ${result.merged.map((merge) => merge.key).join(', ')}`);
+    if (result.dropped.length)
+      parts.push(`dropped: ${result.dropped.map((drop) => drop.key).join(', ')}`);
+    process.stderr.write(`condash: settings scope migration (${parts.join('; ')})\n`);
+  } catch (err) {
+    process.stderr.write(`condash: partitionSettingsScopes failed: ${err}\n`);
+  }
+}
+
 /** Body of `partitionSettingsScopes`, run with both file queues already held.
  *  Reads both files, computes the partition, and writes back any file that
  *  changed. */

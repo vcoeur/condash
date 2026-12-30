@@ -17,6 +17,8 @@ import { readSettingsLeniently, settingsPath } from './settings';
 import { migrateRawSettings } from './config-migrate';
 import { atomicWrite } from './atomic-write';
 import { withFileQueue } from './mutate-shared';
+import { partitionScopesAndReport } from './scope-partition-migrate';
+import { SCOPE_OF } from '../shared/config-scope';
 
 /**
  * Single read surface over the two settings files. Reads the per-machine
@@ -106,7 +108,8 @@ export function conceptionConfigWritePath(conceptionPath: string): string {
  * user still keeps in a legacy `condash.json`), runs `mutator` against the
  * parsed object, then writes it back to the canonical path. Serialised per write
  * path so two concurrent conception-config mutations can't drop one another's
- * update.
+ * update. The personal keys of a legacy file then move to the personal
+ * `settings.json`, as when the conception opens.
  *
  * @param conceptionPath active conception root
  * @param mutator mutates the parsed config object in place
@@ -116,7 +119,8 @@ export async function mutateConceptionConfig(
   mutator: (config: Record<string, unknown>) => void | Promise<void>,
 ): Promise<void> {
   const writePath = conceptionConfigWritePath(conceptionPath);
-  return withFileQueue(writePath, async () => {
+  let hasPersonalKeys = false;
+  await withFileQueue(writePath, async () => {
     let current: Record<string, unknown> = {};
     try {
       const raw = await fs.readFile(writePath, 'utf8');
@@ -131,11 +135,14 @@ export async function mutateConceptionConfig(
     }
     if (Object.keys(current).length === 0) {
       current = await readConceptionConfigRaw(conceptionPath);
+      hasPersonalKeys = Object.keys(current).some((key) => SCOPE_OF[key] === 'global');
     }
     await mutator(current);
     await fs.mkdir(dirname(writePath), { recursive: true });
     await atomicWrite(writePath, JSON.stringify(current, null, 2) + '\n');
   });
+  // Not inside: the partition waits for the same queue.
+  if (hasPersonalKeys) await partitionScopesAndReport(conceptionPath);
 }
 
 /**
