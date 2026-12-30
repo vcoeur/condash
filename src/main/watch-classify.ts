@@ -7,9 +7,9 @@
 //
 // The guiding rule: an ordinary in-tree edit must reload as little as possible.
 // Only a genuinely unrecognised path falls to `unknown`, which fires the full
-// whole-dashboard fan-out. In-project files (notes, …) patch one card; index
-// regens and what is in a `local/` folder are ignored; project dir add/remove
-// reloads only the project list.
+// whole-dashboard fan-out. In-project files (notes, local/, …) patch one card;
+// index regens are ignored; project dir add/remove reloads only the project
+// list.
 
 import { join } from 'node:path';
 import { isHtmlNote } from '../shared/file-category';
@@ -87,19 +87,6 @@ export function classify(
   const pathP = toPosix(path);
   const projectsRoot = paths.projectsPrefix.slice(0, -1); // strip trailing '/'
 
-  // `resources/local/` is gitignored agent scratch (conception
-  // convention) — writes there are constant and store-irrelevant, and they
-  // were the trigger of the 2026-08-30 resources-reload storm (B2b). The
-  // watch-set exclusion in `watcher.ts` is the primary gate; classifying a
-  // stray event under it as a no-op keeps even a leaked event from costing
-  // a tree reload. The search index already skips `local/` segments
-  // (`search/walk.ts`), so nothing else needs these events.
-  const resourcesLocal = `${roots.resources}/local`;
-  if (pathP === resourcesLocal || pathP.startsWith(`${resourcesLocal}/`)) {
-    return { kind: 'ignore' };
-  }
-  if (isInProjectLocal(pathP, paths)) return { kind: 'ignore' };
-
   // Directory add/remove — route to the one scoped reload for whichever tree
   // the dir sits under, never the whole-dashboard + repo-sweep fan-out.
   //   projects/  — a project create/delete, a `notes/` dir appearing, or a bulk
@@ -145,7 +132,7 @@ export function classify(
     if (parts.length === 3 && parts[2] === 'README.md') {
       return { kind: 'project', op, path };
     }
-    // <month>/<slug>/<anything-else> — a note, a script, a nested README.
+    // <month>/<slug>/<anything-else> — a note, a local/ file, a nested README.
     // Patch that one card: its README is unchanged so getProject is a
     // parse-cache hit and the reconcile is a no-op, but crucially we skip the
     // whole-dashboard reload. Always `change`, never a removal — the README

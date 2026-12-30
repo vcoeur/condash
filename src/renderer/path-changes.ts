@@ -1,4 +1,4 @@
-import { createEffect, on, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, on, onCleanup, untrack } from 'solid-js';
 import type { TreeEvent } from '@shared/types';
 import { toPosix } from '@shared/path';
 
@@ -21,27 +21,21 @@ export function mayHaveChanged(events: readonly TreeEvent[], path: string): bool
   });
 }
 
-/** Folders that the watcher skips: `local/` of the resources and of the projects, builds,
- *  packages, dot folders. */
-const UNWATCHED = /\/(local|node_modules|dist|target|\.[^/]+)\//;
-
 export interface PathFollower {
   events: () => readonly TreeEvent[] | undefined;
   /** The file or folder on show, null when the watcher does not know it. */
   path: () => string | null;
+  /** False while the surface is hidden. It is on screen by default. */
+  isOnScreen?: () => boolean;
   /** False while the surface is hidden or busy. The read waits until it is true. */
   mayRead: () => boolean;
   /** Read again. Never two at once: changes during a read lead to one more. */
   read: () => Promise<unknown>;
-  /** False when a read shows the file again even if it is the same: what the watcher skips
-   *  is then never checked. */
-  isCheckedWhenUnwatched?: boolean;
 }
 
 /**
- * Read a surface again when what it shows changes on disk. What the watcher skips is
- * checked when the window gets the focus, and when the surface may be read again after it
- * was hidden or busy.
+ * Read a surface again when what it shows changes on disk. Main is told what is on screen:
+ * it follows that also in the folders that its watcher leaves out, and only meanwhile.
  *
  * @returns Marks the surface as out of date, for a reason the watcher does not tell.
  */
@@ -50,8 +44,6 @@ export function followPath(follower: PathFollower): () => void {
   let isReading = false;
   let isDisposed = false;
   onCleanup(() => (isDisposed = true));
-  const isUnwatched = (path: string | null): boolean =>
-    follower.isCheckedWhenUnwatched !== false && path !== null && UNWATCHED.test(toPosix(path));
 
   const readIfNeeded = async (): Promise<void> => {
     if (!isOutOfDate || isReading || isDisposed || !untrack(follower.mayRead)) return;
@@ -79,24 +71,28 @@ export function followPath(follower: PathFollower): () => void {
       { defer: true },
     ),
   );
-  onCleanup(
-    window.condash.onWindowFocus(() => {
-      if (isUnwatched(untrack(follower.path))) markOutOfDate();
-    }),
+  const pathOnScreen = createMemo(() =>
+    follower.isOnScreen?.() === false ? null : follower.path(),
   );
-  let readablePath: string | null = null;
   createEffect(
-    on(follower.mayRead, (mayRead, couldRead) => {
-      if (!mayRead) return;
-      const path = follower.path();
-      // Another path was just read to be shown. During a read, it is the read itself that
-      // made the surface busy: to check again would never end.
-      if (couldRead === false && path === readablePath && !isReading && isUnwatched(path)) {
-        isOutOfDate = true;
-      }
-      readablePath = path;
-      void readIfNeeded();
+    on(pathOnScreen, (path) => {
+      if (path === null) return;
+      let isFollowed = true;
+      onCleanup(() => {
+        isFollowed = false;
+        void window.condash.unfollowOnScreen(path).catch(() => undefined);
+      });
+      window.condash.followOnScreen(path).then(
+        // It may have changed between its last read and now.
+        (mustReadAgain) => {
+          if (mustReadAgain && isFollowed) markOutOfDate();
+        },
+        () => undefined,
+      );
     }),
   );
+  createEffect(() => {
+    if (follower.mayRead()) void readIfNeeded();
+  });
   return markOutOfDate;
 }

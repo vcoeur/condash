@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { listItems, openItem, saveEnded } from './fixtures/settings-window';
 import { holdFirstCalls, type IpcGate } from './fixtures/ipc-hold';
-import { leaveAndComeBack } from './fixtures/window-focus';
+import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
 /** The age of what comes from outside, and what is read again when the window gets the focus. */
 
@@ -490,6 +490,7 @@ test.describe('Settings', () => {
       `a file that is ${name} keeps its last settings on screen, and says so until it is back`,
       withApp(async (booted) => {
         const { app, window: page } = booted;
+        await hideFocus(app);
         await openSettings(booted);
         const path = conceptionFile(booted);
         const before = await readFile(path, 'utf8');
@@ -505,10 +506,7 @@ test.describe('Settings', () => {
         await expect(workspacePath(page)).toHaveValue('/tmp/typed-workspace');
         expect(await readFile(path, 'utf8').catch(() => '')).not.toContain('typed');
         await page.getByRole('button', { name: 'Discard', exact: true }).click();
-        // The watcher does not see a deleted file come back: the focus does.
-        await leaveAndComeBack(app, () =>
-          writeFile(path, before.replace('old-workspace', 'new-workspace')),
-        );
+        await writeFile(path, before.replace('old-workspace', 'new-workspace'));
         await expect(workspacePath(page)).toHaveValue('/tmp/new-workspace');
         await expect(error).toHaveCount(0);
       }, options),

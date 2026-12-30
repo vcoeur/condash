@@ -33,25 +33,30 @@ describe('mayHaveChanged', () => {
   });
 });
 
-/** What listens for the focus of the window. */
-const focusListeners = new Set<() => void>();
+/** What main was told, in order, and its answers to `followOnScreen`. */
+let calls: string[] = [];
+let answers: ((mustReadAgain: boolean) => void)[] = [];
 beforeEach(() => {
-  focusListeners.clear();
+  calls = [];
+  answers = [];
   vi.stubGlobal('window', {
     condash: {
-      onWindowFocus: (listener: () => void) => {
-        focusListeners.add(listener);
-        return () => focusListeners.delete(listener);
+      followOnScreen: (path: string) => {
+        calls.push(`follow ${path}`);
+        return new Promise<boolean>((resolve) => answers.push(resolve));
       },
+      unfollowOnScreen: async (path: string) => void calls.push(`unfollow ${path}`),
     },
   });
 });
+const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
 
-const UNWATCHED_PAGE = '/tree/resources/local/page.html';
+const LOCAL_PAGE = '/tree/resources/local/page.html';
 
-function setUp(mayReadAtFirst = true, firstPath = ITEM, isCheckedWhenUnwatched?: boolean) {
+function setUp(mayReadAtFirst = true, firstPath: string | null = ITEM) {
   return createRoot((dispose) => {
     const [path, setPath] = createSignal(firstPath);
+    const [isOnScreen, setOnScreen] = createSignal(true);
     const [events, setEvents] = createSignal<TreeEvent[]>([]);
     const [mayRead, setMayRead] = createSignal(mayReadAtFirst);
     const reads: { end: () => void }[] = [];
@@ -59,15 +64,25 @@ function setUp(mayReadAtFirst = true, firstPath = ITEM, isCheckedWhenUnwatched?:
       events,
       path,
       mayRead,
-      isCheckedWhenUnwatched,
+      isOnScreen,
       read: () => new Promise<void>((resolve) => reads.push({ end: resolve })),
     });
     const change = (): void => void setEvents([noteChange]);
     const end = async (index: number): Promise<void> => {
       reads[index].end();
-      await new Promise((resolve) => setTimeout(resolve));
+      await nextTask();
     };
-    return { change, setEvents, setPath, setMayRead, markOutOfDate, reads, end, dispose };
+    return {
+      change,
+      setEvents,
+      setPath,
+      setOnScreen,
+      setMayRead,
+      markOutOfDate,
+      reads,
+      end,
+      dispose,
+    };
   });
 }
 
@@ -105,57 +120,50 @@ describe('followPath', () => {
     dispose();
   });
 
-  it('checks on the focus of the window what is not watched, and nothing else', () => {
+  it('tells main what is on screen, and when it no longer is', () => {
+    const { setPath, setOnScreen, setMayRead, dispose } = setUp(true, LOCAL_PAGE);
+    // Busy is not hidden.
+    setMayRead(false);
+    setMayRead(true);
+    expect(calls).toEqual([`follow ${LOCAL_PAGE}`]);
+    setPath(ITEM);
+    setOnScreen(false);
+    setPath(LOCAL_PAGE);
+    setOnScreen(true);
+    dispose();
+    expect(calls).toEqual([
+      `follow ${LOCAL_PAGE}`,
+      `unfollow ${LOCAL_PAGE}`,
+      `follow ${ITEM}`,
+      `unfollow ${ITEM}`,
+      `follow ${LOCAL_PAGE}`,
+      `unfollow ${LOCAL_PAGE}`,
+    ]);
+  });
+
+  it('tells main nothing without a path', () => {
+    setUp(true, null).dispose();
+    expect(calls).toEqual([]);
+  });
+
+  it('reads once more when main has just begun to follow the path, and only then', async () => {
+    const followed = setUp(true, LOCAL_PAGE);
     const watched = setUp();
-    const unwatched = setUp(true, UNWATCHED_PAGE);
-    focusListeners.forEach((listener) => listener());
+    answers[0](true);
+    answers[1](false);
+    await nextTask();
+    expect(followed.reads).toHaveLength(1);
     expect(watched.reads).toHaveLength(0);
-    expect(unwatched.reads).toHaveLength(1);
+    followed.dispose();
     watched.dispose();
-    unwatched.dispose();
-    expect(focusListeners.size).toBe(0);
   });
 
-  it('checks what is not watched when it may be read again, not when it is first shown', async () => {
-    const { setMayRead, reads, end, dispose } = setUp(false, UNWATCHED_PAGE);
-    setMayRead(true);
-    expect(reads).toHaveLength(0);
-    setMayRead(false);
-    expect(reads).toHaveLength(0);
-    setMayRead(true);
-    expect(reads).toHaveLength(1);
-    await end(0);
-    expect(reads).toHaveLength(1);
-    dispose();
-  });
-
-  it('does not check a path that was just read to be shown', () => {
-    const { setPath, setMayRead, reads, dispose } = setUp(true, UNWATCHED_PAGE);
-    setMayRead(false);
-    setPath('/tree/resources/local/other.html');
-    setMayRead(true);
-    expect(reads).toHaveLength(0);
-    setMayRead(false);
-    setMayRead(true);
-    expect(reads).toHaveLength(1);
-    dispose();
-  });
-
-  it('does not check again after a read that made the surface busy itself', async () => {
-    const { markOutOfDate, setMayRead, reads, end, dispose } = setUp(true, UNWATCHED_PAGE);
-    markOutOfDate();
-    setMayRead(false);
-    setMayRead(true);
-    await end(0);
-    expect(reads).toHaveLength(1);
-    dispose();
-  });
-
-  it('never checks a surface that a read always shows again', () => {
-    const { setMayRead, reads, dispose } = setUp(true, UNWATCHED_PAGE, false);
-    focusListeners.forEach((listener) => listener());
-    setMayRead(false);
-    setMayRead(true);
+  it('reads nothing for an answer about a path that is no longer on screen', async () => {
+    const { setPath, setOnScreen, reads, dispose } = setUp(true, LOCAL_PAGE);
+    setPath(ITEM);
+    setOnScreen(false);
+    answers.forEach((answer) => answer(true));
+    await nextTask();
     expect(reads).toHaveLength(0);
     dispose();
   });

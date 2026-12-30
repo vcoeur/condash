@@ -615,7 +615,8 @@ for (const [name, file] of Object.entries(SLOW)) {
       if (legacyPath) await copyFile(path, legacyPath);
       await addTo(legacyPath ?? path, file.lists);
       const original = await readFile(path, 'utf8');
-      const gate = await holdFirstCalls(app, file.channel, 1);
+      // Settings reads the conception file again once main follows it.
+      const gate = await holdFirstCalls(app, file.channel, legacyPath ? 2 : 1);
       await sendMenu(app, 'open-settings');
       await expect.poll(gate.count).toBe(1);
       await expectNoEdit(page, file);
@@ -623,8 +624,13 @@ for (const [name, file] of Object.entries(SLOW)) {
 
       const railButton = page.getByRole('button', { name: 'Open conception file' });
       await railButton.focus();
-      if (legacyPath) await gate.releaseWithValue(0, legacyPath);
-      else await gate.releaseWithOriginal(0);
+      if (legacyPath) {
+        await gate.releaseWithValue(0, legacyPath);
+        await expect.poll(gate.count).toBe(2);
+        await gate.releaseWithValue(0, legacyPath);
+      } else {
+        await gate.releaseWithOriginal(0);
+      }
       await expect(page.locator('.settings-section[inert]')).toHaveCount(0);
       await expect(railButton).toBeFocused();
       expect(await readFile(path, 'utf8')).toBe(original);

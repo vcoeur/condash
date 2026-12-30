@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { setWatchedConception } from './watcher';
+import { clearScreen, followOnScreen, setWatchedConception, unfollowOnScreen } from './watcher';
 import { applyIndexFsEvent, clearSearchIndex, rebuildSearchIndex } from './search/index-cache';
 import { safeSend } from './safe-send';
 
@@ -142,6 +142,72 @@ it('watches nothing in the local/ folders of a project, but sees them and the pr
     await waitForEvent({ kind: 'project', op: 'add', path: join(renamed, 'README.md') });
     await rm(renamed, { recursive: true });
     await waitForEvent({ kind: 'project', op: 'unlink', path: join(renamed, 'README.md') });
+  } finally {
+    await setWatchedConception(null);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it('tells what is on screen in the folders it leaves out, until it leaves or the conception changes', async () => {
+  vi.useRealTimers();
+  const root = await mkdtemp(join(tmpdir(), 'condash-on-screen-'));
+  const item = join(root, 'projects', '2026-10', '2026-10-01-one');
+  const document = join(item, 'local', 'a.md');
+  const sheet = join(root, 'resources', 'local', 'sheet.pdf');
+  const note = join(item, 'notes', '01.md');
+  const documentChange = {
+    kind: 'project',
+    op: 'change',
+    path: join(item, 'README.md'),
+    changedPath: document,
+  };
+  const sheetChange = { kind: 'resources', op: 'change', path: sheet };
+  const deliveredBy = async (...paths: string[]): Promise<object[]> => {
+    vi.mocked(safeSend).mockClear();
+    for (const path of paths) await writeFile(path, `${Math.random()}`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return delivered();
+  };
+  try {
+    for (const path of [document, sheet, note]) {
+      await mkdir(join(path, '..'), { recursive: true });
+      await writeFile(path, 'old');
+    }
+    await setWatchedConception(root, { deferIndexBuild: true });
+    expect(await deliveredBy(document, sheet)).toEqual([]);
+    expect(await followOnScreen(note)).toBe(false);
+    expect(await followOnScreen(document)).toBe(true);
+    expect(await followOnScreen(sheet)).toBe(true);
+    const both = await deliveredBy(document, sheet);
+    expect(both).toHaveLength(2);
+    expect(both).toEqual(expect.arrayContaining([documentChange, sheetChange]));
+    // Search leaves these folders out.
+    expect(applyIndexFsEvent).not.toHaveBeenCalled();
+
+    // A file that the watcher follows by its own path is seen when it comes back.
+    const settings = join(root, '.condash', 'settings.json');
+    await mkdir(join(root, '.condash'));
+    await writeFile(settings, '{}');
+    expect(await followOnScreen(settings)).toBe(true);
+    await rm(settings);
+    expect(await deliveredBy(settings)).toContainEqual({ kind: 'config', path: settings });
+    unfollowOnScreen(settings);
+
+    // The repair of the watcher keeps them.
+    const before = watchers.length;
+    watchers.at(-1)!.callbacks.get('error')!(new Error('local watcher failure'));
+    await vi.waitFor(() => expect(watchers).toHaveLength(before + 1));
+    expect(await deliveredBy(document)).toContainEqual(documentChange);
+
+    unfollowOnScreen(document);
+    expect(await deliveredBy(document, sheet)).toEqual([sheetChange]);
+    clearScreen();
+    expect(await deliveredBy(sheet)).toEqual([]);
+
+    await followOnScreen(sheet);
+    await setWatchedConception('/other', { deferIndexBuild: true });
+    expect(await deliveredBy(sheet)).toEqual([]);
+    expect(await followOnScreen(sheet)).toBe(false);
   } finally {
     await setWatchedConception(null);
     await rm(root, { recursive: true, force: true });

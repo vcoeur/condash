@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { toPosix } from '../shared/path';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { safeSend } from './safe-send';
+import { createShownWatcher, type ShownWatcher } from './shown-watcher';
 import { reportWatcherError } from './watcher-status';
 import type { TreeEvent } from '../shared/types';
 import { conceptionConfigCandidates } from './condash-dir';
@@ -40,6 +41,9 @@ let current: {
   roots: RootSet;
   paths: WatchPaths;
 } | null = null;
+/** What the page shows of the folders that `current` leaves out. It belongs to the
+ *  conception, so it survives the repair of the watcher. */
+let shown: { path: string; watcher: ShownWatcher } | null = null;
 let timer: NodeJS.Timeout | null = null;
 let pending: TreeEvent[] = [];
 let pendingUnknown = false;
@@ -52,6 +56,25 @@ let rootGeneration = 0;
 // persistent error (e.g. EMFILE surviving the rebuild) can't loop (W3a).
 let treeReArmedForPath: string | null = null;
 
+/**
+ * Tell the changes of a file or a folder that the page has on screen, when the watcher
+ * leaves it out.
+ *
+ * @returns Once that is so, whether the page must read it again, since it may have changed
+ *   meanwhile. False when the watcher tells its changes anyway.
+ */
+export const followOnScreen = async (path: string): Promise<boolean> =>
+  (await shown?.watcher.follow(path)) ?? false;
+
+/** End one `followOnScreen`. */
+export const unfollowOnScreen = (path: string): void => shown?.watcher.unfollow(path);
+
+/** The page is gone, with all it had on screen. */
+export const clearScreen = (): void => shown?.watcher.releaseAll();
+
+/** Tell as changed what is on screen and could not be watched. Called at a focus. */
+export const checkUnwatchedOnScreen = (): void => shown?.watcher.checkUnwatched();
+
 /** @param opts.isAnother The path leads to another folder than the one watched, even if it
  *  is spelled the same: a folder can take the place of a link. */
 export async function setWatchedConception(
@@ -61,6 +84,82 @@ export async function setWatchedConception(
   if (current?.path === conceptionPath && !opts.isAnother) return;
   if (opts.isAnother) treeReArmedForPath = null;
   await replaceWatchedConception(conceptionPath, opts, false);
+}
+
+/** What the watcher of a conception follows, and what it leaves out. */
+function watchPolicy(conceptionPath: string): {
+  roots: RootSet;
+  paths: WatchPaths;
+  ignored: (path: string) => boolean;
+} {
+  const { resources, skills } = resolveConceptionPaths();
+  const roots: RootSet = {
+    resources: toPosix(join(conceptionPath, resources)),
+    skills: toPosix(join(conceptionPath, skills)),
+  };
+  // `resources/local/` is gitignored agent scratch, and its writes are constant:
+  // `shown-watcher.ts` tells those of what is on screen, and no others.
+  const resourcesLocal = `${roots.resources}/local`;
+  const paths = buildWatchPaths(conceptionPath);
+
+  // The dotfile-segment pattern excludes paths like `.git/…` from the watch
+  // set. The skills root lives under `.agents/skills/` (agedum source),
+  // which would normally be filtered out — bypass the rule for paths under
+  // the skills/resources roots so a `.agents/skills/foo.md` change still
+  // fires. The same bypass covers `<conception>/AGENTS.md`, the legacy
+  // `.claude/CLAUDE.md` (both surfaced in the Skills pane as the pinned
+  // callout), and the canonical per-conception config at
+  // `.condash/settings.json` — that single file only, never the rest of
+  // `.condash/` (its per-host state would flood events).
+  const agentsRoot = toPosix(join(conceptionPath, 'AGENTS.md'));
+  const claudeDot = toPosix(join(conceptionPath, '.claude', 'CLAUDE.md'));
+  // Only the canonical `.condash/settings.json` (candidate 0) is dotfile-filtered
+  // and so needs the ignore bypass; the two legacy names sit at the conception
+  // root and are never filtered.
+  const condashSettings = paths.configCandidates[0];
+  const ignored = (path: string): boolean => {
+    if (NODE_MODULES_RE.test(path) || DIST_RE.test(path) || TARGET_RE.test(path)) return true;
+    // The `local/` exclusions run before the dotfile short-circuit
+    // below (their paths carry no dotfile segment and would return early), so
+    // the POSIX view is computed for every event — it already is downstream
+    // (`isReadmePath`, `classify`), so this adds no per-event cost in
+    // practice.
+    const posix = toPosix(path);
+    if (posix === resourcesLocal || posix.startsWith(`${resourcesLocal}/`)) return true;
+    // The scratch of the projects can be most of the files of the tree, and each
+    // file watched costs memory.
+    if (isInProjectLocal(posix, paths)) return true;
+    if (!DOTFILE_SEGMENT_RE.test(path)) return false;
+    if (posix === roots.resources || posix.startsWith(`${roots.resources}/`)) return false;
+    if (posix === roots.skills || posix.startsWith(`${roots.skills}/`)) return false;
+    if (posix === agentsRoot) return false;
+    if (posix === claudeDot) return false;
+    if (posix === condashSettings) return false;
+    return true;
+  };
+  return { roots, paths, ignored };
+}
+
+function watchScreen(conceptionPath: string): ShownWatcher {
+  const { roots, paths, ignored } = watchPolicy(conceptionPath);
+  // The tree watcher follows these by their own path, and does not see one come back.
+  const watchedByPath = new Set([
+    ...paths.configCandidates,
+    paths.agentsRoot,
+    paths.claudeRoot,
+    paths.claudeDot,
+  ]);
+  return createShownWatcher({
+    root: conceptionPath,
+    isLeftOut: (path) => ignored(path) || watchedByPath.has(toPosix(path)),
+    onChange: (path) => {
+      // Search leaves these folders out too. A file, whatever it is: a folder that comes
+      // or goes there changes no project and no tree but the one it is in.
+      queueEvent(classify('change', path, roots, paths));
+      schedule();
+    },
+    onError: (error) => reportWatcherError(error, 'what is on screen'),
+  });
 }
 
 async function replaceWatchedConception(
@@ -80,6 +179,15 @@ async function replaceWatchedConception(
     pendingIndexWork = [];
     publicationChain = Promise.resolve();
     refreshChain = Promise.resolve();
+    if (shown && shown.path === conceptionPath) {
+      // The page keeps under the same path what it shows of the other folder.
+      shown.watcher.restart();
+    } else {
+      shown?.watcher.releaseAll();
+      shown = conceptionPath
+        ? { path: conceptionPath, watcher: watchScreen(conceptionPath) }
+        : null;
+    }
   }
 
   // Clear RAM before retained same-root notifications can publish: queries use
@@ -129,52 +237,8 @@ async function replaceWatchedConception(
   if (generation !== watcherGeneration) return;
 
   const { resources, skills } = resolveConceptionPaths();
-  const roots: RootSet = {
-    resources: toPosix(join(conceptionPath, resources)),
-    skills: toPosix(join(conceptionPath, skills)),
-  };
-  // `resources/local/` is gitignored agent scratch — the storm source of
-  // B2b. Excluded from the watch set outright (saves the inotify watches too);
-  // `classify` also no-ops any stray event under it.
-  const resourcesLocal = `${roots.resources}/local`;
-  const paths = buildWatchPaths(conceptionPath);
-
-  // The dotfile-segment pattern excludes paths like `.git/…` from the watch
-  // set. The skills root lives under `.agents/skills/` (agedum source),
-  // which would normally be filtered out — bypass the rule for paths under
-  // the skills/resources roots so a `.agents/skills/foo.md` change still
-  // fires. The same bypass covers `<conception>/AGENTS.md`, the legacy
-  // `.claude/CLAUDE.md` (both surfaced in the Skills pane as the pinned
-  // callout), and the canonical per-conception config at
-  // `.condash/settings.json` — that single file only, never the rest of
-  // `.condash/` (its per-host state would flood events).
-  const agentsRoot = toPosix(join(conceptionPath, 'AGENTS.md'));
-  const claudeDot = toPosix(join(conceptionPath, '.claude', 'CLAUDE.md'));
   const configCandidates = conceptionConfigCandidates(conceptionPath);
-  // Only the canonical `.condash/settings.json` (candidate 0) is dotfile-filtered
-  // and so needs the ignore bypass; the two legacy names sit at the conception
-  // root and are never filtered.
-  const condashSettings = toPosix(configCandidates[0]);
-  const ignored = (path: string): boolean => {
-    if (NODE_MODULES_RE.test(path) || DIST_RE.test(path) || TARGET_RE.test(path)) return true;
-    // The `local/` exclusions run before the dotfile short-circuit
-    // below (their paths carry no dotfile segment and would return early), so
-    // the POSIX view is computed for every event — it already is downstream
-    // (`isReadmePath`, `classify`), so this adds no per-event cost in
-    // practice.
-    const posix = toPosix(path);
-    if (posix === resourcesLocal || posix.startsWith(`${resourcesLocal}/`)) return true;
-    // The scratch of the projects can be most of the files of the tree, and each
-    // file watched costs memory.
-    if (isInProjectLocal(posix, paths)) return true;
-    if (!DOTFILE_SEGMENT_RE.test(path)) return false;
-    if (posix === roots.resources || posix.startsWith(`${roots.resources}/`)) return false;
-    if (posix === roots.skills || posix.startsWith(`${roots.skills}/`)) return false;
-    if (posix === agentsRoot) return false;
-    if (posix === claudeDot) return false;
-    if (posix === condashSettings) return false;
-    return true;
-  };
+  const { roots, paths, ignored } = watchPolicy(conceptionPath);
 
   const watcher = chokidar.watch(
     [
@@ -299,7 +363,13 @@ function onWatchEvent(eventName: string, path: string, roots: RootSet, paths: Wa
     invalidateMentionNeedles();
   }
 
-  const event = classify(eventName as ChokidarEvent, path, roots, paths);
+  queueEvent(classify(eventName as ChokidarEvent, path, roots, paths));
+  // Config cannot change the fixed watch set. Keep this handle and its pending
+  // stability checks alive; the typed config event already refreshes consumers.
+  schedule();
+}
+
+function queueEvent(event: TreeEvent): void {
   if (event.kind === 'ignore') {
     // Recognised as store-irrelevant (index regen etc.). The search index +
     // parse-cache above already handled any real content change; nothing to
@@ -309,9 +379,6 @@ function onWatchEvent(eventName: string, path: string, roots: RootSet, paths: Wa
   } else {
     pending.push(event);
   }
-  // Config cannot change the fixed watch set. Keep this handle and its pending
-  // stability checks alive; the typed config event already refreshes consumers.
-  schedule();
 }
 
 function schedule(): void {

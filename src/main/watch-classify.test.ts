@@ -48,18 +48,21 @@ describe('classify — in-project files become a scoped card patch (R1)', () => 
   });
 });
 
-describe('classify — what is in a local/ folder of a project is a no-op', () => {
-  // The watcher leaves it out, since it can be most of the files of the tree.
-  it('ignores files and folders in it, at any depth', () => {
+describe('classify — what is in a local/ folder of a project', () => {
+  // The watcher leaves it out: it comes from `shown-watcher.ts` while it is on screen.
+  it('patches the card and names the path, at any depth', () => {
     for (const folder of ['local', 'notes/local', 'local/deep/local']) {
-      expect(cl('change', `/c/projects/2026-07/slug/${folder}/shot.png`)).toEqual({
-        kind: 'ignore',
+      const changedPath = `/c/projects/2026-07/slug/${folder}/shot.png`;
+      expect(cl('change', changedPath)).toEqual({
+        kind: 'project',
+        op: 'change',
+        path: README,
+        changedPath,
       });
-      expect(cl('addDir', `/c/projects/2026-07/slug/${folder}/shots`)).toEqual({ kind: 'ignore' });
     }
   });
 
-  it('still tells that the folder itself comes or goes', () => {
+  it('tells that the folder itself comes or goes', () => {
     expect(cl('addDir', '/c/projects/2026-07/slug/local')).toEqual({ kind: 'projects-reload' });
     expect(cl('unlinkDir', '/c/projects/2026-07/slug/local')).toEqual({ kind: 'projects-reload' });
   });
@@ -122,32 +125,13 @@ describe('classify — dir add/remove under knowledge/ & resources/ scope-reload
   });
 });
 
-describe('classify — resources/local/ scratch is a no-op (B2b)', () => {
-  it('ignores file events under resources/local/', () => {
-    expect(cl('change', '/c/resources/local/x.md')).toEqual({ kind: 'ignore' });
-    expect(cl('add', '/c/resources/local/shots/shot.png')).toEqual({ kind: 'ignore' });
-    expect(cl('unlink', '/c/resources/local/x.md')).toEqual({ kind: 'ignore' });
-  });
-
-  it('ignores dir events under — and of — resources/local/', () => {
-    expect(cl('addDir', '/c/resources/local')).toEqual({ kind: 'ignore' });
-    expect(cl('addDir', '/c/resources/local/shots')).toEqual({ kind: 'ignore' });
-    expect(cl('unlinkDir', '/c/resources/local/shots')).toEqual({ kind: 'ignore' });
-  });
-
-  it('does not swallow a sibling dir with a local-ish name', () => {
-    // Only the exact `local/` segment is scratch — `locale/`, `local2/` are
-    // ordinary resources and must still classify as resources.
-    expect(cl('change', '/c/resources/locale/x.md')).toEqual({
-      kind: 'resources',
-      op: 'change',
-      path: '/c/resources/locale/x.md',
-    });
-    expect(cl('change', '/c/resources/local2/x.md')).toEqual({
-      kind: 'resources',
-      op: 'change',
-      path: '/c/resources/local2/x.md',
-    });
+describe('classify — resources/local/', () => {
+  // As above: only what is on screen comes here.
+  it('is a change of the resources, like its neighbours with a close name', () => {
+    for (const folder of ['local', 'local/shots', 'locale', 'local2']) {
+      const path = `/c/resources/${folder}/x.md`;
+      expect(cl('change', path)).toEqual({ kind: 'resources', op: 'change', path });
+    }
   });
 });
 

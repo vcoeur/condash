@@ -70,12 +70,6 @@ export function isLocalScratch(node: Pick<FileTreeNode, 'relPath' | 'kind'>): bo
   return node.relPath.startsWith(`${LOCAL_DIR}/`);
 }
 
-/** Whether a folder of the project is one that the watcher skips, at any depth: `local/`, or
- * a folder in it. */
-export function isInOrNamedLocal(relPath: string): boolean {
-  return relPath.split('/').includes(LOCAL_DIR);
-}
-
 /** Default expansion for a dir node: top-level dirs start expanded, except
  * the gitignored `local/` scratch dir; nested dirs start collapsed. The
  * widget lays user toggles over this as per-relPath overrides. */

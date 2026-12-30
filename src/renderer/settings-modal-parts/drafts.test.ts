@@ -52,6 +52,8 @@ beforeEach(() => {
       locateInConception: async () => (files.tree ? 'file' : 'missing'),
       writeGlobalSettings: (expected: string, next: string) => write('global', expected, next),
       writeNote: (_path: string, expected: string, next: string) => write('tree', expected, next),
+      followOnScreen: async () => false,
+      unfollowOnScreen: async () => undefined,
       onWindowFocus: (listener: () => void) => {
         focusWindow = listener;
         return () => undefined;

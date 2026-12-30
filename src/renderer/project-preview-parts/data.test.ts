@@ -3,7 +3,6 @@ import type { ProjectFileEntry } from '@shared/types';
 import {
   buildFileTree,
   defaultExpanded,
-  isInOrNamedLocal,
   isLocalScratch,
   listedFiles,
   projectDay,
@@ -59,17 +58,6 @@ describe('listedFiles', () => {
       'notes/README.md',
       'extra.md',
     ]);
-  });
-});
-
-describe('isInOrNamedLocal', () => {
-  it('finds the folders that the watcher skips, at any depth', () => {
-    for (const relPath of ['local', 'local/shots', 'notes/local', 'notes/local/deep']) {
-      expect(isInOrNamedLocal(relPath), relPath).toBe(true);
-    }
-    for (const relPath of ['notes', 'locale', 'notes/not-local', 'local.d/shots']) {
-      expect(isInOrNamedLocal(relPath), relPath).toBe(false);
-    }
   });
 });
 
