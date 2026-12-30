@@ -720,8 +720,8 @@ app.whenReady().then(async () => {
 
   // Auto-update is disabled. The dashboard is installed/upgraded
   // out-of-band (apt / dpkg / make install) so the in-app updater would
-  // race against the system package manager; left here as a no-op so
-  // electron-updater stays a tracked dependency without firing on launch.
+  // race against the system package manager. electron-updater stays a tracked
+  // devDependency: nothing imports it, and it is not in the package.
 });
 
 app.on('window-all-closed', () => {

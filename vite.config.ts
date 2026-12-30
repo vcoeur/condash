@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
+import { viteBundledFiles } from './scripts/shared/bundled-files.mjs';
 import { viteNoteExportAssets } from './scripts/shared/note-export-assets.mjs';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  plugins: [solid(), viteNoteExportAssets()],
+  plugins: [solid(), viteNoteExportAssets(), viteBundledFiles()],
   root: resolve(__dirname, 'src/renderer'),
   base: './',
   server: {
@@ -22,6 +23,7 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    plugins: () => [viteBundledFiles()],
     rollupOptions: {
       output: {
         // xterm's headless build still references `window` in a few places

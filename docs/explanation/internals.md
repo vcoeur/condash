@@ -32,7 +32,7 @@ There is no backend, no database, and no message bus. Every feature is a filesys
 
 Three processes, three TS configs:
 
-- **Main** (`src/main/`) — Node + Electron API. esbuild bundles to a single CJS file (`dist-electron/main/index.js`). Native modules (`electron`, `node-pty`) stay external and load from `node_modules`.
+- **Main** (`src/main/`) — Node + Electron API. esbuild bundles to a single CJS file (`dist-electron/main/index.js`). `electron` and the native module `node-pty` stay external; `node-pty` loads from `node_modules`.
 - **Preload** (`src/preload/`) — context-isolated bridge. CJS, sandbox-compatible. One line per IPC verb (`preload/index.ts`).
 - **Renderer** (`src/renderer/`) — Solid + Solid signals + Vite. Single SPA; the Help and PDF modals are in-renderer overlays, not separate `BrowserWindow`s.
 
@@ -450,6 +450,7 @@ The trade-off — install size + no Chromium sandbox in the AppImage — is docu
 ```
 src/main/        ──esbuild──► dist-electron/main/index.js
 src/preload/     ──esbuild──► dist-electron/preload/index.js
+src/cli/         ──esbuild──► dist-cli/{condash.cjs, *.mjs}
 src/renderer/    ──vite─────► dist/
                                 │
                                 ▼
@@ -459,7 +460,9 @@ src/renderer/    ──vite─────► dist/
   release/{*.AppImage, *.deb, *.dmg, *.exe, latest*.yml}
 ```
 
-esbuild bundles main + preload into single CJS files. Native modules (`electron`, `node-pty`) are kept external — they have to load from `node_modules` so `electron-rebuild` can reach them. Pure-JS deps, including ESM-only libraries (chokidar 4 and friends), are inlined.
+esbuild bundles main + preload into single CJS files. `electron` and the native module `node-pty` are kept external; `node-pty` has to load from `node_modules` so `electron-rebuild` can reach it. Pure-JS deps, including ESM-only libraries (chokidar 4 and friends), are inlined. The installed app therefore has one package in `node_modules`, `node-pty`, without its sources and without the files of the other systems (`files` in `electron-builder.yml`).
+
+The CLI is built in ES modules cut into pieces, because each command is a new process: `dist-cli/condash.cjs` is the file that the launchers run, and it loads `cli.mjs`, which loads only the pieces of the command. All of `dist-cli/` is unpacked from the asar, since plain Node cannot read inside it. The names of the pieces carry a hash of their content, so an update never mixes two versions: a command that is running while its package is updated goes on with what it has loaded, or stops with "Cannot find module" if it needs one more piece.
 
 `tsc` no longer emits — esbuild owns emission, tsc owns type-checking. `make typecheck` runs `tsc --noEmit` against `tsconfig.main.json` and `tsconfig.renderer.json`.
 

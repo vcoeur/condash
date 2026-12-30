@@ -35,7 +35,7 @@ async function generate(platform: typeof Platform.LINUX, names: string[], arch =
     platformSpecificBuildOptions: {},
     config: {},
     appInfo: { version: '1.2.3' },
-    info: { metadata: { dependencies: { 'electron-updater': '6.6.0' } } },
+    info: { metadata: { dependencies: { 'node-pty': '1.1.0' } } },
     getResource: async () => null,
     dispatchArtifactCreated: () => {},
   };

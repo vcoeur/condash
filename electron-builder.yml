@@ -19,6 +19,21 @@ files:
   - docs/**/*
   - conception-template/**/*
   - package.json
+  # node_modules holds only what `dependencies` lists (see
+  # scripts/shared/externals.mjs). Of node-pty, the app loads `lib/` and the native
+  # files of its own system, from `build/` or else `prebuilds/`: leave the sources
+  # and the files of the other systems out. `${platform}` is the system that runs
+  # electron-builder, so never build for another one.
+  - "!node_modules/node-pty/{bin,deps,scripts,src,third_party,typings}/**"
+  - "!node_modules/node-pty/prebuilds/!(${platform}-${arch})/**"
+  - "!**/node_modules/node-addon-api/**"
+
+# The licences of the libraries whose code is in the bundles, written by the build
+# (scripts/build-notices.mjs). It goes beside Electron's LICENSES.chromium.html, and in
+# condash.app/Contents/ on macOS.
+extraFiles:
+  - from: dist-notices/THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
 
 asar: true
 
@@ -34,9 +49,10 @@ npmRebuild: false
 # `exec` them via plain Node (ELECTRON_RUN_AS_NODE=1). Files inside the
 # asar archive are only readable through Electron's wrapped fs; plain Node
 # can't open them. Unpacking is per-file — the rest of the app stays inside
-# app.asar. The CLI's `__dirname`-based lookup (skills install reads
-# conception-template/.claude/skills/ relative to dist-cli/condash.cjs) only
-# resolves correctly when both directories are unpacked together.
+# app.asar. dist-cli/condash.cjs loads the other files of dist-cli/ (see
+# scripts/build-cli.mjs), and the CLI's `__dirname`-based lookup (skills install
+# reads conception-template/.agents/skills/ relative to dist-cli/) only resolves
+# correctly when both directories are unpacked together.
 asarUnpack:
   - dist-cli/**/*
   - conception-template/**/*

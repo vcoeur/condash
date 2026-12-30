@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { FileHandle } from 'node:fs/promises';
+import { isResolvedRecoveryArchive } from './index-recovery';
 import { accessListRefusal, groupWriteRefusal } from './private-group';
 
 const LOCK_BASENAME = 'condash-sync.lock';
@@ -878,7 +879,6 @@ export async function inspectRecoveryEvidence(
           record.privateDirectories.length +
           1;
         if (count > maxEntries) throw new Error('Recovery archive discovery entry limit');
-        const { isResolvedRecoveryArchive } = await import('./index-recovery');
         if (await isResolvedRecoveryArchive(path)) return;
         throw new Error('Incomplete terminal recovery archive');
       }
