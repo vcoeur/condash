@@ -748,8 +748,8 @@ app.on('window-all-closed', () => {
 //
 // Electron exits as soon as will-quit returns unless we preventDefault —
 // a fire-and-forget killAll would be cut off before its SIGKILL fallback. So:
-// hold the first quit, await killAll (internally bounded ~1 s), then re-issue
-// app.quit(), which passes straight through.
+// hold the first quit, await killAll (which waits for every stop to end, within
+// a bound), then re-issue app.quit(), which passes straight through.
 let quitFlushStarted = false;
 let quitFlushDone = false;
 app.on('will-quit', (event) => {

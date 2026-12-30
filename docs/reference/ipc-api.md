@@ -110,7 +110,7 @@ The terminal pane spawns and drives node-pty sessions. Lifecycle: `termSpawn` �
 | `clipboardReadText()` | Read the system clipboard via the main-process Electron `clipboard`. Backs the terminal's `Ctrl+V` handler, because no page has the permission to read the clipboard. |
 | `termResize(id, cols, rows)` | `TIOCSWINSZ` on the pty. |
 | `termGeometry(id)` | The pty's current winsize, or `null` for an unknown session. Main owns the pty, so this is the only authoritative geometry — the renderer writes size but is never told it. Read when hydrating a hidden tab so the snapshot is replayed at the size its frame was drawn for. |
-| `termClose(id)` | Run the kill pipeline: `SIGTERM` → optional `force_stop` → 500ms wait → `SIGKILL` on the process group. |
+| `termClose(id)` | Run the [kill pipeline](../explanation/internals.md#pty-kill-pipeline): `SIGTERM` → optional `force_stop` → 500ms wait → `SIGHUP` → 100ms wait → `SIGKILL` on the process group. |
 | `termList()` | Snapshot of live (or recently-exited) sessions. Used by the panel rebuild on pane switch. |
 | `termAttach(id)` | Pull the buffered output for an existing session, used on renderer mount to replay history into a freshly-created xterm. The reply's `epoch` marks where the replay ends: `onTermData` payloads of an older epoch come before that point. `output` holds only the last 64,000 characters, without the end of an escape sequence (such as an image) cut at the start. |
 | `termSetSide(id, side)` | Re-side a session — used by the Code-pane pop-out button to surface a running dev server in the bottom "My terms" pane. `side` is `'my'` or `'code'`. |
