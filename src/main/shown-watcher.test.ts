@@ -166,6 +166,41 @@ describe('a document', () => {
     await expectTold(() => write(`${LOCAL}/deep/target.md`), only);
   });
 
+  it('is followed when a link between it and its target changes', async () => {
+    for (const name of ['t1.md', 't2.md', 'run1/r.md', 'run2/r.md'])
+      await write(`${LOCAL}/${name}`);
+    await mkdir(at(`${LOCAL}/m`));
+    const link = async (target: string, path: string): Promise<void> => {
+      await rm(at(path), { force: true });
+      await symlink(target, at(path));
+    };
+    await link('../t1.md', `${LOCAL}/m/mid.md`);
+    await link('m/mid.md', `${LOCAL}/in.md`);
+    await link('run1', `${LOCAL}/m1`);
+    await link('m1', `${LOCAL}/m0`);
+    const cases = [
+      { shownAs: `${LOCAL}/in.md`, middle: `${LOCAL}/m/mid.md`, to: '../t2.md', then: 't2.md' },
+      { shownAs: `${LOCAL}/m0/r.md`, middle: `${LOCAL}/m1`, to: 'run2', then: 'run2/r.md' },
+    ];
+    for (const { shownAs, middle, to, then } of cases) {
+      expect(await shown.follow(at(shownAs))).toBe(true);
+      await expectTold(() => link(to, middle), [shownAs]);
+      await expectTold(() => write(`${LOCAL}/${then}`), [shownAs]);
+      shown.unfollow(at(shownAs));
+    }
+  });
+
+  it('is told when the target of its link comes, and links in a circle end', async () => {
+    await symlink('later/target.md', at(`${LOCAL}/in.md`));
+    await symlink('circle.md', at(`${LOCAL}/circle.md`));
+    await symlink('grows/more', at(`${LOCAL}/grows`));
+    await shown.follow(at(`${LOCAL}/circle.md`));
+    await shown.follow(at(`${LOCAL}/grows`));
+    await shown.follow(at(`${LOCAL}/in.md`));
+    await expectTold(() => write(`${LOCAL}/later/target.md`), [`${LOCAL}/in.md`]);
+    await expectTold(() => write(`${LOCAL}/later/target.md`), [`${LOCAL}/in.md`]);
+  });
+
   it('costs no watch where the tree watcher tells', async () => {
     const watch = vi.spyOn(fs, 'watch');
     expect(await shown.follow(at(`${ITEM}/notes/01.md`))).toBe(false);
@@ -271,6 +306,66 @@ describe('a folder', () => {
     await shown.follow(at(ITEM));
     expect(watch.mock.calls.map(([folder]) => folder)).not.toContain(at(`${LOCAL}/out`));
     await expectTold(() => writeFile(join(top, 'outside', 'a.md'), 'a'), []);
+
+    const replace = async (): Promise<void> => {
+      await rm(at(`${ITEM}/notes`), { recursive: true });
+      await symlink(join(top, 'outside'), at(`${ITEM}/notes`));
+    };
+    await replace();
+    await expectTold(() => writeFile(join(top, 'outside', 'b.md'), 'b'), []);
+    expect(watch.mock.calls.filter(([folder]) => folder === at(`${ITEM}/notes`))).toHaveLength(1);
+  });
+
+  it('does not stay in a folder that a link replaces while the folders are being watched', async () => {
+    await write(`${LOCAL}/deep/a.md`);
+    await mkdir(join(top, 'outside', 'under'), { recursive: true });
+    const list = fs.promises.readdir;
+    let isReplaced = false;
+    vi.spyOn(fs.promises, 'readdir').mockImplementation((async (
+      folder: string,
+      options: object,
+    ) => {
+      const entries = await list(folder, options);
+      if (folder === at(LOCAL) && !isReplaced) {
+        isReplaced = true;
+        await rm(at(`${LOCAL}/deep`), { recursive: true });
+        await symlink(join(top, 'outside'), at(`${LOCAL}/deep`));
+      }
+      return entries;
+    }) as unknown as typeof list);
+    await shown.follow(at(ITEM));
+    await waitFor(`${LOCAL}/deep`);
+    await expectTold(() => writeFile(join(top, 'outside', 'a.md'), 'a'), []);
+    await expectTold(() => writeFile(join(top, 'outside', 'under', 'a.md'), 'a'), []);
+  });
+
+  it('looks at its folders together, a few at a time, and only once at each', async () => {
+    for (let index = 0; index < 100; index += 1) {
+      await mkdir(at(`${LOCAL}/many/${index}`), { recursive: true });
+    }
+    const list = fs.promises.readdir;
+    let isHeld = true;
+    const held: (() => void)[] = [];
+    const lists = vi.spyOn(fs.promises, 'readdir').mockImplementation((async (
+      folder: string,
+      options: object,
+    ) => {
+      if (isHeld && folder.startsWith(at(`${LOCAL}/many/`))) {
+        await new Promise<void>((resolve) => held.push(resolve));
+      }
+      return list(folder, options);
+    }) as unknown as typeof list);
+    const lookups = vi.spyOn(fs.promises, 'realpath');
+    const followed = shown.follow(at(ITEM));
+    await vi.waitFor(() => expect(held.length).toBeGreaterThan(1));
+    await pause(50);
+    expect(held.length).toBeLessThan(50);
+    isHeld = false;
+    held.forEach((resolve) => resolve());
+    expect(await followed).toBe(true);
+    // The project, `notes`, `local`, `many` and what is in it.
+    expect(lists).toHaveBeenCalledTimes(104);
+    expect(lookups.mock.calls.length).toBeLessThan(20);
   });
 
   it('has one watch for each folder, however many files are in it', async () => {
@@ -347,6 +442,21 @@ describe('the users of a path', () => {
     shown.unfollow(at(ITEM));
     await started;
     await pause(50);
+    expect(open.size).toBe(0);
+  });
+
+  it('close thousands of watches in several turns, and are told nothing meanwhile', async () => {
+    for (let index = 0; index < 2000; index += 1) {
+      fs.mkdirSync(at(`${LOCAL}/many/${index}`), { recursive: true });
+    }
+    const open = countWatches();
+    await shown.follow(at(ITEM));
+    const closes = [...open].map((watcher) => vi.spyOn(watcher, 'close'));
+    expect(closes.length).toBeGreaterThan(2000);
+    shown.unfollow(at(ITEM));
+    const closedAtOnce = closes.filter((spy) => spy.mock.calls.length > 0).length;
+    expect(closedAtOnce).toBeLessThan(1000);
+    await expectTold(() => write(`${LOCAL}/many/0/a.md`), []);
     expect(open.size).toBe(0);
   });
 

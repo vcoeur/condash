@@ -146,13 +146,13 @@ What is on screen updates by itself all the same. `followPath` tells main which 
 
 - It follows whatever the main watcher does not, also at the root of the conception or in `docs/`. Both sides use one rule, `watchPolicy` in `watcher.ts`: chokidar gets its paths and its ignores, and the rest is left to this module.
 - It opens one `fs.watch` for each **folder**, never one for each file, since a watched folder names the child that changed. Each folder on the way to what is on screen is watched, from the conception down, for the next name only. For the open project, and for the Resources pane, so is every folder below, for all its names. A file replaced by a rename, or a folder at any level that goes and comes back, is thus still followed.
-- A folder is watched before what is in it is looked at, from the top down, so one that comes back in several steps is never missed.
-- The watches form a tree like the folders. When a folder goes, only those below it are closed, so the end of thousands of folders does not block the main process, and it is told once, not once for each file in it.
+- A folder is watched before what is in it is looked at, from the top down, so one that comes back in several steps is never missed. The folders of one level are looked at together, 16 at a time, with one call for each: a page that comes back on screen is not up to date until all of them are watched. `listProjectFiles` reads the list of the files the same way.
+- The watches form a tree like the folders. When a folder goes, only those below it are closed, so the end of thousands of folders does not block the main process, and it is told once, not once for each file in it. Their watches are closed 500 at a time.
 - A change is told once its path has been quiet for 100 ms, then takes the same way as any other: `classify`, the 250 ms debounce, `tree-events`. A burst of writes gives one batch, and each folder that got something new is listed once.
 - The watch starts before the page reads once more, so nothing is missed between the first read and the start of the watch.
 - The paths that chokidar is given (`resources/`, the settings of the conception, `AGENTS.md`, `CLAUDE.md`) are followed here too while they are on screen, since it does not see one that was deleted come back. The Resources pane is also read once each time it is shown: nothing tells that `resources/local/` went while it was hidden.
 - **Limit.** chokidar follows nothing more in `projects/`, `knowledge/`, `resources/` or the skills folder once that folder itself was deleted, even when it is back, until condash starts again or returns from another conception. What this module follows is not concerned.
-- A symbolic link is not followed in a folder. A document that is a link is followed to its target, inside the conception only.
+- A symbolic link is not followed in a folder. A document that is a link, or is reached through one, is followed through each link to its target, which may not exist yet, inside the conception only.
 - Users are counted for each path. A reload, a crash or the end of the page, and a change of conception, release everything.
 - When the system refuses a watch (the inotify limit), the user is told once as for the main watcher, and what is not watched is told as changed each time the window gets the focus.
 

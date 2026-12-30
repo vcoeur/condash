@@ -3,14 +3,18 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import type { ProjectFileEntry } from '../shared/types';
 import { toPosix } from '../shared/path';
 import { cleanRelDirPath, requirePathUnder } from './path-bounds';
+import { runWithConcurrency } from './search/concurrency';
 import { ITEM_DIR, MONTH_DIR } from './sync/group';
+
+/** Folders read together. One after the other, 14,500 took several seconds. */
+const FOLDERS_AT_ONCE = 16;
 
 /**
  * List the contents of a project directory (the directory containing
  * `readmePath`). Walks the entire subtree, emitting both files and
  * directories (`kind` distinguishes them), skipping dotfiles and
- * dot-directories. Directory entries are emitted before their contents so
- * empty dirs surface too — the preview's file tree renders real structure
+ * dot-directories. Directory entries are emitted too, so
+ * empty dirs surface — the preview's file tree renders real structure
  * from them instead of re-deriving it from file relPaths.
  *
  * @param isSkipped whether to leave a directory of this name closed and unlisted
@@ -21,22 +25,29 @@ export async function listProjectFiles(
 ): Promise<ProjectFileEntry[]> {
   const root = dirname(readmePath);
   const out: ProjectFileEntry[] = [];
-  await walk(root, '', out, isSkipped);
+  let level = [''];
+  while (level.length > 0) {
+    const readLevel = level.map((relDir) => () => readFolder(root, relDir, out, isSkipped));
+    level = (await runWithConcurrency(readLevel, FOLDERS_AT_ONCE)).flat();
+  }
   out.sort((a, b) => a.relPath.localeCompare(b.relPath));
   return out;
 }
 
-async function walk(
-  absDir: string,
+/** Add what is in a folder to `out`. Returns the folders to read next. */
+async function readFolder(
+  root: string,
   relDir: string,
   out: ProjectFileEntry[],
   isSkipped: (name: string) => boolean,
-): Promise<void> {
+): Promise<string[]> {
+  const absDir = join(root, relDir);
+  const folders: string[] = [];
   let entries: Dirent[];
   try {
     entries = (await fs.readdir(absDir, { withFileTypes: true })) as Dirent[];
   } catch {
-    return;
+    return folders;
   }
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
@@ -48,9 +59,10 @@ async function walk(
     }
     if (entry.isDirectory() && !isSkipped(entry.name)) {
       out.push({ path: toPosix(absolute), relPath: relative, name: entry.name, kind: 'dir' });
-      await walk(absolute, relative, out, isSkipped);
+      folders.push(relative);
     }
   }
+  return folders;
 }
 
 /** Windows device names that resolve to devices rather than files — a create
