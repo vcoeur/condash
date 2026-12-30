@@ -91,7 +91,7 @@ export function reportRefusedLeave(window: BrowserWindow): void {
     if (response === 1 && isClosing) window.destroy();
   };
   window.on('close', (event) => {
-    // Chromium closes at once a page whose answer it already waits for.
+    // Asked again a moment later, Electron closes a page without the answer it waits for.
     if ((isClosing || isReloading) && !mustLeave) event.preventDefault();
     isClosing = true;
     patience ??= setTimeout(() => void askWhetherToWait(), PATIENCE_MS);

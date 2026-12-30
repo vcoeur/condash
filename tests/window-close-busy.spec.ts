@@ -118,6 +118,13 @@ const leaveWhileBusy = ({ evaluate }: AppWithoutDebugger, way: Way, busyMs: numb
 const FOR_EVER = 1e9;
 const QUESTION = '[role="alertdialog"]';
 
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function cancelQuestion(app: AppWithoutDebugger): Promise<void> {
+  await click(app, `${QUESTION} button`, 'Cancel');
+  await expect.poll(() => app.inPage(`!document.querySelector('${QUESTION}')`)).toBe(true);
+}
+
 const expectEnded = ({ process }: AppWithoutDebugger): Promise<void> =>
   expect.poll(() => process.exitCode, { timeout: 5000 }).toBe(0);
 
@@ -131,8 +138,7 @@ for (const [name, type] of Object.entries(SURFACES)) {
           await leaveWhileBusy(app, way, busyMs);
           await waitFor(app, QUESTION);
           expect(await app.inPage(typed), `busy for ${busyMs} ms`).toContain('typed text');
-          await click(app, `${QUESTION} button`, 'Cancel');
-          await expect.poll(() => app.inPage(`!document.querySelector('${QUESTION}')`)).toBe(true);
+          await cancelQuestion(app);
         }
         expect(await readProbe(app)).toEqual({ loads: 0, questions: [], dismissed: 0 });
 
@@ -152,11 +158,18 @@ for (const first of ['close', 'quit', 'reload'] as const) {
       `a ${second} asked after a ${first}, while the page is busy, loses no text`,
       withBusyFixture(async (app) => {
         const typed = await SURFACES['a form'](app);
-        await leaveWhileBusy(app, first, 1500);
-        await leaveWhileBusy(app, second, 0);
-        await waitFor(app, QUESTION);
-        expect(await app.inPage(typed)).toBe('typed text');
-        expect((await readProbe(app)).loads).toBe(0);
+        const askBoth = async (busyMs: number, laterMs: number): Promise<void> => {
+          await leaveWhileBusy(app, first, busyMs);
+          await sleep(laterMs);
+          await leaveWhileBusy(app, second, 0);
+          await waitFor(app, QUESTION);
+          expect(await app.inPage(typed), `${laterMs} ms later`).toBe('typed text');
+          expect((await readProbe(app)).loads).toBe(0);
+        };
+        await askBoth(1500, 0);
+        await cancelQuestion(app);
+        // Electron closes for a second request only when it comes some time after the first.
+        await askBoth(3000, 1000);
         await click(app, `${QUESTION} button`, 'Discard changes');
         if (first === 'reload' && second === 'reload') {
           await expect.poll(async () => (await readProbe(app)).loads).toBe(1);
@@ -215,7 +228,8 @@ test(
   'the question about a page that does not respond goes away when the page answers',
   withBusyFixture(async (app) => {
     const typed = await SURFACES['a form'](app);
-    await leaveWhileBusy(app, 'close', 6500);
+    // The question comes after 5 s, and must be seen before the page answers.
+    await leaveWhileBusy(app, 'close', 9000);
     await expect
       .poll(async () => (await readProbe(app)).questions, { timeout: 8000 })
       .toHaveLength(1);
