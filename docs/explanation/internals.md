@@ -112,15 +112,22 @@ Two spawns per parent repo were removed outright alongside it: `buildEntry` reus
 `terminals.ts:stopSession` runs the same sequence for every session terminate, including `killAll` on window close:
 
 1. SIGTERM the pty's process group (negative pid). node-pty allocates a session leader (setsid), so the signal reaches `make dev` → `vite` → child workers.
-2. If the entry has a `force_stop:` configured, run it (shell). Failures are swallowed — the SIGKILL fallback covers them.
-3. Wait 500 ms.
-4. If the leader is still alive, SIGKILL the process group.
-5. Wait up to 500 ms for node-pty to report the exit. Its thread can abort the whole process when it has an exit to report and the app is already ending, so a quit must not come first. The report can come 200 ms after the end, when a program left behind keeps the terminal open, and about 1 s after it on Windows.
-6. Remove the session, and so its tab.
+2. If the entry has a `force_stop:` configured, run it (no shell) and wait for it, 3 s at most. Failures are swallowed — the SIGKILL fallback covers them.
+3. If the process group is still alive, wait 500 ms.
+4. If the process group is still alive, SIGHUP it, then wait 100 ms. This is the hang-up of a closed terminal: an interactive shell ignores SIGTERM, and each of its jobs has its own process group, which no signal of this sequence reaches. A shell such as bash that is hung up passes the SIGHUP on to them. It comes after the 500 ms because a program that handles only SIGTERM, as most servers do, would end at an earlier SIGHUP, before its clean shutdown. Windows has no such signal and skips this step.
+5. If the process group is still alive, SIGKILL it.
+6. Wait up to 500 ms for node-pty to report the exit. Its thread can abort the whole process when it has an exit to report and the app is already ending, so a quit must not come first. The report can come 200 ms after the end, when a program left behind keeps the terminal open, and about 1 s after it on Windows.
+7. Remove the session, and so its tab.
+
+Steps 4 and 5 also apply when the leader has ended: a child that ignores the SIGTERM stays in the group. The pid of an ended leader can go to another process, but not while its group has a process left, and then no process has that pid: the two signals are sent only in that case.
+
+The system can still send an earlier SIGHUP by itself: the end of a session leader hangs up its foreground group. It happens when the leader ends at the SIGTERM before the other programs: a shell that waits for the program (`run: a && b`), or `npm run`. A program that must shut down cleanly there handles SIGHUP too. `exec` helps only when it starts the server itself: `exec npm run dev` changes nothing.
 
 The sequence runs once per session, and every later request waits for it: a quit often stops a session that its closed window is already stopping.
 
-`killAll` waits ~1 s for these sequences; the `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
+The SIGKILL reaches the programs of a command (`run:`, a launcher), and a job of an interactive shell ends only if it ends on SIGHUP. What the user detached stays: a program in another session (`setsid`), and a job that ignores the hang-up (`nohup`) or that the shell no longer knows (`disown`). So does a job that handles SIGHUP in another way, for example to read its configuration again, and the background job of a shell that does not hang up its jobs, such as `dash`: condash does not look for the other process groups of a terminal. A command that ended before the stop gets no signal at all, so a background program that it left stays too.
+
+`killAll` waits for these sequences to end, so that the app does not quit before the SIGKILL of a program that ignores the first signals. The longest sequence takes 4.1 s (3 s for a `force_stop:` that hangs, the 500 ms, the 100 ms, 500 ms for the exit), and `killAll` gives up after 4.6 s. One case can pass that limit: in the first seconds of the app, a `force_stop:` first waits for the login PATH, up to 5 s. Without a `force_stop:` a quit waits 1.1 s at most. The `will-quit` handler `preventDefault`s and awaits it before letting Electron exit. That event comes once the window has closed, so a quit that the page refuses, for its unsaved text, stops no terminal.
 
 ### 5. One run per repo (code side)
 
