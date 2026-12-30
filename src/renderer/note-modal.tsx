@@ -246,7 +246,7 @@ export function NoteModal(props: {
     });
     return text === '' && (await isMissing(path)) ? null : text;
   };
-  const [content, { mutate: mutateContent }] = createResource(
+  const [content, { mutate: mutateContent, refetch: refetchContent }] = createResource(
     () => {
       resetDocument();
       return { path: props.state?.path, kind: props.state?.readWith, root: props.conceptionPath };
@@ -259,9 +259,12 @@ export function NoteModal(props: {
     },
   );
 
+  /** Null too when the file could not be read: `content()` then throws. */
+  const readableContent = (): string | null | undefined => (content.error ? null : content());
+
   // markdown-it + highlight.js are lazy-loaded (out of the boot chunk), so the
   // rendered HTML is a resource keyed on the loaded text rather than a memo.
-  const [html] = createResource(content, async (text) => {
+  const [html] = createResource(readableContent, async (text) => {
     if (text == null) return '';
     const path = props.state?.path ?? null;
     const baseDir = path ? path.replace(/\/[^/]*$/, '') : undefined;
@@ -270,7 +273,7 @@ export function NoteModal(props: {
   });
 
   // Read view for a non-markdown file: syntax-highlight the source by extension.
-  const [codeHtml] = createResource(content, async (text) =>
+  const [codeHtml] = createResource(readableContent, async (text) =>
     text == null ? '' : highlightCode(text, props.state?.path ?? ''),
   );
 
@@ -280,7 +283,7 @@ export function NoteModal(props: {
   const [mounting, setMounting] = createSignal(false);
   createEffect(() => {
     const m = mode();
-    const text = content();
+    const text = readableContent();
     // `content()` keeps the previous file's value while a new path's read is
     // in flight, so gate on `content.loading` — otherwise a path change in
     // edit mode would seed the fresh editor with the *old* file's text.
@@ -447,7 +450,7 @@ export function NoteModal(props: {
       reloading() ||
       saving() ||
       content.loading ||
-      content() == null ||
+      readableContent() == null ||
       (mode() === 'edit' && !editor)
     )
       return false;
@@ -503,7 +506,7 @@ export function NoteModal(props: {
   // the user cancelled the dialog — only a real save shows the ✓ pill.
   const exportPdf = async (): Promise<void> => {
     const state = props.state;
-    const text = content();
+    const text = readableContent();
     if (!state || text == null || exporting()) return;
     setError(null);
     setExporting(true);
@@ -578,6 +581,11 @@ export function NoteModal(props: {
 
   const reload = async () => {
     if (!props.state || disposed || reloading() || saving()) return;
+    if (content.error) {
+      // Nothing is on screen yet, and only its own read clears that error.
+      await refetchContent();
+      return;
+    }
     const reloadOwner = owner;
     const request = ++requestGeneration;
     const revision = draftRevision;

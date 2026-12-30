@@ -179,7 +179,8 @@ for (const stage of ['pending', 'held'] as const) {
             stage,
           },
         );
-        // A zero-read query proves this fixture's initial index is built before arming the file hold.
+        // A query without a hit reads no file once the initial index is built: only the hits are
+        // read again. This proves it is, before arming the file hold.
         await expect
           .poll(async () => {
             const before = await app.evaluate(
@@ -188,14 +189,14 @@ for (const stage of ['pending', 'held'] as const) {
                   .reads,
             );
             const result = await window.evaluate(() =>
-              window.condash.search('initial child', ['projects']),
+              window.condash.search('absent-from-every-file', ['projects']),
             );
             const after = await app.evaluate(
               () =>
                 (globalThis as unknown as { __liveRearmGate: { reads: number } }).__liveRearmGate
                   .reads,
             );
-            return result.hits.length > 0 && before === after;
+            return result.hits.length === 0 && before === after;
           })
           .toBe(true);
         if (surface === 'note') {

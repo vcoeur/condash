@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractFirstHeadingOrLine, matchPrepared, prepareFile } from './match';
+import { extractFirstHeadingOrLine, matchPrepared, prepareFile, readSnippets } from './match';
 import { parseQuery } from './query';
 
 describe('prepareFile / matchPrepared — offset integrity', () => {
@@ -26,16 +26,17 @@ describe('prepareFile / matchPrepared — offset integrity', () => {
 
     const prepared = await prepareFile({ path, relPath: 'doc.md', source: 'knowledge' });
     expect(prepared).not.toBeNull();
-    expect(prepared!.lowerContent.length).toBe(prepared!.raw.length);
+    expect(prepared!.lowerText.toString().length).toBe(raw.length);
 
-    const out = matchPrepared(prepared!, parseQuery('needle'));
+    const terms = parseQuery('needle');
+    const out = matchPrepared(prepared!, terms);
     expect(out).not.toBeNull();
     // Exactly one content occurrence, inside the H1 region → score is the h1
     // weight (20). A desynced offset would land in body (score 1).
     expect(out!.hit.score).toBe(20);
 
     // Snippet highlight offsets must point at the actual matched text.
-    const snippet = out!.hit.snippets[0];
+    const [snippet] = await readSnippets(out!.hit, terms);
     const match = snippet.matches[0];
     expect(snippet.text.slice(match.start, match.start + match.length)).toBe('needle');
   });

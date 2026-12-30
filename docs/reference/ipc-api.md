@@ -208,7 +208,7 @@ Every one of the three normalises `dirRelPath` and then re-checks the joined res
 | `onMenuClearRecents(cb)` | Receive **File → Open Recent → Clear** dispatch events. The renderer reacts by calling `clearRecentConceptionPaths()`. |
 | `onPreviewStopped(cb)` | The page of a webview was ended because it asked too much of the main process (channel `preview-stopped`). `cb` receives the webview's `webContentsId`; the HTML preview or PDF window that holds it shows a message in its place. Returns an unsubscribe function. |
 | `onPageKey(cb)` | The user pressed or released a key with `Ctrl`, `Alt` or `Cmd` in the page of a webview (channel `page-key`), except `Tab` and the keys that move the caret or edit text. `cb` receives the fields of the `KeyboardEvent`, or `null` once the window has lost the keyboard. Returns an unsubscribe function. |
-| `onWindowFocus(cb)` | The window got the focus (channel `window-focused`), also while the page of a webview has the keyboard, which the app's own page does not hear. What is not watched is then checked: an open document in such a folder, the User scope of the Skills pane, `settings.json` in Settings. Returns an unsubscribe function. |
+| `onWindowFocus(cb)` | The window got the focus (channel `window-focused`), also while the page of a webview has the keyboard, which the app's own page does not hear. What is not watched is then checked: an open document in such a folder, the files of the open project, the User scope of the Skills pane, `settings.json` in Settings. Returns an unsubscribe function. |
 
 ## Push events
 

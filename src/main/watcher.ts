@@ -21,6 +21,7 @@ import { clearReadmeCache, invalidateReadmeCache } from './parse-cache';
 import {
   buildWatchPaths,
   classify,
+  isInProjectLocal,
   type ChokidarEvent,
   type RootSet,
   type WatchPaths,
@@ -136,6 +137,7 @@ async function replaceWatchedConception(
   // B2b. Excluded from the watch set outright (saves the inotify watches too);
   // `classify` also no-ops any stray event under it.
   const resourcesLocal = `${roots.resources}/local`;
+  const paths = buildWatchPaths(conceptionPath);
 
   // The dotfile-segment pattern excludes paths like `.git/…` from the watch
   // set. The skills root lives under `.agents/skills/` (agedum source),
@@ -155,13 +157,16 @@ async function replaceWatchedConception(
   const condashSettings = toPosix(configCandidates[0]);
   const ignored = (path: string): boolean => {
     if (NODE_MODULES_RE.test(path) || DIST_RE.test(path) || TARGET_RE.test(path)) return true;
-    // The `resources/local/` exclusion runs before the dotfile short-circuit
-    // below (its paths carry no dotfile segment and would return early), so
+    // The `local/` exclusions run before the dotfile short-circuit
+    // below (their paths carry no dotfile segment and would return early), so
     // the POSIX view is computed for every event — it already is downstream
     // (`isReadmePath`, `classify`), so this adds no per-event cost in
     // practice.
     const posix = toPosix(path);
     if (posix === resourcesLocal || posix.startsWith(`${resourcesLocal}/`)) return true;
+    // The scratch of the projects can be most of the files of the tree, and each
+    // file watched costs memory.
+    if (isInProjectLocal(posix, paths)) return true;
     if (!DOTFILE_SEGMENT_RE.test(path)) return false;
     if (posix === roots.resources || posix.startsWith(`${roots.resources}/`)) return false;
     if (posix === roots.skills || posix.startsWith(`${roots.skills}/`)) return false;
@@ -197,7 +202,6 @@ async function replaceWatchedConception(
     },
   );
 
-  const paths = buildWatchPaths(conceptionPath);
   watcher.on('all', (eventName, path) => {
     if (generation === watcherGeneration) onWatchEvent(eventName, path, roots, paths);
   });

@@ -37,6 +37,11 @@ describe('parseQuery', () => {
     expect(parseQuery('"a\nb"')).toEqual([{ value: 'a\nb', phrase: true, index: 0 }]);
   });
 
+  it('gives well-formed terms, whatever half of an emoji is in the query', () => {
+    const terms = parseQuery('\ud83c "a \udf89" 🎉 b\ud83c');
+    expect(terms.map(({ value }) => value)).toEqual(['\ufffd', 'a \ufffd', '🎉', 'b\ufffd']);
+  });
+
   it('mixes tokens and phrases with sequential indices', () => {
     expect(parseQuery('alpha "two words" beta')).toEqual([
       { value: 'alpha', phrase: false, index: 0 },

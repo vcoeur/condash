@@ -1,21 +1,24 @@
 /**
  * Per-file matcher. For each candidate file:
- *   1. Read + lowercase the content, build the region map (h1/meta/heading/body).
- *   2. For each term, scan both content + relPath, recording every occurrence
- *      with its region tag. Drop the file if any term has zero hits — AND
- *      semantics across the query.
+ *   1. Read + lowercase the content, kept as UTF-8 bytes.
+ *   2. Drop the file if any term is in neither its bytes nor its path — AND
+ *      semantics across the query. For the others, decode the text, build its
+ *      region map (h1/meta/heading/body), and record every occurrence in the
+ *      content + relPath with its region tag.
  *   3. Hand the occurrences to `scorer.scoreOccurrences` for ranking — see
  *      `./scorer.ts` for the region-weight table and bonus rationale (h1
  *      dominates, path floors at 5 so slug-only hits still surface, phrase
  *      and adjacency bonuses promote tighter matches).
- *   4. Build snippets via `./snippets.ts` for the renderer's hit preview.
+ *   4. For the hits returned only, read the file again and build its snippets
+ *      via `./snippets.ts` for the renderer's hit preview.
  *
  * Scoring rationale stays in `scorer.ts` so a future tweak of the weights
  * only needs to touch one file — this module just plumbs occurrences in.
  */
 import { promises as fs } from 'node:fs';
-import type { SearchHighlight, SearchHit, SearchTerm } from '../../shared/types';
+import type { SearchHighlight, SearchHit, SearchSnippet, SearchTerm } from '../../shared/types';
 import { isHtmlNote } from '../../shared/file-category';
+import { ownCopy } from '../own-copy';
 import { toLowerCaseSameLength } from './lowercase';
 import { buildRegions } from './regions';
 import { scoreOccurrences, type ScorerOccurrence } from './scorer';
@@ -36,42 +39,36 @@ export interface MatchInput extends FileRef {
 }
 
 export interface MatchOutput {
-  hit: SearchHit;
+  /** Without its snippets, which only the hits returned get (`readSnippets`). */
+  hit: Omit<SearchHit, 'snippets'>;
   /** mtime in millis — used as a tie-breaker in the orchestrator's sort. */
   mtimeMs: number;
 }
 
-/** A file read + precomputed for matching: the content the matcher scans plus
- *  the derivations that don't depend on the query (lowercased content/path, the
- *  region map, the title, mtime). The in-memory index (`search/index-cache.ts`)
- *  stores these so a query never re-reads or re-lowercases the markdown tree. */
+/** A file read + precomputed for matching. The in-memory index
+ *  (`search/index-cache.ts`) holds one for each file of the tree, so it keeps the
+ *  text once and in its smallest form; nothing here may hold the original text. */
 export interface PreparedFile extends FileRef {
   mtimeMs: number;
-  /** The text matched: without the markup of an HTML note. Snippets quote it and titles derive from it. */
-  raw: string;
-  lowerContent: string;
+  /** The lowercased text, without the markup of an HTML note, in UTF-8. Good to
+   *  tell whether a term is there; offsets are those of the decoded string. */
+  lowerText: Buffer;
   lowerPath: string;
-  regions: ReturnType<typeof buildRegions>;
   title: string;
 }
 
 /**
  * Read a file and precompute everything the matcher needs that doesn't depend
- * on the query. Returns `null` on read failure. The query-independent work
- * (read + `toLowerCase` + region map + title) is exactly what the in-memory
+ * on the query. Returns `null` on read failure. This is what the in-memory
  * index caches, so an indexed query skips straight to `matchPrepared`.
  */
 export async function prepareFile(ref: FileRef): Promise<PreparedFile | null> {
-  let raw: string;
+  let text: string;
   let mtimeMs: number;
   try {
     const stat = await fs.stat(ref.path);
     mtimeMs = stat.mtimeMs;
-    raw = await fs.readFile(ref.path, 'utf8');
-    if (isHtmlNote(ref.path)) {
-      const { htmlNoteText } = await import('./html-note-text');
-      raw = htmlNoteText(raw);
-    }
+    text = await readText(ref.path);
   } catch {
     return null;
   }
@@ -79,16 +76,27 @@ export async function prepareFile(ref: FileRef): Promise<PreparedFile | null> {
   return {
     ...ref,
     mtimeMs,
-    raw,
-    // Length-preserving lowering: occurrence offsets are computed on the
-    // lowered strings but index into `raw` / `relPath` (regions, snippet
-    // windows, path highlights), so the lowered form must never drift in
-    // length (e.g. U+0130 grows under a plain `toLowerCase()`).
-    lowerContent: toLowerCaseSameLength(raw),
+    // The same lowering as the snippets, which are built from the original text.
+    lowerText: bytesOf(toLowerCaseSameLength(text)),
+    // Length-preserving: the highlights of the path index into `relPath`.
     lowerPath: toLowerCaseSameLength(ref.relPath),
-    regions: buildRegions(raw, ref.source),
-    title: extractFirstHeadingOrLine(raw) ?? ref.relPath,
+    title: ownCopy(extractFirstHeadingOrLine(text) ?? ref.relPath),
   };
+}
+
+/** The text of a file that search reads: what a reader sees of an HTML note. */
+async function readText(path: string): Promise<string> {
+  const source = await fs.readFile(path, 'utf8');
+  if (!isHtmlNote(path)) return source;
+  const { htmlNoteText } = await import('./html-note-text');
+  return htmlNoteText(source);
+}
+
+/** Not `Buffer.from`, whose small results share a pool that each of them keeps alive. */
+function bytesOf(text: string): Buffer {
+  const bytes = Buffer.allocUnsafeSlow(Buffer.byteLength(text));
+  bytes.write(text);
+  return bytes;
 }
 
 /**
@@ -104,7 +112,10 @@ export function matchPrepared(
   file: PreparedFile,
   terms: readonly SearchTerm[],
 ): MatchOutput | null {
-  const { lowerContent, lowerPath, regions, raw } = file;
+  const { lowerPath } = file;
+  if (!everyTermMatches(file.lowerText, lowerPath, terms)) return null;
+  const lowerContent = file.lowerText.toString('utf8');
+  const regions = buildRegions(lowerContent, file.source);
   const occurrences: ScorerOccurrence[] = [];
   const pathMatches: SearchHighlight[] = [];
 
@@ -139,24 +150,14 @@ export function matchPrepared(
     }
   }
 
-  const matchedTokens = new Set(occurrences.map((o) => o.tokenIndex));
-  for (const term of terms) {
-    if (!matchedTokens.has(term.index)) return null;
-  }
-
-  const score = scoreOccurrences(occurrences, terms);
-  const matchCount = occurrences.length;
-  const snippets = buildSnippets(raw, terms, regions);
-
   return {
     hit: {
       path: file.path,
       relPath: file.relPath,
       title: file.title,
       source: file.source,
-      score,
-      matchCount,
-      snippets,
+      score: scoreOccurrences(occurrences, terms),
+      matchCount: occurrences.length,
       pathMatches: pathMatches.length > 0 ? pathMatches : undefined,
       projectPath: file.projectPath,
     },
@@ -165,22 +166,30 @@ export function matchPrepared(
 }
 
 /**
- * Boolean AND match for the Projects-pane README filter: every term must occur
- * in the (lowercased) README content or in the item's (lowercased) slug. No
- * scoring, no snippets, and — unlike `matchPrepared` — no match on the rest of
- * the path, so `readme`, `md`, `projects` or a month directory never match
- * every card. The slug counts because a term that names the item is exactly
- * what a filter is for. Pure; shared by the index path and the disk fallback.
+ * The snippets of a hit, from its file as it is now. All their offsets come from
+ * the text just read, so a file that changed since it was indexed is still quoted
+ * at the right place. No snippet when it no longer holds a term, or is gone.
  */
-export function readmeMatchesTerms(
-  lowerContent: string,
-  lowerSlug: string,
+export async function readSnippets(
+  { path, source }: Pick<SearchHit, 'path' | 'source'>,
+  terms: readonly SearchTerm[],
+): Promise<SearchSnippet[]> {
+  const text = await readText(path).catch(() => null);
+  return text === null ? [] : buildSnippets(text, terms, buildRegions(text, source));
+}
+
+/**
+ * Whether every term occurs in a lowercased text, or else in a lowercased name:
+ * the path for the search, the item's slug alone for the Projects-pane README
+ * filter, so that `readme`, `md`, `projects` or a month directory never match
+ * every card there. Pure; shared by the index path and the disk fallback.
+ */
+export function everyTermMatches(
+  lowerText: string | Buffer,
+  lowerName: string,
   terms: readonly SearchTerm[],
 ): boolean {
-  for (const term of terms) {
-    if (!lowerContent.includes(term.value) && !lowerSlug.includes(term.value)) return false;
-  }
-  return true;
+  return terms.every(({ value }) => lowerName.includes(value) || lowerText.includes(value));
 }
 
 /**

@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm, utimes, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   parseReadmeCached,
   invalidateReadmeCache,
   clearReadmeCache,
   readmeCacheSize,
 } from './parse-cache';
+import { parseReadme } from './parse';
+import { usedMemory } from './used-memory';
 
 const README = `---
 date: 2026-07-01
@@ -113,6 +115,25 @@ describe('parseReadmeCached', () => {
     const second = await parseReadmeCached(readme);
     expect(second).not.toBe(first);
     expect(second.stepCounts.todo).toBe(0);
+  });
+
+  it('gives what the parser gives', async () => {
+    expect(await parseReadmeCached(readme)).toStrictEqual(await parseReadme(readme));
+  });
+
+  it('does not keep the text of the READMEs in memory', async () => {
+    const rest = `\n## Notes\n\n${'Some text that no field of a project holds.\n'.repeat(5000)}`;
+    const paths = Array.from({ length: 40 }, (_, index) => join(dir, `${index}`, 'README.md'));
+    for (const path of paths) {
+      await mkdir(dirname(path));
+      // V8 copies a short part, and only refers to the text for a longer one.
+      await writeFile(path, README.replace('two', 'a step long enough to be a part') + rest);
+    }
+    const before = await usedMemory();
+    for (const path of paths) await parseReadmeCached(path);
+    const kept = (await usedMemory()) - before;
+    expect(readmeCacheSize()).toBe(40);
+    expect(kept / (40 * rest.length)).toBeLessThan(0.1);
   });
 
   it('clearReadmeCache drops every entry', async () => {

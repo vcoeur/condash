@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { toPosix } from '../shared/path';
 import type { Project } from '../shared/types';
+import { ownCopy } from './own-copy';
 import { parseReadme } from './parse';
 
 // Process-wide memo for parseReadme, keyed on the README path + its mtime
@@ -52,7 +53,8 @@ export async function parseReadmeCached(path: string): Promise<Project> {
   const stat = await fs.stat(path);
   const cached = cache.get(key);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.project;
-  const project = await parseReadme(path);
+  // Without the copy, the texts cut from the README would keep all of it in memory.
+  const project = ownCopy(await parseReadme(path));
   cache.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, project });
   return project;
 }
