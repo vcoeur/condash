@@ -433,9 +433,24 @@ test.describe('the open project', () => {
     noteWindow(page)
       .locator(place === 'header' ? '.modal-head' : '.modal-body')
       .getByRole('button', { name: 'Reload', exact: true });
-  const openLocalFolder = async (page: Page): Promise<void> => {
+  /** Do what has the list of the files read again, and wait until the new list is on screen:
+   *  only that one holds the file written just before. A row clicked next is not taken away by it. */
+  const untilListedAgain = async (
+    page: Page,
+    root: string,
+    newFile: string,
+    act: () => Promise<void>,
+  ): Promise<void> => {
+    await writeFile(join(projectDir(root), 'local', newFile), 'new\n');
+    await act();
+    await expect(files(page).getByRole('button', { name: newFile, exact: true })).toBeVisible();
+  };
+  const openLocalFolder = async (page: Page, root: string): Promise<void> => {
     await openProject(page);
-    await files(page).locator('.file-tree-dir .file-tree-main', { hasText: 'local' }).click();
+    await expect(section(page, 'files')).toContainText('01-first.md');
+    await untilListedAgain(page, root, 'unfolded.md', () =>
+      files(page).locator('.file-tree-dir .file-tree-main', { hasText: 'local' }).click(),
+    );
   };
   const expectNoNotice = async (page: Page): Promise<void> => {
     await expect(body(page)).not.toContainText('Failed to read');
@@ -457,7 +472,7 @@ test.describe('the open project', () => {
         async ({ window: page, conceptionDir: root }) => {
           const errors: string[] = [];
           page.on('pageerror', (error) => errors.push(error.message));
-          await openLocalFolder(page);
+          await openLocalFolder(page, root);
           for (const name of ['gone.md', 'gone.txt']) {
             const path = join(projectDir(root), 'local', name);
             const row = files(page).getByRole('button', { name, exact: true });
@@ -490,7 +505,9 @@ test.describe('the open project', () => {
               await expect(noteWindow(page).locator('.modal-dirty')).toHaveCount(0);
               expect(await readFile(path, 'utf8')).toContain('x');
             }
-            await page.keyboard.press('Escape');
+            await untilListedAgain(page, root, `closed-${name}`, () =>
+              page.keyboard.press('Escape'),
+            );
             await expect(noteWindow(page)).toHaveCount(0);
           }
           expect(errors).toEqual([]);
@@ -514,7 +531,7 @@ test.describe('the open project', () => {
     await withApp(
       async ({ window: page, conceptionDir: root }) => {
         const path = join(projectDir(root), 'local', 'closed.md');
-        await openLocalFolder(page);
+        await openLocalFolder(page, root);
         await files(page).getByRole('button', { name: 'closed.md', exact: true }).click();
         await expect(body(page)).toContainText('EACCES');
         await reloadIn(page, 'header').click();
@@ -544,7 +561,7 @@ test.describe('the open project', () => {
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         const path = join(projectDir(root), 'local', 'gone.md');
-        await openLocalFolder(page);
+        await openLocalFolder(page, root);
         const row = files(page).getByRole('button', { name: 'gone.md', exact: true });
         await expect(row).toBeVisible();
         await unlink(path);
