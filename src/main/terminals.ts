@@ -965,22 +965,46 @@ function killTree(p: pty.IPty | null, signal: 'SIGTERM' | 'SIGKILL'): void {
     }
     return;
   }
+  signalGroup(p, signal);
+}
+
+/** Send `signal` to the process group of the pty; signal 0 sends nothing and asks whether the
+ * group is there. Returns false when the group is gone. Not for Windows, which has no process
+ * groups. Every signal to a group goes through here, so that none goes to a pid of 0 or 1: as
+ * a negative number these name the group of condash itself and every process of the user. */
+function signalGroup(p: pty.IPty, signal: 'SIGTERM' | 'SIGHUP' | 'SIGKILL' | 0): boolean {
+  if (!Number.isInteger(p.pid) || p.pid <= 1) return false;
   try {
     process.kill(-p.pid, signal);
+    return true;
   } catch {
-    /* gone */
+    return false;
   }
 }
 
 function isAlive(p: pty.IPty | null): boolean {
   if (!p) return false;
   if (process.platform === 'win32') return true;
+  return signalGroup(p, 0);
+}
+
+/** Whether a process has this pid, whoever owns it. */
+function isProcess(pid: number): boolean {
   try {
-    process.kill(-p.pid, 0);
+    process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
+}
+
+/** Whether the process group of `p` still holds only what `p` started. Once its leader has
+ * ended, the system may give the pid to another process, whose group a signal must not
+ * reach. It cannot while the old group has a process left, and then no process has that pid. */
+function isOwnGroup(session: Session, p: pty.IPty | null): boolean {
+  if (!p) return false;
+  if (session.pty === p) return true;
+  return process.platform !== 'win32' && !isProcess(p.pid);
 }
 
 /** Cap for how long endProcessTree will wait for force_stop to settle before
@@ -990,10 +1014,24 @@ function isAlive(p: pty.IPty | null): boolean {
  * tab-close path. */
 const FORCE_STOP_TIMEOUT_MS = 3000;
 
+/** What the programs get to end by themselves after the SIGTERM, before any other signal. */
+const KILL_GRACE_MS = 500;
+
+/** What a shell gets, after the SIGHUP, to pass it on to its jobs before the SIGKILL. Bash
+ * took 4 ms at most with one job, and 42 ms when it first had to write a history of 100,000
+ * lines (measured on Linux, bash 5.3). */
+const HANG_UP_GRACE_MS = 100;
+
 /** node-pty reports an exit up to 200 ms after it, when a program left behind keeps the
  * terminal open, and later still while a window that closes blocks the main process.
  * On Windows it takes about 1 s. */
 const EXIT_REPORT_TIMEOUT_MS = 500;
+
+/** The longest stop: a force_stop that hangs, the two graces, the wait for the exit. A quit
+ * waits that long and a little more, so that it does not end before the SIGKILL of a stop.
+ * Not counted: in the first seconds of the app, a force_stop also waits for the login PATH. */
+const STOP_ALL_TIMEOUT_MS =
+  FORCE_STOP_TIMEOUT_MS + KILL_GRACE_MS + HANG_UP_GRACE_MS + EXIT_REPORT_TIMEOUT_MS + 500;
 
 async function runForceStop(command: string): Promise<void> {
   // Tokenise + shell:false to mirror launchers.runForceStopRepo. Routing
@@ -1034,10 +1072,11 @@ async function runForceStop(command: string): Promise<void> {
 }
 
 /** Terminate a session's process tree via the parity-batch-7 pipeline:
- * SIGTERM the process group → run force_stop: → SIGKILL fallback after a
- * 500 ms grace if the leader is still alive. Resolves once node-pty has
- * reported the exit, or after EXIT_REPORT_TIMEOUT_MS: its thread can abort the whole
- * process when it has an exit to report and the app is already ending. */
+ * SIGTERM the process group → run force_stop: → after a 500 ms grace, if the
+ * group is still alive, hang it up and SIGKILL it 100 ms later. Resolves once
+ * node-pty has reported the exit, or after EXIT_REPORT_TIMEOUT_MS: its thread
+ * can abort the whole process when it has an exit to report and the app is
+ * already ending. */
 async function endProcessTree(session: Session): Promise<void> {
   const p = session.pty;
   killTree(p, 'SIGTERM');
@@ -1050,14 +1089,21 @@ async function endProcessTree(session: Session): Promise<void> {
     }
   }
 
-  if (isAlive(p)) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
-    // Re-check session state before SIGKILL: if the original pty exited
-    // during the 500 ms grace and the OS recycled its PID for another
-    // process, killTree(p, 'SIGKILL') would target the foreign group.
-    // Bail out unless the same pty handle is still tracked.
-    const stillSamePty = session.pty?.pid === p?.pid && session.exited === undefined;
-    if (stillSamePty && isAlive(p)) killTree(p, 'SIGKILL');
+  if (p && isAlive(p)) {
+    await new Promise<void>((resolve) => setTimeout(resolve, KILL_GRACE_MS));
+    // The leader may have ended during the grace, and left in its group a
+    // program that ignores the SIGTERM: the next signals are for the group.
+    //
+    // The SIGHUP is the hang-up of a closed terminal. An interactive shell ignores
+    // SIGTERM, and each of its jobs has its own process group, which no signal sent
+    // here reaches: hung up, a shell such as bash ends them itself. It comes after
+    // the grace, because a program that handles SIGTERM alone would end at a SIGHUP
+    // sent with the SIGTERM, before its own clean shutdown.
+    if (process.platform !== 'win32' && isOwnGroup(session, p) && isAlive(p)) {
+      signalGroup(p, 'SIGHUP');
+      await new Promise<void>((resolve) => setTimeout(resolve, HANG_UP_GRACE_MS));
+    }
+    if (isOwnGroup(session, p) && isAlive(p)) killTree(p, 'SIGKILL');
   }
 
   if (session.pty) {
@@ -1182,10 +1228,10 @@ async function bounded(work: Promise<unknown>, ms: number): Promise<void> {
 }
 
 /** Stop every session (or every session attached to `forWebContents`), joining the
- * stops under way. Time-bounded, so the app can still quit if a force_stop hangs. */
+ * stops under way. Time-bounded, so the app can still quit if a stop never ends. */
 export async function killAll(forWebContents?: WebContents): Promise<void> {
   const targets = [...sessions.values()].filter(
     (s) => !forWebContents || s.webContents === forWebContents,
   );
-  await bounded(Promise.allSettled(targets.map(stopSession)), 1000);
+  await bounded(Promise.allSettled(targets.map(stopSession)), STOP_ALL_TIMEOUT_MS);
 }

@@ -27,13 +27,7 @@ import {
   type ReadmeSection,
   ReadmeSections,
 } from './project-preview-parts/readme';
-import {
-  isInOrNamedLocal,
-  type Keyed,
-  listedFiles,
-  stepProgress,
-  withKeys,
-} from './project-preview-parts/data';
+import { type Keyed, listedFiles, stepProgress, withKeys } from './project-preview-parts/data';
 import { followPath } from './path-changes';
 
 /** How far a page key goes: the browser keeps the same overlap in what it scrolls. */
@@ -145,21 +139,13 @@ export function ProjectPreview(props: ProjectPreviewProps) {
   // the project is on screen, which a window that opened another one delays.
   let placeBeforeWindow: number | null = null;
   const onScreen = (): boolean => props.shown && !props.covered;
-  const folder = (): string | null => readmePath()?.replace(/[\\/]README\.md$/i, '') ?? null;
   followPath({
     events: () => props.treeEvents,
-    path: folder,
+    path: () => readmePath()?.replace(/[\\/]README\.md$/i, '') ?? null,
+    isOnScreen: onScreen,
     mayRead: onScreen,
     read: () =>
       Promise.all([refetchFiles(), refetchProject(), refetchReadme(), refetchForgeLink()]),
-  });
-  // The watcher skips what is in `local/`. Its files are listed again with the focus of the
-  // window, when the project is back on screen, and when such a folder is unfolded.
-  const markLocalOutOfDate = followPath({
-    events: () => undefined,
-    path: () => folder() && `${folder()}/local/`,
-    mayRead: onScreen,
-    read: async () => refetchFiles(),
   });
   createEffect(() => {
     if (props.covered && content?.clientHeight) placeBeforeWindow ??= content.scrollTop;
@@ -357,9 +343,6 @@ export function ProjectPreview(props: ProjectPreviewProps) {
                 files={() => files()}
                 onOpenFile={(path) => props.onOpenFile(project(), path)}
                 onRefresh={() => void refetchFiles()}
-                onUnfold={(relPath) => {
-                  if (isInOrNamedLocal(relPath)) markLocalOutOfDate();
-                }}
                 onCreateNote={() => props.onCreateNote(project())}
               />
             </section>

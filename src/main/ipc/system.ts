@@ -22,7 +22,7 @@ import {
   setOpenConception,
   switchFrom,
 } from '../open-conception';
-import { setWatchedConception } from '../watcher';
+import { followOnScreen, setWatchedConception, unfollowOnScreen } from '../watcher';
 import { setMentionConception, syncPerfLogging } from '../terminals';
 import { disposeRepoWatchers } from '../repo-watchers';
 import { readHelpDoc } from '../help';
@@ -151,6 +151,16 @@ export function registerSystemIpc(opts: {
     requireNonEmptyString('locateInConception', path);
     const { lastConceptionPath: conceptionPath } = await readSettings();
     return conceptionPath ? locatePath(path, conceptionPath) : 'outside';
+  });
+
+  ipcMain.handle('followOnScreen', (event, path: string) => {
+    requireMainWindowSender(event);
+    return followOnScreen(requireNonEmptyString('followOnScreen', path));
+  });
+
+  ipcMain.handle('unfollowOnScreen', (event, path: string) => {
+    requireMainWindowSender(event);
+    unfollowOnScreen(requireNonEmptyString('unfollowOnScreen', path));
   });
 
   ipcMain.handle('exportNotePdf', async (event, path: string, html: string) => {

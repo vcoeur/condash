@@ -839,7 +839,10 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
     await window.keyboard.press('Control+End');
     await window.keyboard.type('submitted text');
     const gate = await holdFirstCalls(app, 'writeNote', 1);
-    await window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }).click();
+    const path = join(conceptionDir, 'knowledge', 'probe.md');
+    await withItsEvent(window, path, () =>
+      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }).click(),
+    );
     await expect.poll(gate.count).toBe(1);
     await expect(
       window.locator('.note-modal').getByRole('button', { name: 'Reload', exact: true }),
@@ -847,8 +850,7 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
     await editor.click();
     await window.keyboard.press('Control+End');
     await window.keyboard.type('later typing');
-    const path = join(conceptionDir, 'knowledge', 'probe.md');
-    await withItsEvent(window, path, () => gate.releaseWithOriginal(0));
+    await gate.releaseWithOriginal(0);
     await expect(editor).toContainText('later typing');
     await expect(
       window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }),

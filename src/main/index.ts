@@ -12,7 +12,7 @@ import { createExternalAddressGate, describeAddress } from './external-address';
 import { DEFAULT_LAYOUT, readSettings } from './settings';
 import { canStart } from './settings-start';
 import { setOpenConception } from './open-conception';
-import { setWatchedConception } from './watcher';
+import { checkUnwatchedOnScreen, clearScreen, setWatchedConception } from './watcher';
 import { safeSend } from './safe-send';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { reportLostKeyboard, shareKeysOfWebview } from './webview-keys';
@@ -297,10 +297,16 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
   // under a live page loses the output not sent yet.
   win.webContents.on('did-navigate', () => {
     resetFlowsForWebContents(win.webContents);
+    clearScreen();
   });
+  win.webContents.on('render-process-gone', clearScreen);
+  win.on('closed', clearScreen);
 
   reportRefusedLeave(win);
-  win.on('focus', () => safeSend(win.webContents, EVENT_CHANNELS.windowFocused, null));
+  win.on('focus', () => {
+    safeSend(win.webContents, EVENT_CHANNELS.windowFocused, null);
+    checkUnwatchedOnScreen();
+  });
 
   win.once('ready-to-show', () => win.show());
 
@@ -742,8 +748,8 @@ app.on('window-all-closed', () => {
 //
 // Electron exits as soon as will-quit returns unless we preventDefault —
 // a fire-and-forget killAll would be cut off before its SIGKILL fallback. So:
-// hold the first quit, await killAll (internally bounded ~1 s), then re-issue
-// app.quit(), which passes straight through.
+// hold the first quit, await killAll (which waits for every stop to end, within
+// a bound), then re-issue app.quit(), which passes straight through.
 let quitFlushStarted = false;
 let quitFlushDone = false;
 app.on('will-quit', (event) => {

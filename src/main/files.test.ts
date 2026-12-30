@@ -1,4 +1,4 @@
-import {
+import fs, {
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -10,7 +10,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createProjectEntry,
   listProjectFiles,
@@ -114,6 +114,38 @@ describe('listProjectFiles', () => {
     const dir = files.find((f) => f.relPath === 'local/candidates')!;
     expect(dir.name).toBe('candidates');
     expect(dir.path.endsWith('/local/candidates')).toBe(true);
+  });
+
+  it('reads the folders of one level together, a few at a time', async () => {
+    const path = readme();
+    for (let index = 0; index < 100; index += 1) {
+      mkdirSync(join(tmp, 'local', `${index}`), { recursive: true });
+      writeFileSync(join(tmp, 'local', `${index}`, 'a.md'), 'a');
+    }
+    const list = fs.promises.readdir;
+    let isHeld = true;
+    const held: (() => void)[] = [];
+    const lists = vi.spyOn(fs.promises, 'readdir').mockImplementation((async (
+      folder: string,
+      options: object,
+    ) => {
+      if (isHeld && folder.startsWith(join(tmp, 'local', '/'))) {
+        await new Promise<void>((resolve) => held.push(resolve));
+      }
+      return list(folder, options);
+    }) as unknown as typeof list);
+    try {
+      const listed = listProjectFiles(path);
+      await vi.waitFor(() => expect(held.length).toBeGreaterThan(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(held.length).toBeLessThan(50);
+      isHeld = false;
+      held.forEach((resolve) => resolve());
+      expect((await listed).filter((entry) => entry.name === 'a.md')).toHaveLength(100);
+      expect(lists).toHaveBeenCalledTimes(102);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('returns [] when the directory is unreadable / missing', async () => {

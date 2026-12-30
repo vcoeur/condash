@@ -1,10 +1,11 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { breakFolderWatch } from './fixtures/folder-watch';
 import { holdFirstCalls } from './fixtures/ipc-hold';
-import { leaveAndComeBack } from './fixtures/window-focus';
+import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
 /** The windows on visual notes, web pages, PDF and images follow their file by themselves. */
 
@@ -522,7 +523,7 @@ for (const {
     );
 
     test(
-      'is checked after a drawing in full screen when it is not watched',
+      'follows its file in resources/local/ too, once a drawing in full screen is closed',
       withApp(
         async ({ window: page }, fileOf) => {
           const modal = await open(page, name);
@@ -967,9 +968,10 @@ test(
 );
 
 test(
-  'a note that is not watched and cannot be shown is checked once for each focus',
+  'a note that cannot be watched nor shown is checked once for each focus',
   withApp(
     async ({ app, window: page }, fileOf) => {
+      await breakFolderWatch(app, 'refused');
       const modal = await open(page, 'visual.note.html');
       await expect(modal.getByRole('alert')).toContainText('Could not open the note');
       const reads = await holdFirstCalls(app, 'readNote', 0);
@@ -986,31 +988,126 @@ test(
   ),
 );
 
+const textShown = async (_app: ElectronApplication, modal: Locator): Promise<unknown> =>
+  (await modal.getByText(/^the (old|new|third) text$/).allTextContents())[0]?.split(' ')[1];
+
+/** What each window shows of the first, the second and the third text of its file. */
+const VERSIONS: Record<
+  FileName,
+  { texts: string[]; shown: (app: ElectronApplication, modal: Locator) => Promise<unknown> }
+> = {
+  'visual.note.html': {
+    texts: ['the old text', 'the new text', 'the third text'].map((intro) => NOTE({ intro })),
+    shown: textShown,
+  },
+  'plan.mdx': {
+    texts: ['the old text', 'the new text', 'the third text'].map((intro) => PLAN({ intro })),
+    shown: textShown,
+  },
+  'page.html': { texts: ['old', 'new', 'third'].map(PAGE), shown: (app) => heading(app) },
+  'drawing.svg': {
+    texts: ['100', '200', '300'].map((width) => IMAGE(Number(width))),
+    shown: async (_app, modal) => String(await imageWidth(modal)),
+  },
+  'sheet.pdf': {
+    texts: ['1 0 0', '0 1 0', '0 0 1'].map(PDF),
+    shown: async (app) => (await colourShown(app)).replaceAll('255', '1').replaceAll(',', ' '),
+  },
+};
+const EXPECTED: Record<FileName, string[]> = {
+  'visual.note.html': ['old', 'new', 'third'],
+  'plan.mdx': ['old', 'new', 'third'],
+  'page.html': ['old', 'new', 'third'],
+  'drawing.svg': ['100', '200', '300'],
+  'sheet.pdf': ['1 0 0', '0 1 0', '0 0 1'],
+};
+
+for (const place of ['resources/local', 'local/ of a project']) {
+  for (const name of Object.keys(FILES) as FileName[]) {
+    test(
+      `${name} in ${place} follows its file, also replaced, while the window keeps the focus`,
+      withApp(
+        async ({ app, window: page, conceptionDir }, fileOf) => {
+          let file = fileOf(name);
+          const { texts, shown } = VERSIONS[name];
+          const [first, second, third] = EXPECTED[name];
+          let modal: Locator;
+          if (place === 'resources/local') {
+            await hideFocus(app);
+            modal = await open(page, name);
+          } else {
+            const local = join(conceptionDir, 'projects/2026-04/2026-04-26-sample/local/shots');
+            await mkdir(local, { recursive: true });
+            file = join(local, name);
+            await writeFile(file, texts[0]);
+            await hideFocus(app);
+            await sendMenu(app, 'show-projects');
+            await page.locator('.row .title-text', { hasText: 'Sample project' }).click();
+            const files = page.locator('.project-preview:visible [data-section="files"]');
+            for (const folder of ['local', 'shots']) {
+              await files.locator('.file-tree-dir .file-tree-main', { hasText: folder }).click();
+            }
+            await files.getByRole('button', { name, exact: true }).click();
+            modal = page.locator(WINDOWS[name]);
+            await expect(modal).toBeVisible();
+          }
+          await expect.poll(() => shown(app, modal)).toBe(first);
+          if (name === 'sheet.pdf') {
+            // It goes back to page 1 when it loads: never for the same content.
+            const loads = await countLoads(app);
+            await writeFile(file, texts[0]);
+            await page.waitForTimeout(1000);
+            expect(await loads()).toBe(0);
+          }
+          await writeFile(file, texts[1]);
+          await expect.poll(() => shown(app, modal)).toBe(second);
+          for (const [version, expected] of [
+            [2, third],
+            [0, first],
+          ] as const) {
+            await writeFile(`${file}.tmp`, texts[version]);
+            await rename(`${file}.tmp`, file);
+            await expect.poll(() => shown(app, modal)).toBe(expected);
+          }
+          if (name === 'sheet.pdf') return;
+          await rm(file);
+          await expect(notice(modal, 'Deleted on disk')).toBeVisible();
+          await writeFile(file, texts[1]);
+          await expect.poll(() => shown(app, modal)).toBe(second);
+        },
+        { folder: 'local', files: { 'page.html': PAGE('old') } },
+      ),
+    );
+  }
+}
+
 test(
-  'the files that are not watched are checked when the window gets the focus',
+  'the Resources pane lists what comes and goes in its local/ while it is on screen',
   withApp(
     async ({ app, window: page }, fileOf) => {
-      const note = await open(page, 'visual.note.html');
-      await expect(note).toContainText('the old text');
-      await leaveAndComeBack(app, () =>
-        writeFile(fileOf('visual.note.html'), NOTE({ intro: 'the new text' })),
-      );
-      await expect(note).toContainText('the new text');
-      await page.keyboard.press('Escape');
+      const card = page.locator('.resources-card', { hasText: 'added.pdf' });
+      const added = join(fileOf('page.html'), '..', 'added.pdf');
+      await hideFocus(app);
+      await expect(page.locator('.resources-card', { hasText: 'page.html' })).toBeVisible();
+      await writeFile(added, PDF('1 0 0'));
+      await expect(card).toBeVisible();
+      await rm(added);
+      await expect(card).toHaveCount(0);
 
-      // Its page has the focus, so the app itself does not hear that it is back.
-      const web = await open(page, 'page.html');
-      await expect.poll(() => heading(app)).toBe('old page');
-      await leaveAndComeBack(app, () => writeFile(fileOf('page.html'), PAGE('new page')));
-      await expect.poll(() => heading(app)).toBe('new page');
-      await web.getByRole('button', { name: 'Close', exact: true }).click();
+      await sendMenu(app, 'show-projects');
+      await writeFile(added, PDF('1 0 0'));
+      await sendMenu(app, 'show-resources');
+      await expect(card).toBeVisible();
 
-      const image = await open(page, 'drawing.svg');
-      await expect.poll(() => imageWidth(image)).toBe(100);
-      await leaveAndComeBack(app, () => writeFile(fileOf('drawing.svg'), IMAGE(200)));
-      await expect.poll(() => imageWidth(image)).toBe(200);
-      await leaveAndComeBack(app, () => rm(fileOf('drawing.svg')));
-      await expect(notice(image, 'Deleted on disk')).toBeVisible();
+      // Nothing is left out of the watcher any more once the folder itself is gone.
+      const header = page.locator('.tree-dir-header', { hasText: 'local' });
+      await expect(header).toBeVisible();
+      await sendMenu(app, 'show-code');
+      await expect(header).toHaveCount(0);
+      await rm(join(added, '..'), { recursive: true });
+      await sendMenu(app, 'show-resources');
+      await expect(page.locator('.resources-pane')).toBeVisible();
+      await expect(header).toHaveCount(0);
     },
     { folder: 'local' },
   ),

@@ -1,13 +1,24 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { breakFolderWatch, countFolderWatches } from './fixtures/folder-watch';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import { saveEnded } from './fixtures/settings-window';
-import { leaveAndComeBack } from './fixtures/window-focus';
+import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
 /** What is on screen follows the disk by itself, and the reader keeps their place. */
 
@@ -307,125 +318,280 @@ test.describe('the open project', () => {
     }),
   );
 
+  const folder = (page: Page, name: string): Locator =>
+    files(page).locator('.file-tree-dir .file-tree-main', { hasText: name });
+  const row = (page: Page, name: string): Locator =>
+    files(page).getByRole('button', { name, exact: true });
+  const count = (page: Page): Locator => files(page).locator('.preview-section-count');
+  /** Mark the page from now on when anything in the list of the files is drawn again. */
+  const watchRedraws = (page: Page): Promise<void> =>
+    files(page).evaluate((element) => {
+      new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
+        element,
+        { subtree: true, childList: true, characterData: true },
+      );
+    });
+  const withLocalFolder = {
+    prepare: async (root: string): Promise<void> => {
+      const local = join(projectDir(root), 'local');
+      await mkdir(join(local, 'shots'), { recursive: true });
+      await writeFile(join(local, 'scratch.md'), '# Scratch\n\nold scratch\n');
+      await writeFile(join(local, 'shots', 'deep.md'), '# Deep\n\nold deep\n');
+    },
+  };
+
   test(
-    'reads its local/ folder and a document of it again when the window gets the focus',
-    withApp(
-      async ({ app, window: page, conceptionDir: root }) => {
-        const local = join(projectDir(root), 'local');
-        await openProject(page);
-        const folder = (name: string): Locator =>
-          files(page).locator('.file-tree-dir .file-tree-main', { hasText: name });
-        const row = (name: string): Locator =>
-          files(page).getByRole('button', { name, exact: true });
-        await folder('local').click();
-        await folder('notes').click();
-        await expect(row('scratch.md')).toBeVisible();
-        await expect(row('01-first.md')).toHaveCount(0);
+    'lists what comes and goes in local/, folded or not, at two levels, while the window keeps the focus',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const local = join(projectDir(root), 'local');
+      await hideFocus(app);
+      await openProject(page);
+      // 01-first.md, scratch.md and deep.md: README.md is not listed.
+      await expect(count(page)).toHaveText('3');
 
-        await leaveAndComeBack(app, async () => {
-          await writeFile(join(local, 'new.md'), '# New\n');
-          await writeFile(join(local, 'shots', 'deep.md'), '# Deep\n');
-        });
-        await expect(row('new.md')).toBeVisible();
-        await expect(row('01-first.md')).toHaveCount(0);
-        await folder('shots').click();
-        await expect(row('deep.md')).toBeVisible();
+      // Folded: only the count tells.
+      await writeFile(join(local, 'one.md'), '# One\n');
+      await expect(count(page)).toHaveText('4');
+      await writeFile(join(local, 'shots', 'two.md'), '# Two\n');
+      await expect(count(page)).toHaveText('5');
+      await rm(join(local, 'one.md'));
+      await rm(join(local, 'shots', 'two.md'));
+      await expect(count(page)).toHaveText('3');
 
-        // Nothing changed: the list is read, and nothing moves on the page.
-        const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
-        await preview(page).evaluate((element) => {
-          new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
-            element,
-            { subtree: true, childList: true, characterData: true },
-          );
-        });
-        await leaveAndComeBack(app);
-        await expect.poll(reads.count).toBe(1);
-        await settled(page);
-        await expect(page.locator('html[data-redrawn]')).toHaveCount(0);
-        await reads.uninstall();
+      await folder(page, 'local').click();
+      await folder(page, 'shots').click();
+      await folder(page, 'notes').click();
+      await expect(row(page, 'deep.md')).toBeVisible();
+      for (const directory of [local, join(local, 'shots')]) {
+        await writeFile(join(directory, 'new.md'), '# New\n');
+        await expect(row(page, 'new.md')).toBeVisible();
+        await rename(join(directory, 'new.md'), join(directory, 'named.md'));
+        await expect(row(page, 'named.md')).toBeVisible();
+        await expect(row(page, 'new.md')).toHaveCount(0);
+        await rm(join(directory, 'named.md'));
+        await expect(row(page, 'named.md')).toHaveCount(0);
+      }
 
-        await row('scratch.md').click();
-        await expect(rendered(page)).toContainText('old scratch');
-        await leaveAndComeBack(app, () =>
-          writeFile(join(local, 'scratch.md'), '# Scratch\n\nnew scratch\n'),
-        );
-        await expect(rendered(page)).toContainText('new scratch');
-      },
-      {
-        prepare: async (root) => {
-          const local = join(projectDir(root), 'local');
-          await mkdir(join(local, 'shots'), { recursive: true });
-          await writeFile(join(local, 'scratch.md'), '# Scratch\n\nold scratch\n');
-        },
-      },
-    ),
+      // Folders come and go too, and what was folded or not stays so.
+      await mkdir(join(local, 'more', 'inner'), { recursive: true });
+      await folder(page, 'more').click();
+      await folder(page, 'inner').click();
+      await writeFile(join(local, 'more', 'inner', 'late.md'), '# Late\n');
+      await expect(row(page, 'late.md')).toBeVisible();
+      await rm(join(local, 'more'), { recursive: true });
+      await expect(folder(page, 'more')).toHaveCount(0);
+      await expect(row(page, 'deep.md')).toBeVisible();
+      await expect(row(page, '01-first.md')).toHaveCount(0);
+      await expect(count(page)).toHaveText('3');
+    }, withLocalFolder),
   );
 
   test(
-    'reads its local/ folder again when it is back on screen or a folder is unfolded, without the focus',
-    withApp(
-      async ({ app, window: page, conceptionDir: root }) => {
-        const local = join(projectDir(root), 'local');
-        const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
-        const folder = (name: string): Locator =>
-          files(page).locator('.file-tree-dir .file-tree-main', { hasText: name });
-        const row = (name: string): Locator =>
-          files(page).getByRole('button', { name, exact: true });
-        await openProject(page);
-        await expect(row('01-first.md')).toBeVisible();
-        await settled(page);
-        expect(await reads.count()).toBe(1);
+    'lists a local/ that comes, goes and comes back',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const local = join(projectDir(root), 'local');
+      await hideFocus(app);
+      await openProject(page);
+      await expect(row(page, '01-first.md')).toBeVisible();
+      for (const name of ['one.md', 'two.md']) {
+        await mkdir(local);
+        await expect(folder(page, 'local')).toBeVisible();
+        await writeFile(join(local, name), '# New\n');
+        await expect(count(page)).toHaveText('2');
+        if (name === 'one.md') await folder(page, 'local').click();
+        await expect(row(page, name)).toBeVisible();
+        await rm(local, { recursive: true });
+        await expect(folder(page, 'local')).toHaveCount(0);
+      }
+    }),
+  );
 
-        // The list on screen does not hold what came since: unfolding reads it.
-        await writeFile(join(local, 'one.md'), '# One\n');
-        await folder('local').click();
-        await expect(row('one.md')).toBeVisible();
-        expect(await reads.count()).toBe(2);
-        await writeFile(join(local, 'shots', 'two.md'), '# Two\n');
-        await folder('shots').click();
-        await expect(row('two.md')).toBeVisible();
-        expect(await reads.count()).toBe(3);
-        // Folding reads nothing, nor does a folder that is watched.
-        await folder('notes').click();
-        await folder('notes').click();
-        await expect(row('01-first.md')).toBeVisible();
-        await folder('notes').click();
-        await settled(page);
-        expect(await reads.count()).toBe(3);
+  test(
+    'shows a document of local/ as it is on disk, and the list that changed behind it',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const local = join(projectDir(root), 'local');
+      await hideFocus(app);
+      await openProject(page);
+      await folder(page, 'local').click();
+      await folder(page, 'shots').click();
+      for (const [name, path] of [
+        ['scratch.md', join(local, 'scratch.md')],
+        ['deep.md', join(local, 'shots', 'deep.md')],
+      ]) {
+        await row(page, name).click();
+        await expect(rendered(page)).toContainText('old');
+        await writeFile(path, '# Text\n\nwritten\n');
+        await expect(rendered(page)).toContainText('written');
+        for (const text of ['put in its place', 'put there again']) {
+          await writeFile(`${path}.tmp`, `# Text\n\n${text}\n`);
+          await rename(`${path}.tmp`, path);
+          await expect(rendered(page)).toContainText(text);
+        }
+        await rm(path);
+        await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
+        await writeFile(path, '# Text\n\nback again\n');
+        await expect(rendered(page)).toContainText('back again');
+        await writeFile(join(local, `behind-${name}`), 'new\n');
+        await page.keyboard.press('Escape');
+        await expect(row(page, `behind-${name}`)).toBeVisible();
+      }
+    }, withLocalFolder),
+  );
 
-        await openProject(page, 'Other project');
-        await writeFile(join(local, 'three.md'), '# Three\n');
+  for (const { gone, folderOf } of [
+    { gone: 'project', folderOf: projectDir },
+    { gone: 'month', folderOf: (root: string) => join(projectDir(root), '..') },
+  ]) {
+    test(
+      `follows a document of local/ after its ${gone} went and came back`,
+      withApp(async ({ app, window: page, conceptionDir: root }) => {
+        const scratch = join(projectDir(root), 'local', 'scratch.md');
+        const away = join(root, 'away');
+        await hideFocus(app);
         await openProject(page);
-        await expect(row('three.md')).toBeVisible();
-        expect(await reads.count()).toBe(5);
-        // What was folded or not stays so.
-        await expect(row('two.md')).toBeVisible();
-        await expect(row('01-first.md')).toHaveCount(0);
+        await folder(page, 'local').click();
+        await row(page, 'scratch.md').click();
+        await expect(rendered(page)).toContainText('old scratch');
+        for (const text of ['one', 'two']) {
+          // Another folder in its place, as after a checkout.
+          await cp(folderOf(root), away, { recursive: true });
+          await rm(folderOf(root), { recursive: true });
+          await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
+          await rename(away, folderOf(root));
+          await expect(noteWindow(page).getByText('Deleted on disk')).toHaveCount(0);
+          await writeFile(scratch, `# Scratch\n\nwritten ${text}\n`);
+          await expect(rendered(page)).toContainText(`written ${text}`);
+        }
+      }, withLocalFolder),
+    );
+  }
 
-        // Nothing changed: nothing moves on the page.
-        await openProject(page, 'Other project');
-        await expect.poll(reads.count).toBe(6);
-        await page
-          .locator('.project-preview', { hasText: 'Sample project' })
-          .locator('[data-section="files"]')
-          .evaluate((element) => {
-            new MutationObserver(() => (document.documentElement.dataset.redrawn = 'yes')).observe(
-              element,
-              { subtree: true, childList: true, characterData: true },
-            );
-          });
-        await openProject(page);
-        await expect.poll(reads.count).toBe(7);
-        await settled(page);
-        await expect(page.locator('html[data-redrawn]')).toHaveCount(0);
-      },
-      {
-        prepare: async (root) => {
-          await mkdir(join(projectDir(root), 'local', 'shots'), { recursive: true });
-        },
-      },
-    ),
+  test(
+    'lists what comes in local/ after another month took the place of its own',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const month = join(projectDir(root), '..');
+      const local = join(projectDir(root), 'local');
+      await hideFocus(app);
+      await openProject(page);
+      await folder(page, 'local').click();
+      await cp(month, join(root, 'other'), { recursive: true });
+      await writeFile(join(root, 'other', '2026-04-26-sample', 'local', 'other.md'), 'other\n');
+      await rename(month, join(root, 'away'));
+      await rename(join(root, 'other'), month);
+      await expect(row(page, 'other.md')).toBeVisible();
+      for (const name of ['one.md', 'two.md']) {
+        await writeFile(join(local, name), '# New\n');
+        await expect(row(page, name)).toBeVisible();
+      }
+    }, withLocalFolder),
+  );
+
+  test(
+    'shows what changed in local/ while it was hidden, follows it again, and redraws nothing for the rest',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const local = join(projectDir(root), 'local');
+      await hideFocus(app);
+      await openProject(page);
+      await folder(page, 'local').click();
+      await folder(page, 'shots').click();
+      await openProject(page, 'Other project');
+      await writeFile(join(local, 'hidden.md'), '# Hidden\n');
+      await openProject(page);
+      await expect(row(page, 'hidden.md')).toBeVisible();
+      await writeFile(join(local, 'shots', 'shown.md'), '# Shown\n');
+      await expect(row(page, 'shown.md')).toBeVisible();
+
+      const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
+      await watchRedraws(page);
+      await writeFile(join(local, 'scratch.md'), '# Scratch\n\nnew scratch\n');
+      await expect.poll(reads.count).toBe(1);
+      await settled(page);
+      await expect(page.locator('html[data-redrawn]')).toHaveCount(0);
+
+      // Behind another project, it is not even followed.
+      await openProject(page, 'Other project');
+      await page.waitForTimeout(500);
+      const before = await reads.count();
+      await writeFile(join(local, 'scratch.md'), '# Scratch\n\nnewer scratch\n');
+      await page.waitForTimeout(1000);
+      expect(await reads.count()).toBe(before);
+    }, withLocalFolder),
+  );
+
+  test(
+    'takes in 5,000 files written in local/ at once with a few reads of the list',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const many = join(projectDir(root), 'local', 'many');
+      await hideFocus(app);
+      await openProject(page);
+      await expect(count(page)).toHaveText('3');
+      const reads = await holdFirstCalls(app, 'listProjectFiles', 0);
+      await page.evaluate(() => {
+        const slot = window as unknown as { longest: number };
+        slot.longest = 0;
+        let last = performance.now();
+        setInterval(() => {
+          slot.longest = Math.max(slot.longest, performance.now() - last);
+          last = performance.now();
+        }, 10);
+      });
+      await mkdir(many);
+      for (let index = 0; index < 5000; index += 100) {
+        await Promise.all(
+          Array.from({ length: 100 }, (_, offset) =>
+            writeFile(join(many, `${index + offset}.txt`), 'x'),
+          ),
+        );
+      }
+      await expect(count(page)).toHaveText('5003');
+      expect(await reads.count()).toBeLessThanOrEqual(20);
+      expect(
+        await page.evaluate(() => (window as unknown as { longest: number }).longest),
+      ).toBeLessThan(1000);
+      await writeFile(join(many, 'last.txt'), 'x');
+      await expect(count(page)).toHaveText('5004');
+    }, withLocalFolder),
+  );
+
+  test(
+    'stops watching local/ when the project is hidden, and when the page reloads or crashes',
+    withApp(async ({ app, window: page }) => {
+      const watches = await countFolderWatches(app);
+      await openProject(page);
+      // The conception, projects, its month, itself, notes, local and shots.
+      await expect.poll(watches).toBe(7);
+      await page.getByRole('button', { name: 'Close Sample project', exact: true }).click();
+      await expect.poll(watches).toBe(0);
+      await openProject(page);
+      await expect.poll(watches).toBe(7);
+      await page.reload();
+      await expect.poll(watches).toBe(0);
+      await openProject(page);
+      await expect.poll(watches).toBe(7);
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(),
+      );
+      await expect.poll(watches).toBe(0);
+    }, withLocalFolder),
+  );
+
+  test(
+    'says that local/ cannot be watched, and reads it again when the window gets the focus',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const local = join(projectDir(root), 'local');
+      await breakFolderWatch(app, 'refused');
+      await openProject(page);
+      await expect(page.getByText('File-watch limit reached (ENOSPC)')).toBeVisible();
+      await folder(page, 'local').click();
+      await leaveAndComeBack(app, () => writeFile(join(local, 'new.md'), '# New\n'));
+      await expect(row(page, 'new.md')).toBeVisible();
+      await row(page, 'scratch.md').click();
+      await expect(rendered(page)).toContainText('old scratch');
+      await leaveAndComeBack(app, () =>
+        writeFile(join(local, 'scratch.md'), '# Scratch\n\nnew scratch\n'),
+      );
+      await expect(rendered(page)).toContainText('new scratch');
+    }, withLocalFolder),
   );
 
   /** The two Reload buttons of a file that could not be read. */
@@ -433,8 +599,8 @@ test.describe('the open project', () => {
     noteWindow(page)
       .locator(place === 'header' ? '.modal-head' : '.modal-body')
       .getByRole('button', { name: 'Reload', exact: true });
-  /** Do what has the list of the files read again, and wait until the new list is on screen:
-   *  only that one holds the file written just before. A row clicked next is not taken away by it. */
+  /** Bring the project back on screen, and wait until its new list is there: only that one
+   *  holds the file written just before. A row clicked next is not taken away by it. */
   const untilListedAgain = async (
     page: Page,
     root: string,
@@ -445,12 +611,17 @@ test.describe('the open project', () => {
     await act();
     await expect(files(page).getByRole('button', { name: newFile, exact: true })).toBeVisible();
   };
-  const openLocalFolder = async (page: Page, root: string): Promise<void> => {
+  /** Without a word of what changes there: what these tests write is for Reload to show. */
+  const openLocalFolder = async (
+    app: ElectronApplication,
+    page: Page,
+    root: string,
+  ): Promise<void> => {
+    await breakFolderWatch(app, 'silent');
     await openProject(page);
-    await expect(section(page, 'files')).toContainText('01-first.md');
-    await untilListedAgain(page, root, 'unfolded.md', () =>
-      files(page).locator('.file-tree-dir .file-tree-main', { hasText: 'local' }).click(),
-    );
+    await folder(page, 'local').click();
+    await openProject(page, 'Other project');
+    await untilListedAgain(page, root, 'back.md', () => openProject(page));
   };
   const expectNoNotice = async (page: Page): Promise<void> => {
     await expect(body(page)).not.toContainText('Failed to read');
@@ -469,10 +640,10 @@ test.describe('the open project', () => {
     test(
       `a listed file that is gone says so, and opens once it is back with ${first}the Reload of the ${onceBack}`,
       withApp(
-        async ({ window: page, conceptionDir: root }) => {
+        async ({ app, window: page, conceptionDir: root }) => {
           const errors: string[] = [];
           page.on('pageerror', (error) => errors.push(error.message));
-          await openLocalFolder(page, root);
+          await openLocalFolder(app, page, root);
           for (const name of ['gone.md', 'gone.txt']) {
             const path = join(projectDir(root), 'local', name);
             const row = files(page).getByRole('button', { name, exact: true });
@@ -529,9 +700,9 @@ test.describe('the open project', () => {
       'the rights of a file do not stop this user',
     );
     await withApp(
-      async ({ window: page, conceptionDir: root }) => {
+      async ({ app, window: page, conceptionDir: root }) => {
         const path = join(projectDir(root), 'local', 'closed.md');
-        await openLocalFolder(page, root);
+        await openLocalFolder(app, page, root);
         await files(page).getByRole('button', { name: 'closed.md', exact: true }).click();
         await expect(body(page)).toContainText('EACCES');
         await reloadIn(page, 'header').click();
@@ -557,11 +728,11 @@ test.describe('the open project', () => {
   test(
     'Ctrl+S does nothing on a file that could not be read, and Reload then opens its editor',
     withApp(
-      async ({ window: page, conceptionDir: root }) => {
+      async ({ app, window: page, conceptionDir: root }) => {
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         const path = join(projectDir(root), 'local', 'gone.md');
-        await openLocalFolder(page, root);
+        await openLocalFolder(app, page, root);
         const row = files(page).getByRole('button', { name: 'gone.md', exact: true });
         await expect(row).toBeVisible();
         await unlink(path);
@@ -911,6 +1082,40 @@ test.describe('a note without unsaved edits', () => {
     }),
   );
 });
+
+for (const path of ['README.md', 'docs/guide.md', 'tools/local/y.md', 'projects/index.md']) {
+  test(
+    `${path} follows its file, although no pane shows it, and reloads none`,
+    withApp(
+      async (booted) => {
+        const { app, window: page, conceptionDir: root } = booted;
+        const file = join(root, path);
+        await hideFocus(app);
+        await openNote(booted);
+        await rendered(page).getByRole('link', { name: 'elsewhere' }).click();
+        await expect(rendered(page)).toContainText('old text');
+        const lists = await holdFirstCalls(app, 'listProjects', 0);
+        await writeFile(file, '# Text\n\nwritten\n');
+        await expect(rendered(page)).toContainText('written');
+        await writeFile(`${file}.tmp`, '# Text\n\nput in its place\n');
+        await rename(`${file}.tmp`, file);
+        await expect(rendered(page)).toContainText('put in its place');
+        await rm(file);
+        await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
+        await writeFile(file, '# Text\n\nback again\n');
+        await expect(rendered(page)).toContainText('back again');
+        expect(await lists.count()).toBe(0);
+      },
+      {
+        prepare: async (root) => {
+          await mkdir(join(root, path, '..'), { recursive: true });
+          await writeFile(join(root, path), '# Text\n\nold text\n');
+          await writeFile(notePath(root), `# Long note\n\n[elsewhere](../${path})\n`);
+        },
+      },
+    ),
+  );
+}
 
 test(
   'a note with unsaved edits is not overwritten, and updates once they are undone',

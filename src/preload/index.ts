@@ -100,6 +100,8 @@ const api: CondashApi = {
     ipcRenderer.invoke('readProjectImage', path, imagePath, room),
   exportProjectHtml: (path, html) => ipcRenderer.invoke('exportProjectHtml', path, html),
   saveSvg: (defaultPath, svg) => ipcRenderer.invoke('saveSvg', defaultPath, svg),
+  followOnScreen: (path) => ipcRenderer.invoke('followOnScreen', path),
+  unfollowOnScreen: (path) => ipcRenderer.invoke('unfollowOnScreen', path),
   onTreeEvents: (callback) => {
     const handler = (_: unknown, events: TreeEvent[]): void => callback(events);
     ipcRenderer.on(EVENT_CHANNELS.treeEvents, handler);

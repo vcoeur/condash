@@ -56,6 +56,8 @@ A manual rename, by a double-click anywhere on the tab, `F2` on a focused tab or
 
 **A clean `exit 0` auto-closes its tab, and so does a Stop you asked for** — the one exception being a Stop during which the cgroup OOM killer fired, which counts as abnormal precisely because "something here ran out of memory" is news you didn't have. An abnormal exit *keeps* its row, badged with a verdict (out of memory, SIGKILL, `exited — code N`, …) and a **Restart** button, so a tab that died while you were away can still be read. See [Troubleshooting → A terminal tab disappeared](troubleshooting.md#a-terminal-tab-disappeared) for the verdicts. If you want the buffer before a close lands, use the toolbar's **Save buffer** button (powered by xterm's serialize addon).
 
+**Closing a tab ends its programs, and so does quitting condash.** The programs of a command (a `run:`, a launcher) are asked to end, and killed if they are still there a little more than half a second later. A shell is hung up, as when you close any terminal: a shell such as bash passes this on to its jobs, those you started with `&` included, and a job stays only if it does not end on that signal (`SIGHUP`). To keep a program after its tab, detach it as in any terminal: `nohup <command> &`, `<command> & disown`, or `setsid <command>`. A background job of a shell that does not hang up its jobs, such as `dash` (`/bin/sh` on Debian and Ubuntu), also stays. So does a background program left by a command that had already ended when you closed its tab.
+
 The full title precedence is **manual rename → cwd basename (unpinned) → window title (OSC 0/2) → spawn-time label**.
 
 ### Tab links { #tab-links }

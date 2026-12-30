@@ -41,8 +41,6 @@ export function FilesWidget(props: {
   onOpenFile: (path: string) => void;
   /** Refetch the files resource after a successful create. */
   onRefresh: () => void;
-  /** A folder, given by its path in the project, now shows what is in it. */
-  onUnfold: (relPath: string) => void;
   onCreateNote?: () => void;
 }) {
   // User expand/collapse toggles, laid over `defaultExpanded`. Replaced
@@ -75,7 +73,6 @@ export function FilesWidget(props: {
     const next = new Map(overrides());
     next.set(relPath, value);
     setOverrides(next);
-    if (value) props.onUnfold(relPath);
   };
 
   const beginDraft = (dirRelPath: string, kind: 'file' | 'dir'): void => {

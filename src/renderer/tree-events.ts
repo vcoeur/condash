@@ -5,7 +5,7 @@ import { rendererPerf } from './perf-renderer';
 /**
  * Per-channel callbacks for the renderer. The watcher emits typed
  * `TreeEvent`s (`'project' | 'knowledge' | 'resources' | 'skills' |
- * 'config' | 'unknown'`); this module dispatches each kind to the
+ * 'config' | 'file' | 'unknown'`); this module dispatches each kind to the
  * matching reloader so an edit in one pane doesn't refetch the others.
  */
 export interface TreeEventsDeps {
@@ -78,11 +78,8 @@ async function dispatchTreeEvents(events: TreeEvent[], deps: TreeEventsDeps): Pr
       unknownSeen = true;
       continue;
     }
-    if (event.kind === 'ignore') {
-      // Store-irrelevant (index regen etc.). The watcher already drops these
-      // before notifying; guarded here so a stray one is a no-op, not a crash.
-      continue;
-    }
+    // No store reads it; `invalidateViews` told the viewers.
+    if (event.kind === 'file') continue;
     if (event.kind === 'projects-reload') {
       // Project-tree structure changed (dir add/remove, bulk checkout): reload
       // only the project list — none of the other panes (R1).

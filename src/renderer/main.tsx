@@ -682,6 +682,16 @@ function App() {
     PR_INDEX_DEBOUNCE_MS,
   );
 
+  // The other stores read again on every event; this one also shows `resources/local/`,
+  // which main follows only while it is on screen.
+  followPath({
+    events: () => undefined,
+    path: () => resources()?.path ?? null,
+    isOnScreen: () => paneOnScreen() === 'resources' && !anyHeightModalOpen(),
+    mayRead: () => true,
+    read: () => resourcesStore.reload().catch(() => undefined),
+  });
+
   // The skills of the user are outside of what the watcher follows.
   const markSkillsOutOfDate = followPath({
     events: () => undefined,
