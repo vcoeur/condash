@@ -5,8 +5,8 @@ import type { ElectronApplication } from '@playwright/test';
  * `whileAway` is done.
  *
  * Electron tells the focus as soon as it asks for it. What the X server says of the leaving can
- * come after that, and gives a second `blur` and `focus` that nothing announces: they are kept
- * from the app, as is any other `focus` from the first call on.
+ * come after that, and gives a second `blur` and `focus` that nothing announces. That `focus` is
+ * kept from the app, as is any other from the first call on; a `blur` always passes.
  */
 export async function leaveAndComeBack(
   app: ElectronApplication,
