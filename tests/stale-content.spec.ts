@@ -1,6 +1,16 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TreeEvent } from '../src/shared/types';
@@ -428,6 +438,54 @@ test.describe('the open project', () => {
     }, withLocalFolder),
   );
 
+  for (const { gone, folderOf } of [
+    { gone: 'project', folderOf: projectDir },
+    { gone: 'month', folderOf: (root: string) => join(projectDir(root), '..') },
+  ]) {
+    test(
+      `follows a document of local/ after its ${gone} went and came back`,
+      withApp(async ({ app, window: page, conceptionDir: root }) => {
+        const scratch = join(projectDir(root), 'local', 'scratch.md');
+        const away = join(root, 'away');
+        await hideFocus(app);
+        await openProject(page);
+        await folder(page, 'local').click();
+        await row(page, 'scratch.md').click();
+        await expect(rendered(page)).toContainText('old scratch');
+        for (const text of ['one', 'two']) {
+          // Another folder in its place, as after a checkout.
+          await cp(folderOf(root), away, { recursive: true });
+          await rm(folderOf(root), { recursive: true });
+          await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
+          await rename(away, folderOf(root));
+          await expect(noteWindow(page).getByText('Deleted on disk')).toHaveCount(0);
+          await writeFile(scratch, `# Scratch\n\nwritten ${text}\n`);
+          await expect(rendered(page)).toContainText(`written ${text}`);
+        }
+      }, withLocalFolder),
+    );
+  }
+
+  test(
+    'lists what comes in local/ after another month took the place of its own',
+    withApp(async ({ app, window: page, conceptionDir: root }) => {
+      const month = join(projectDir(root), '..');
+      const local = join(projectDir(root), 'local');
+      await hideFocus(app);
+      await openProject(page);
+      await folder(page, 'local').click();
+      await cp(month, join(root, 'other'), { recursive: true });
+      await writeFile(join(root, 'other', '2026-04-26-sample', 'local', 'other.md'), 'other\n');
+      await rename(month, join(root, 'away'));
+      await rename(join(root, 'other'), month);
+      await expect(row(page, 'other.md')).toBeVisible();
+      for (const name of ['one.md', 'two.md']) {
+        await writeFile(join(local, name), '# New\n');
+        await expect(row(page, name)).toBeVisible();
+      }
+    }, withLocalFolder),
+  );
+
   test(
     'shows what changed in local/ while it was hidden, follows it again, and redraws nothing for the rest',
     withApp(async ({ app, window: page, conceptionDir: root }) => {
@@ -500,16 +558,16 @@ test.describe('the open project', () => {
     withApp(async ({ app, window: page }) => {
       const watches = await countFolderWatches(app);
       await openProject(page);
-      // Its month, itself, notes, local and shots.
-      await expect.poll(watches).toBe(5);
+      // The conception, projects, its month, itself, notes, local and shots.
+      await expect.poll(watches).toBe(7);
       await page.getByRole('button', { name: 'Close Sample project', exact: true }).click();
       await expect.poll(watches).toBe(0);
       await openProject(page);
-      await expect.poll(watches).toBe(5);
+      await expect.poll(watches).toBe(7);
       await page.reload();
       await expect.poll(watches).toBe(0);
       await openProject(page);
-      await expect.poll(watches).toBe(5);
+      await expect.poll(watches).toBe(7);
       await app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(),
       );
@@ -1024,6 +1082,40 @@ test.describe('a note without unsaved edits', () => {
     }),
   );
 });
+
+for (const path of ['README.md', 'docs/guide.md', 'tools/local/y.md', 'projects/index.md']) {
+  test(
+    `${path} follows its file, although no pane shows it, and reloads none`,
+    withApp(
+      async (booted) => {
+        const { app, window: page, conceptionDir: root } = booted;
+        const file = join(root, path);
+        await hideFocus(app);
+        await openNote(booted);
+        await rendered(page).getByRole('link', { name: 'elsewhere' }).click();
+        await expect(rendered(page)).toContainText('old text');
+        const lists = await holdFirstCalls(app, 'listProjects', 0);
+        await writeFile(file, '# Text\n\nwritten\n');
+        await expect(rendered(page)).toContainText('written');
+        await writeFile(`${file}.tmp`, '# Text\n\nput in its place\n');
+        await rename(`${file}.tmp`, file);
+        await expect(rendered(page)).toContainText('put in its place');
+        await rm(file);
+        await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
+        await writeFile(file, '# Text\n\nback again\n');
+        await expect(rendered(page)).toContainText('back again');
+        expect(await lists.count()).toBe(0);
+      },
+      {
+        prepare: async (root) => {
+          await mkdir(join(root, path, '..'), { recursive: true });
+          await writeFile(join(root, path), '# Text\n\nold text\n');
+          await writeFile(notePath(root), `# Long note\n\n[elsewhere](../${path})\n`);
+        },
+      },
+    ),
+  );
+}
 
 test(
   'a note with unsaved edits is not overwritten, and updates once they are undone',

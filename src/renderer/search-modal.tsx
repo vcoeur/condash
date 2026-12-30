@@ -148,11 +148,12 @@ export function SearchModal(props: {
           events?.some(
             (event) =>
               event.kind === 'unknown' ||
-              scopes.includes(
-                event.kind === 'project' || event.kind === 'projects-reload'
-                  ? 'projects'
-                  : event.kind,
-              ),
+              (event.kind !== 'file' &&
+                scopes.includes(
+                  event.kind === 'project' || event.kind === 'projects-reload'
+                    ? 'projects'
+                    : event.kind,
+                )),
           )
         ) {
           untrack(invalidate);

@@ -8,8 +8,8 @@
 // The guiding rule: an ordinary in-tree edit must reload as little as possible.
 // Only a genuinely unrecognised path falls to `unknown`, which fires the full
 // whole-dashboard fan-out. In-project files (notes, local/, …) patch one card;
-// index regens are ignored; project dir add/remove reloads only the project
-// list.
+// index regens concern only a viewer that shows the file; project dir add/remove
+// reloads only the project list.
 
 import { join } from 'node:path';
 import { isHtmlNote } from '../shared/file-category';
@@ -147,8 +147,8 @@ export function classify(
     }
     // projects/index.md or projects/<month>/index.md (and any other file above
     // the slug level): regen / structural noise the renderer's stores never
-    // read. Ignore — the search index is kept fresh independently upstream.
-    return { kind: 'ignore' };
+    // read — the search index is kept fresh independently upstream.
+    return { kind: 'file', path };
   }
 
   // Knowledge: what search indexes there, `.md` files and HTML notes.

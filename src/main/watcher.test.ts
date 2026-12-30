@@ -193,6 +193,22 @@ it('tells what is on screen in the folders it leaves out, until it leaves or the
     expect(await deliveredBy(settings)).toContainEqual({ kind: 'config', path: settings });
     unfollowOnScreen(settings);
 
+    // So is any other file that chokidar is not given, by its name: no pane is reloaded.
+    for (const name of ['README.md', 'docs/guide.md', 'local/x.md', 'tools/local/y.md']) {
+      const path = join(root, name);
+      await mkdir(join(path, '..'), { recursive: true });
+      await writeFile(path, 'old');
+      expect(await followOnScreen(path)).toBe(true);
+      expect(await deliveredBy(path)).toEqual([{ kind: 'file', path }]);
+      unfollowOnScreen(path);
+    }
+
+    // Nothing tells that resources/local/ went while the pane was hidden.
+    await rm(join(root, 'resources', 'local'), { recursive: true });
+    expect(await followOnScreen(join(root, 'resources'))).toBe(true);
+    unfollowOnScreen(join(root, 'resources'));
+    await mkdir(join(sheet, '..'));
+
     // The repair of the watcher keeps them.
     const before = watchers.length;
     watchers.at(-1)!.callbacks.get('error')!(new Error('local watcher failure'));

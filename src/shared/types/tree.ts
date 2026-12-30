@@ -16,10 +16,9 @@ export type TreeEvent =
   /** Project-tree structure changed (a project dir added/removed, a bulk
    *  checkout): reload only the project list, not the whole dashboard (R1). */
   | { kind: 'projects-reload' }
-  /** Recognised as store-irrelevant (an `index.md` regen, a file above the
-   *  slug level): touch no renderer store. Kept distinct from `unknown` so it
-   *  doesn't trigger the whole-dashboard fan-out. */
-  | { kind: 'ignore' }
+  /** A file that no store reads, such as a generated `index.md` or one on screen from
+   *  elsewhere in the conception: only a viewer that shows it reads it again. */
+  | { kind: 'file'; path: string }
   | { kind: 'unknown' };
 
 export interface KnowledgeNode {

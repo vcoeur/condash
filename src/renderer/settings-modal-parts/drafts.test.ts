@@ -94,12 +94,14 @@ function setUp() {
       shell.onInput({ currentTarget: field } as Parameters<typeof shell.onInput>[0]);
     };
     const shell = bindShell();
+    const treeEvent = (event: TreeEvent): void => void setTreeEvents([event]);
     const treeFileChanges = (text: string): void => {
       files.tree = text;
-      setTreeEvents([{ kind: 'unknown' }]);
+      treeEvent({ kind: 'unknown' });
     };
     return {
       drafts,
+      treeEvent,
       shell,
       type,
       treeFileChanges,
@@ -113,6 +115,24 @@ function setUp() {
 }
 
 describe('createSettingsDrafts', () => {
+  it('follows the file of the conception, and the older ones that can be shown instead', async () => {
+    const followOnScreen = vi.spyOn(window.condash, 'followOnScreen');
+    const readNote = vi.spyOn(window.condash, 'readNote');
+    const { drafts, treeEvent, dispose } = setUp();
+    await settle();
+    for (const name of ['.condash/settings.json', 'condash.json', 'configuration.json']) {
+      const path = `/tree/${name}`;
+      expect(followOnScreen).toHaveBeenCalledWith(path);
+      readNote.mockClear();
+      files.tree = textOf({ workspace_path: name });
+      treeEvent({ kind: 'config', path });
+      await settle();
+      expect(drafts.parsed().workspace_path).toBe(name);
+      expect(readNote).toHaveBeenCalledTimes(1);
+    }
+    dispose();
+  });
+
   it('stages nothing in a file that is not read yet', async () => {
     const { drafts, dispose } = setUp();
     await drafts.patchSettings((config) => void (config.theme = 'dark'));

@@ -68,13 +68,11 @@ describe('classify — what is in a local/ folder of a project', () => {
   });
 });
 
-describe('classify — index regens are ignored, not a full reload (R1)', () => {
-  it('ignores the projects root index.md', () => {
-    expect(cl('change', '/c/projects/index.md')).toEqual({ kind: 'ignore' });
-  });
-
-  it('ignores a per-month index.md', () => {
-    expect(cl('change', '/c/projects/2026-07/index.md')).toEqual({ kind: 'ignore' });
+describe('classify — index regens concern only their viewer, not a full reload (R1)', () => {
+  it('names the index.md of the projects and of a month', () => {
+    for (const path of ['/c/projects/index.md', '/c/projects/2026-07/index.md']) {
+      expect(cl('change', path)).toEqual({ kind: 'file', path });
+    }
   });
 });
 

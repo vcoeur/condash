@@ -15,7 +15,6 @@ export function mayHaveChanged(events: readonly TreeEvent[], path: string): bool
   return events.some((event) => {
     if (event.kind === 'unknown') return true;
     if (event.kind === 'projects-reload') return target.includes('/projects/');
-    if (event.kind === 'ignore') return false;
     const changed = toPosix((event.kind === 'project' && event.changedPath) || event.path);
     return changed === target || changed.startsWith(`${target}/`);
   });
@@ -35,7 +34,7 @@ export interface PathFollower {
 
 /**
  * Read a surface again when what it shows changes on disk. Main is told what is on screen:
- * it follows that also in the folders that its watcher leaves out, and only meanwhile.
+ * it follows that also where its watcher does not look, and only meanwhile.
  *
  * @returns Marks the surface as out of date, for a reason the watcher does not tell.
  */

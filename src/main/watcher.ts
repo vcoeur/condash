@@ -41,7 +41,7 @@ let current: {
   roots: RootSet;
   paths: WatchPaths;
 } | null = null;
-/** What the page shows of the folders that `current` leaves out. It belongs to the
+/** What the page shows of the paths that `current` does not follow. It belongs to the
  *  conception, so it survives the repair of the watcher. */
 let shown: { path: string; watcher: ShownWatcher } | null = null;
 let timer: NodeJS.Timeout | null = null;
@@ -58,7 +58,7 @@ let treeReArmedForPath: string | null = null;
 
 /**
  * Tell the changes of a file or a folder that the page has on screen, when the watcher
- * leaves it out.
+ * does not.
  *
  * @returns Once that is so, whether the page must read it again, since it may have changed
  *   meanwhile. False when the watcher tells its changes anyway.
@@ -86,11 +86,14 @@ export async function setWatchedConception(
   await replaceWatchedConception(conceptionPath, opts, false);
 }
 
-/** What the watcher of a conception follows, and what it leaves out. */
+/** What the watcher of a conception is given, and what it leaves out of that. */
 function watchPolicy(conceptionPath: string): {
   roots: RootSet;
   paths: WatchPaths;
+  given: string[];
   ignored: (path: string) => boolean;
+  /** Whether the watcher tells each change of a path. */
+  isFollowed: (path: string) => boolean;
 } {
   const { resources, skills } = resolveConceptionPaths();
   const roots: RootSet = {
@@ -137,25 +140,44 @@ function watchPolicy(conceptionPath: string): {
     if (posix === condashSettings) return false;
     return true;
   };
-  return { roots, paths, ignored };
+
+  const given = [
+    join(conceptionPath, 'projects'),
+    join(conceptionPath, 'knowledge'),
+    join(conceptionPath, resources),
+    join(conceptionPath, skills),
+    // Canonical per-conception config plus the two legacy names — the single
+    // `conceptionConfigCandidates` list. The canonical file only, never the
+    // whole `.condash/` dir.
+    ...conceptionConfigCandidates(conceptionPath),
+    // Conception-level AGENTS.md is the pinned Skills-pane callout
+    // post-reframe; legacy CLAUDE.md (root and `.claude/`) still
+    // surfaces for back-compat. Repaint the pane on edit, hence the
+    // explicit watches.
+    join(conceptionPath, 'AGENTS.md'),
+    join(conceptionPath, 'CLAUDE.md'),
+    join(conceptionPath, '.claude', 'CLAUDE.md'),
+  ];
+  // Not what it is given itself: chokidar does not see it come back. So the Resources pane
+  // is read again each time it is shown, which `resources/local/` needs too: nothing tells
+  // that this folder went while the pane was hidden.
+  const givenFolders = given.map((path) => `${toPosix(path)}/`);
+  const isFollowed = (path: string): boolean =>
+    givenFolders.some((folder) => toPosix(path).startsWith(folder)) && !ignored(path);
+  return { roots, paths, given, ignored, isFollowed };
 }
 
 function watchScreen(conceptionPath: string): ShownWatcher {
-  const { roots, paths, ignored } = watchPolicy(conceptionPath);
-  // The tree watcher follows these by their own path, and does not see one come back.
-  const watchedByPath = new Set([
-    ...paths.configCandidates,
-    paths.agentsRoot,
-    paths.claudeRoot,
-    paths.claudeDot,
-  ]);
+  const { roots, paths, isFollowed } = watchPolicy(conceptionPath);
   return createShownWatcher({
     root: conceptionPath,
-    isLeftOut: (path) => ignored(path) || watchedByPath.has(toPosix(path)),
+    isLeftOut: (path) => !isFollowed(path),
     onChange: (path) => {
-      // Search leaves these folders out too. A file, whatever it is: a folder that comes
+      // Search has nothing of these paths either. A file, whatever it is: a folder that comes
       // or goes there changes no project and no tree but the one it is in.
-      queueEvent(classify('change', path, roots, paths));
+      const event = classify('change', path, roots, paths);
+      // It has a name, so what is in no pane does not reload them all.
+      queueEvent(event.kind === 'unknown' ? { kind: 'file', path } : event);
       schedule();
     },
     onError: (error) => reportWatcherError(error, 'what is on screen'),
@@ -236,35 +258,13 @@ async function replaceWatchedConception(
     });
   if (generation !== watcherGeneration) return;
 
-  const { resources, skills } = resolveConceptionPaths();
-  const configCandidates = conceptionConfigCandidates(conceptionPath);
-  const { roots, paths, ignored } = watchPolicy(conceptionPath);
-
-  const watcher = chokidar.watch(
-    [
-      join(conceptionPath, 'projects'),
-      join(conceptionPath, 'knowledge'),
-      join(conceptionPath, resources),
-      join(conceptionPath, skills),
-      // Canonical per-conception config plus the two legacy names — the single
-      // `conceptionConfigCandidates` list. The canonical file only, never the
-      // whole `.condash/` dir.
-      ...configCandidates,
-      // Conception-level AGENTS.md is the pinned Skills-pane callout
-      // post-reframe; legacy CLAUDE.md (root and `.claude/`) still
-      // surfaces for back-compat. Repaint the pane on edit, hence the
-      // explicit watches.
-      join(conceptionPath, 'AGENTS.md'),
-      join(conceptionPath, 'CLAUDE.md'),
-      join(conceptionPath, '.claude', 'CLAUDE.md'),
-    ],
-    {
-      ignored,
-      ignoreInitial: true,
-      persistent: true,
-      awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
-    },
-  );
+  const { roots, paths, given, ignored } = watchPolicy(conceptionPath);
+  const watcher = chokidar.watch(given, {
+    ignored,
+    ignoreInitial: true,
+    persistent: true,
+    awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
+  });
 
   watcher.on('all', (eventName, path) => {
     if (generation === watcherGeneration) onWatchEvent(eventName, path, roots, paths);
@@ -370,15 +370,8 @@ function onWatchEvent(eventName: string, path: string, roots: RootSet, paths: Wa
 }
 
 function queueEvent(event: TreeEvent): void {
-  if (event.kind === 'ignore') {
-    // Recognised as store-irrelevant (index regen etc.). The search index +
-    // parse-cache above already handled any real content change; nothing to
-    // notify the renderer about, and crucially NOT an `unknown` fan-out.
-  } else if (event.kind === 'unknown') {
-    pendingUnknown = true;
-  } else {
-    pending.push(event);
-  }
+  if (event.kind === 'unknown') pendingUnknown = true;
+  else pending.push(event);
 }
 
 function schedule(): void {

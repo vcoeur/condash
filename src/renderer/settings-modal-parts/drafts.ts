@@ -202,6 +202,15 @@ export function createSettingsDrafts(props: SettingsDraftsProps) {
       read: () => refresh('conception'),
     }),
   };
+  // While it is missing, one of these older files is shown.
+  for (const legacyName of ['condash.json', 'configuration.json']) {
+    followPath({
+      events: () => props.treeEvents,
+      path: () => `${props.conceptionPath}/${legacyName}`,
+      mayRead: () => true,
+      read: async () => markOutOfDate.conception(),
+    });
+  }
   SCOPE_ORDER.forEach((scope) => markOutOfDate[scope]());
   // Nothing watches the global file.
   onCleanup(window.condash.onWindowFocus(markOutOfDate.global));

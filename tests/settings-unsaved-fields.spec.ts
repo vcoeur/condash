@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { chmod, copyFile, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
@@ -391,6 +391,41 @@ test(
     expect(JSON.parse(await readFile(legacyPath, 'utf8'))).toMatchObject({
       _moved_to: '.condash/settings.json',
     });
+  }),
+);
+
+test(
+  'an old condash.json that is shown updates by itself, and gives way to the new file',
+  withFixture(async (fixture) => {
+    const { app, window: page, conceptionDir } = fixture;
+    const legacyPath = join(conceptionDir, 'condash.json');
+    const write = (path: string, folder: string): Promise<void> =>
+      writeFile(path, JSON.stringify({ workspace_path: folder }));
+    // The page hears of both before Settings opens: only the next changes update it.
+    await page.evaluate(
+      (paths) => {
+        const missing = new Set(paths);
+        window.condash.onTreeEvents((events) => {
+          for (const event of events) if ('path' in event) missing.delete(event.path);
+          if (missing.size === 0) document.documentElement.dataset.heard = 'yes';
+        });
+      },
+      [conceptionPath(fixture), legacyPath],
+    );
+    await rm(dirname(conceptionPath(fixture)), { recursive: true });
+    await write(legacyPath, '/tmp/old');
+    await expect(page.locator('html[data-heard]')).toBeAttached();
+    await sendMenu(app, 'open-settings');
+    const field = page.getByLabel('Repositories folder');
+    await expect(field).toHaveValue('/tmp/old');
+    await write(legacyPath, '/tmp/other');
+    await expect(field).toHaveValue('/tmp/other');
+    await write(`${legacyPath}.tmp`, '/tmp/third');
+    await rename(`${legacyPath}.tmp`, legacyPath);
+    await expect(field).toHaveValue('/tmp/third');
+    await mkdir(dirname(conceptionPath(fixture)));
+    await write(conceptionPath(fixture), '/tmp/new');
+    await expect(field).toHaveValue('/tmp/new');
   }),
 );
 

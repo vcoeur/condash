@@ -29,7 +29,12 @@ describe('mayHaveChanged', () => {
     expect(mayHaveChanged([{ kind: 'unknown' }], '/tree/knowledge/a.md')).toBe(true);
     expect(mayHaveChanged([{ kind: 'projects-reload' }], ITEM)).toBe(true);
     expect(mayHaveChanged([{ kind: 'projects-reload' }], '/tree/knowledge/a.md')).toBe(false);
-    expect(mayHaveChanged([{ kind: 'ignore' }], ITEM)).toBe(false);
+  });
+
+  it('counts a file of no pane for its viewer only', () => {
+    const event: TreeEvent = { kind: 'file', path: '/tree/projects/2026-12/index.md' };
+    expect(mayHaveChanged([event], '/tree/projects/2026-12/index.md')).toBe(true);
+    expect(mayHaveChanged([event], ITEM)).toBe(false);
   });
 });
 

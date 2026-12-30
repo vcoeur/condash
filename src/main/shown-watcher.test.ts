@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import {
   appendFile,
@@ -11,11 +12,13 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createShownWatcher, type ShownWatcher } from './shown-watcher';
 
 const ITEM = 'projects/2026-12/2026-12-30-item';
 const LOCAL = `${ITEM}/local`;
+const MONTH = 'projects/2026-12';
 
 // Each step waits for what the watcher tells.
 vi.setConfig({ testTimeout: 20_000 });
@@ -44,6 +47,32 @@ const expectTold = async (action: () => Promise<unknown>, paths: string[]): Prom
   expect([...new Set(told)].sort()).toEqual([...paths].sort());
 };
 
+/** The watches that are open, from now on. */
+const countWatches = (): Set<fs.FSWatcher> => {
+  const open = new Set<fs.FSWatcher>();
+  const actual = fs.watch;
+  vi.spyOn(fs, 'watch').mockImplementation(((folder: string, options: { persistent: boolean }) => {
+    const watcher = actual(folder, options);
+    open.add(watcher);
+    watcher.once('close', () => open.delete(watcher));
+    return watcher;
+  }) as typeof fs.watch);
+  return open;
+};
+/** Measure from now on, until the answer is read, the longest time without a turn. */
+const measureBlocks = (): (() => number) => {
+  let longest = 0;
+  let last = performance.now();
+  const beat = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 5);
+  return () => {
+    clearInterval(beat);
+    return Math.max(longest, performance.now() - last);
+  };
+};
+
 beforeEach(async () => {
   top = await realpath(await mkdtemp(join(tmpdir(), 'condash-shown-')));
   root = join(top, 'tree');
@@ -53,7 +82,8 @@ beforeEach(async () => {
   onError = vi.fn();
   shown = createShownWatcher({
     root,
-    isLeftOut: (path) => /[\\/]local[\\/]/.test(path),
+    // As the tree watcher: it is given `projects`, and does not follow that path itself.
+    isLeftOut: (path) => !path.startsWith(join(root, 'projects/')) || /[\\/]local[\\/]/.test(path),
     onChange: (path) => told.push(relative(root, path)),
     onError,
   });
@@ -95,12 +125,45 @@ describe('a document', () => {
   it('is followed again after its folders went and came back', async () => {
     await write(`${LOCAL}/deep/er/a.md`);
     await shown.follow(at(`${LOCAL}/deep/er/a.md`));
-    for (const folder of [`${LOCAL}/deep/er`, `${LOCAL}/deep`, LOCAL]) {
+    const ways = [`${LOCAL}/deep/er`, `${LOCAL}/deep`, LOCAL, ITEM, MONTH, 'projects'];
+    for (const folder of ways) {
       const only = [`${LOCAL}/deep/er/a.md`];
       await expectTold(() => rm(at(folder), { recursive: true }), only);
       await expectTold(() => write(`${LOCAL}/deep/er/a.md`), only);
       await expectTold(() => write(`${LOCAL}/deep/er/a.md`), only);
     }
+  });
+
+  it('is followed when its folders come back one after the other, however far apart', async () => {
+    const paths = Array.from({ length: 60 }, (_, index) => `${LOCAL}/${index}/er/a.md`);
+    for (const path of paths) await write(path);
+    for (const path of paths) await shown.follow(at(path));
+    await rm(at(LOCAL), { recursive: true });
+    await mkdir(at(LOCAL));
+    await pause(400);
+    // Near the moment when the watcher looks again, on each side of it.
+    const comeBack = async (path: string, index: number): Promise<void> => {
+      await mkdir(at(join(path, '../..')));
+      await pause(95 + (index % 20));
+      await write(path);
+    };
+    for (let index = 0; index < paths.length; index += 10) {
+      await Promise.all(
+        paths.slice(index, index + 10).map((path, offset) => comeBack(path, index + offset)),
+      );
+    }
+    await waitFor(...paths);
+    await expectTold(() => Promise.all(paths.map((path) => write(path))), paths);
+  });
+
+  it('is followed again when the target of a link goes and comes back', async () => {
+    await write(`${LOCAL}/deep/target.md`);
+    await symlink(at(`${LOCAL}/deep/target.md`), at(`${LOCAL}/in.md`));
+    await shown.follow(at(`${LOCAL}/in.md`));
+    const only = [`${LOCAL}/in.md`];
+    await expectTold(() => rm(at(`${LOCAL}/deep`), { recursive: true }), only);
+    await expectTold(() => write(`${LOCAL}/deep/target.md`), only);
+    await expectTold(() => write(`${LOCAL}/deep/target.md`), only);
   });
 
   it('costs no watch where the tree watcher tells', async () => {
@@ -181,6 +244,26 @@ describe('a folder', () => {
     await expectTold(() => write(`${LOCAL}/new.md`), [`${LOCAL}/new.md`]);
   });
 
+  it('is followed again after a folder above it went and came back', async () => {
+    await shown.follow(at(ITEM));
+    for (const folder of [MONTH, 'projects']) {
+      await rm(at(folder), { recursive: true });
+      await pause(300);
+      told.length = 0;
+      await write(`${LOCAL}/deep/a.md`);
+      await waitFor(`${ITEM}/*`);
+      const inDeep = `${LOCAL}/deep/new.md`;
+      await expectTold(() => write(inDeep), [inDeep]);
+    }
+  });
+
+  it('is to be read again when what the tree watcher does not tell may have gone', async () => {
+    // As `resources/`: a folder that the tree watcher is given.
+    await rm(at(LOCAL), { recursive: true });
+    expect(await shown.follow(at('projects'))).toBe(true);
+    expect(await shown.follow(at(ITEM))).toBe(false);
+  });
+
   it('does not go through a link', async () => {
     await mkdir(join(top, 'outside'));
     await symlink(join(top, 'outside'), at(`${LOCAL}/out`));
@@ -195,7 +278,7 @@ describe('a folder', () => {
     const watch = vi.spyOn(fs, 'watch');
     await shown.follow(at(ITEM));
     expect(watch.mock.calls.map(([folder]) => relative(root, String(folder))).sort()).toEqual(
-      ['projects/2026-12', ITEM, LOCAL, `${LOCAL}/deep`, `${ITEM}/notes`].sort(),
+      ['', 'projects', MONTH, ITEM, LOCAL, `${LOCAL}/deep`, `${ITEM}/notes`].sort(),
     );
   });
 
@@ -205,20 +288,34 @@ describe('a folder', () => {
     await waitFor(`${LOCAL}/many`);
     const lists = vi.spyOn(fs.promises, 'readdir');
     told.length = 0;
-    let longest = 0;
-    let last = performance.now();
-    const beat = setInterval(() => {
-      longest = Math.max(longest, performance.now() - last);
-      last = performance.now();
-    }, 5);
+    const longestBlock = measureBlocks();
     const names = Array.from({ length: 5000 }, (_, index) => `${LOCAL}/many/${index}.txt`);
     for (let index = 0; index < names.length; index += 100) {
       await Promise.all(names.slice(index, index + 100).map((name) => writeFile(at(name), 'x')));
     }
     await vi.waitFor(() => expect(new Set(told).size).toBe(5000), { timeout: 10_000 });
-    clearInterval(beat);
     expect(lists.mock.calls.length).toBeLessThan(100);
-    expect(longest).toBeLessThan(500);
+    expect(longestBlock()).toBeLessThan(500);
+  });
+
+  it('is not blocked by the end of 3,000 folders, and closes the watch of each', async () => {
+    const names = Array.from(
+      { length: 3000 },
+      (_, index) => `${LOCAL}/many/${index % 60}/${index}`,
+    );
+    for (const name of names) fs.mkdirSync(at(name), { recursive: true });
+    const open = countWatches();
+    await shown.follow(at(ITEM));
+    expect(open.size).toBeGreaterThan(3000);
+    told.length = 0;
+    const longestBlock = measureBlocks();
+    // By another program, as a clean build does: here, it would block this one.
+    await promisify(execFile)('rm', ['-rf', at(`${LOCAL}/many`)]);
+    await waitFor(`${LOCAL}/many`);
+    // A scan of all the watches for each folder took 30 s.
+    expect(longestBlock()).toBeLessThan(1000);
+    // The conception, `projects`, the month, the project, `notes` and `local`.
+    await vi.waitFor(() => expect(open.size).toBe(6));
   });
 });
 
@@ -236,17 +333,7 @@ describe('the users of a path', () => {
   });
 
   it('close every watch when they go, also in the middle of the start', async () => {
-    const open = new Set<fs.FSWatcher>();
-    const actual = fs.watch;
-    vi.spyOn(fs, 'watch').mockImplementation(((
-      folder: string,
-      options: { persistent: boolean },
-    ) => {
-      const watcher = actual(folder, options);
-      open.add(watcher);
-      watcher.once('close', () => open.delete(watcher));
-      return watcher;
-    }) as typeof fs.watch);
+    const open = countWatches();
     for (let index = 0; index < 20; index += 1) await mkdir(at(`${LOCAL}/${index}`));
     await shown.follow(at(ITEM));
     await shown.follow(at(`${LOCAL}/a.md`));

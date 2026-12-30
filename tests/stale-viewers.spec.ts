@@ -1098,6 +1098,16 @@ test(
       await writeFile(added, PDF('1 0 0'));
       await sendMenu(app, 'show-resources');
       await expect(card).toBeVisible();
+
+      // Nothing is left out of the watcher any more once the folder itself is gone.
+      const header = page.locator('.tree-dir-header', { hasText: 'local' });
+      await expect(header).toBeVisible();
+      await sendMenu(app, 'show-code');
+      await expect(header).toHaveCount(0);
+      await rm(join(added, '..'), { recursive: true });
+      await sendMenu(app, 'show-resources');
+      await expect(page.locator('.resources-pane')).toBeVisible();
+      await expect(header).toHaveCount(0);
     },
     { folder: 'local' },
   ),
