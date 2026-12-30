@@ -116,6 +116,6 @@ condash does not auto-update. Install and upgrade are out-of-band:
 - **`dpkg -i`** or the `.deb` / `.AppImage` / `.dmg` / `.exe` directly from the release page.
 - **From source** — clone, `make install` (which is `npm install`, not a system install), then `make package` to build installers or `make start` to run the built app in place. There is no source-install target.
 
-The `electron-updater` dependency is wired as a no-op so it stays tracked; the packaged build never checks the GitHub Releases feed on launch.
+The `electron-updater` package is a development dependency that nothing imports, kept so that it stays tracked. It is not in the packaged build, which never checks the GitHub Releases feed.
 
 To track releases, subscribe to the repo's **Releases** tab on GitHub — you'll get an email when a new version ships.
