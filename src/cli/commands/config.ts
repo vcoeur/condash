@@ -162,8 +162,8 @@ export async function runConfig(
     } else {
       writeGlobal = owned === 'global';
     }
-    let written: Record<string, unknown> = {};
     if (writeGlobal) {
+      let written: Record<string, unknown> = {};
       // Route through the main settings writer for its atomic
       // tmp→fsync→rename and its in-process write queue. Note the queue only
       // serialises writes from *this* process — a concurrently running GUI
@@ -189,9 +189,12 @@ export async function runConfig(
       // doesn't exist yet, so the first `set` never drops existing keys.
       await mutateConceptionConfig(conceptionPath, (current) => {
         setByDottedPath(current, key, parsedValue);
-        written = structuredClone(current);
       });
-      const conceptionWarnings = await schemaWarnings(written, '.condash/settings.json');
+      // Read again: the personal keys of a legacy file have moved since the mutator ran.
+      const conceptionWarnings = await schemaWarnings(
+        await readConceptionConfigRaw(conceptionPath),
+        '.condash/settings.json',
+      );
       emit(
         ctx,
         { ok: true, target: '.condash/settings.json', key },
@@ -238,16 +241,17 @@ function topLevelKeyOf(dotted: string): string {
 async function schemaWarnings(config: Record<string, unknown>, target: string): Promise<string[]> {
   // Lazy-load the zod schemas so the read verbs (`config get`/`list`) never
   // construct them — only `config set` reaches this write-time validation.
-  const { conceptionConfigSchema, globalSettingsSchema } = await import('../../main/config-schema');
+  const { conceptionConfigSchema, describeSchemaIssue, globalSettingsSchema } =
+    await import('../../main/config-schema');
   const schema = target === 'settings.json' ? globalSettingsSchema : conceptionConfigSchema;
   // Validate a clone: migrateRawSettings mutates in place, and the legacy-key
   // stripping it does must not silently alter what was just written.
   const result = schema.safeParse(migrateRawSettings(structuredClone(config)));
   if (result.success) return [];
-  return result.error.issues.map((issue) => {
-    const where = issue.path.length > 0 ? issue.path.join('.') : '<root>';
-    return `${target}: ${where} — ${issue.message}; the GUI Settings save will reject this file until it is fixed`;
-  });
+  return result.error.issues.map(
+    (issue) =>
+      `${target}: ${describeSchemaIssue(issue)}; the GUI Settings save will reject this file until it is fixed`,
+  );
 }
 
 function printHelp(verb: string | null): void {

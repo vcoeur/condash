@@ -291,7 +291,8 @@ export async function bootApp(
     cleanup: async () => {
       await closeApp(running.app).catch(() => undefined);
       await rm(conceptionDir, { recursive: true, force: true });
-      await rm(userDataDir, { recursive: true, force: true });
+      // The child processes of an app that was killed write there for about 1 s more.
+      await rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
   };
 }

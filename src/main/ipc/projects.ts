@@ -41,7 +41,7 @@ import { parseReadmeCached } from '../parse-cache';
 import { readProjectForExport, readProjectImage } from '../project-export';
 import { getProjectForgeLink } from '../project-forge-link';
 import { locatePath, requirePathUnder } from '../path-bounds';
-import { partitionSettingsScopes } from '../scope-partition-migrate';
+import { partitionScopesAndReport } from '../scope-partition-migrate';
 import { readSettings, readSettingsText, settingsPath } from '../settings';
 import { findProjectReadmes } from '../walk';
 import { checkBranchState } from '../worktree-ops';
@@ -79,11 +79,7 @@ async function prepareSettingsWrite(path: string): Promise<string> {
   const { lastConceptionPath: root } = await readSettings();
   if (!root || resolve(path) !== resolve(condashSettingsPath(root))) return path;
   const { migrated } = await migrateLegacyConfig(root);
-  if (migrated) {
-    await partitionSettingsScopes(root).catch((err) =>
-      process.stderr.write(`condash: partitionSettingsScopes failed: ${err}\n`),
-    );
-  }
+  if (migrated) await partitionScopesAndReport(root);
   return [path, dirname(path)].find((candidate) => existsSync(candidate)) ?? root;
 }
 

@@ -178,11 +178,10 @@ true satisfies [Exclude<keyof RawConfig, (typeof RAW_CONFIG_KEYS)[number]>] exte
  */
 export function compactRepos(repos: RawRepo[]): RawRepo[] {
   return repos.map((entry) => {
-    if (typeof entry === 'string') return entry;
-    if (isSectionMarker(entry)) return { section: entry.section };
+    if (typeof entry === 'string' || isSectionMarker(entry)) return entry;
     // Repo-object variant from here on.
     const copy = { ...entry } as {
-      name: string;
+      name?: string;
       path?: string;
       label?: string;
       run?: string;
@@ -207,7 +206,7 @@ export function compactRepos(repos: RawRepo[]): RawRepo[] {
     // to — a blank placeholder row keeps the object shape so the user sees
     // it both in the editor and in the JSON file.
     if (extras.length === 0 && copy.name) return copy.name;
-    return { ...copy, name: copy.name ?? '' };
+    return copy.path ? copy : { ...copy, name: copy.name ?? '' };
   });
 }
 
@@ -426,28 +425,28 @@ export function buildSavePayload(config: RawConfig): RawConfig {
 }
 
 /**
- * Normalise agent rows for disk: keep `id` / `label` / `command` verbatim
- * (all schema-valid as empty strings) so a freshly-added blank row survives
- * the save round-trip and stays visible for the user to fill in. Routing them
- * through `pruneEmpty` would strip the empty-string fields and leave `{}` rows
- * the schema can't round-trip cleanly.
- *
- * The boolean flags (`favorite`, `promptFlags`) are carried through only when
- * explicitly `true`, mirroring how the checkboxes write them (`true | undefined`).
- * Omitting this is what dropped a user's Favourite / Seed-prompt toggles on every
- * Save — they round-trip now.
+ * Copy a row for disk without the optional fields that are not set. A key that the schema
+ * does not know stays: the save is then refused and names it, instead of dropping it.
+ */
+function withoutUnset<Row extends object>(row: Row, optionalKeys: (keyof Row)[]): Row {
+  const copy = { ...row };
+  for (const key of optionalKeys) if (!copy[key]) delete copy[key];
+  return copy;
+}
+
+/**
+ * Normalise agent rows for disk: keep `id` / `label` / `command` even when empty (all
+ * schema-valid) so a freshly-added blank row survives the save round-trip and stays
+ * visible for the user to fill in. Routing them through `pruneEmpty` would strip the
+ * empty-string fields and leave `{}` rows the schema can't round-trip cleanly.
  */
 export function compactAgents(agents: Agent[]): Agent[] {
-  return agents.map((a) => {
-    const compacted: Agent = {
-      id: a.id ?? '',
-      label: a.label ?? '',
-      command: a.command ?? '',
-    };
-    if (a.favorite === true) compacted.favorite = true;
-    if (a.promptFlags === true) compacted.promptFlags = true;
-    return compacted;
-  });
+  return agents.map((agent) => ({
+    ...withoutUnset(agent, ['favorite', 'promptFlags']),
+    id: agent.id ?? '',
+    label: agent.label ?? '',
+    command: agent.command ?? '',
+  }));
 }
 
 type RawTerminal = {
@@ -476,22 +475,14 @@ function compactTerminal(terminal: RawTerminal): RawTerminal | undefined {
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
-/**
- * Normalise `actionTemplateSchema`-shaped rows for disk: keep `label` +
- * `template` verbatim, attach `submit: true` / `link: true` only when
- * explicitly set, and attach `agent` only when set to a non-empty string.
- */
-function compactActionTemplates(arr: ActionTemplate[]): ActionTemplate[] {
-  return arr.map((a) => {
-    const out: ActionTemplate = {
-      label: a.label ?? '',
-      template: a.template ?? '',
-    };
-    if (a.submit === true) out.submit = true;
-    if (typeof a.agent === 'string' && a.agent.length > 0) out.agent = a.agent;
-    if (a.link === true) out.link = true;
-    return out;
-  });
+/** Normalise `actionTemplateSchema`-shaped rows for disk: `label` and `template` stay even
+ *  when empty. */
+function compactActionTemplates(actions: ActionTemplate[]): ActionTemplate[] {
+  return actions.map((action) => ({
+    ...withoutUnset(action, ['submit', 'agent', 'link']),
+    label: action.label ?? '',
+    template: action.template ?? '',
+  }));
 }
 
 /**

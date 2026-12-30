@@ -371,6 +371,32 @@ describe('config set', () => {
     expect(parseJsonEnvelope(stdout).warnings).toEqual([]);
   });
 
+  it('checks what it wrote, once the personal keys of a legacy file have moved', async () => {
+    await fs.mkdir(join(xdgTmp, 'condash'));
+    await fs.writeFile(
+      join(conceptionPath, 'condash.json'),
+      JSON.stringify({ workspace_path: '/old', theme: 'dark', odd_key: 1 }),
+    );
+    const { stdout } = await captureStdout(() =>
+      runConfig(
+        'set',
+        { noun: 'config', verb: 'set', positional: ['workspace_path', '/new'], flags: {} },
+        jsonCtx(),
+        conceptionPath,
+      ),
+    );
+    const { warnings } = parseJsonEnvelope(stdout);
+    expect(warnings).toHaveLength(1);
+    expect(warnings![0]).toContain('"odd_key"');
+    expect(warnings![0]).not.toContain('theme');
+    const read = async (path: string) => JSON.parse(await fs.readFile(path, 'utf8'));
+    expect(await read(join(conceptionPath, '.condash', 'settings.json'))).toEqual({
+      workspace_path: '/new',
+      odd_key: 1,
+    });
+    expect((await read(join(xdgTmp, 'condash', 'settings.json'))).theme).toBe('dark');
+  });
+
   it('warns on an unknown key written with --global too', async () => {
     const { stdout } = await captureStdout(() =>
       runConfig(

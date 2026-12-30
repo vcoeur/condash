@@ -33,7 +33,7 @@
     "chevrotain": { "licence": "Apache-2.0", "texts": ["chevrotain.txt"] },
     "chevrotain-allstar": { "licence": "MIT", "texts": ["chevrotain-allstar.txt"] },
     "fmin": { "licence": "BSD-3-Clause", "texts": ["fmin.txt"] },
-    "heap": { "licence": "MIT", "author": "Xueqiao Xu", "texts": ["heap.txt"] },
+    "heap": { "licence": "MIT", "texts": ["heap.txt"] },
     "inwasm-runtime": { "licence": "MIT", "author": "Joerg Breitbart" },
     "langium": { "licence": "MIT", "texts": ["langium.txt"] },
     "path-browserify": { "licence": "MIT", "texts": ["path-browserify.txt"] },

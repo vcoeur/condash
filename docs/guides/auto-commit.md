@@ -120,7 +120,8 @@ These checks run before anything is written under `.git/condash-index-recovery`,
 
 **Evidence left by an earlier version still blocks after an update.** These rules decide whether a new recovery may start; they do not clear what a stopped one left in `.git/condash-index-recovery` or a retained `.git/condash-sync.lock`. After the update:
 
-- A valid deferred record needs nothing from you: the next pushing sweep resumes it.
+- A valid deferred record needs nothing from you: the next pushing sweep resumes it. Until then, `sync commit`, `--dry-run`, `--no-push` and a sweep with integration off exit 3 and say that it waits for the next `condash sync run`.
+- While a recovery runs, another sweep says that a sync holds the lock, touches nothing, and leaves the work to the next tick. The files under `.git/condash-index-recovery` are then in use.
 - Any other evidence keeps every sweep refusing with exit 3 and needs the manual reconciliation described below. Keep the directory and the lock file as they are: they hold the saved copies of your indexes, and deleting them is not a repair. The message gives the path, the phase and, where available, the expected HEAD, to compare with your checkout. No public command closes such evidence, and `--no-push` does not get around it.
 
 Private publication protocol **version 2** creates discoverable partial evidence before rewriting/persisting the existing token as recovery-purpose. A final generation/transaction/owner/location release prerequisite identifies what must finish; visible terminal/deferred bytes are not acknowledgment. Every required journal write, fsync, close, accounting and final verification must succeed before the running owner may remove its exact token. Earlier failures retain it even if emergency recording fails or the helper dies, including failures before a journal object returns. Generic cleanup cannot delete it, and a recovery token with no journal root still blocks.

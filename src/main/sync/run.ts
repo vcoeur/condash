@@ -67,13 +67,17 @@ import {
 import {
   acquireSyncLock,
   inspectRecoveryEvidence,
+  inspectUnfinishedRecovery,
   promoteSyncLock,
+  UnresolvedRecoveryError,
+  type AcquireResult,
   type LockHolder,
   type SyncLock,
 } from './lock';
 import {
   readRecoveryManifest,
   RecoveryJournal,
+  RecoveryRunningError,
   RecoveryBudget,
   RECOVERY_LIMITS,
   selectRecoveryCandidatePaths,
@@ -177,22 +181,22 @@ export async function syncRun(
 ): Promise<SyncReport> {
   assertSyncRootEnvironment();
   const gitDir = await resolveGitDir(conceptionPath);
+  const { integration } = options;
+  const canResume =
+    !options.dryRun &&
+    options.push &&
+    integration !== 'off' &&
+    Number.isFinite(options.quietPeriodSeconds) &&
+    options.quietPeriodSeconds >= 0;
   const evidence = await inspectRecoveryEvidence(gitDir);
   if (
+    canResume &&
     evidence.length === 1 &&
     evidence[0].path === join(gitDir, 'condash-index-recovery', 'active') &&
     evidence[0].phase === 'deferred'
   ) {
     let journal: RecoveryJournal;
     try {
-      if (
-        options.dryRun ||
-        !options.push ||
-        options.integration === 'off' ||
-        !Number.isFinite(options.quietPeriodSeconds) ||
-        options.quietPeriodSeconds < 0
-      )
-        throw new Error('Deferred recovery invocation is not permitted');
       const record = await readRecoveryManifest(evidence[0].path);
       journal = await RecoveryJournal.claim({
         root: conceptionPath,
@@ -202,12 +206,19 @@ export async function syncRun(
           kind: 'syncRun',
           dryRun: false,
           push: true,
-          integration: options.integration,
+          integration,
           quietPeriodSeconds: options.quietPeriodSeconds,
         },
         hooks,
       });
     } catch (error) {
+      if (error instanceof RecoveryRunningError) return lockedReport(null, options.dryRun);
+      const recovery = await inspectUnfinishedRecovery(gitDir);
+      if (recovery.isRunning) return lockedReport(recovery.heldBy, options.dryRun);
+      // Another sweep resumed it since the first look, and ended it or put it off again.
+      const [left] = recovery.evidence;
+      if (!left || (recovery.isPutOff && left.generation !== evidence[0].generation))
+        return lockedReport(null, options.dryRun);
       throw new SyncRefusedError(
         formatGitDiagnostic(
           `Unresolved index recovery; manual reconciliation required. Evidence=${JSON.stringify(evidence[0].path)} ${formatGitDiagnostic(error)}`,
@@ -221,8 +232,12 @@ export async function syncRun(
       ...(await sweep(conceptionPath, options, gitDir, null, hooks, journal)),
     };
   }
-  return withLock(conceptionPath, options.dryRun, (directory, lock, transferred) =>
-    sweep(conceptionPath, options, directory, lock, hooks, undefined, transferred),
+  return withLock(
+    conceptionPath,
+    options.dryRun,
+    (directory, lock, transferred) =>
+      sweep(conceptionPath, options, directory, lock, hooks, undefined, transferred),
+    { canResume },
   );
 }
 
@@ -659,6 +674,10 @@ export async function syncCommit(
  * `sync run` is timer-driven, so a held lock is a no-op it reports and exits
  * 0 on. `sync commit` is a human milestone, so a held lock is an error worth
  * seeing.
+ *
+ * A recovery that was put off since `sync run` first looked (`canResume`) counts as a held
+ * lock: the sweep that put it off has just ended, and the files it found too recent still
+ * are. The next tick resumes it. No other invocation can resume it, so these refuse.
  */
 async function withLock(
   conceptionPath: string,
@@ -668,39 +687,38 @@ async function withLock(
     lock: SyncLock,
     transferred: () => void,
   ) => Promise<Omit<SyncReport, 'locked' | 'heldBy' | 'dryRun'>>,
-  { silentWhenLocked = true }: { silentWhenLocked?: boolean } = {},
+  {
+    silentWhenLocked = true,
+    canResume = false,
+  }: { silentWhenLocked?: boolean; canResume?: boolean } = {},
 ): Promise<SyncReport> {
   assertSyncRootEnvironment();
   const gitDir = await resolveGitDir(conceptionPath);
-  await assertNoUnfinishedRecovery(gitDir);
-  const acquired = await acquireSyncLock(gitDir).catch(async (error: unknown) => {
-    // A journal can appear between discovery and exclusive creation; preserve the same entry-point refusal.
-    await assertNoUnfinishedRecovery(gitDir);
+  const reportHeld = (heldBy: LockHolder | null): SyncReport => {
+    if (silentWhenLocked) return lockedReport(heldBy, dryRun);
+    const who = heldBy ? ` (pid ${heldBy.pid})` : '';
+    throw new SyncRefusedError(`Another condash sync holds the lock${who}`);
+  };
+  const answerToRecovery = async (): Promise<SyncReport | null> => {
+    const recovery = await findOtherRecovery(gitDir);
+    if (!recovery) return null;
+    if (recovery.isPutOff && !canResume) throw new SyncRefusedError(RECOVERY_PUT_OFF);
+    return reportHeld(recovery.heldBy);
+  };
+  const answer = await answerToRecovery();
+  if (answer) return answer;
+  let acquired: AcquireResult;
+  try {
+    acquired = await acquireSyncLock(gitDir);
+  } catch (error) {
+    // A journal can appear between discovery and exclusive creation; answer as above.
+    const laterAnswer = await answerToRecovery();
+    if (laterAnswer) return laterAnswer;
+    // What stopped the lock is gone: another sync was at work, and has gone on or ended.
+    if (error instanceof UnresolvedRecoveryError) return reportHeld(null);
     throw error;
-  });
-  if (!acquired.acquired) {
-    if (!silentWhenLocked) {
-      const who = acquired.heldBy ? ` (pid ${acquired.heldBy.pid})` : '';
-      throw new SyncRefusedError(`Another condash sync holds the lock${who}`);
-    }
-    return {
-      locked: true,
-      heldBy: acquired.heldBy,
-      dryRun,
-      commits: [],
-      skipped: [],
-      regeneratedTrees: [],
-      indexesDeferred: false,
-      deferredIndexTrees: [],
-      deferredIndexPaths: [],
-      ahead: null,
-      behind: null,
-      diverged: false,
-      pushed: false,
-      pushError: null,
-      integrateError: null,
-    };
   }
+  if (!acquired.acquired) return reportHeld(acquired.heldBy);
   let transferred = false;
   try {
     const rest = await body(gitDir, acquired.lock, () => {
@@ -712,15 +730,49 @@ async function withLock(
   }
 }
 
+/** The report of a sweep that did nothing, because another one holds the lock. */
+function lockedReport(heldBy: LockHolder | null, dryRun: boolean): SyncReport {
+  return {
+    locked: true,
+    heldBy,
+    dryRun,
+    commits: [],
+    skipped: [],
+    regeneratedTrees: [],
+    indexesDeferred: false,
+    deferredIndexTrees: [],
+    deferredIndexPaths: [],
+    ahead: null,
+    behind: null,
+    diverged: false,
+    pushed: false,
+    pushError: null,
+    integrateError: null,
+  };
+}
+
 function assertSyncRootEnvironment(): void {
   for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'])
     if (process.env[key] !== undefined)
       throw new SyncRefusedError(`Sync root/index redirection is unsupported: ${key}`);
 }
 
-async function assertNoUnfinishedRecovery(gitDir: string): Promise<void> {
-  const evidence = await inspectRecoveryEvidence(gitDir);
-  if (!evidence.length) return;
+const RECOVERY_PUT_OFF =
+  'An index recovery was put off and waits for the next `condash sync run`, which resumes it by itself. That run must push, with autoSync.integration on. Nothing was done.';
+
+/**
+ * Find the recovery that another sync runs or has put off.
+ *
+ * @throws SyncRefusedError when a recovery left other evidence behind and no longer runs.
+ */
+async function findOtherRecovery(
+  gitDir: string,
+): Promise<{ isPutOff: boolean; heldBy: LockHolder | null } | null> {
+  const recovery = await inspectUnfinishedRecovery(gitDir);
+  if (recovery.isRunning) return { isPutOff: false, heldBy: recovery.heldBy };
+  const { evidence, isPutOff } = recovery;
+  if (isPutOff) return { isPutOff, heldBy: null };
+  if (!evidence.length) return null;
   const first = evidence[0];
   let details = `phase=${JSON.stringify(first.phase)} generation=${first.generation ?? 'unknown'}`;
   let reason = first.reason;

@@ -100,7 +100,7 @@ export function Repositories(props: { line: SettingsLine }): JSX.Element {
               label="Heading"
               problem={problemOfRepo(item()) && 'Heading — required'}
               value={() => (item() as { section: string }).section}
-              save={(section) => change({ section })}
+              save={(section) => change({ ...(item() as { section: string }), section })}
             />
           }
         >

@@ -6,9 +6,16 @@ import {
   mergeRawConfig,
   moveItem,
   usableActionTemplates,
+  type RawConfig,
 } from './data';
-import type { RawRepo } from '@shared/config-types';
-import { conceptionConfigSchema, globalSettingsSchema } from '../../main/config-schema';
+import type { RawRepo, RawSubmoduleRepo } from '@shared/config-types';
+import type { ActionTemplate, Agent } from '@shared/types';
+import {
+  conceptionConfigSchema,
+  globalSettingsSchema,
+  validateAndCanonicaliseConceptionConfig,
+  validateAndCanonicaliseGlobalSettings,
+} from '../../main/config-schema';
 
 describe('buildSavePayload — repositories', () => {
   it('keeps a freshly-added blank repo as { name: "" } so the schema accepts it', () => {
@@ -111,6 +118,50 @@ describe('buildSavePayload — agents', () => {
   });
 });
 
+describe('buildSavePayload — keys that the schemas do not know', () => {
+  const row = { label: 'Fix', template: 'fix {slug}' };
+  const note = 'mine';
+
+  it.each<[string, RawConfig, string]>([
+    [
+      'a launcher',
+      { agents: [{ id: 'one', label: 'One', command: 'one', note } as Agent] },
+      'agents, item 1',
+    ],
+    [
+      'a project action',
+      { terminal: { projectActions: [row, { ...row, note } as ActionTemplate] } },
+      'terminal.projectActions, item 2',
+    ],
+    [
+      'a new-project action',
+      { terminal: { newProjectActions: [{ ...row, note } as ActionTemplate] } },
+      'terminal.newProjectActions, item 1',
+    ],
+    [
+      'a heading',
+      { repositories: [{ section: 'Sites', note } as RawRepo] },
+      'repositories, item 1',
+    ],
+    ['a repository', { repositories: [{ name: 'app', note } as RawRepo] }, 'repositories, item 1'],
+    [
+      'a repository inside another',
+      { repositories: [{ name: 'app', submodules: [{ path: 'web', note } as RawSubmoduleRepo] }] },
+      'repositories, item 1, submodules, item 1',
+    ],
+  ])('keeps the one of %s, so that the save is refused and names it', (_place, config, place) => {
+    const payload = buildSavePayload(config);
+    expect(payload).toEqual(config);
+    const save =
+      'repositories' in config
+        ? validateAndCanonicaliseConceptionConfig
+        : validateAndCanonicaliseGlobalSettings;
+    expect(() => save(JSON.stringify(payload))).toThrow(
+      `settings.json: ${place} — Unrecognized key: "note"`,
+    );
+  });
+});
+
 describe('buildSavePayload — long_lived_branches', () => {
   it('strips empty-string entries and keeps non-empty ones', () => {
     const payload = buildSavePayload({ long_lived_branches: ['main', '', '  ', 'release/*'] });
@@ -158,6 +209,14 @@ describe('compactRepos — invariants', () => {
     expect(compactRepos([{ name: 'display', path: '/mnt/elsewhere' }])).toEqual([
       { name: 'display', path: '/mnt/elsewhere' },
     ]);
+  });
+
+  it('adds no name to an entry that has only a path', () => {
+    const repos: RawRepo[] = [
+      { path: '/one' },
+      { name: 'two', submodules: [{ path: 'packages/web' }] },
+    ];
+    expect(compactRepos(repos)).toEqual(repos);
   });
 
   it('preserves section markers verbatim, never adding a phantom name field', () => {
