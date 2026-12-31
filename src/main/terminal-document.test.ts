@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { MAX_OUTSIDE_DOCUMENT_BYTES, resolveTerminalDocument } from './terminal-document';
 
@@ -42,6 +42,61 @@ describe('resolveTerminalDocument', () => {
     await expect(resolveTerminalDocument('directory.mdx', cwd, root)).rejects.toThrow(
       'must resolve',
     );
+  });
+
+  it('is read-only for the instructions and their compiled copies, and for nothing else', async () => {
+    const outer = await realpath(await mkdtemp(join(tmpdir(), 'terminal-document-')));
+    fixtures.push(outer);
+    // A dot above the conception, or in the link to it, says nothing of its files.
+    const root = join(outer, '.trees', 'conception');
+    const linkedRoot = join(outer, '.linked');
+    const readOnly = [
+      'AGENTS.md',
+      'CLAUDE.md',
+      '.agents/skills/pr/SKILL.md',
+      '.claude/skills/pr/SKILL.md',
+      '.kimi/AGENTS.md',
+    ];
+    const editable = [
+      'README.md',
+      '.draft.md',
+      'resources/AGENTS.md',
+      'resources/CLAUDE.md',
+      'resources/.claude/note.md',
+    ];
+    for (const name of [...readOnly, ...editable]) {
+      await mkdir(dirname(join(root, name)), { recursive: true });
+      await writeFile(join(root, name), '# File');
+    }
+    await symlink(root, linkedRoot);
+    for (const conception of [root, linkedRoot]) {
+      const open = (uri: string) => resolveTerminalDocument(uri, conception, conception);
+      for (const name of readOnly) {
+        await expect(open(name), name).resolves.toEqual({ path: join(root, name), readOnly: true });
+      }
+      for (const name of editable) {
+        await expect(open(name), name).resolves.toEqual({ path: join(root, name) });
+      }
+    }
+  });
+
+  it('is read-only or not by the file that a link leads to', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'terminal-document-')));
+    fixtures.push(root);
+    await mkdir(join(root, '.claude'));
+    const instructions = join(root, 'AGENTS.md');
+    const note = join(root, 'note.md');
+    await writeFile(instructions, '# Instructions');
+    await writeFile(note, '# Note');
+    await symlink(instructions, join(root, 'linked.md'));
+    await symlink(note, join(root, '.claude', 'linked.md'));
+    await expect(resolveTerminalDocument('linked.md', root, root)).resolves.toEqual({
+      path: instructions,
+      readOnly: true,
+    });
+    await expect(resolveTerminalDocument('.claude/linked.md', root, root)).resolves.toEqual({
+      path: note,
+    });
   });
 
   it('rejects a link with a disguised target extension', async () => {

@@ -94,7 +94,7 @@ URLs in the buffer are clickable thanks to the web-links addon — clicking open
 
 **Where an address ends.** A link stops before a closing parenthesis that belongs to the sentence, as in `(https://example.com/page)`, and keeps one that the address opens itself, as in `https://en.wikipedia.org/wiki/Mercury_(planet)`. Some programs label every address they print and take the bracket after it into the link. condash then opens the address without it, but the dashed line, which the program asks for, still runs under the bracket. In a program that takes the mouse, this holds for Ctrl-click or Cmd/Meta-click: a plain click is the program's own, and it opens what the program decides. Two limits: a labelled address that really ends with a bracket it does not open loses that bracket, and any punctuation just before it; and in plain text, brackets inside brackets end the link early, so `https://example.com/a_(b_(c))` links to `https://example.com/a_`.
 
-**Labelled document links.** A program that emits OSC 8 hyperlinks (including OpenCode) can show a label such as **Read the guide** rather than a raw path. Single-click a local `.md`, `.mdx` or `.note.html` link to open condash's existing Markdown or interactive visual-note viewer. Relative targets resolve from that terminal's working directory (the live process cwd on Linux, the spawn directory on other platforms). Unsupported schemes and non-document files never enter this route. HTTP(S) links keep their browser behavior.
+**Labelled document links.** A program that emits OSC 8 hyperlinks (including OpenCode) can show a label such as **Read the guide** rather than a raw path. Single-click a local `.md`, `.mdx` or `.note.html` link to open condash's existing Markdown or interactive visual-note viewer. Relative targets resolve from that terminal's working directory (the live process cwd on Linux, the spawn directory on other platforms); a target that starts with `~/` is not expanded. A Markdown note of the conception can be edited there, as when you open it from its project. The agent instructions open read-only when you click them: `AGENTS.md` and `CLAUDE.md` at the root of the conception, and every file under a root folder whose name starts with a dot, such as `.agents/` or `.claude/`. Many of them are compiled again at the next launch, which would lose your text. This holds for the file you clicked, not for one you then open from a link inside it. Unsupported schemes and non-document files never enter this route. HTTP(S) links keep their browser behavior.
 
 **Documents outside the conception.** A document that is not in the active conception, symbolic links followed, opens too, read-only: its window says "Outside the conception, read-only" for as long as it is open.
 
@@ -108,16 +108,17 @@ URLs in the buffer are clickable thanks to the web-links addon — clicking open
 
 | Printed text | A click opens |
 |---|---|
-| A `.md`, `.mdx` or `.note.html` file | The same viewer as the labelled links, read-only for a file outside the active conception. |
+| A `.md`, `.mdx` or `.note.html` file | The same viewer as the labelled links: a Markdown note of the active conception can be edited, except the agent instructions; a file outside it is read-only. |
 | Any other file | The system default application |
 | A folder | The file manager |
 | The name of a project, such as `2026-01-02-example` | The project, in condash |
 
 - **Absolute and relative paths.** `/home/you/tree/resources/note.md`, `src/main.ts`, `./notes` and `../other` all work; a relative path needs at least one slash. It is looked up in the terminal's current folder, then in the projects linked to the tab (the one linked last first), then in the conception. The first place that has it wins. The current folder is that of the tab's own shell or program on Linux, and the folder the tab started in on other platforms.
+- **Paths in your home folder.** `~/notes/plan.md` is looked up in your home folder only, even when the current folder holds a folder named `~`. `~` or `~/` alone and `~name/`, the home of another user, are not links.
 - **Punctuation.** Brackets, quotes and backticks around a path, and a final full stop, comma, colon or semicolon, are not part of the link, unless a file or folder with exactly that name exists.
 - **Bounds.** Files and folders open only inside the workspace roots: a click outside them is refused with a message. Documents have no such bound, but open read-only outside the conception.
 - **Which clicks open.** A left click opens at once, for every kind of link in this page, except a labelled web or mail link in a program that takes the mouse: there a plain click is left to the program, and Ctrl-click or Cmd/Meta-click opens the link. A double or triple click opens once. A right or middle click, and a press that drags, open nothing. A click never opens a path or a project name that is not on screen any more: when the program has printed over it, or added to it, the click opens nothing until the pointer moves to another line and back.
-- **Not detected.** A name with a space, `~/` paths, and paths followed by `:line:col`. A labelled link or a bare URL always wins over a path on the same cells.
+- **Not detected.** A name with a space, and paths followed by `:line:col`. A labelled link or a bare URL always wins over a path on the same cells.
 - **In a program that takes the mouse** (Claude Code, for example), a plain click opens the target and the program receives the click too. Ctrl-click or Cmd/Meta-click opens it without the program seeing the click. A document is the exception: even its plain click goes to condash only.
 - **In a terminal that has ended**, or one started in another conception, documents are not links, since they could not open.
 
