@@ -614,7 +614,10 @@ export function NoteModal(props: {
   });
   createEffect(
     on(dirty, (isDirty) => {
-      if (!isDirty) setPendingViewSwitch(false);
+      if (!isDirty) {
+        setPendingViewSwitch(false);
+        setPendingDirtyAction(null);
+      }
       if (!isDirty && diskState() === 'changed') markOutOfDate();
     }),
   );

@@ -3,6 +3,7 @@ import { Portal } from 'solid-js/web';
 import { Button } from './actions';
 import { createDropdownMenu } from './dropdown-menu';
 import { MoreIcon } from './icons';
+import { keepFocusInField } from './modal-helpers';
 import './note-bar.css';
 
 /** Every entry of the menu, in the only order there is. A line parts the groups. */
@@ -65,6 +66,10 @@ export function NoteBar(props: {
     copiedTimer = setTimeout(() => setCopied(null), COPY_MARK_MS);
   };
 
+  /** What was typed since the save is not saved. */
+  const done = (): string | null | undefined =>
+    props.onSave && props.done === 'Saved' ? null : props.done;
+
   return (
     <div class="note-bar">
       <Show when={props.back}>
@@ -92,7 +97,7 @@ export function NoteBar(props: {
       </Show>
       <span class="modal-head-spacer" />
       {props.diskNotice}
-      <Show when={props.done ?? copied()}>
+      <Show when={done() ?? copied()}>
         {(what) => (
           <span
             class="modal-saved"
@@ -107,6 +112,7 @@ export function NoteBar(props: {
         <Button
           variant="primary"
           class="note-bar-save"
+          onMouseDown={keepFocusInField}
           onClick={() => props.onSave?.()}
           disabled={props.isSaveDisabled}
           title="Save (Ctrl+S)"

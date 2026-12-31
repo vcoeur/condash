@@ -22,6 +22,24 @@
   color: var(--warn);
 }
 
+/* The bar goes on a second line rather than hide the start of its title. */
+@media (max-width: 800px) {
+  .modal-head:has(> .note-bar) {
+    align-items: flex-start;
+  }
+  .note-bar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 8px;
+  }
+  .note-bar .modal-title {
+    flex: 1 1 80px;
+  }
+  .note-bar .modal-head-spacer {
+    display: none;
+  }
+}
+
 .note-bar-save {
   flex-shrink: 0;
   height: 32px;

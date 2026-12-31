@@ -384,6 +384,92 @@ for (const [name, { change, before, after, saved }] of Object.entries(CHANGES)) 
   );
 }
 
+for (const [name, { change }] of Object.entries(CHANGES)) {
+  test(
+    `${name}: a click on Save leaves the caret where the user types`,
+    withWindow(name, async (opened) => {
+      const { page, modal, file } = opened;
+      const field = await change(opened);
+      await field.press('Home');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Shift+ArrowRight');
+      await saveButton(modal).click();
+      await expect(modal.locator('.modal-saved')).toHaveText('Saved');
+      await expect(field).toBeFocused();
+      // In place of the letter that was selected.
+      await page.keyboard.type('i');
+      await page.keyboard.press('Control+s');
+      await expect.poll(() => readFile(file, 'utf8')).toContain('tiped text');
+    }),
+  );
+
+  test(
+    `${name}: "Saved" does not show over what was typed since`,
+    withWindow(name, async (opened) => {
+      const { booted, modal } = opened;
+      const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+      const field = await change(opened);
+      await saveButton(modal).click();
+      await expect.poll(gate.count).toBe(1);
+      await field.press('End');
+      await field.pressSequentially(' and more');
+      await gate.releaseWithOriginal(0);
+      await expect(saveButton(modal)).toBeEnabled();
+      // Read once: it would go by itself after a moment.
+      expect(await modal.locator('.modal-saved').count()).toBe(0);
+      await chooseInBar(modal, 'Copy path');
+      await expect(modal.locator('.modal-saved')).toHaveText('Path copied');
+      await saveButton(modal).click();
+      await expect(modal.getByRole('status').getByText('Saved', { exact: true })).toBeVisible();
+    }),
+  );
+}
+
+for (const [name, text] of [
+  ['an HTML note', '.html-note-frame'],
+  ['an old MDX note', '.mdx-body'],
+]) {
+  test(
+    `${name}: a click on Save from no field gives the focus to the text`,
+    withWindow(name, async (opened) => {
+      const { modal } = opened;
+      await CHANGES[name].change(opened);
+      await moreButton(modal).focus();
+      await saveButton(modal).click();
+      await expect(modal.locator('.modal-saved')).toHaveText('Saved');
+      await expect(modal.locator(text)).toBeFocused();
+    }),
+  );
+}
+
+for (const isTypedSince of [false, true]) {
+  test(
+    `a Markdown note: the question of a quit asked during a save ${isTypedSince ? 'stays for what was typed since' : 'goes with the save'}`,
+    withWindow('a Markdown note', async (opened) => {
+      const { booted, page, modal, file } = opened;
+      const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+      const editor = await CHANGES['a Markdown note'].change(opened);
+      await saveButton(modal).click();
+      await expect.poll(gate.count).toBe(1);
+      if (isTypedSince) await editor.pressSequentially(' and more');
+      await booted.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
+      const question = page.getByRole('alertdialog', { name: 'Close with unsaved changes?' });
+      await expect(question).toBeVisible();
+
+      await gate.releaseWithOriginal(0);
+      if (isTypedSince) {
+        await expect(saveButton(modal)).toBeEnabled();
+        await expect(question).toBeVisible();
+        await question.getByRole('button', { name: 'Cancel' }).click();
+      }
+      await expect(question).toHaveCount(0);
+      await expect(editor).toBeFocused();
+      await expect(saveButton(modal)).toHaveCount(isTypedSince ? 1 : 0);
+      expect(await readFile(file, 'utf8')).toMatch(/typed text$/);
+    }),
+  );
+}
+
 for (const name of ['an HTML note', 'an old MDX note']) {
   const { change, before, after, saved } = CHANGES[name];
 
@@ -563,7 +649,6 @@ test(
         const box = (await part.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(head.x);
         expect(box.x + box.width).toBeLessThanOrEqual(head.x + head.width);
-        // One row.
         expect(box.y + box.height).toBeLessThanOrEqual(head.y + head.height);
         expect(box.height).toBeLessThanOrEqual(34);
       }
@@ -576,6 +661,85 @@ test(
     'long.note.html',
   ),
 );
+
+/** Every part of the bar that shows is inside the head and the window, over no other one. */
+async function expectNoOverlap(modal: Locator, width: number): Promise<void> {
+  const parts = modal.locator('.modal-head :is(button, .modal-title, [role="status"]):visible');
+  const [head, ...boxes] = await Promise.all(
+    [modal.locator('.modal-head'), ...(await parts.all())].map(async (part) => {
+      const { x, y, width, height } = (await part.boundingBox())!;
+      return {
+        name: ((await part.getAttribute('aria-label')) ?? (await part.textContent())!).trim(),
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + height,
+      };
+    }),
+  );
+  expect(head.left).toBeGreaterThanOrEqual(0);
+  expect(head.right).toBeLessThanOrEqual(width);
+  for (const [index, box] of boxes.entries()) {
+    const isInside =
+      box.left >= head.left &&
+      box.right <= head.right &&
+      box.top >= head.top &&
+      box.bottom <= head.bottom;
+    expect(isInside, `${box.name} is inside the head at ${width} px`).toBe(true);
+    for (const other of boxes.slice(index + 1)) {
+      const isApart =
+        box.right <= other.left ||
+        other.right <= box.left ||
+        box.bottom <= other.top ||
+        other.bottom <= box.top;
+      expect(isApart, `${box.name} is beside ${other.name} at ${width} px`).toBe(true);
+    }
+  }
+}
+
+for (const name of ['a Markdown note', 'an HTML note']) {
+  test(
+    `${name}: in a narrow window, all that the bar can say leaves each button free`,
+    withWindow(name, async (opened) => {
+      const { page, modal, file } = opened;
+      const isMarkdown = name === 'a Markdown note';
+      if (isMarkdown) {
+        await modal.getByRole('link', { name: 'to Dunlin' }).click();
+        await modeButton(modal, 'Edit').click();
+        const editor = modal.locator('.cm-content');
+        await expect(editor).toContainText('Dunlin text.');
+        await editor.press('Control+End');
+        await editor.pressSequentially('typed text');
+        await writeFile(join(file, '..', 'dunlin.md'), '# Dunlin\n\nTheir text.\n');
+      } else {
+        await CHANGES[name].change(opened);
+        await writeFile(file, HTML_NOTE.replace('<h1>Heron', '<h1>Wren'));
+      }
+      const notice = modal.locator('.modal-head').getByText('Changed on disk', { exact: true });
+      await expect(notice).toBeVisible();
+      const names = ['Reload', 'Save', ...(isMarkdown ? ['Read', 'Edit'] : []), 'More', 'Close'];
+      await expect
+        .poll(() => buttonNames(modal))
+        .toEqual([...(isMarkdown ? [expect.stringMatching(/^Back to /)] : []), ...names]);
+
+      for (const width of [640, 560, 480]) {
+        await page.setViewportSize({ width, height: 700 });
+        await expectNoOverlap(modal, width);
+        const { shown, whole } = await modal
+          .locator('.modal-title')
+          .evaluate((title) => ({ shown: title.clientWidth, whole: title.scrollWidth }));
+        expect(shown, `the title at ${width} px`).toBeGreaterThanOrEqual(Math.min(whole, 60));
+        // A trial does all of a click but the press: nothing may cover the button.
+        for (const button of [
+          saveButton(modal),
+          moreButton(modal),
+          modal.getByRole('button', { name: 'Close', exact: true }),
+        ])
+          await button.click({ trial: true });
+      }
+    }),
+  );
+}
 
 test(
   'a note opened from another one has Back before its title, and Back returns',
