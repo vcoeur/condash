@@ -386,7 +386,8 @@ export function HtmlNoteModal(props: {
         setPasting(false);
       });
       closeMootQuestion();
-      showDone('Saved');
+      // Another answer may still be unsaved.
+      showDone('Pasted answers saved');
       return null;
     } catch (cause) {
       const message = messageOf(cause);

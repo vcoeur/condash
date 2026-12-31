@@ -126,7 +126,7 @@ test('pasted answers are listed, then saved without the other unsaved answers', 
     await check(sent(answers));
     await dialog.getByRole('button', { name: 'Save to the note' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(modal.locator('.modal-saved')).toBeVisible();
+    await expect(modal.locator('.modal-saved')).toHaveText('Pasted answers saved');
     const pasted = NOTE.replace('<input type="checkbox" value="export">', (input) =>
       input.replace('<input', '<input checked'),
     ).replace('<textarea></textarea>', '<textarea>It is &lt;close>\nand fast</textarea>');
