@@ -572,6 +572,7 @@ test('a click never opens what was printed before under the pointer', async () =
   const { booted, work } = fixture;
   const { window, app } = booted;
   const pointer = window.locator('.xterm-screen.xterm-cursor-pointer');
+  const viewer = window.locator('.note-modal');
   try {
     const { id } = await window.evaluate(
       (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'bash --norc --noprofile' }),
@@ -588,6 +589,44 @@ test('a click never opens what was printed before under the pointer', async () =
     );
     await ready(window, id, '\nLast row');
 
+    // The page knows what a click opens before anything shows it.
+    await window.evaluate(() => {
+      const texts: string[] = [];
+      (window as any).__clickedTexts = texts;
+      window.addEventListener('condash-terminal-link', (event) =>
+        texts.push((event as CustomEvent<{ text: string }>).detail.text),
+      );
+    });
+    const takeClickedTexts = () =>
+      window.evaluate(() => (window as any).__clickedTexts.splice(0) as string[]);
+    const closeViewer = async () => {
+      await expect(viewer).toContainText('Relative plan');
+      await window.keyboard.press('Escape');
+      await expect(viewer).toHaveCount(0);
+      // The closed viewer repaints the terminal, and a resize clears a hovered link.
+      await ready(window, id, '\nFirst change');
+    };
+    /** Click right after a change, then leave for a row without links. The click opens
+     *  nothing or, if xterm has looked again since the change, what is printed now. */
+    const clickAfterChange = async (
+      printed: string,
+      beside: string,
+      opened: () => Promise<void>,
+    ) => {
+      await window.mouse.down();
+      await window.mouse.up();
+      await hoverLabel(window, id, beside);
+      const texts = await takeClickedTexts();
+      if (texts.length > 0) {
+        expect(texts).toEqual([printed]);
+        await opened();
+      } else {
+        // The move has given up the click. A press makes sure that none is left waiting.
+        await window.mouse.down();
+        await window.mouse.up();
+      }
+    };
+
     // The row holds its links while the pointer rests beside them.
     await hoverLabel(window, id, 'shots/');
     await expect(pointer).toHaveCount(1);
@@ -596,17 +635,13 @@ test('a click never opens what was printed before under the pointer', async () =
     await type('\r');
     await ready(window, id, '\nFirst change');
     await hoverLabel(window, id, 'shots/plan.md');
-    await window.mouse.down();
-    await window.mouse.up();
+    await clickAfterChange('shots/plan.md', 'First change', closeViewer);
     // Asked about anew, the same cells open what they now show.
     await hoverLabel(window, id, 'First change');
     await clickLabel(window, id, 'shots/plan.md');
-    await expect(window.locator('.note-modal')).toContainText('Relative plan');
+    await closeViewer();
     expect((await state(app)).opened).toEqual([]);
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.note-modal')).toHaveCount(0);
-    // The closed viewer repaints the terminal, and a resize clears a hovered link.
-    await ready(window, id, '\nFirst change');
+    expect(await takeClickedTexts()).toEqual(['shots/plan.md']);
 
     // The path that wraps: only its second row is printed over, under the pointer.
     await hoverLabel(window, id, 'First change');
@@ -622,17 +657,19 @@ test('a click never opens what was printed before under the pointer', async () =
     await expect(pointer).toHaveCount(1);
     await type('\r');
     await ready(window, id, '\nSecond change');
-    await window.mouse.down();
-    await window.mouse.up();
+    const image = join(work, 'shots', 'a.png');
+    await clickAfterChange('shots/a.png', 'Second change', async () => {
+      await expect.poll(async () => (await state(app)).opened).toEqual([image]);
+      await reset(app);
+    });
     await hoverLabel(window, id, 'Second change');
     await window.mouse.move(second.x, second.y);
     await expect(pointer).toHaveCount(1);
     await window.mouse.down();
     await window.mouse.up();
-    await expect
-      .poll(async () => new Set((await state(app)).opened))
-      .toEqual(new Set([join(work, 'shots', 'a.png')]));
-    await expect(window.locator('.note-modal')).toHaveCount(0);
+    await expect.poll(async () => (await state(app)).opened).toEqual([image]);
+    expect(await takeClickedTexts()).toEqual(['shots/a.png']);
+    await expect(viewer).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

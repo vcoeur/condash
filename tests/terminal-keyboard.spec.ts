@@ -529,7 +529,8 @@ test('from a shell, Tab reaches the right column and both dividers', async () =>
 });
 
 test('a tab dropped before another one lands there', async () => {
-  const { booted, ids } = await bootTerminals(3);
+  // The memory figures widen the tabs when they come: the press would be on another tab.
+  const { booted, ids } = await bootTerminals(3, { memory: { enabled: false } });
   const { window: page } = booted;
   try {
     const [first, second, third] = ids;

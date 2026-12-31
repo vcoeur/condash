@@ -5,7 +5,8 @@ import type { ElectronApplication } from '@playwright/test';
  * the first `holdCount` invocations are parked until the test releases
  * them; every later invocation delegates to the original handler
  * untouched. Used to replay held/stale IPC replies against the built app
- * — no application code is instrumented.
+ * — no application code is instrumented. With `whenReleased`, a parked call
+ * is not even carried out before its release: main acts on it only then.
  *
  * Every evaluation body is self-contained (evaluate serialises the
  * callback alone); the wrapper state lives on a `globalThis` slot in the
@@ -29,9 +30,10 @@ export async function holdFirstCalls(
   app: ElectronApplication,
   channel: string,
   holdCount: number,
+  { whenReleased = false }: { whenReleased?: boolean } = {},
 ): Promise<IpcGate> {
   const installed = await app.evaluateHandle(
-    ({ ipcMain }, { channel, holdCount }) => {
+    ({ ipcMain }, { channel, holdCount, whenReleased }) => {
       const slot = (): Map<
         string,
         {
@@ -40,7 +42,7 @@ export async function holdFirstCalls(
             event: unknown;
             args: unknown[];
             resolve: (value: unknown) => void;
-            timely: Promise<unknown>;
+            timely: () => Promise<unknown>;
           }[];
           seen: number;
           holdCount: number;
@@ -55,7 +57,7 @@ export async function holdFirstCalls(
                 event: unknown;
                 args: unknown[];
                 resolve: (value: unknown) => void;
-                timely: Promise<unknown>;
+                timely: () => Promise<unknown>;
               }[];
               seen: number;
               holdCount: number;
@@ -88,7 +90,7 @@ export async function holdFirstCalls(
           event: unknown;
           args: unknown[];
           resolve: (value: unknown) => void;
-          timely: Promise<unknown>;
+          timely: () => Promise<unknown>;
         }[],
         seen: 0,
         holdCount,
@@ -98,11 +100,16 @@ export async function holdFirstCalls(
         if (!state.original) throw new Error(`IPC gate not registered for ${channel}`);
         state.seen += 1;
         if (state.seen <= state.holdCount) {
-          const timely = state.original(event, ...args).catch((err: unknown) => ({
-            __gateError: err instanceof Error ? err.message : String(err),
-          }));
+          const carryOut = async (): Promise<unknown> => {
+            try {
+              return await state.original!(event, ...args);
+            } catch (err) {
+              return { __gateError: err instanceof Error ? err.message : String(err) };
+            }
+          };
+          const answer = whenReleased ? undefined : carryOut();
           return new Promise((resolve) => {
-            state.held.push({ event, args, resolve, timely });
+            state.held.push({ event, args, resolve, timely: () => answer ?? carryOut() });
           });
         }
         return state.original(event, ...args);
@@ -116,7 +123,7 @@ export async function holdFirstCalls(
         });
       }
     },
-    { channel, holdCount },
+    { channel, holdCount, whenReleased },
   );
   await installed.dispose();
   return {
@@ -152,7 +159,7 @@ export async function holdFirstCalls(
             __condashIpcGates?: Map<
               string,
               {
-                held: { resolve: (v: unknown) => void; timely: Promise<unknown> }[];
+                held: { resolve: (v: unknown) => void; timely: () => Promise<unknown> }[];
                 original: unknown;
               }
             >;
@@ -160,7 +167,7 @@ export async function holdFirstCalls(
           const state = w.__condashIpcGates?.get(channel);
           const call = state?.held.splice(index, 1)[0];
           if (!call) throw new Error(`no parked call at ${index} for ${channel}`);
-          call.resolve(await call.timely);
+          call.resolve(await call.timely());
         },
         { channel, index },
       ) as unknown as Promise<void>,

@@ -41,6 +41,8 @@ export interface MountSessionContext {
   setActiveIn: (col: Column, id: string | null) => void;
   setActiveColumn: (col: Column) => void;
   transitioningInColumn: Record<Column, number>;
+  /** Whether a repaint holds the terminal of a session one row short. */
+  isHeldShort: (id: string) => boolean;
 }
 
 /** Mount an xterm element into the host of its column. xterm + its addons are
@@ -85,6 +87,7 @@ export async function mountForSession(
       geometry,
       prefs: ctx.xtermPrefs,
       onCustomKey: (ev) => ctx.handleXtermKey(ev, id),
+      isHeldShort: () => ctx.isHeldShort(id),
     });
     const handleEntry: XtermHandle = {
       term: mounted.term,

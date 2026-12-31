@@ -1,4 +1,5 @@
 import type { TermDeath, TermSide } from '@shared/types';
+import type { FocusBefore } from '../modal-helpers';
 
 /** A column inside the bottom pane — the right column only materialises
  *  when at least one tab lives in it. */
@@ -61,6 +62,13 @@ export interface Tab {
    *  that project's card Link button into "Link (suggested)", and only the
    *  user's click writes the relation. */
   suggestedProject?: string;
+}
+
+/** The last press on a tab, or the last menu of a tab opened with the keyboard. */
+export interface TabPress {
+  /** What gets the focus back when it leads nowhere: a menu closed without a choice, a tab
+   *  dropped outside, or a hidden terminal asked for. */
+  focusBefore?: FocusBefore;
 }
 
 /** Display name for a tab. A user rename always wins; then the cwd basename if

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IBufferCell, IBufferLine, ILink, Terminal } from '@xterm/xterm';
 import type { TerminalLink } from '@shared/types';
 import {
+  PLAIN_WEB_ADDRESS,
   terminalDocumentLinks,
   TERMINAL_DOCUMENT_EVENT,
   TERMINAL_LINK_EVENT,
@@ -18,7 +19,7 @@ class TestMouseEvent extends Event {
   altKey = false;
   detail = 1;
   constructor(type: string, values: Record<string, unknown> = {}) {
-    super(type, { cancelable: true, bubbles: true });
+    super(type, { cancelable: true, bubbles: (values.bubbles as boolean) ?? false });
     const { bubbles: _bubbles, cancelable: _cancelable, ...fields } = values;
     Object.assign(this, fields);
   }
@@ -92,12 +93,19 @@ function setup() {
     hooks.set(kind, callback);
     return { dispose: () => hooks.delete(kind) };
   };
+  /** What xterm alone is told, and whether the pointer is over the terminal. */
+  const told: { x: number; y: number; bubbles: boolean }[] = [];
+  const page = { overTerminal: true, heldShort: false };
+  vi.stubGlobal('document', { elementFromPoint: () => (page.overTerminal ? {} : null) });
   // One paintable buffer row the path provider can scan: y 6 reads row index 5.
   const pathRow = { cells: pathCells('/tmp/shot.png'), isWrapped: false };
   const term = {
     element: {
       querySelector: () => ({
         getBoundingClientRect: () => ({ left: 0, top: 0, width: 80, height: 24 }),
+        contains: (element: unknown) => element !== null,
+        dispatchEvent: ({ clientX, clientY, bubbles }: TestMouseEvent) =>
+          told.push({ x: clientX, y: clientY, bubbles }),
       }),
     },
     cols: 80,
@@ -113,7 +121,12 @@ function setup() {
     onResize: hook('resize'),
     onScroll: hook('scroll'),
   } as unknown as Terminal;
-  const links = terminalDocumentLinks(term, host as HTMLElement, 'terminal-fixture');
+  const links = terminalDocumentLinks(
+    term,
+    host as HTMLElement,
+    'terminal-fixture',
+    () => page.heldShort,
+  );
   disposals.push(links.dispose);
   const opened = vi.fn();
   window.addEventListener(TERMINAL_DOCUMENT_EVENT, opened);
@@ -164,6 +177,8 @@ function setup() {
     hoverPath,
     printOver,
     hooks,
+    told,
+    page,
   };
 }
 
@@ -642,5 +657,297 @@ describe('which clicks open a link', () => {
     s.down({ detail: 2 });
     s.up({ detail: 2 });
     expect(s.linkOpened).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('where an address ends', () => {
+  const page = 'https://example.com/page';
+  const planet = 'https://example.org/wiki/Mercury_(planet)';
+
+  /** What a program that labels each address sends, and what is opened. */
+  const opened = (sent: string) => {
+    const s = setup();
+    s.hover(sent);
+    s.down({ ctrlKey: true });
+    s.up({ ctrlKey: true });
+    return s.window.condash.openExternal.mock.calls[0]?.[0];
+  };
+
+  it.each([
+    [`(${page})`, page],
+    [`[label](${page}) (MIT`, page],
+    [`(see ${page}).`, page],
+    [`(see ${page}.)`, page],
+    [`[${page}], {${page}}`, page],
+    [`((${page}))`, page],
+    [planet, planet],
+    [`(${planet})`, planet],
+    [`[label](${planet}), then`, planet],
+    [`${planet}#Orbit_(year)/more`, `${planet}#Orbit_(year)/more`],
+    [`fetch(${page})()`, page],
+    [`${page}(`, page],
+    // The two limits that the guide states: this one, and `:)` below.
+    ['https://example.com/a_(b_(c))', 'https://example.com/a_'],
+  ])('is found in plain text: %s', (text, address) => {
+    expect(PLAIN_WEB_ADDRESS.exec(text)?.[0]).toBe(address);
+  });
+
+  it.each([
+    [`${page})`, page],
+    [`${page}).`, page],
+    [`${page}.)`, page],
+    [`${page}))`, page],
+    [`${page}]`, page],
+    [`${page}},`, page],
+    [`${planet})`, planet],
+    ['mailto:test@example.com)', 'mailto:test@example.com'],
+    [`${page}?mood=:)`, `${page}?mood=`],
+  ])('is corrected in a labelled link: %s', (sent, address) => {
+    expect(opened(sent)).toBe(address);
+  });
+
+  it.each([
+    page,
+    planet,
+    `${page}/a)b`,
+    `${page}/(open`,
+    `${page}?q=[a]`,
+    'http://[::1]',
+    // The program names this one on purpose: only a bracket shows a cut sentence.
+    'https://example.org/wiki/Example_Inc.',
+  ])('is left as sent in a labelled link: %s', (sent) => {
+    expect(opened(sent)).toBe(sent);
+  });
+
+  it('is corrected in a plain shell and for a document too', () => {
+    const s = setup();
+    s.hover('guide.md)');
+    s.down();
+    s.up();
+    expect((s.opened.mock.calls[0][0] as CustomEvent).detail.uri).toBe('guide.md');
+    (s.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'none';
+    s.hover(`${page})`);
+    s.down();
+    s.links.handler.activate(new TestMouseEvent('mouseup') as unknown as MouseEvent, `${page})`, {
+      start: { x: 1, y: 6 },
+      end: { x: 40, y: 6 },
+    });
+    expect(s.window.condash.openExternal).toHaveBeenCalledWith(page);
+  });
+});
+
+describe('a link that xterm dropped', () => {
+  // One row up and back, and never past the terminal itself.
+  const visit = [
+    { x: 10, y: 4, bubbles: false },
+    { x: 10, y: 5, bubbles: false },
+  ];
+
+  it('is looked for at a press on no known link, and once the terminal is resized', async () => {
+    const s = setup();
+    s.down();
+    expect(s.told).toEqual(visit);
+    s.hover();
+    s.told.length = 0;
+    s.down();
+    expect(s.told).toEqual([]);
+    s.hooks.get('resize')!();
+    // xterm drops its own link after this event.
+    expect(s.told).toEqual([]);
+    await Promise.resolve();
+    expect(s.told).toEqual(visit);
+  });
+
+  it('is looked for when the pointer comes back, on the next row from the first one', () => {
+    const s = setup();
+    s.host.dispatchEvent(new TestMouseEvent('mouseenter', { clientY: 0.5 }));
+    expect(s.told.map(({ y }) => y)).toEqual([1.5, 0.5]);
+  });
+
+  it('is left alone while something covers the terminal', async () => {
+    const s = setup();
+    s.page.overTerminal = false;
+    s.host.dispatchEvent(new TestMouseEvent('mousemove'));
+    s.hooks.get('resize')!();
+    await Promise.resolve();
+    expect(s.told).toEqual([]);
+  });
+
+  it('is looked for where the mouse last was over the terminal, until it leaves', async () => {
+    const s = setup();
+    const resize = async () => {
+      s.told.length = 0;
+      s.hooks.get('resize')!();
+      await Promise.resolve();
+      return s.told;
+    };
+    s.host.dispatchEvent(new TestMouseEvent('mousemove'));
+    expect(await resize()).toEqual(visit);
+    s.host.dispatchEvent(new TestMouseEvent('mouseleave'));
+    expect(await resize()).toEqual([]);
+    // Over what covers the terminal, which may be gone at the next resize.
+    s.move();
+    expect(await resize()).toEqual([]);
+  });
+});
+
+describe('a click on a path that main has not found yet', () => {
+  /** Click on a row while main searches, let `meanwhile` happen, then let main answer. */
+  async function clickEarly(
+    meanwhile: (s: ReturnType<typeof setup>) => void,
+    text = '/tmp/note.md',
+  ) {
+    const s = setup();
+    s.printOver(text);
+    s.down();
+    s.up();
+    meanwhile(s);
+    await s.hoverPath(text);
+    return s.linkOpened.mock.calls.map(([event]) => (event as CustomEvent).detail.text);
+  }
+
+  it('opens it once found, and only once', async () => {
+    expect(await clickEarly(() => {})).toEqual(['/tmp/note.md']);
+    expect(await clickEarly(() => {}, '/tmp/shot.png')).toEqual(['/tmp/shot.png']);
+    const s = setup();
+    s.printOver('/tmp/note.md');
+    s.down();
+    await s.hoverPath('/tmp/note.md');
+    expect(s.linkOpened).not.toHaveBeenCalled();
+    s.up();
+    await s.hoverPath('/tmp/note.md');
+    expect(s.linkOpened).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens nothing after a drag, another press, a Shift-click, or a long wait', async () => {
+    expect(await clickEarly((s) => s.down())).toEqual([]);
+    expect(await clickEarly((s) => s.down({ button: 2 }))).toEqual([]);
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now');
+    expect(await clickEarly(() => clock.mockReturnValue(now + 5000))).toEqual([]);
+    clock.mockRestore();
+    for (const { press, moved } of [
+      { press: {}, moved: true },
+      { press: { shiftKey: true }, moved: false },
+    ]) {
+      const s = setup();
+      s.printOver('/tmp/note.md');
+      s.down(press);
+      if (moved) s.move({ clientX: 20 });
+      s.up();
+      await s.hoverPath('/tmp/note.md');
+      expect(s.linkOpened).not.toHaveBeenCalled();
+    }
+  });
+
+  it('opens nothing that was printed after the click', async () => {
+    const s = setup();
+    s.printOver('nothing');
+    s.down();
+    s.up();
+    await s.hoverPath('/tmp/note.md');
+    expect(s.linkOpened).not.toHaveBeenCalled();
+  });
+});
+
+describe('a click on a terminal held one row short for its repaint', () => {
+  type Setup = ReturnType<typeof setup>;
+  const range = { start: { x: 1, y: 6 }, end: { x: 40, y: 6 } };
+  const release = () => new TestMouseEvent('mouseup') as unknown as MouseEvent;
+  const inPlainShell = (s: Setup) =>
+    ((s.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'none');
+
+  /** Each way to open a link: what puts it under the pointer, the keys, what xterm reports. */
+  const routes: Record<
+    string,
+    { hover?(s: Setup): unknown; keys?: object; report?(s: Setup): unknown }
+  > = {
+    'a labelled document': { hover: (s) => s.hover() },
+    'a labelled web address, with Ctrl': {
+      hover: (s) => s.hover('https://example.com'),
+      keys: { ctrlKey: true },
+    },
+    'a labelled web address, in a plain shell': {
+      hover: (s) => (inPlainShell(s), s.hover('https://example.com')),
+      report: (s) => s.links.handler.activate(release(), 'https://example.com', range),
+    },
+    'a plain web address': {
+      report: (s) => s.links.openBareUrl(release(), 'https://example.com'),
+    },
+    'a document in plain text': { hover: (s) => s.hoverPath('/tmp/note.md') },
+    'a path': {
+      hover: async (s) => void ((s as { path?: ILink }).path = await s.hoverPath('/tmp/shot.png')),
+      report: (s) => (s as { path?: ILink }).path!.activate(release(), '/tmp/shot.png'),
+    },
+    'a path, with Ctrl': {
+      hover: (s) => s.hoverPath('/tmp/shot.png'),
+      keys: { ctrlKey: true },
+    },
+    'a path that main finds after the click': {
+      hover: (s) => s.printOver('/tmp/shot.png'),
+      report: (s) => ((s.page.heldShort = false), s.hoverPath('/tmp/shot.png')),
+    },
+  };
+
+  const opened = (s: Setup) =>
+    s.opened.mock.calls.length +
+    s.linkOpened.mock.calls.length +
+    s.window.condash.openExternal.mock.calls.length;
+
+  for (const [name, { hover, keys, report }] of Object.entries(routes)) {
+    it.each([
+      { atPress: false, atRelease: false, count: 1 },
+      { atPress: true, atRelease: true, count: 0 },
+      { atPress: true, atRelease: false, count: 0 },
+      { atPress: false, atRelease: true, count: 0 },
+    ])(
+      `opens ${name} only if it is never held: at the press $atPress, at the release $atRelease`,
+      async ({ atPress, atRelease, count }) => {
+        const s = setup();
+        await hover?.(s);
+        s.page.heldShort = atPress;
+        s.down(keys);
+        s.page.heldShort = atRelease;
+        s.up(keys);
+        await report?.(s);
+        expect(opened(s)).toBe(count);
+      },
+    );
+  }
+
+  it.each(Object.keys(routes))('still reaches the program when pressed on %s', async (name) => {
+    const { hover, keys } = routes[name];
+    for (const heldAtRelease of [true, false]) {
+      const s = setup();
+      await hover?.(s);
+      s.page.heldShort = true;
+      expect(s.down(keys)).toBe(true);
+      s.page.heldShort = heldAtRelease;
+      expect(s.up(keys)).toBe(true);
+      expect(s.downReports).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('reaches the program as a drag too, with a single press', () => {
+    const s = setup();
+    s.hover();
+    s.page.heldShort = true;
+    s.down();
+    s.move({ clientX: 20 });
+    expect(s.up({ clientX: 20 })).toBe(true);
+    expect(s.downReports).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens nothing, and the next click opens the link', async () => {
+    const s = setup();
+    const path = await s.hoverPath('/tmp/shot.png');
+    s.page.heldShort = true;
+    s.down();
+    s.up();
+    s.page.heldShort = false;
+    s.down({ detail: 2 });
+    s.up({ detail: 2 });
+    path.activate(release(), '/tmp/shot.png');
+    expect(opened(s)).toBe(1);
   });
 });

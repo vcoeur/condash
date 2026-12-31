@@ -169,6 +169,7 @@ function fakeElement(): HTMLDivElement {
     addEventListener() {},
     removeEventListener() {},
     hasAttribute: () => false,
+    contains: () => false,
     appendChild(child: { parentNode: unknown }) {
       child.parentNode = element;
       element.children.push(child);
