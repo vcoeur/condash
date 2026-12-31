@@ -15,6 +15,8 @@ export function createStoppedPreview(source: () => string | undefined): {
   isStopped: () => boolean;
   /** Forget the stop, so the page can start again. */
   restart: () => void;
+  /** Whether a webview, given as its `getWebContentsId`, is this one. */
+  shows: (webContentsId: number) => boolean;
   /** `ref` of the webview. */
   setWebview: (webview: HTMLElement) => void;
 } {
@@ -36,6 +38,7 @@ export function createStoppedPreview(source: () => string | undefined): {
   return {
     isStopped: () => stoppedSource() !== undefined && stoppedSource() === source(),
     restart: () => setStoppedSource(undefined),
+    shows,
     setWebview: (element) => (webview = element as WebviewElement),
   };
 }

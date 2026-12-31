@@ -28,6 +28,7 @@ import {
 import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
+import { followImages } from './live-images';
 import { followPath } from './path-changes';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
@@ -329,6 +330,8 @@ export function MdxModal(props: {
       if (!isDirty && diskState() === 'changed') markOutOfDate();
     }),
   );
+  const [body, setBody] = createSignal<HTMLElement>();
+  followImages({ events: () => props.treeEvents, root: () => (isOutside() ? undefined : body()) });
   const [isAskingToReload, setAskingToReload] = createSignal(false);
   const reload = (): void => {
     setAskingToReload(false);
@@ -592,7 +595,12 @@ export function MdxModal(props: {
           Could not export the PDF — {exportError()}
         </div>
       </Show>
-      <div class="mdx-body" ref={bodyRef} tabindex={0} onClick={handleBodyClick}>
+      <div
+        class="mdx-body"
+        ref={(el) => setBody((bodyRef = el))}
+        tabindex={0}
+        onClick={handleBodyClick}
+      >
         <Show when={doc()?.issues.length}>
           <div class="plan-issues" data-severity={errors().length > 0 ? 'error' : 'warning'}>
             <button

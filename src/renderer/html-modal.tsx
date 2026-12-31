@@ -1,16 +1,22 @@
-import { createResource, createSignal, Show } from 'solid-js';
+import { createResource, createSignal, on, createComputed, onCleanup, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
 import { createDiskState, DiskNotice, isBeingWritten, readDisk } from './disk-state';
-import { GuestPage, reloadGuestPage } from './guest-page';
+import { GuestPage, isTypedIn, noteTyping, reloadGuestPage, reloadStyleSheets } from './guest-page';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
 import type { TreeEvent } from '@shared/types';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
+import { createChangedPageFiles } from './page-files';
 import { followPath } from './path-changes';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './html-modal.css';
 
 type HtmlMode = 'rendered' | 'source';
+
+/** A site generator writes many files: the page is updated once they have stopped changing. */
+const QUIET_MS = 400;
+/** Or after this long, if they never stop. */
+const MOST_WAIT_MS = 3000;
 
 /**
  * In-app preview for a local HTML file. Two modes via the header toggle:
@@ -28,8 +34,9 @@ type HtmlMode = 'rendered' | 'source';
  * The header also reveals the file in the OS file manager and opens it in the
  * OS default browser.
  *
- * Both follow the file. The page is loaded again at the same place, but what was typed
- * in it is lost.
+ * Both follow the file, and the page also the files that it has loaded. A style sheet is
+ * replaced in place. For anything else the page is loaded again at the same place, unless
+ * the reader has typed something in it: the header then offers a Reload.
  */
 export function HtmlModal(props: {
   path: string;
@@ -50,7 +57,7 @@ export function HtmlModal(props: {
   const url = (): string => pathToCondashFileUrl(props.path);
 
   const [diskState, setDiskState] = createDiskState(() => props.path);
-  // Read before the page loads, to tell later whether the page is out of date.
+  // Read before the page loads, to tell later whether its file was emptied.
   const [source, { mutate: setSource }] = createResource(
     () => props.path,
     async (path) => {
@@ -59,6 +66,85 @@ export function HtmlModal(props: {
       return text;
     },
   );
+  /** An update that would lose what the reader typed in the page. */
+  const [isHeld, setHeld] = createSignal(false);
+  const { changedFiles, isPageOld, startAfresh, forgetFiles } = createChangedPageFiles({
+    path: () => props.path,
+    events: () => props.treeEvents,
+    shows: preview.shows,
+    onChange: () => updateSoon(),
+  });
+  /** To ask just before a load: the events tell late that a file was emptied or deleted. */
+  const isFileThere = async (): Promise<boolean> => {
+    const { path: file } = props;
+    const text = await readDisk(file);
+    if (file !== props.path || diskState() !== 'same') return false;
+    if (text !== null && !isBeingWritten(text, source() ?? undefined)) return true;
+    // The header says it, and the next change brings the update back.
+    markOutOfDate();
+    return false;
+  };
+  const update = async (isAsked: boolean): Promise<void> => {
+    clearTimeout(updateTimer);
+    updateTimer = undefined;
+    // One that is being replaced or written is not loaded half way.
+    if (diskState() !== 'same') return;
+    const { path: file } = props;
+    const isOld = await isPageOld();
+    if (file !== props.path || diskState() !== 'same') return;
+    // First: a page that was stopped early is not known to be old.
+    if (preview.isStopped()) {
+      if (isAsked || (await isFileThere())) preview.restart();
+      return;
+    }
+    if (!isAsked && !isOld && changedFiles.size === 0) {
+      setHeld(false);
+      return;
+    }
+    const shown = page;
+    if (!shown?.isConnected) return;
+    // It may go while it answers: the window closes, or shows the source or another file. Its
+    // file may also be emptied.
+    const isGone = (): boolean => shown !== page || !shown.isConnected || diskState() !== 'same';
+    const sheets = [...changedFiles].flatMap(([path, mark]) =>
+      mark !== null && /\.css$/i.test(path) ? [pathToCondashFileUrl(path)] : [],
+    );
+    if (!isAsked && !isOld && sheets.length === changedFiles.size) {
+      if ((await reloadStyleSheets(shown, sheets)) || isGone()) return;
+    }
+    const isTyped = !isAsked && (await isTypedIn(shown));
+    if (isGone()) return;
+    if (isTyped) {
+      setHeld(isOld || changedFiles.size > 0);
+      return;
+    }
+    await reloadGuestPage(shown, async () => {
+      if (!isAsked && (!(await isFileThere()) || isGone())) return false;
+      startAfresh();
+      setHeld(false);
+      return true;
+    });
+  };
+  let updateTimer: ReturnType<typeof setTimeout> | undefined;
+  let firstChangeAt = 0;
+  const updateSoon = (): void => {
+    if (updateTimer === undefined) firstChangeAt = performance.now();
+    clearTimeout(updateTimer);
+    const wait = Math.min(QUIET_MS, firstChangeAt + MOST_WAIT_MS - performance.now());
+    updateTimer = setTimeout(() => void update(false), wait);
+  };
+  onCleanup(() => clearTimeout(updateTimer));
+  createComputed(
+    on(
+      () => props.path,
+      () => {
+        setHeld(false);
+        forgetFiles();
+      },
+      { defer: true },
+    ),
+  );
+
   let isReloadAsked = false;
   const followDisk = async (): Promise<void> => {
     const { path } = props;
@@ -75,10 +161,9 @@ export function HtmlModal(props: {
       return;
     }
     setDiskState('same');
-    if (text !== undefined && text === source()) return;
     setSource(text);
-    if (preview.isStopped()) preview.restart();
-    else if (page?.isConnected) void reloadGuestPage(page);
+    if (isAsked) await update(true);
+    else updateSoon();
   };
   const markOutOfDate = followPath({
     events: () => props.treeEvents,
@@ -109,7 +194,11 @@ export function HtmlModal(props: {
       shows={source.loading ? undefined : url()}
       headExtra={
         <>
-          <DiskNotice state={diskState()} onReload={reload} />
+          <DiskNotice
+            state={diskState() === 'same' && isHeld() ? 'changed' : diskState()}
+            onReload={reload}
+            reloadTitle={isHeld() ? 'Reload from disk and lose what you typed' : undefined}
+          />
           <div class="modal-seg" role="tablist" aria-label="HTML view mode">
             <Button
               type="button"
@@ -177,6 +266,13 @@ export function HtmlModal(props: {
               <GuestPage
                 ref={(element) => {
                   page = element;
+                  startAfresh();
+                  setHeld(false);
+                  noteTyping(element);
+                  onCleanup(() => {
+                    // A page that was stopped starts again once one of its files changes.
+                    if (!preview.isStopped()) forgetFiles();
+                  });
                   preview.setWebview(element);
                 }}
                 src={src}

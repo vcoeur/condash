@@ -1,5 +1,6 @@
 import { buildNoteExport } from '@shared/html-note/export/build';
 import type { NoteImage } from '@shared/html-note/export/limits';
+import { withoutVersion } from '../live-images';
 import { copyAnswers } from './copy-answers';
 import { drawDiagramsForExport } from './draw-for-export';
 import type { OpenedNote } from './open-note';
@@ -21,7 +22,7 @@ export async function exportNoteHtml(opened: OpenedNote, title: string): Promise
   const loadImage = async (address: string, room: number): Promise<NoteImage> => {
     // Never take another kind of address for a path: a message would show it.
     if (!address.startsWith(LOCAL_FILE)) return { problem: 'missing' };
-    const path = decodeURIComponent(address.slice(LOCAL_FILE.length));
+    const path = decodeURIComponent(withoutVersion(address).slice(LOCAL_FILE.length));
     const image = await window.condash.readNoteImage(path, room);
     if ('problem' in image && image.problem === 'missing') missingImages.add(path);
     return image;

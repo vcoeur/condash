@@ -4,7 +4,7 @@
 // something of it.
 
 import fs from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { runWithConcurrency } from './search/concurrency';
 
 /** A file is told once nothing has touched it for this long, so that it is whole. */
@@ -23,7 +23,8 @@ const GONE_CODES = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP']);
 const isGone = (error: unknown): boolean =>
   GONE_CODES.has((error as NodeJS.ErrnoException).code ?? '');
 
-const isUnder = (path: string, root: string): boolean => {
+/** By the text of the paths, without following a link. */
+export const isUnder = (path: string, root: string): boolean => {
   const below = relative(root, path);
   return below !== '..' && !/^\.\.[\\/]/.test(below) && !isAbsolute(below);
 };
@@ -33,6 +34,8 @@ const isFile = (path: string): Promise<boolean> =>
     (stats) => stats.isFile(),
     () => false,
   );
+
+const SEPARATOR = sep === '\\' ? /[\\/]/ : sep;
 
 /** Stands for whatever is in a folder, when no name is known. */
 const anythingIn = (folder: string): string => join(folder, '*');
@@ -46,6 +49,8 @@ export interface ShownWatcherOptions {
   onChange: (path: string) => void;
   /** Something on screen cannot be watched. Called once. */
   onError: (error: unknown) => void;
+  /** Follow a folder itself, not what is in it: it is told when it comes, goes or is replaced. */
+  isShallow?: boolean;
 }
 
 export interface ShownWatcher {
@@ -155,20 +160,6 @@ export function createShownWatcher(options: ShownWatcherOptions): ShownWatcher {
     return real === null ? null : inConception(real);
   };
 
-  /** A path with its first link replaced by what that names, existing or not. Null without a
-   *  link, or when it leads out of the conception. */
-  const followFirstLink = async (path: string): Promise<string | null> => {
-    const names = relative(root, path).split(sep);
-    for (let count = 1; count <= names.length; count += 1) {
-      const link = join(root, ...names.slice(0, count));
-      const target = await fs.promises.readlink(link).catch(() => null);
-      if (target === null) continue;
-      const next = resolve(dirname(link), target, ...names.slice(count));
-      return isUnder(next, root) ? next : ((await inConception(next)) ?? placeOf(next));
-    }
-    return null;
-  };
-
   /**
    * Follow one path. Every folder on the way to it is watched for the next name only, from the
    * conception down, so that any of them can go and come back. In a list, so is every folder
@@ -205,7 +196,11 @@ export function createShownWatcher(options: ShownWatcherOptions): ShownWatcher {
           folder.changed?.add(name);
         }
         again = isRename ? folder : null;
-      } else if (name !== null && !folder.names?.has(name)) return;
+      } else if (name !== null) {
+        if (!folder.names?.has(name) || (options.isShallow && !isRename)) return;
+        // At once: it may be a link to anywhere by now.
+        if (isRename) closeIn(folder, name);
+      }
       again ??= changes.get(changed)?.again ?? null;
       changes.set(changed, { at: performance.now(), folder, again });
       timer ??= setTimeout(() => void tellQuiet(), QUIET_MS);
@@ -240,6 +235,8 @@ export function createShownWatcher(options: ShownWatcherOptions): ShownWatcher {
       name: string,
       names: Folder['names'],
     ): Promise<Folder | null> => {
+      const known = parent.folders.get(name);
+      if (known) return known;
       const isInside = (await placeOf(join(parent.path, name))) !== null;
       return isInside ? watchIn(parent, name, names) : null;
     };
@@ -256,6 +253,37 @@ export function createShownWatcher(options: ShownWatcherOptions): ShownWatcher {
       }
       folder.names?.add(last);
       return folder;
+    };
+
+    /**
+     * Watch the way to each place that the system goes through to reach a path: a link shows
+     * what it leads to, which can go and come back too, as can each link between. Each is
+     * watched before it is looked at, and none has to exist. The first one that is missing
+     * ends the way: it is watched for, and nothing below it can be a link.
+     */
+    const watchLinksTo = async (from: Folder, target: string): Promise<void> => {
+      const names = relative(root, target).split(sep);
+      /** Without a link in it, so that `..` is the folder above, as for the system. */
+      let folder = await realRoot;
+      let linkCount = 0;
+      while (names.length > 0 && linkCount <= MAX_LINKS && !from.isClosed) {
+        const place = join(folder, names.shift()!);
+        const inside = await inConception(place);
+        if (inside !== null) await watchWayTo(from, inside);
+        const stats = await fs.promises.lstat(place).catch(() => null);
+        if (stats === null) return;
+        const link = stats.isSymbolicLink()
+          ? await fs.promises.readlink(place).catch(() => null)
+          : null;
+        if (link === null) {
+          folder = place;
+          continue;
+        }
+        linkCount += 1;
+        const { root: start } = parse(link);
+        if (start !== '') folder = resolve(start);
+        names.unshift(...link.slice(start.length).split(SEPARATOR));
+      }
     };
 
     /** Look at a watched folder of a list. Returns the folders to watch in it. */
@@ -303,14 +331,9 @@ export function createShownWatcher(options: ShownWatcherOptions): ShownWatcher {
       if (!isLeftOut(path) && (await isFile(path))) return false;
 
       const parent = await watchWayTo(from, path);
-      // A link shows what it leads to, which can go and come back too, as can each link between.
-      let place = await followFirstLink(path);
-      for (let count = 0; place !== null && count < MAX_LINKS; count += 1) {
-        await watchWayTo(from, place);
-        place = await followFirstLink(place);
-      }
+      await watchLinksTo(from, path);
       const stats = await fs.promises.stat(path).catch(() => null);
-      isList = stats?.isDirectory() ?? isList;
+      isList = !options.isShallow && (stats?.isDirectory() ?? isList);
 
       const list = isList && parent ? await enter(parent, basename(path), null) : null;
       const inside = list ? await watchFoldersIn(list) : [];

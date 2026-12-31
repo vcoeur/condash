@@ -6,6 +6,7 @@ import type {
   BootstrapData,
   CardMinWidthPrefs,
   ConceptionInitState,
+  ContentMark,
   DirtyDetails,
   HelpDocName,
   KnowledgeNode,
@@ -15,6 +16,7 @@ import type {
   OpenedConception,
   OpenPullRequest,
   OpenWithSlotKey,
+  PageFiles,
   PathLocation,
   OpenWithSlots,
   Platform,
@@ -28,6 +30,7 @@ import type {
   RepoEvent,
   ResourceNode,
   SearchResults,
+  ShownPdf,
   SkillNode,
   SkillScope,
   SkillsSyncStatus,
@@ -341,6 +344,11 @@ export interface CondashApi {
    */
   followOnScreen(path: string): Promise<boolean>;
   unfollowOnScreen(path: string): Promise<void>;
+  /** What a file of the conception holds, in short. `isOfPage` for one that a web page has
+   *  loaded: it does not delay the others. */
+  contentMark(path: string, isOfPage?: boolean): Promise<ContentMark>;
+  /** Where the reader is in the PDF of a webview. Null while it shows none. */
+  readPdfPlace(webContentsId: number): Promise<ShownPdf | null>;
   /**
    * Subscribe to per-repo events emitted when a repo's working tree or
    * `.git/{index,HEAD,refs/heads}` changes. The renderer uses these to
@@ -555,6 +563,9 @@ export interface CondashApi {
   /** The page of a webview was ended because it asked too much of the main
    *  process. `webContentsId` tells which webview. Returns an unsubscribe. */
   onPreviewStopped(callback: (webContentsId: number) => void): () => void;
+  /** What the page of a webview was loaded from, and all the files of the conception that it
+   *  has asked for, each time it asks for more. Returns an unsubscribe. */
+  onPageFiles(callback: (loaded: PageFiles) => void): () => void;
   /** A key that the user pressed with Ctrl, Alt or Cmd in the page of a webview, or
    *  `null` once the window has lost the keyboard. Returns an unsubscribe. */
   onPageKey(callback: (key: PageKey | null) => void): () => void;

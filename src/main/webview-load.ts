@@ -2,6 +2,7 @@ import type { Session, WebContents } from 'electron';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { createFloodCounter } from './flood-counter';
 import { createJobLimiter } from './job-limiter';
+import { notePageFile } from './page-files';
 import { safeSend } from './safe-send';
 
 /** Far above what a busy page sends, far below what blocks the main process. */
@@ -71,13 +72,18 @@ const askers = new Map<string, WebContents>();
  * Count the file requests of each webview, without delaying any, and note who
  * asks: the protocol handler, which comes next, is not told.
  */
-export function watchFileRequests({ webRequest }: Session): void {
-  webRequest.onSendHeaders({ urls: ['condash-file://*/*'] }, ({ url, webContents }) => {
-    // None for a frame that is already gone.
-    if (!webContents) return;
-    askers.set(url, webContents);
-    loads.get(webContents)?.countFileRequest();
-  });
+export function watchFileRequests({ webRequest }: Session, conception: () => string | null): void {
+  webRequest.onSendHeaders(
+    { urls: ['condash-file://*/*'] },
+    ({ url, webContents, resourceType }) => {
+      // None for a frame that is already gone.
+      if (!webContents) return;
+      askers.set(url, webContents);
+      const load = loads.get(webContents);
+      load?.countFileRequest();
+      if (load) notePageFile(webContents, url, resourceType === 'mainFrame', conception());
+    },
+  );
 }
 
 /** Few at a time: more load no faster, and delay the files of the app. */

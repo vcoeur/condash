@@ -97,11 +97,13 @@ An open note, skill or text file follows its file:
 - **When the file is deleted**, the header says **Deleted on disk** and the window keeps the last text. With unsaved edits, a message says that they cannot be saved: copy your text before you close the window. **Reload** is off until the file is back. If the file comes back, the note follows it again.
 - **When the file cannot be read again**, the header says **Changed on disk**; **Reload** shows the reason.
 
-This holds also in `resources/local/`, in the `local/` folder of a project, in `docs/` or at the root of the conception, and when the folder of the file goes and comes back. But after `projects/`, `knowledge/`, `resources/` or the skills folder itself was deleted and put back, start condash again. The skills of the User scope are outside of the conception and are not watched: they are checked when the condash window gets the focus, after a save, or with **Reload**. A document outside the conception is read once and does not follow its file.
+This holds also in `resources/local/`, in the `local/` folder of a project, in `docs/` or at the root of the conception, and when the folder of the file goes and comes back. When `projects/`, `knowledge/`, `resources/` or the skills folder itself is deleted and put back, as a `git checkout` can do, everything follows again after a few seconds at most. The skills of the User scope are outside of the conception and are not watched: they are checked when the condash window gets the focus, after a save, or with **Reload**. A document outside the conception is read once and does not follow its file.
 
 **Images.** The images of a document are read from the conception only, `resources/` and `local/` folders included, by a relative or an absolute path. In place of any other image, the document shows its alternative text with the mark of a missing image. A Mermaid diagram that names such an image stays as its source.
 
-The other viewers follow their file too: see [visual notes](plan-documents.md) for the unsaved answers, and [the Resources pane](resources-pane.md#viewers-follow-their-file) for web pages, PDF and images. An image or another file that an open note shows does not update by itself: open the note again.
+An image that an open document shows follows its own file. Only the image changes: your unsaved text or answers and your place in the document stay. A file that is half written does not replace the image. When the file is deleted, the document shows the mark of a missing image until it is back.
+
+The other viewers follow their file too: see [visual notes](plan-documents.md) for the unsaved answers, and [the Resources pane](resources-pane.md#viewers-follow-their-file) for web pages, PDF and images. A drawing that is open in full screen keeps the images it had when you opened it.
 
 ### Verification stamps
 

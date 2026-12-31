@@ -36,6 +36,14 @@ export function requireBoolean(channel: string, value: unknown): boolean {
   return value;
 }
 
+/** Require a whole number from zero, e.g. the id of a webview. */
+export function requireId(channel: string, value: unknown): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    throw new Error(`${channel}: expected an id`);
+  }
+  return value as number;
+}
+
 /** Require an array of strings, dropping nothing (the handler sanitises). */
 export function requireStringArray(channel: string, value: unknown): string[] {
   if (!Array.isArray(value)) {

@@ -1,15 +1,12 @@
 import { createResource, Show } from 'solid-js';
 import { Modal } from './modal';
 import { Button } from './actions';
-import type { TreeEvent } from '@shared/types';
-import { createDiskState, DiskNotice, isMissing, readDisk } from './disk-state';
-import { GuestPage, reloadGuestPage } from './guest-page';
+import type { ContentMark, TreeEvent } from '@shared/types';
+import { createDiskState, DiskNotice } from './disk-state';
+import { GuestPage, hasPdfEdits, reloadPdf } from './guest-page';
 import { followPath } from './path-changes';
 import { createStoppedPreview, StoppedPreview } from './stopped-preview';
 import './pdf-modal.css';
-
-/** The watcher does not name a PDF of `knowledge/`: it only says that something changed. */
-const isUnnamed = (path: string): boolean => /[/\\]knowledge[/\\]/.test(path);
 
 export function PdfModal(props: {
   path: string;
@@ -18,8 +15,8 @@ export function PdfModal(props: {
   onOpenInOs: (path: string) => void;
   onReveal: (path: string) => void;
 }) {
-  /** What the file holds, as text: good enough to compare. */
-  let shownText: string | null | undefined;
+  /** The `contentMark` of what is on show. */
+  let shownMark: ContentMark = null;
   // Build the `file://` URL in main via `pathToFileURL`. That's the only
   // path-to-URL conversion that handles Windows drive letters and percent-
   // encoding correctly across all three OSes — doing it in the renderer
@@ -29,8 +26,8 @@ export function PdfModal(props: {
     () => props.path,
     async (path) => {
       // Before the page loads, to tell later whether it is out of date.
-      const text = await readDisk(path);
-      if (path === props.path) shownText = text;
+      const mark = await window.condash.contentMark(path);
+      if (path === props.path) shownMark = mark;
       return window.condash.pdfToFileUrl(path);
     },
   );
@@ -38,45 +35,43 @@ export function PdfModal(props: {
   const preview = createStoppedPreview(() => resolved()?.url);
 
   const [diskState, setDiskState] = createDiskState(() => props.path);
-  const loadAgain = (): void => {
-    if (preview.isStopped()) preview.restart();
-    else if (page?.isConnected) void reloadGuestPage(page);
-  };
-  const checkIsThere = async (): Promise<void> => {
-    const { path } = props;
-    const isGone = await isMissing(path);
-    if (path !== props.path) return;
-    if (!isGone && diskState() === 'deleted') loadAgain();
-    setDiskState(isGone ? 'deleted' : 'same');
-  };
+  let isReloadAsked = false;
   const followDisk = async (): Promise<void> => {
     const { path } = props;
-    // The check loads a file that is back.
-    const isBack = diskState() === 'deleted';
-    const text = await readDisk(path);
-    if (path !== props.path || text === null) return;
-    // One that is too large to be read as text loads again each time.
-    const isSame = text !== undefined && text === shownText;
-    shownText = text;
-    if (!isSame && !isBack) loadAgain();
+    const isAsked = isReloadAsked;
+    isReloadAsked = false;
+    const mark = await window.condash.contentMark(path);
+    if (path !== props.path) return;
+    if (mark === null) {
+      setDiskState('deleted');
+      return;
+    }
+    // It cannot be read now, so what is on show stays.
+    if (mark === undefined) {
+      setDiskState('changed');
+      return;
+    }
+    if (mark !== shownMark && page?.isConnected && !isAsked && (await hasPdfEdits(page))) {
+      if (path === props.path) setDiskState('changed');
+      return;
+    }
+    if (path !== props.path) return;
+    setDiskState('same');
+    if (mark === shownMark) return;
+    shownMark = mark;
+    if (preview.isStopped()) preview.restart();
+    else if (page?.isConnected) await reloadPdf(page, resolved()!.url);
   };
-  const isResolved = (): boolean => !resolved.loading;
-  followPath({
+  const markOutOfDate = followPath({
     events: () => props.treeEvents,
     path: () => props.path,
-    mayRead: isResolved,
-    read: checkIsThere,
-  });
-  // The viewer goes back to page 1, so only for a change of this file.
-  followPath({
-    events: () =>
-      props.treeEvents?.filter(
-        (event) => 'path' in event || (event.kind === 'unknown' && isUnnamed(props.path)),
-      ),
-    path: () => props.path,
-    mayRead: isResolved,
+    mayRead: () => resolved.state === 'ready',
     read: followDisk,
   });
+  const reload = (): void => {
+    isReloadAsked = true;
+    markOutOfDate();
+  };
 
   return (
     <Modal
@@ -89,7 +84,7 @@ export function PdfModal(props: {
       shows={resolved()?.url}
       headExtra={
         <>
-          <DiskNotice state={diskState()} onReload={loadAgain} />
+          <DiskNotice state={diskState()} onReload={reload} />
           <Button
             variant="default"
             class="btn--modal-head"

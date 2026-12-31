@@ -21,6 +21,10 @@ vi.mock('chokidar', () => ({
           this.callbacks.set(name, callback);
           return this;
         },
+        once(name: string, callback: (...args: any[]) => void) {
+          return this.on(name, callback);
+        },
+        add: vi.fn(),
       };
       watchers.push(watcher);
       return watcher;
@@ -228,6 +232,114 @@ it('tells what is on screen in the folders it leaves out, until it leaves or the
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+it('follows again the folders it was given, once they are back and whole', async () => {
+  vi.useRealTimers();
+  const root = await mkdtemp(join(tmpdir(), 'condash-return-'));
+  const away = await mkdtemp(join(tmpdir(), 'condash-away-'));
+  const items = Array.from({ length: 60 }, (_, index) => `projects/2026-10/2026-10-01-n${index}`);
+  const files = [
+    ...items.flatMap((item) => [`${item}/README.md`, `${item}/notes/01.md`]),
+    'knowledge/topics/a.md',
+    'resources/one.txt',
+    '.agents/skills/one/SKILL.md',
+  ];
+  const writeAll = async (text: string): Promise<void> => {
+    for (const file of files) {
+      await mkdir(join(root, file, '..'), { recursive: true });
+      await writeFile(join(root, file), text);
+    }
+  };
+  const { default: actual } = await vi.importActual<typeof import('chokidar')>('chokidar');
+  const mocked = vi.mocked(chokidar.watch).getMockImplementation();
+  const attached = vi.mocked(chokidar.watch).mock.calls;
+  let isReady = false;
+  const told = (): Set<string> =>
+    new Set(
+      delivered().flatMap((event) =>
+        event.kind === 'project'
+          ? [event.changedPath ?? event.path]
+          : 'path' in event
+            ? [event.path]
+            : [],
+      ),
+    );
+  /** Write until each file is told: chokidar can miss what is written while it settles. */
+  const expectAllFollowed = (): Promise<void> =>
+    vi.waitFor(
+      async () => {
+        vi.mocked(safeSend).mockClear();
+        await writeAll(`${Math.random()}`);
+        const all = files.map((file) => join(root, file)).sort();
+        await vi.waitFor(() => expect([...told()].sort()).toEqual(all), { timeout: 3000 });
+      },
+      { timeout: 20_000 },
+    );
+  try {
+    await writeAll('old');
+    vi.mocked(chokidar.watch).mockImplementation((paths, options) => {
+      const watcher = actual.watch(paths, options);
+      watcher.on('ready', () => (isReady = true));
+      return watcher;
+    });
+    await setWatchedConception(root, { deferIndexBuild: true });
+    await vi.waitFor(() => expect(isReady).toBe(true), { timeout: 5000 });
+    await expectAllFollowed();
+    vi.mocked(rebuildSearchIndex).mockClear();
+    vi.mocked(safeSend).mockClear();
+    const before = attached.length;
+
+    for (const folder of ['projects', 'knowledge', 'resources', '.agents/skills'])
+      await rename(join(root, folder), join(away, folder.replace('/', '-')));
+    await writeAll('back');
+    await vi.waitFor(() => expect(attached.length).toBeGreaterThan(before), { timeout: 10_000 });
+    await vi.waitFor(
+      () => {
+        // A folder that goes can also be told as unknown, before the repair.
+        expect(rebuildSearchIndex).toHaveBeenLastCalledWith(root);
+        expect(delivered()).toContainEqual({ kind: 'unknown' });
+      },
+      { timeout: 10_000 },
+    );
+
+    // It is attached again until nothing comes: then each file is followed. Twice, since what
+    // was written before can still be told the first time.
+    await expectAllFollowed();
+    await expectAllFollowed();
+  } finally {
+    vi.mocked(chokidar.watch).mockImplementation(mocked!);
+    await setWatchedConception(null);
+    for (const folder of [root, away]) await rm(folder, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('ends a repair whose watcher is never ready, or whose tree never settles', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'condash-never-ready-'));
+  await mkdir(join(root, 'resources'));
+  try {
+    await setWatchedConception(root, { deferIndexBuild: true });
+    const before = watchers.length;
+    watchers.at(-1)!.callbacks.get('error')!(new Error('local watcher failure'));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(watchers).toHaveLength(before + 1);
+    expect(delivered()).toEqual([]);
+    // From here something comes all the time: the repair is made again, five times at most.
+    const writing = setInterval(
+      () => watchers.at(-1)!.callbacks.get('all')!('add', join(root, 'resources', 'one.txt')),
+      200,
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(delivered()).toContainEqual({ kind: 'unknown' });
+    expect(rebuildSearchIndex).toHaveBeenLastCalledWith(root);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(watchers).toHaveLength(before + 5);
+    clearInterval(writing);
+  } finally {
+    await setWatchedConception(null);
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('retains exact pending note/resource events across same-root configuration edits', async () => {
   emit('/c/projects/2026-10/one/notes/a.md');

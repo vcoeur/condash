@@ -1,5 +1,6 @@
 import chokidar, { type FSWatcher } from 'chokidar';
 import { BrowserWindow } from 'electron';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { toPosix } from '../shared/path';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
@@ -29,6 +30,14 @@ import {
 } from './watch-classify';
 
 const DEBOUNCE_MS = 250;
+/** Nothing has come in the tree for this long: a checkout, for example, has ended. */
+const SETTLED_MS = 500;
+/** An agent can write all the time, so the repair does not wait for ever. */
+const MAX_REPAIRS = 5;
+/** Waits of `SETTLED_MS` before one repair ends all the same: the next one waits behind it. */
+const MAX_SETTLE_WAITS = 60;
+/** Far more than a large tree takes. chokidar may never say that it is ready. */
+const MOST_READY_MS = 60_000;
 
 const NODE_MODULES_RE = /[/\\]node_modules[/\\]/;
 const DIST_RE = /[/\\]dist[/\\]/;
@@ -40,10 +49,17 @@ let current: {
   watcher: FSWatcher;
   roots: RootSet;
   paths: WatchPaths;
+  /** Also ends when chokidar has not said so for too long. */
+  isReady: Promise<void>;
+  /** The files and folders that came since it was attached. */
+  arrivalCount: number;
 } | null = null;
 /** What the page shows of the paths that `current` does not follow. It belongs to the
  *  conception, so it survives the repair of the watcher. */
 let shown: { path: string; watcher: ShownWatcher } | null = null;
+/** The folders given to `current`, which does not see them come back. */
+let givenFolders: ShownWatcher | null = null;
+let isReturnQueued = false;
 let timer: NodeJS.Timeout | null = null;
 let pending: TreeEvent[] = [];
 let pendingUnknown = false;
@@ -91,6 +107,8 @@ function watchPolicy(conceptionPath: string): {
   roots: RootSet;
   paths: WatchPaths;
   given: string[];
+  /** Those of `given` that are folders. */
+  folders: string[];
   ignored: (path: string) => boolean;
   /** Whether the watcher tells each change of a path. */
   isFollowed: (path: string) => boolean;
@@ -141,11 +159,11 @@ function watchPolicy(conceptionPath: string): {
     return true;
   };
 
+  const folders = ['projects', 'knowledge', resources, skills].map((folder) =>
+    join(conceptionPath, folder),
+  );
   const given = [
-    join(conceptionPath, 'projects'),
-    join(conceptionPath, 'knowledge'),
-    join(conceptionPath, resources),
-    join(conceptionPath, skills),
+    ...folders,
     // Canonical per-conception config plus the two legacy names — the single
     // `conceptionConfigCandidates` list. The canonical file only, never the
     // whole `.condash/` dir.
@@ -161,10 +179,28 @@ function watchPolicy(conceptionPath: string): {
   // Not what it is given itself: chokidar does not see it come back. So the Resources pane
   // is read again each time it is shown, which `resources/local/` needs too: nothing tells
   // that this folder went while the pane was hidden.
-  const givenFolders = given.map((path) => `${toPosix(path)}/`);
+  const insideGiven = given.map((path) => `${toPosix(path)}/`);
   const isFollowed = (path: string): boolean =>
-    givenFolders.some((folder) => toPosix(path).startsWith(folder)) && !ignored(path);
-  return { roots, paths, given, ignored, isFollowed };
+    insideGiven.some((folder) => toPosix(path).startsWith(folder)) && !ignored(path);
+  return { roots, paths, given, folders, ignored, isFollowed };
+}
+
+/** Attach the watcher again when a folder it was given comes, comes back or is replaced. */
+function watchGivenFolders(conceptionPath: string): ShownWatcher {
+  const watcher = createShownWatcher({
+    root: conceptionPath,
+    isShallow: true,
+    isLeftOut: () => true,
+    onChange: (folder) => {
+      // The watcher tells itself that one went.
+      if (isReturnQueued || !existsSync(folder)) return;
+      isReturnQueued = true;
+      queueRefresh();
+    },
+    onError: (error) => reportWatcherError(error, 'the folders of the conception'),
+  });
+  for (const folder of watchPolicy(conceptionPath).folders) void watcher.follow(folder);
+  return watcher;
 }
 
 function watchScreen(conceptionPath: string): ShownWatcher {
@@ -201,6 +237,9 @@ async function replaceWatchedConception(
     pendingIndexWork = [];
     publicationChain = Promise.resolve();
     refreshChain = Promise.resolve();
+    isReturnQueued = false;
+    givenFolders?.releaseAll();
+    givenFolders = conceptionPath ? watchGivenFolders(conceptionPath) : null;
     if (shown && shown.path === conceptionPath) {
       // The page keeps under the same path what it shows of the other folder.
       shown.watcher.restart();
@@ -243,15 +282,33 @@ async function replaceWatchedConception(
   if (generation !== watcherGeneration) return;
 
   const { roots, paths, given, ignored } = watchPolicy(conceptionPath);
-  const watcher = chokidar.watch(given, {
+  // chokidar counts a missing path twice, and is ready before it has read the others. The
+  // repair waits for it, so it gives the missing ones after.
+  const first = sameRoot ? given.filter((path) => existsSync(path)) : given;
+  const watcher = chokidar.watch(first, {
     ignored,
     ignoreInitial: true,
     persistent: true,
     awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
   });
 
+  const isReady =
+    first.length === 0
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          watcher.once('ready', () => resolve());
+          setTimeout(resolve, MOST_READY_MS).unref();
+        });
+  if (sameRoot) {
+    const later = given.filter((path) => !first.includes(path));
+    void isReady.then(() => {
+      if (generation === watcherGeneration) watcher.add(later);
+    });
+  }
   watcher.on('all', (eventName, path) => {
-    if (generation === watcherGeneration) onWatchEvent(eventName, path, roots, paths);
+    if (generation !== watcherGeneration) return;
+    if (current && eventName.startsWith('add')) current.arrivalCount += 1;
+    onWatchEvent(eventName, path, roots, paths);
   });
   watcher.on('error', (err) => {
     if (generation !== watcherGeneration) return;
@@ -263,14 +320,11 @@ async function replaceWatchedConception(
     reportWatcherError(err, 'conception tree');
     if (treeReArmedForPath !== conceptionPath) {
       treeReArmedForPath = conceptionPath;
-      const root = rootGeneration;
-      refreshChain = refreshChain
-        .then(() => refreshWatchedConception(root))
-        .catch((e) => console.error('[watcher] re-arm failed', e));
+      queueRefresh();
     }
   });
 
-  current = { path: conceptionPath, watcher, roots, paths };
+  current = { path: conceptionPath, watcher, roots, paths, isReady, arrivalCount: 0 };
 
   // Build the in-memory search index for the markdown sources. Fire-and-forget
   // so it never blocks boot; queries fall back to the on-disk scan until it
@@ -283,33 +337,55 @@ async function replaceWatchedConception(
   // Search stays correct in the gap: index-cache returns null while unbuilt and
   // search/index.ts falls back to an on-disk scan. Conception switches / error
   // recovery leave `deferIndexBuild` unset and rebuild immediately.
-  if (!opts.deferIndexBuild) {
-    void rebuildSearchIndex(conceptionPath).catch((err) => {
-      console.error('[watcher] rebuildSearchIndex failed', err);
-    });
-  }
+  if (!opts.deferIndexBuild) buildIndex(conceptionPath);
+}
+
+const buildIndex = (conceptionPath: string): void =>
+  void rebuildSearchIndex(conceptionPath).catch((err) => {
+    console.error('[watcher] rebuildSearchIndex failed', err);
+  });
+
+function queueRefresh(): void {
+  const root = rootGeneration;
+  refreshChain = refreshChain
+    .then(() => refreshWatchedConception(root))
+    .catch((e) => console.error('[watcher] re-arm failed', e));
 }
 
 /**
- * Re-arm a failed watcher once for its current root. Routine configuration
- * edits keep the live watcher: its roots and ignore policy are fixed.
+ * Attach the watcher of the current root again, after it failed or when a folder it was given
+ * came back. Routine configuration edits keep the live watcher: its roots and ignore policy
+ * are fixed.
+ *
+ * chokidar can miss what is written in a folder while it reads it. So when something came
+ * meanwhile, as during a checkout, it is attached once more after that has ended.
  */
 async function refreshWatchedConception(root: number): Promise<void> {
-  if (!current || root !== rootGeneration) return;
-  const path = current.path;
-  // Received notifications belong to the conception, not this watcher instance.
-  // Re-arm preserves their debounce/publication chain; root departure drops it.
-  await replaceWatchedConception(path, {}, true);
-  if (root !== rootGeneration || current?.path !== path) return;
-  // The close→reattach window above can drop FS events: the replacement
-  // watcher's initial scan takes real time and `ignoreInitial: true` suppresses
-  // a replay of it, so anything that changed while no watcher was live would be
-  // missed until the next event, leaving push-driven views stale (W3b). Push
-  // one synthetic full-refresh so the renderer re-reads every store against
-  // current disk state, reconciling the gap.
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (win.isDestroyed()) continue;
-    safeSend(win.webContents, EVENT_CHANNELS.treeEvents, [{ kind: 'unknown' } as TreeEvent]);
+  isReturnQueued = false;
+  for (let repairCount = 0; repairCount < MAX_REPAIRS; repairCount += 1) {
+    if (!current || root !== rootGeneration) return;
+    const { path } = current;
+    // Received notifications belong to the conception, not this watcher instance.
+    // Re-arm preserves their debounce/publication chain; root departure drops it.
+    await replaceWatchedConception(path, { deferIndexBuild: true }, true);
+    const attached = current;
+    await attached?.isReady;
+    if (root !== rootGeneration || !attached || current !== attached) return;
+    // What changed until now was not told: the page reads everything again (W3b).
+    clearReadmeCache();
+    clearMentionNeedles();
+    buildIndex(path);
+    queueEvent({ kind: 'unknown' });
+    schedule();
+
+    let arrivalCount: number;
+    let waitCount = 0;
+    do {
+      arrivalCount = attached.arrivalCount;
+      await new Promise((resolve) => setTimeout(resolve, SETTLED_MS));
+      waitCount += 1;
+    } while (arrivalCount !== attached.arrivalCount && waitCount < MAX_SETTLE_WAITS);
+    if (arrivalCount === 0) return;
   }
 }
 

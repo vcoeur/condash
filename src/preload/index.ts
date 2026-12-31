@@ -9,6 +9,7 @@ import type {
 import { EVENT_CHANNELS, TERM_ACK_CHANNEL } from '../shared/ipc-channels';
 import type {
   AutoSyncStatus,
+  PageFiles,
   RepoEvent,
   TermDataMessage,
   TermExitMessage,
@@ -102,6 +103,8 @@ const api: CondashApi = {
   saveSvg: (defaultPath, svg) => ipcRenderer.invoke('saveSvg', defaultPath, svg),
   followOnScreen: (path) => ipcRenderer.invoke('followOnScreen', path),
   unfollowOnScreen: (path) => ipcRenderer.invoke('unfollowOnScreen', path),
+  contentMark: (path, isOfPage) => ipcRenderer.invoke('contentMark', path, isOfPage),
+  readPdfPlace: (webContentsId) => ipcRenderer.invoke('readPdfPlace', webContentsId),
   onTreeEvents: (callback) => {
     const handler = (_: unknown, events: TreeEvent[]): void => callback(events);
     ipcRenderer.on(EVENT_CHANNELS.treeEvents, handler);
@@ -206,6 +209,11 @@ const api: CondashApi = {
     const handler = (_event: unknown, webContentsId: number): void => callback(webContentsId);
     ipcRenderer.on(EVENT_CHANNELS.previewStopped, handler);
     return () => ipcRenderer.removeListener(EVENT_CHANNELS.previewStopped, handler);
+  },
+  onPageFiles: (callback) => {
+    const handler = (_event: unknown, loaded: PageFiles): void => callback(loaded);
+    ipcRenderer.on(EVENT_CHANNELS.pageFiles, handler);
+    return () => ipcRenderer.removeListener(EVENT_CHANNELS.pageFiles, handler);
   },
   onPageKey: (callback) => {
     const handler = (_event: unknown, key: PageKey | null): void => callback(key);

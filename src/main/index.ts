@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { guardAnswer } from './condash-file-policy';
+import { pathOfAddress } from './page-files';
 import { decideDispatch } from './dispatch';
 import { locatePath } from './path-bounds';
 import { createExternalAddressGate, describeAddress } from './external-address';
@@ -338,17 +339,8 @@ function registerNoteAssetProtocol(): void {
 }
 
 async function answerNoteAssetRequest(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  // The renderer formats URLs as `condash-file:///<abs-path>` (triple
-  // slash, empty host). Chromium's URL parser for standard schemes can't
-  // hold an empty host though — it shifts the first path segment into the
-  // host slot, so what we get back is `condash-file://<seg0>/<seg1>/…`.
-  // Re-stitch host + pathname to recover the original absolute path. Both
-  // shapes are decoded individually to handle %-escaped segments uniformly,
-  // then joined with the leading `/` re-added by the pathname itself.
-  const host = decodeURIComponent(url.host);
-  const path = decodeURIComponent(url.pathname);
-  const requested = host ? `/${host}${path}` : path;
+  const requested = pathOfAddress(request.url);
+  if (requested === null) return new Response('bad address', { status: 400 });
   const root = cachedConceptionPath;
   if (!root) return new Response('no conception path', { status: 403 });
   // Reject `..` traversal at the URL layer before we touch the filesystem.
@@ -574,7 +566,7 @@ app.whenReady().then(async () => {
   instrumentIpcMain();
   registerIpc();
   registerNoteAssetProtocol();
-  watchFileRequests(session.defaultSession);
+  watchFileRequests(session.defaultSession, () => cachedConceptionPath);
   limitLocalImages(session.defaultSession);
   // A <webview> shows an untrusted document and gets no permission: clipboard,
   // notifications and full screen included. No page, the app's own included,

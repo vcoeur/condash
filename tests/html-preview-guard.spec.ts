@@ -743,6 +743,31 @@ test('a page that floods the app is stopped with a message, and the app answers'
   }
 });
 
+test('a page that was stopped at once starts again when its file is corrected', async () => {
+  const booted = await bootWithResources({
+    'flood.html': floodPage(`while (true) ${FLOODS.console}`),
+  });
+  const { app, window, conceptionDir } = booted;
+  try {
+    // A page stopped within 0.1 s is gone before main tells what it was loaded from.
+    await app.evaluate(({ BrowserWindow }) => {
+      const { webContents } = BrowserWindow.getAllWindows()[0];
+      const send = webContents.send.bind(webContents);
+      webContents.send = (channel, ...values) => {
+        if (channel !== 'page-files') send(channel, ...values);
+      };
+    });
+    await openPreview(window, app, 'flood.html');
+    const message = window.locator('.html-modal [role="alert"]');
+    await expect(message).toContainText('stopped this page');
+    await writeFile(join(conceptionDir, 'resources', 'flood.html'), '<p>corrected</p>');
+    await expect(message).toHaveCount(0);
+    await expect.poll(() => inPreview(app, 'document.body.textContent')).toContain('corrected');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
 test('a busy page is left alone', async () => {
   const booted = await bootWithResources({
     'busy.html': `<!doctype html><input id="slider" type="range"><p id="box">busy</p><script>
@@ -799,6 +824,98 @@ setInterval(() => { for (let i = 0; i < 5; i++) new Image().src = 'pixel.png?' +
     await openPreview(window, app, 'stream.html');
     await window.waitForTimeout(3000);
     await closePreview(window);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a hostile page makes the app follow no path outside, and read a file once', async () => {
+  const booted = await bootWithResources({
+    'pixel.png': PNG_1x1,
+    'large.png': Buffer.concat([PNG_1x1, Buffer.alloc(1_000_000)]),
+    // An encoded slash gets a path past the content policy.
+    'greedy.html': `<!doctype html><script>
+let settled = 0;
+const ask = (address) => {
+  const image = new Image();
+  image.onload = image.onerror = () => (settled += 1);
+  image.src = address;
+};
+ask('..%2F'.repeat(20) + 'etc%2Fpasswd');
+ask('..%2Fsettings.json');
+ask('long%2F'.repeat(4000) + 'one.png');
+ask('pixel.png');
+for (let i = 0; i < 300; i++) ask('large.png?' + i);
+</script>`,
+  });
+  const { app, window, conceptionDir } = booted;
+  try {
+    await app.evaluate(() => {
+      const fs = (process as any).getBuiltinModule('node:fs');
+      const actual = fs.createReadStream;
+      const reads = ((globalThis as any).__reads = [] as string[]);
+      fs.createReadStream = (path: string, ...rest: unknown[]) => {
+        reads.push(String(path));
+        return actual(path, ...rest);
+      };
+    });
+    await window.evaluate(() => {
+      const told = ((window as any).__told = [] as string[]);
+      (window as any).condash.onPageFiles(({ files }: { files: { path: string }[] }) =>
+        told.push(...files.map(({ path }) => path)),
+      );
+    });
+    await openPreview(window, app, 'greedy.html');
+    await expect.poll(() => inPreview(app, 'settled'), { timeout: 20_000 }).toBe(304);
+    const inside = ['pixel.png', 'large.png'].map((name) => join(conceptionDir, 'resources', name));
+    const told = (): Promise<string[]> => window.evaluate(() => (window as any).__told);
+    await expect.poll(told).toEqual(expect.arrayContaining(inside));
+    expect([...new Set(await told())].sort()).toEqual(inside.sort());
+    const reads = await app.evaluate(() => (globalThis as any).__reads as string[]);
+    expect(reads.filter((path) => path.endsWith('large.png'))).toHaveLength(1);
+    await expect(window.locator('.html-modal [role="alert"]')).toHaveCount(0);
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a page that asks for very deep paths leaves main idle, open or closed', async () => {
+  test.slow();
+  const booted = await bootWithResources({
+    // Inside the conception, and under the longest address that is kept. Most are as long as
+    // Linux allows.
+    'deep.html': `<!doctype html><script>
+let settled = 0;
+for (let i = 0; i < 500; i++) {
+  const image = new Image();
+  image.onerror = () => (settled += 1);
+  image.src = 'a/'.repeat(i < 100 ? 5800 : 1950) + i + '.png';
+}
+</script>`,
+  });
+  const { app, window } = booted;
+  /** Percent of one processor that main uses during a second. */
+  const loadOfMain = (): Promise<number> =>
+    app.evaluate(async () => {
+      const before = process.cpuUsage();
+      const start = performance.now();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const { user, system } = process.cpuUsage(before);
+      return (user + system) / 10 / (performance.now() - start);
+    });
+  try {
+    await window.evaluate(() => {
+      (window as any).condash.onPageFiles(({ files }: { files: unknown[] }) => {
+        (window as any).__followedCount = files.length;
+      });
+    });
+    await openPreview(window, app, 'deep.html');
+    await expect.poll(() => inPreview(app, 'settled'), { timeout: 20_000 }).toBe(500);
+    await expect.poll(() => window.evaluate(() => (window as any).__followedCount)).toBe(500);
+    await expect.poll(loadOfMain, { timeout: 15_000 }).toBeLessThan(50);
+    await expect(window.locator('.html-modal [role="alert"]')).toHaveCount(0);
+    await closePreview(window);
+    await expect.poll(loadOfMain, { timeout: 15_000 }).toBeLessThan(50);
   } finally {
     await booted.cleanup();
   }

@@ -56,6 +56,7 @@ import { OutsideBanner } from './outside-banner';
 import { ownsKey } from './modal-helpers';
 import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { RenderedHtml, updateContent } from './note-modal-parts/rendered-html';
+import { followImages } from './live-images';
 import { followPath } from './path-changes';
 import './html-note-modal.css';
 import './html-note-modal-parts/note-tokens.css';
@@ -324,6 +325,10 @@ export function HtmlNoteModal(props: {
     path: () => (isOutside() ? null : props.path),
     mayRead,
     read: followDisk,
+  });
+  followImages({
+    events: () => props.treeEvents,
+    root: () => (isOutside() ? undefined : shownPage()),
   });
   createEffect(
     on(

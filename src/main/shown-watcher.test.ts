@@ -59,6 +59,18 @@ const countWatches = (): Set<fs.FSWatcher> => {
   }) as typeof fs.watch);
   return open;
 };
+/** The paths that are looked at on the disk, from now on, one entry for each call. */
+const countLooks = (): string[] => {
+  const calls: string[] = [];
+  for (const name of ['realpath', 'lstat', 'readlink', 'stat'] as const) {
+    const actual = fs.promises[name] as (path: string) => Promise<unknown>;
+    vi.spyOn(fs.promises, name).mockImplementation(((path: string) => {
+      calls.push(path);
+      return actual(path);
+    }) as never);
+  }
+  return calls;
+};
 /** Measure from now on, until the answer is read, the longest time without a turn. */
 const measureBlocks = (): (() => number) => {
   let longest = 0;
@@ -199,6 +211,74 @@ describe('a document', () => {
     await shown.follow(at(`${LOCAL}/in.md`));
     await expectTold(() => write(`${LOCAL}/later/target.md`), [`${LOCAL}/in.md`]);
     await expectTold(() => write(`${LOCAL}/later/target.md`), [`${LOCAL}/in.md`]);
+  });
+
+  it('is followed when its link goes through a folder link, then up', async () => {
+    await write(`${LOCAL}/else/sub/k.md`);
+    await write(`${LOCAL}/else/t.md`);
+    await write(`${LOCAL}/other/sub/k.md`);
+    await write(`${LOCAL}/other/t.md`);
+    await symlink('else/sub', at(`${LOCAL}/m0`));
+    await symlink('m0/../t.md', at(`${LOCAL}/in.md`));
+    const only = [`${LOCAL}/in.md`];
+    await shown.follow(at(`${LOCAL}/in.md`));
+    await expectTold(() => write(`${LOCAL}/else/t.md`), only);
+    const turn = async (): Promise<void> => {
+      await rm(at(`${LOCAL}/m0`));
+      await symlink('other/sub', at(`${LOCAL}/m0`));
+    };
+    await expectTold(turn, only);
+    await expectTold(() => write(`${LOCAL}/other/t.md`), only);
+  });
+
+  it('leaves at once a folder above it that a link to the outside replaces', async () => {
+    await write(`${LOCAL}/deep/er/a.md`);
+    await mkdir(join(top, 'outside', 'deep', 'er'), { recursive: true });
+    const open = countWatches();
+    await shown.follow(at(`${LOCAL}/deep/er/a.md`));
+    // The conception, `projects`, the month, the project, `local`, `deep` and `er`.
+    expect(open.size).toBe(7);
+    const seen = vi.mocked(fs.watch).mockClear();
+    await rename(at(LOCAL), join(top, 'away'));
+    await symlink(join(top, 'outside'), at(LOCAL));
+    // Before everything is looked at again, which opens other watches.
+    await vi.waitFor(() => expect([open.size, seen.mock.calls.length]).toEqual([4, 0]), {
+      interval: 1,
+    });
+    await waitFor(`${LOCAL}/deep/er/a.md`);
+    expect(seen.mock.calls.map(([folder]) => folder)).not.toContain(at(LOCAL));
+  });
+
+  it('costs a few looks at the disk when it is missing far below, and is told when its way comes', async () => {
+    const calls = countLooks();
+    // The second one has a name that is too long for the system.
+    for (const first of ['a', 'n'.repeat(300)]) {
+      const path = join(at(LOCAL), first, 'a/'.repeat(1499), 'x.png');
+      calls.length = 0;
+      expect(await shown.follow(path)).toBe(true);
+      expect(calls.length).toBeLessThan(30);
+    }
+    const deep = `${LOCAL}/${'a/'.repeat(1500)}x.png`;
+    await expectTold(() => mkdir(at(`${LOCAL}/a`)), [deep]);
+    await expectTold(() => mkdir(at(`${LOCAL}/a/a`)), [deep]);
+  });
+
+  it('is looked at no more once it is followed no more, however far its way was', async () => {
+    const path = `${LOCAL}/${'deep/'.repeat(200)}a.md`;
+    await write(path);
+    const calls = countLooks();
+    for (const looksBefore of [20, 250]) {
+      calls.length = 0;
+      const followed = shown.follow(at(path));
+      await vi.waitFor(() => expect(calls.length).toBeGreaterThan(looksBefore), {
+        interval: 0,
+        timeout: 8000,
+      });
+      shown.unfollow(at(path));
+      const countAtRelease = calls.length;
+      await followed;
+      expect(calls.length - countAtRelease).toBeLessThan(5);
+    }
   });
 
   it('costs no watch where the tree watcher tells', async () => {
@@ -412,6 +492,35 @@ describe('a folder', () => {
     // The conception, `projects`, the month, the project, `notes` and `local`.
     await vi.waitFor(() => expect(open.size).toBe(6));
   });
+});
+
+it('a shallow one tells that a folder comes, goes or is replaced, and nothing that is in it', async () => {
+  const shallow = createShownWatcher({
+    root,
+    isLeftOut: () => true,
+    onChange: (path) => told.push(relative(root, path)),
+    onError,
+    isShallow: true,
+  });
+  try {
+    const open = countWatches();
+    await shallow.follow(at('projects'));
+    await shallow.follow(at('.agents/skills'));
+    expect(open.size).toBe(2);
+    await expectTold(() => write(`${ITEM}/notes/02.md`), []);
+    await expectTold(() => mkdir(at('projects/2027-01')), []);
+    await expectTold(() => rm(at('projects'), { recursive: true }), ['projects']);
+    await expectTold(() => write(`${ITEM}/notes/02.md`), ['projects']);
+    await expectTold(() => write('.agents/skills/one/SKILL.md'), ['.agents/skills']);
+    await write('new/2026-12/a.md');
+    const replace = async (): Promise<void> => {
+      await rename(at('projects'), at('old'));
+      await rename(at('new'), at('projects'));
+    };
+    await expectTold(replace, ['projects']);
+  } finally {
+    shallow.releaseAll();
+  }
 });
 
 describe('the users of a path', () => {

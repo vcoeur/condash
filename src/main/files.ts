@@ -30,7 +30,7 @@ export async function listProjectFiles(
     const readLevel = level.map((relDir) => () => readFolder(root, relDir, out, isSkipped));
     level = (await runWithConcurrency(readLevel, FOLDERS_AT_ONCE)).flat();
   }
-  out.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  out.sort((a, b) => a.relPath.localeCompare(b.relPath) || (a.relPath < b.relPath ? -1 : 1));
   return out;
 }
 
