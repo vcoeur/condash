@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeAfterMove, tabForKey } from './tab-strip';
+import { placeAfterMove, tabBeside, tabForKey } from './tab-strip';
 import type { Column } from './types';
 
 const tabsOf = (column: Column, ...ids: string[]) => ids.map((id) => ({ id, column }));
@@ -36,5 +36,33 @@ describe('tabForKey', () => {
     expect(tabForKey(ids, 'b', 'Home')).toBe('a');
     expect(tabForKey(ids, 'b', 'End')).toBe('c');
     expect(tabForKey(ids, 'b', 'ArrowUp')).toBeUndefined();
+  });
+});
+
+describe('tabBeside', () => {
+  const tabs = [...tabsOf('left', 'a', 'b', 'c'), ...tabsOf('right', 'y', 'z')];
+  const beside = (id: string, leaving: string[] = [], shownOnLeft: string | null = 'b') =>
+    tabBeside(tabs, id, (other) => leaving.includes(other), shownOnLeft);
+
+  it('is the next tab of the column, else the previous one', () => {
+    expect(beside('a')).toBe('b');
+    expect(beside('c')).toBe('b');
+    expect(beside('y')).toBe('z');
+  });
+
+  it('is never a tab that is leaving too', () => {
+    expect(beside('a', ['a', 'b'])).toBe('c');
+    expect(beside('c', ['b'])).toBe('a');
+    expect(beside('a', ['b', 'c'])).toBeUndefined();
+  });
+
+  it('is on the left when the right column goes away', () => {
+    expect(beside('y', ['z'])).toBe('b');
+    expect(beside('y', ['z', 'b'])).toBe('c');
+    expect(beside('y', ['z', 'a', 'b', 'c'])).toBeUndefined();
+  });
+
+  it('is none for a tab that is unknown', () => {
+    expect(beside('gone')).toBeUndefined();
   });
 });

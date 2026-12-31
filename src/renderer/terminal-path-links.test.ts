@@ -393,6 +393,16 @@ describe('terminal plain-text link provider', () => {
     expect(find).not.toHaveBeenCalled();
   });
 
+  it('gives a row its links on the spot after a visit to the next one', async () => {
+    const { provide, provideNow } = setup(
+      [{ cells: rowOf('src/a') }, { cells: rowOf('src/b') }],
+      finding({ path: 'src/a' }),
+    );
+    await provide(1);
+    expect(provideNow(2)).toBeUndefined();
+    expect(provideNow(1)).toHaveLength(1);
+  });
+
   it('answers at once while a search is stuck', () => {
     const find = finding();
     find.mockImplementation(() => new Promise(() => {}));

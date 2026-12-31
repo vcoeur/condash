@@ -382,3 +382,62 @@ for (const modifier of ['Control', 'Meta']) {
     });
   }
 }
+
+test('an address stops before the bracket of the sentence, printed plain or labelled whole', async () => {
+  const osc = (uri: string, label: string) => `\x1b]8;;${uri}\x1b\\${label}\x1b]8;;\x1b\\`;
+  const long = (name: string) => `https://example.com/${name}/${'long/'.repeat(50)}end`;
+  /** Each address, and how it is printed between `(` and ` (MIT`. */
+  const cases: [string, (address: string) => string][] = [
+    ['https://example.com/plain', (address) => `${address})`],
+    ['https://example.com/both', (address) => osc(`${address})`, `${address})`)],
+    ['https://example.com/target', (address) => `${osc(`${address})`, address)})`],
+    ['https://example.com/label', (address) => osc(address, `${address})`)],
+    [long('plain-wrapped'), (address) => `${address})`],
+    [long('both-wrapped'), (address) => osc(`${address})`, `${address})`)],
+    ['https://example.org/wiki/Mercury_(planet)', (address) => `${address})`],
+    ['https://example.org/wiki/Saturn_(planet)', (address) => osc(address, address)],
+  ];
+  const { app, window, conceptionDir, cleanup } = await bootApp({
+    globalConfig: {
+      layout: { terminal: true },
+      terminal: { shell: '/bin/bash', memory: { enabled: false } },
+    },
+    prepare: (root) =>
+      writeFile(
+        join(root, 'lines.txt'),
+        cases.map(([address, print]) => `[label](${print(address)} (MIT\n`).join('') + 'Last line',
+      ),
+  });
+  try {
+    await window.setViewportSize({ width: 1280, height: 1000 });
+    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+    await app.evaluate(({ shell }) => {
+      const external: string[] = [];
+      (globalThis as any).__external = external;
+      shell.openExternal = async (uri) => void external.push(uri);
+    });
+    const { id } = await window.evaluate(
+      (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'cat lines.txt; exec cat' }),
+      conceptionDir,
+    );
+    await expect.poll(() => grid(window, id)).toContain('Last line');
+    await expect
+      .poll(() =>
+        window.evaluate(() => {
+          const counts = window.__condashRepaints;
+          return !!counts && counts.started === counts.settled;
+        }),
+      )
+      .toBe(true);
+    for (const [address] of cases) {
+      await app.evaluate(() => void ((globalThis as any).__external.length = 0));
+      await hover(window, id, address.slice(0, 40));
+      await click(window);
+      await expect
+        .poll(() => app.evaluate(() => (globalThis as any).__external as string[]))
+        .toEqual([address]);
+    }
+  } finally {
+    await cleanup();
+  }
+});

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
 import { saveButton } from './fixtures/note-bar';
+import { addToNote, editButton } from './fixtures/note-editing';
 
 const FORM =
   '<QuestionForm id="choice" questions={[{ id: "next", title: "Choose the next step", mode: "single", options: [{ id: "test", label: "Run synthetic checks" }, { id: "wait", label: "Wait" }] }]} />';
@@ -274,6 +275,52 @@ test('labelled OSC documents own one click, preserve gestures, and open native v
     await reset(app);
     await clickLabel(window, spawned.id, 'Visit the website');
     await expect.poll(async () => (await state(app)).external).toEqual(['https://example.com']);
+  } finally {
+    await cleanup();
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('a labelled note of the conception is edited and saved, one outside is only read', async () => {
+  test.setTimeout(90_000);
+  let docs = '';
+  const outside = await mkdtemp(join(tmpdir(), 'terminal-links-outside-'));
+  await writeFile(join(outside, 'outside.md'), '# Synthetic outside file');
+  const { window, cleanup } = await bootApp({
+    globalConfig: {
+      layout: { terminal: true },
+      terminal: { shell: '/bin/bash', memory: { enabled: false } },
+    },
+    prepare: async (root) => {
+      docs = join(root, 'resources');
+      await mkdir(docs);
+      await writeFile(join(docs, 'guide.md'), '# Synthetic guide\n');
+      await symlink(join(outside, 'outside.md'), join(docs, 'escape.md'));
+    },
+  });
+  const note = window.locator('.note-modal');
+  try {
+    await window.setViewportSize({ width: 1280, height: 1000 });
+    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+    const { id } = await window.evaluate(
+      ({ cwd, script }) =>
+        window.condash.termSpawn({ side: 'my', cwd, command: `exec node '${script}'` }),
+      { cwd: docs, script: PROTOCOL_TUI },
+    );
+    await ready(window, id, 'Symlink escape');
+    await clickLabel(window, id, 'Symlink escape');
+    await expect(note.locator('.md-rendered')).toContainText('Synthetic outside file');
+    await expect(editButton(note)).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(note).toHaveCount(0);
+
+    await ready(window, id, 'Read the guide');
+    await clickLabel(window, id, 'Read the guide');
+    await expect(note.locator('.md-rendered')).toContainText('Synthetic guide');
+    await addToNote(note, 'Added from the terminal.');
+    await expect
+      .poll(() => readFile(join(docs, 'guide.md'), 'utf8'))
+      .toBe('# Synthetic guide\nAdded from the terminal.');
   } finally {
     await cleanup();
     await rm(outside, { recursive: true, force: true });

@@ -1,16 +1,25 @@
-import { createMemo, createSignal, For, Show, untrack } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+  untrack,
+} from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { Agent, TermDeath } from '@shared/types';
 import { isAbnormalDeath } from '@shared/term-death-shape';
 import { RefreshIcon, TerminalIcon } from '../icons';
-import { createDropdownMenu } from '../dropdown-menu';
-import { isFocusInTerminalPane } from '../modal-helpers';
+import { closeMenus, createDropdownMenu } from '../dropdown-menu';
+import { focusedField, rememberFocus } from '../modal-helpers';
 import { SpawnDropdown } from './column-parts/spawn-dropdown';
 import { TabMenu } from './column-parts/tab-menu';
 import type { DragDropController } from './drag-drop';
 import { linkedProjectsOf, unlinkAllForTab, unlinkProjectFromTab } from '../link-store';
-import { placeAfterMove, tabElement, tabForKey, type TabMove } from './tab-strip';
-import { type Column, displayName, type Tab } from './types';
+import { isTabMenuOpen, placeAfterMove, tabElement, tabForKey, type TabMove } from './tab-strip';
+import { type Column, displayName, type Tab, type TabPress } from './types';
 
 /** Compact memory label for the per-tab meter. Tab scopes are GB-scale, so this
  *  stays short ("6.2G"), dropping to MB only below ~100 MB. */
@@ -91,8 +100,6 @@ export interface TerminalColumnProps {
   col: Column;
   tabs: Tab[];
   activeId: string | null;
-  /** The selected tab of the other column. */
-  otherActiveId: string | null;
   isActiveColumn: boolean;
   renamingId: string | null;
   /** Configured agents (the `agents` settings list). One menu item each, in
@@ -104,6 +111,8 @@ export interface TerminalColumnProps {
   onTogglePane: () => void;
   toggleDisabled: boolean;
   dnd: DragDropController;
+  /** Shared by the columns, which write it. */
+  press: TabPress;
   /** Refs for the xterm host (one per column; the parent stashes them so
    *  it can re-parent xterm elements on column moves). */
   registerHost: (col: Column, el: HTMLDivElement) => void;
@@ -114,9 +123,10 @@ export interface TerminalColumnProps {
   onCancelRename: () => void;
   /** The name field closed and left the focus on nothing. */
   onRenameEnd: () => void;
-  /** An action of the menu of a tab is done, and the terminal had the focus before. */
+  /** An action of the menu of a tab is done, and a terminal, or nothing, had the focus before. */
   onReturnToTerminal: () => void;
-  onCloseTab: (id: string) => void;
+  /** With `keepFocus`, the focus was on the tab and stays in the strip. */
+  onCloseTab: (id: string, keepFocus: boolean) => void;
   /** Move a tab from its menu. With `keepFocus`, the focus stays on the tab. */
   onMoveTab: (id: string, move: TabMove, keepFocus: boolean) => void;
   onSpawnShell: (col: Column, agentId: string | null) => void;
@@ -151,7 +161,10 @@ export function TerminalColumn(props: TerminalColumnProps) {
     [focusedId(), props.activeId].find((id) => id && tabIds().includes(id)) ?? tabIds()[0];
   // The mouse selects a tab and never focuses it, or its terminal would lose the keys.
   const [isPressed, setIsPressed] = createSignal(false);
-  const refuseMouseFocus = (): void => {
+  const refuseMouseFocus = (event: MouseEvent): void => {
+    // A middle click does nothing on a tab, so it takes the focus from nothing either. In
+    // the name field, it pastes.
+    if (event.button === 1 && event.target !== focusedField()) event.preventDefault();
     setIsPressed(true);
     setTimeout(() => setIsPressed(false));
   };
@@ -159,41 +172,61 @@ export function TerminalColumn(props: TerminalColumnProps) {
   const ctxMenu = createDropdownMenu({ align: 'left' });
   const [ctxTabId, setCtxTabId] = createSignal<string | null>(null);
   const ctxTab = (): Tab | undefined => props.tabs.find((tab) => tab.id === ctxTabId());
+  // A window that opens hides the terminal without `hideTerminal`. A closed menu has no
+  // focus left to give back.
+  createEffect(
+    on(
+      () => props.paneOpen,
+      (isOpen) => !isOpen && ctxMenu.isOpen() && ctxMenu.close(),
+      { defer: true },
+    ),
+  );
   /** Whether the menu was opened with the keyboard, from its tab, which keeps the focus. */
   let openedFromTab = false;
   const openMenuFromTab = (id: string): void => {
     const { left, bottom } = tabElement(id)!.getBoundingClientRect();
     openedFromTab = true;
+    props.press.focusBefore = { wasInTerminal: false, element: () => tabElement(id) };
     setCtxTabId(id);
     ctxMenu.openAt(left, bottom, () => tabElement(id), true);
   };
-  // The press that opens the menu takes the focus off the terminal.
-  let terminalHadFocus = false;
-  const rememberFocus = (): void => {
-    if (!ctxMenu.isOpen()) terminalHadFocus = isFocusInTerminalPane();
+  // A press on a tab takes the focus off what had it. While the menu of a tab is open, an
+  // earlier press has done so.
+  const startPress = (): void => {
+    if (!isTabMenuOpen()) props.press.focusBefore = rememberFocus();
   };
   const runOnTab = (action: (id: string) => void): void => {
     const id = ctxTabId();
     ctxMenu.close();
     if (id) action(id);
   };
-  /** Run an action that asks for nothing new: the focus stays in the terminal if it had it. */
+  /** Run an action that asks for nothing new: the focus goes back to what had it. */
   const runInPlace = (action: (id: string) => void): void =>
     runOnTab((id) => {
-      if (terminalHadFocus && !openedFromTab) props.onReturnToTerminal();
+      if (props.press.focusBefore?.wasInTerminal) props.onReturnToTerminal();
       action(id);
     });
-  /** The focus stays in the strip: on the tab beside the closed one, else on New shell. The
-   *  right column goes away with its last tab, so the focus then goes to the left one. */
-  const closeFromTab = (id: string): void => {
-    const ids = tabIds();
-    const index = ids.indexOf(id);
-    const next =
-      ids[index + 1] ?? ids[index - 1] ?? (props.col === 'right' ? props.otherActiveId : null);
-    if (next) tabElement(next)?.focus();
-    else document.querySelector<HTMLElement>('.terminal-tab-dropdown')?.focus();
-    props.onCloseTab(id);
+  /** Run an action that places the focus itself, but not in a hidden terminal: what had it
+   *  then gets it back. */
+  const runElsewhere = (action: (id: string) => void): void => {
+    if (props.paneOpen) props.press.focusBefore = undefined;
+    runOnTab(action);
   };
+
+  // The end of a rename changes the width of its tab: a press that ends it must first reach
+  // what is under the pointer.
+  let isPointerDown = false;
+  let afterPress: (() => void) | undefined;
+  const trackPointer = (event: PointerEvent): void => {
+    isPointerDown = event.type === 'pointerdown';
+    if (isPointerDown || !afterPress) return;
+    setTimeout(afterPress);
+    afterPress = undefined;
+  };
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel'] as const) {
+    window.addEventListener(type, trackPointer, true);
+    onCleanup(() => window.removeEventListener(type, trackPointer, true));
+  }
 
   let renamedFromTab = false;
   const startRename = (id: string, fromTab: boolean): void => {
@@ -292,8 +325,16 @@ export function TerminalColumn(props: TerminalColumnProps) {
                         props.dnd.draggingId() !== id,
                     }}
                     draggable={id !== props.renamingId}
-                    onDragStart={(e) => props.dnd.onDragStart(e, id)}
-                    onDragEnd={props.dnd.onDragEndTab}
+                    onDragStart={(e) => {
+                      // A menu closes on a click, and a drag makes none.
+                      closeMenus();
+                      props.dnd.onDragStart(e, id);
+                    }}
+                    onDragEnd={() => {
+                      const isDropped = props.dnd.draggingId() === null;
+                      props.dnd.onDragEndTab();
+                      if (!isDropped) props.press.focusBefore?.element()?.focus();
+                    }}
                     onDragOver={(e) => props.dnd.onDragOverTab(e, id, props.col)}
                     onDrop={(e) => props.dnd.onDropOnTab(e, id, props.col)}
                     onClick={(e) => {
@@ -304,7 +345,7 @@ export function TerminalColumn(props: TerminalColumnProps) {
                     onKeyDown={(e) => handleTabKey(e, id)}
                     onFocusIn={(e) => setFocusedId(e.target === e.currentTarget ? id : null)}
                     onFocusOut={() => setFocusedId(null)}
-                    onPointerDown={rememberFocus}
+                    onPointerDown={startPress}
                     onMouseDown={refuseMouseFocus}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -313,7 +354,10 @@ export function TerminalColumn(props: TerminalColumnProps) {
                       if (e.button === -1) return openMenuFromTab(id);
                       openedFromTab = false;
                       setCtxTabId(id);
-                      ctxMenu.openAt(e.clientX, e.clientY);
+                      // Only while it is open: later, a key held there is no longer its own.
+                      ctxMenu.openAt(e.clientX, e.clientY, () =>
+                        ctxMenu.isOpen() ? props.press.focusBefore?.element() : undefined,
+                      );
                     }}
                     onDblClick={() => startRename(id, false)}
                     onMouseEnter={(e) => openTabPopover(id, e.currentTarget)}
@@ -351,10 +395,15 @@ export function TerminalColumn(props: TerminalColumnProps) {
                         ref={(el) => queueMicrotask(() => el && (el.focus(), el.select()))}
                         onClick={(e) => e.stopPropagation()}
                         onBlur={(e) => {
-                          // Escape removes the field, which blurs it too.
-                          if (id !== props.renamingId) return;
-                          props.onCommitRename(id, e.currentTarget.value);
-                          if (!e.relatedTarget) props.onRenameEnd();
+                          const { value } = e.currentTarget;
+                          const commit = (): void => {
+                            // Escape removes the field, which blurs it too.
+                            if (id !== props.renamingId) return;
+                            props.onCommitRename(id, value);
+                            if (!e.relatedTarget) props.onRenameEnd();
+                          };
+                          if (isPointerDown) afterPress = commit;
+                          else commit();
                         }}
                         onKeyDown={(e) => {
                           // Enter and Escape answer the input method while it composes.
@@ -516,18 +565,19 @@ export function TerminalColumn(props: TerminalColumnProps) {
         {(tab) => (
           <TabMenu
             position={ctxMenu.anchor()!}
+            sid={tab().id}
             ref={ctxMenu.setMenu}
             column={props.col}
             canRestart={!!abnormalDeath(tab())}
             canMove={(move) => placeAfterMove(props.tabs, tab().id, move) !== null}
             linkedProjects={linkedProjectsOf(tab().id)}
-            onRename={() => runOnTab((id) => startRename(id, openedFromTab))}
-            onRefresh={() => runOnTab(props.onRefreshTab)}
-            onRestart={() => runOnTab(props.onRestartTab)}
-            onMove={(move) => runOnTab((id) => props.onMoveTab(id, move, openedFromTab))}
+            onRename={() => runElsewhere((id) => startRename(id, openedFromTab))}
+            onRefresh={() => runElsewhere(props.onRefreshTab)}
+            onRestart={() => runElsewhere(props.onRestartTab)}
+            onMove={(move) => runElsewhere((id) => props.onMoveTab(id, move, openedFromTab))}
             onUnlink={(slug) => runInPlace((id) => unlinkProjectFromTab(slug, id))}
             onUnlinkAll={() => runInPlace(unlinkAllForTab)}
-            onClose={() => (openedFromTab ? runOnTab(closeFromTab) : runInPlace(props.onCloseTab))}
+            onClose={() => runInPlace((id) => props.onCloseTab(id, openedFromTab))}
           />
         )}
       </Show>

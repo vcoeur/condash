@@ -1,8 +1,9 @@
 import { test, expect, type Page, type ElectronApplication } from '@playwright/test';
-import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { addToNote, editButton } from './fixtures/note-editing';
 
 // Plain absolute paths printed as terminal text (issue #617): the link
 // provider underlines an existing path on hover and routes the click — a
@@ -280,9 +281,13 @@ interface TargetFixture {
 }
 
 /** A conception with two projects, and a folder of its own for the terminal. */
-async function bootTargets(prepare?: (root: string) => Promise<void>): Promise<TargetFixture> {
+async function bootTargets(
+  prepare?: (root: string) => Promise<void>,
+  options: Pick<NonNullable<Parameters<typeof bootApp>[0]>, 'env' | 'extraConfig'> = {},
+): Promise<TargetFixture> {
   let root = '';
   const booted = await bootApp({
+    ...options,
     globalConfig: {
       layout: { terminal: true },
       terminal: { shell: '/bin/bash', memory: { enabled: false } },
@@ -382,6 +387,100 @@ test('folders, relative paths, punctuation and project names are links', async (
     expect((await state(app)).opened).toEqual([]);
   } finally {
     await booted.cleanup();
+  }
+});
+
+test('a note of the conception is edited and saved, a skill or a note outside is only read', async () => {
+  test.setTimeout(120_000);
+  const outside = await realpath(await mkdtemp(join(tmpdir(), 'terminal-paths-outside-')));
+  await writeFile(join(outside, 'outside.md'), '# Outside note\n');
+  const skill = '.agents/skills/sample/SKILL.md';
+  const fixture = await bootTargets(async (root) => {
+    await mkdir(join(root, '.agents', 'skills', 'sample'), { recursive: true });
+    await writeFile(join(root, skill), '# Sample skill\n');
+  });
+  const { booted, work } = fixture;
+  const { window } = booted;
+  const note = window.locator('.note-modal');
+  try {
+    const { id } = await printLines(fixture, [
+      `Outside: ${join(outside, 'outside.md')}`,
+      `Skill: ${skill}`,
+      'Note: shots/plan.md',
+    ]);
+    for (const [label, text] of [
+      [join(outside, 'outside.md'), 'Outside note'],
+      [skill, 'Sample skill'],
+    ]) {
+      await clickLabel(window, id, label);
+      await expect(note.locator('.md-rendered')).toContainText(text);
+      await expect(editButton(note)).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(note).toHaveCount(0);
+      await ready(window, id, 'Note:');
+    }
+
+    await clickLabel(window, id, 'shots/plan.md');
+    await expect(note.locator('.md-rendered')).toContainText('Relative plan');
+    await addToNote(note, 'Added from the terminal.');
+    await expect
+      .poll(() => readFile(join(work, 'shots', 'plan.md'), 'utf8'))
+      .toBe('# Relative plan\nAdded from the terminal.');
+  } finally {
+    await booted.cleanup();
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('a path in the home folder opens like any other', async () => {
+  test.setTimeout(120_000);
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'terminal-paths-home-')));
+  await mkdir(join(home, 'pictures'));
+  await writeFile(join(home, 'pictures', 'a.png'), 'png');
+  await writeFile(join(home, 'outside.md'), '# Home note\n');
+  const fixture = await bootTargets((root) => symlink(root, join(home, 'tree')), {
+    env: { HOME: home },
+    extraConfig: { workspace_path: home },
+  });
+  const { booted, work } = fixture;
+  const { window, app } = booted;
+  const note = window.locator('.note-modal');
+  try {
+    const { id } = await printLines(fixture, [
+      'File: (~/pictures/a.png).',
+      'Folder: ~/pictures/ here',
+      'Missing: ~/missing.png',
+      'Outside: ~/outside.md',
+      'Inside: ~/tree/resources/work/shots/plan.md',
+    ]);
+    for (const [label, path] of [
+      ['~/pictures/a.png', join(home, 'pictures', 'a.png')],
+      ['~/pictures/ here', join(home, 'pictures')],
+    ]) {
+      await reset(app);
+      await clickLabel(window, id, label);
+      await expect.poll(async () => (await state(app)).opened).toEqual([path]);
+    }
+    await hoverLabel(window, id, '~/missing.png');
+    await expectNoLink(window, id);
+
+    await clickLabel(window, id, '~/outside.md');
+    await expect(note.locator('.md-rendered')).toContainText('Home note');
+    await expect(note.locator('.outside-banner')).toBeVisible();
+    await expect(editButton(note)).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(note).toHaveCount(0);
+    await ready(window, id, 'Inside:');
+
+    await clickLabel(window, id, '~/tree/resources');
+    await expect(note.locator('.md-rendered')).toContainText('Relative plan');
+    await addToNote(note, 'Added through home.');
+    await expect
+      .poll(() => readFile(join(work, 'shots', 'plan.md'), 'utf8'))
+      .toBe('# Relative plan\nAdded through home.');
+  } finally {
+    await booted.cleanup();
+    await rm(home, { recursive: true, force: true });
   }
 });
 
@@ -572,6 +671,7 @@ test('a click never opens what was printed before under the pointer', async () =
   const { booted, work } = fixture;
   const { window, app } = booted;
   const pointer = window.locator('.xterm-screen.xterm-cursor-pointer');
+  const viewer = window.locator('.note-modal');
   try {
     const { id } = await window.evaluate(
       (cwd) => window.condash.termSpawn({ side: 'my', cwd, command: 'bash --norc --noprofile' }),
@@ -588,6 +688,44 @@ test('a click never opens what was printed before under the pointer', async () =
     );
     await ready(window, id, '\nLast row');
 
+    // The page knows what a click opens before anything shows it.
+    await window.evaluate(() => {
+      const texts: string[] = [];
+      (window as any).__clickedTexts = texts;
+      window.addEventListener('condash-terminal-link', (event) =>
+        texts.push((event as CustomEvent<{ text: string }>).detail.text),
+      );
+    });
+    const takeClickedTexts = () =>
+      window.evaluate(() => (window as any).__clickedTexts.splice(0) as string[]);
+    const closeViewer = async () => {
+      await expect(viewer).toContainText('Relative plan');
+      await window.keyboard.press('Escape');
+      await expect(viewer).toHaveCount(0);
+      // The closed viewer repaints the terminal, and a resize clears a hovered link.
+      await ready(window, id, '\nFirst change');
+    };
+    /** Click right after a change, then leave for a row without links. The click opens
+     *  nothing or, if xterm has looked again since the change, what is printed now. */
+    const clickAfterChange = async (
+      printed: string,
+      beside: string,
+      opened: () => Promise<void>,
+    ) => {
+      await window.mouse.down();
+      await window.mouse.up();
+      await hoverLabel(window, id, beside);
+      const texts = await takeClickedTexts();
+      if (texts.length > 0) {
+        expect(texts).toEqual([printed]);
+        await opened();
+      } else {
+        // The move has given up the click. A press makes sure that none is left waiting.
+        await window.mouse.down();
+        await window.mouse.up();
+      }
+    };
+
     // The row holds its links while the pointer rests beside them.
     await hoverLabel(window, id, 'shots/');
     await expect(pointer).toHaveCount(1);
@@ -596,17 +734,13 @@ test('a click never opens what was printed before under the pointer', async () =
     await type('\r');
     await ready(window, id, '\nFirst change');
     await hoverLabel(window, id, 'shots/plan.md');
-    await window.mouse.down();
-    await window.mouse.up();
+    await clickAfterChange('shots/plan.md', 'First change', closeViewer);
     // Asked about anew, the same cells open what they now show.
     await hoverLabel(window, id, 'First change');
     await clickLabel(window, id, 'shots/plan.md');
-    await expect(window.locator('.note-modal')).toContainText('Relative plan');
+    await closeViewer();
     expect((await state(app)).opened).toEqual([]);
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.note-modal')).toHaveCount(0);
-    // The closed viewer repaints the terminal, and a resize clears a hovered link.
-    await ready(window, id, '\nFirst change');
+    expect(await takeClickedTexts()).toEqual(['shots/plan.md']);
 
     // The path that wraps: only its second row is printed over, under the pointer.
     await hoverLabel(window, id, 'First change');
@@ -622,17 +756,19 @@ test('a click never opens what was printed before under the pointer', async () =
     await expect(pointer).toHaveCount(1);
     await type('\r');
     await ready(window, id, '\nSecond change');
-    await window.mouse.down();
-    await window.mouse.up();
+    const image = join(work, 'shots', 'a.png');
+    await clickAfterChange('shots/a.png', 'Second change', async () => {
+      await expect.poll(async () => (await state(app)).opened).toEqual([image]);
+      await reset(app);
+    });
     await hoverLabel(window, id, 'Second change');
     await window.mouse.move(second.x, second.y);
     await expect(pointer).toHaveCount(1);
     await window.mouse.down();
     await window.mouse.up();
-    await expect
-      .poll(async () => new Set((await state(app)).opened))
-      .toEqual(new Set([join(work, 'shots', 'a.png')]));
-    await expect(window.locator('.note-modal')).toHaveCount(0);
+    await expect.poll(async () => (await state(app)).opened).toEqual([image]);
+    expect(await takeClickedTexts()).toEqual(['shots/a.png']);
+    await expect(viewer).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }

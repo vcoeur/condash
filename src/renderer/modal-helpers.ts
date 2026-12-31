@@ -1,5 +1,5 @@
 import { createEffect, createMemo, on, onCleanup, onMount } from 'solid-js';
-import { isAnyMenuOpen, isKeyOfOpenMenu } from './dropdown-menu';
+import { closeMenus, isAnyMenuOpen, isKeyOfOpenMenu } from './dropdown-menu';
 
 /**
  * Answer Escape for the window on top, before every `document` listener.
@@ -227,15 +227,20 @@ function focusContainer(container: HTMLElement): void {
   container.focus();
 }
 
-/** Focus the terminal of the selected tab, and no other: the focus selects its tab. */
-function focusReadyTerminal(): boolean {
+/** The terminal of the selected tab, once it can take the focus. */
+function readyTerminal(): HTMLElement | undefined {
   const tab = document.querySelector<HTMLElement>('.terminal-column.active .terminal-tab.active');
   const terminal = document
     .getElementById(`terminal-${tab?.dataset.sid}`)
     ?.querySelector<HTMLElement>('.xterm-helper-textarea');
-  if (!terminal || !isUsable(terminal)) return false;
-  terminal.focus({ preventScroll: true });
-  return true;
+  return terminal && isUsable(terminal) ? terminal : undefined;
+}
+
+/** Focus the terminal of the selected tab, and no other: the focus selects its tab. */
+function focusReadyTerminal(): boolean {
+  const terminal = readyTerminal();
+  terminal?.focus({ preventScroll: true });
+  return !!terminal;
 }
 
 /** Beside a window, give the focus to the terminal. One that is not ready takes it later
@@ -319,16 +324,16 @@ function isFocusInTerminal(): boolean {
 }
 
 /** Whether the terminal may take the focus by itself: from nothing, unless a closing
- *  dialog is about to place it, or from a terminal, but never from a control, those of
- *  its own strip included. */
+ *  dialog is about to place it or an open menu hears the keys, or from a terminal, but
+ *  never from a control, those of its own strip included. */
 export function terminalMayTakeFocus(): boolean {
   const focused = focusedElement();
-  if (!focused || focused === document.body) return !isFocusRestorePending();
+  if (!focused || focused === document.body) return !isFocusRestorePending() && !isAnyMenuOpen();
   return isFocusInTerminal();
 }
 
 /** Whether the terminal pane has the focus, elsewhere than in one of its fields. */
-export function isFocusInTerminalPane(): boolean {
+function isFocusInTerminalPane(): boolean {
   return !!focusedElement()?.closest('.terminal-pane') && !focusedField();
 }
 
@@ -352,14 +357,52 @@ export function leaveFocusToTerminal(): void {
   } else if (!terminalMayTakeFocus()) focusedElement()?.blur();
 }
 
+/** What had the focus before something took it away. */
+export interface FocusBefore {
+  /** Whether a terminal had it, or nothing, which leaves it to the terminal. */
+  wasInTerminal: boolean;
+  /** What to give the focus back to, asked when it was taken for nothing. For a terminal,
+   *  that of the tab selected by then. Undefined beside a window, which takes a lost focus,
+   *  unless a terminal already had it beside that window. */
+  element(): HTMLElement | undefined;
+}
+
+/** Remember what has the focus, before a press of the mouse on a tab takes it away. */
+export function rememberFocus(): FocusBefore {
+  const focused = focusedElement();
+  const hadTerminal = isFocusInTerminal();
+  const windowBefore = activeWindow();
+  const wasInTerminal = !focused || focused === document.body || hadTerminal;
+  // The name field of a tab closes with the press, and leaves the keys to the terminal.
+  const isNameField = !!focused?.matches('.terminal-tab-rename');
+  return {
+    wasInTerminal,
+    element: () => {
+      const panel = activeWindow();
+      if (panel && !(hadTerminal && panel === windowBefore)) return undefined;
+      return wasInTerminal || (isNameField && !focused.isConnected) ? readyTerminal() : focused;
+    },
+  };
+}
+
+/** The buttons of the terminal strip that show the terminal, and that open another one. */
+type StripButton = '.nav-toggle' | '.terminal-tab-dropdown';
+
+/** Give a lost focus to the window on top, else to a button of the terminal strip. */
+export function placeFocusOnStrip(button: StripButton): void {
+  if (!isFocusLost()) return;
+  if (!activeWindow()) document.querySelector<HTMLElement>(`.terminal-pane ${button}`)?.focus();
+  placeLostFocus();
+}
+
 /** Hide the terminal with `hide`. A focus that this hides goes to the window on top, else
  *  to the button that shows the terminal again. */
 export function hideTerminal(hide: () => void): void {
+  // Those of the strip would stay behind; each gives the focus back first.
+  closeMenus();
   const wasInPane = !!focusedElement()?.closest('.terminal-pane');
   hide();
-  if (!wasInPane || !isFocusLost()) return;
-  if (!activeWindow()) document.querySelector<HTMLElement>('.terminal-pane .nav-toggle')?.focus();
-  placeLostFocus();
+  if (wasInPane) placeFocusOnStrip('.nav-toggle');
 }
 
 /** Focus what opened a window, unless another window now covers it. A terminal

@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { repaintsSettled } from './fixtures/terminal-tabs';
 
 /**
  * A project opens in the right side, in a tab, in front of the pane: the line at
@@ -27,9 +28,10 @@ async function bootWithTerminal(prepare = seedProjects): Promise<BootedApp> {
     prepare,
     globalConfig: { layout: { terminal: true } },
   });
-  await booted.window.evaluate(() =>
-    window.condash.termSpawn({ side: 'my', command: 'sleep 120' }),
-  );
+  await booted.window.evaluate(() => {
+    document.body.setAttribute('data-test-xterm-registry', '');
+    return window.condash.termSpawn({ side: 'my', command: 'sleep 120' });
+  });
   await expect(booted.window.locator('.terminal-pane .xterm-helper-textarea')).toBeFocused();
   return booted;
 }
@@ -670,9 +672,12 @@ test('the terminal takes the focus when it is shown, on a tab switch and on "Wor
     await toggle.click();
     await expect(terminalFocus).toHaveCount(1);
 
-    await page.evaluate(() => window.condash.termSpawn({ side: 'my', command: 'sleep 120' }));
-    await expect(page.locator('.terminal-tabs [data-sid]')).toHaveCount(2);
+    // A terminal that arrives by itself leaves the focus where the user has put it.
     await leaveTerminal();
+    await page.evaluate(() => window.condash.termSpawn({ side: 'my', command: 'sleep 120' }));
+    await expect(page.locator('.terminal-tabs [data-sid]').nth(1)).toHaveClass(/active/);
+    await repaintsSettled(page);
+    await expect(railButton(page, 'Knowledge')).toBeFocused();
     await page.locator('.terminal-tabs [data-sid]').first().click();
     await expect(terminalFocus).toHaveCount(1);
 

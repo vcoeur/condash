@@ -37,8 +37,10 @@ export async function bootTerminals(
   await page.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
   const ids: string[] = [];
   for (let i = 0; i < count; i++) {
+    // The shell stays until the end: GNU `cat` closes the terminal just before it exits, and is
+    // then sometimes reported as hung up, which keeps its tab.
     const { id } = await page.evaluate(() =>
-      window.condash.termSpawn({ side: 'my', command: 'cat' }),
+      window.condash.termSpawn({ side: 'my', command: 'cat; exit' }),
     );
     ids.push(id);
     await expect(tab(page, id)).toHaveClass(/active/);

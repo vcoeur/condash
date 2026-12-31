@@ -1,12 +1,16 @@
 import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTerminalDocument, terminalDocumentPath } from '../shared/terminal-document-uri';
 import type { TerminalDocument } from '../shared/types';
 import { locatePath, requirePathUnder } from './path-bounds';
 
 const NOT_A_DOCUMENT = 'Terminal document link must resolve to a Markdown file or a visual note';
+
+/** Instructions and what is compiled from them: an edit of a compiled copy is lost at
+ *  the next launch. Tested on a path relative to the conception. */
+const AGENT_FILES = /^(?:(?:AGENTS|CLAUDE)\.md$|\.[^\\/]+[\\/])/;
 
 /** Keeps ordinary text to a few seconds of drawing. It promises nothing for other
  *  text: what matters there is how the document is made, not its size. */
@@ -31,7 +35,8 @@ export async function resolveTerminalDocument(
   }
   const real = await requirePathUnder(requested, conceptionPath);
   if (!isTerminalDocument(real) || !(await stat(real)).isFile()) throw new Error(NOT_A_DOCUMENT);
-  return { path: real };
+  const inConception = relative(await realpath(conceptionPath), real);
+  return AGENT_FILES.test(inConception) ? { path: real, readOnly: true } : { path: real };
 }
 
 async function readOutsideDocument(requested: string): Promise<TerminalDocument> {

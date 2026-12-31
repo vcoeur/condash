@@ -25,11 +25,10 @@ import type { Agent, TermSide, TermSpawnRequest, TerminalXtermPrefs } from '@sha
 import { TerminalColumn } from './terminal-pane/column';
 import { DRAG_MIME } from './terminal-pane/drag-drop';
 import { MAX_SPLIT_RATIO, MIN_PANE_HEIGHT, MIN_SPLIT_RATIO } from './terminal-pane/persistence';
-import { otherColumn } from './terminal-pane/tab-strip';
 import { type Column } from './terminal-pane/types';
 import { createTerminalController } from './terminal-pane/controller';
 import { Divider } from './divider';
-import { leaveFocusToTerminal } from './modal-helpers';
+import { leaveFocusToTerminal, placeFocusOnStrip } from './modal-helpers';
 import './panes/app-pill.css';
 import './terminal-pane.css';
 
@@ -112,6 +111,7 @@ export function TerminalPane(props: TerminalPaneProps) {
     commitRename,
     focusActive,
     giveFocusToTerminal,
+    press,
     closeTab,
     moveTab,
     spawnUserShell,
@@ -136,7 +136,6 @@ export function TerminalPane(props: TerminalPaneProps) {
       col={col}
       tabs={tabsIn(col)}
       activeId={activeIdIn(col)}
-      otherActiveId={activeIdIn(otherColumn(col))}
       isActiveColumn={activeColumn() === col}
       renamingId={renamingId()}
       agents={props.agents}
@@ -144,6 +143,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       onTogglePane={props.onToggle}
       toggleDisabled={props.toggleDisabled}
       dnd={dnd}
+      press={press}
       registerHost={registerHost}
       onActivateColumn={setActiveColumn}
       onActivateTab={(c, id) => {
@@ -154,7 +154,7 @@ export function TerminalPane(props: TerminalPaneProps) {
       onRequestRename={setRenamingId}
       onCommitRename={commitRename}
       onCancelRename={() => setRenamingId(null)}
-      onRenameEnd={focusActive}
+      onRenameEnd={() => (props.open ? focusActive() : placeFocusOnStrip('.nav-toggle'))}
       onReturnToTerminal={giveFocusToTerminal}
       onCloseTab={closeTab}
       onMoveTab={moveTab}
