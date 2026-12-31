@@ -12,7 +12,13 @@ import {
   highlightActiveLine,
   drawSelection,
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  isolateHistory,
+} from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
@@ -119,7 +125,8 @@ export function mountEditor(opts: MountOptions): MountedEditor {
       view.dispatch({
         changes,
         selection: isBeforeText ? EditorSelection.cursor(changes.mapPos(main.head, 1)) : undefined,
-        annotations: Transaction.addToHistory.of(isUndoable),
+        // Apart from what was typed just before: one undo would take both back.
+        annotations: [Transaction.addToHistory.of(isUndoable), isolateHistory.of('full')],
       });
       if (topLine) {
         // Not relative to the scroll now: CodeMirror moves it too, while it has the focus.

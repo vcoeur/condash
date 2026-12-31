@@ -82,21 +82,30 @@ only.
   white card in the dark theme.
 - **Images.** A relative `src` is read from the note's folder. It must stay inside
   the conception.
-- **Answers.** Save all of them at once with the Save button or **Ctrl+S**. Only
-  the answers change in the file; the rest stays as it was written. Closing the
-  viewer, following a link out of the note, or opening another HTML note over it
-  (from search, for example) asks first when an answer is not saved or has no
-  question any more. **File → Quit** asks too, once you have confirmed it, and so do
-  the close button of the condash window and **View → Reload window**. If the file has changed on disk in the meantime, nothing is written:
-  **Reload and keep my answers** shows the new text with your answers in it, and lists
-  those whose question is gone until you dismiss them. If a later version of the file
-  asks the question again, the listed answer goes back into it, unless you have answered
-  it anew. Save again to write them.
+- **Answers.** Save all of them at once with **Save** or **Ctrl+S**. The button shows only
+  while an answer is not saved, and the note stays open. Only the answers change in the
+  file; the rest stays as it was written. The menu of the window (the three dots) has two
+  more entries for them. **Copy answers** copies every answered question, saved or not, as
+  text that [**Paste answers…**](#answering-an-exported-note) reads back. **Undo all
+  changes** puts back the answers as they were when you opened the note, after asking, since
+  nothing brings yours back; save again if you had saved in between. An answer that somebody
+  else has changed in the file since goes back to theirs.
+- **Closing.** Closing the viewer, following a link out of the note, or opening another
+  HTML note over it (from search, for example) asks first when an answer is not saved or
+  has no question any more. **Discard** drops it and goes on, **Keep editing** goes back
+  to the note. To keep the answers, press **Save**, then close the note again.
+  **File → Quit** asks too, once you have confirmed it, and so do the close button of the
+  condash window and **View → Reload window**.
+- **A save that is refused.** If the file has changed on disk in the meantime, nothing is
+  written: **Reload and keep my answers** shows the new text with your answers in it, and
+  lists those whose question is gone until you dismiss them. If a later version of the
+  file asks the question again, the listed answer goes back into it, unless you have
+  answered it anew. Save again to write them.
 - **Changes on disk.** The note follows its file, at the place you are reading. It waits
   while a drawing is in full screen, answers are being pasted or an export runs. An
-  unsaved answer counts as an edit: the header says **Changed on disk**, nothing is
+  unsaved answer counts as an edit: the top bar says **Changed on disk**, nothing is
   overwritten, and **Reload** shows the new text with your answers in it. If you undo the
-  answer instead, the note updates. When the file is deleted, the header says
+  answer instead, the note updates. When the file is deleted, the top bar says
   **Deleted on disk** and the note stays, with your unsaved answers and a message that they
   cannot be saved. A file that becomes empty is most often being
   written: the note stays until the next change, or until you press **Reload**.
@@ -110,13 +119,13 @@ only.
   over the note, in the HTML preview, which gives it no network and no file from other
   folders. Close the preview to go back to the same place, with your answers kept.
   **Esc** closes it too, even after a click inside the part.
-- **PDF.** **Export as PDF** prints the note in the light theme with the answers as
+- **PDF.** **Export as PDF…** in the menu prints the note in the light theme with the answers as
   they stand on screen.
 - **Search.** The visible text is [searched](search.md) like that of a Markdown note.
 
 ### Export a note as one HTML file
 
-To send a note to someone without condash, open it and choose **Export as HTML**.
+To send a note to someone without condash, open it and choose **Export as HTML…** in its menu.
 [`condash notes export`](../reference/cli.md#notes) does the same from a terminal.
 A [whole project](projects-pane.md#export) can be exported too.
 The file holds its images and fonts, works offline, and follows the light or dark
@@ -171,7 +180,7 @@ The coded lines are neither encrypted nor signed: they show damage, not who wrot
 
 To bring the answers back:
 
-1. Open the note in condash and press **Paste answers** in its header.
+1. Open the note in condash and choose **Paste answers…** in its menu.
 2. Paste the whole message and press **Check answers**. Nothing is saved yet: each
    question is listed with the answer in the note and the pasted one. The list also says
    when a pasted answer replaces one that you have not saved.
@@ -242,9 +251,9 @@ Refresh tokens without re-login.
 Any `.mdx` file opens in the viewer — from an item's `## Deliverables`
 entry, the Resources pane, or an `.mdx` link inside a note. The viewer renders each
 block natively (split diffs, collapsible endpoints, JSON explorers, themed
-wireframes), shows parse/validation issues in a banner, renders an invalid
-block as a labeled placeholder instead of blanking the document, and carries
-a **Rendered / Source** toggle. Every top-level block fills the document the
+wireframes), shows parse/validation issues in a banner, and renders an invalid
+block as a labeled placeholder instead of blanking the document. **Show source** in
+its menu shows the MDX. Every top-level block fills the document the
 way a classic `.md` note does — no centred reading measure. Wireframe and
 diagram HTML is sanitized and themed through `--wf-*` tokens, so screens read
 correctly in light and dark.
@@ -252,7 +261,7 @@ correctly in light and dark.
 The document follows its file in the same way as an HTML note, except that **Reload**
 asks whether to discard the unsaved answers.
 
-**Export as PDF** (head button, rendered mode) prints the document you see —
+**Export as PDF…** in the menu prints the document you see —
 form answers as ticked, mermaid re-rendered light, inline SVG kept as vector
 — through the same hidden-window `printToPDF` path as the markdown note
 viewer, to a path you pick (default `<note>.pdf` beside the note).
@@ -267,12 +276,12 @@ the animation family are dropped, and `condash mdx check` warns on each
 before you open the viewer.
 
 Question-forms are answered in place, and the **document** saves as a whole:
-answer as many forms as you like, then save once with the head Save button or
+answer as many forms as you like, then save once with **Save** in the top bar or
 **Ctrl+S** — every pending answer is written back into the `.mdx` in a single
-pass. A dot next to the button marks unsaved answers, and closing the viewer
-with answers still pending offers Save / Discard / Cancel rather than dropping
-them. A save changes only the `answer` of the questions you changed, and gives an
-`id` to a form that has none: comments, layout and text inside the form stay as
+pass. **Save** shows only while an answer is not saved, and closing the viewer
+then asks **Discard** or **Keep editing** rather than dropping the answers. **Undo all
+changes** in the menu puts back the answers of the opening, after asking. A save
+changes only the `answer` of the questions you changed, and gives an `id` to a form that has none: comments, layout and text inside the form stay as
 they are. If that cannot be done safely, nothing is written and the viewer says so.
 
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-light.png#only-light)

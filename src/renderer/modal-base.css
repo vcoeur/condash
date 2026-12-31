@@ -225,11 +225,6 @@ body:has(> #root > .conception-changing) .modal-backdrop {
   padding: 20px 24px;
 }
 
-.modal-dirty {
-  color: var(--warn);
-  font-size: var(--text-xs);
-}
-
 .modal-saved {
   color: var(--col-soon);
   font-size: var(--text-xs);
@@ -243,9 +238,9 @@ body:has(> #root > .conception-changing) .modal-backdrop {
   font-size: var(--text-xs);
 }
 
-/* Inline Save / Discard / Cancel bar for an unsaved-changes gate — a strip
+/* Inline Discard / Keep editing bar for an unsaved-changes gate — a strip
    under the head rather than a stacked dialog, so the content it is about
-   stays visible behind it. Shared by the note and MDX viewers. */
+   stays visible behind it. Shared by the note windows. */
 .modal-confirm {
   display: flex;
   gap: 8px;

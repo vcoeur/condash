@@ -1,7 +1,7 @@
 import { batch, createComputed, createSignal, on, Show } from 'solid-js';
 import type { TreeEvent } from '@shared/types';
 import { Modal } from './modal';
-import { Button } from './actions';
+import { NoteBar } from './note-bar';
 import { createDiskState, DiskNotice, isMissing } from './disk-state';
 import { pathToCondashFileUrl } from './markdown';
 import { followPath } from './path-changes';
@@ -10,12 +10,12 @@ import './image-modal.css';
 /**
  * In-app preview for a local image (raster or SVG). Mirrors `PdfModal` /
  * `HtmlModal`: the image is served over the conception-sandboxed
- * `condash-file://` protocol and shown fit-to-window. The header carries
- * reveal-in-file-manager + open-in-OS escape hatches.
+ * `condash-file://` protocol and shown fit-to-window. The menu of the bar
+ * opens it elsewhere.
  *
  * An image that resolves outside the conception tree is rejected by the
  * protocol handler (the same constraint as the HTML / PDF viewers); the
- * `onError` fallback points the user at the open-externally button.
+ * `onError` fallback points the user at that menu.
  */
 export function ImageModal(props: {
   path: string;
@@ -73,30 +73,19 @@ export function ImageModal(props: {
     <Modal
       class="image-modal"
       ariaLabel={`Image: ${filename()}`}
-      title={filename()}
       path={props.path}
       onClose={props.onClose}
       firstFocus={() => body}
-      headExtra={
-        <>
-          <DiskNotice state={diskState()} onReload={markOutOfDate} />
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onReveal(props.path)}
-            title="Reveal in file manager"
-          >
-            ⤷
-          </Button>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onOpenInOs(props.path)}
-            title="Open in OS default viewer"
-          >
-            ↗
-          </Button>
-        </>
+      headLeading={
+        <NoteBar
+          title={filename()}
+          path={props.path}
+          diskNotice={<DiskNotice state={diskState()} onReload={markOutOfDate} />}
+          actions={{
+            openInDefaultApp: { run: () => props.onOpenInOs(props.path) },
+            showInFolder: { run: () => props.onReveal(props.path) },
+          }}
+        />
       }
     >
       <div class="image-body" ref={body} tabindex={0}>
@@ -104,8 +93,8 @@ export function ImageModal(props: {
           when={!errored()}
           fallback={
             <div class="image-error">
-              Could not load this image in-app. It may live outside the conception tree — use “open
-              in OS default viewer” above.
+              Could not load this image in-app. It may live outside the conception tree — use “Open
+              in default app” in the menu.
             </div>
           }
         >

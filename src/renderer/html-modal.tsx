@@ -1,6 +1,6 @@
 import { createResource, createSignal, Show } from 'solid-js';
 import { Modal } from './modal';
-import { Button } from './actions';
+import { NoteBar } from './note-bar';
 import { createDiskState, DiskNotice, isBeingWritten, readDisk } from './disk-state';
 import { GuestPage, reloadGuestPage } from './guest-page';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
@@ -13,7 +13,7 @@ import './html-modal.css';
 type HtmlMode = 'rendered' | 'source';
 
 /**
- * In-app preview for a local HTML file. Two modes via the header toggle:
+ * In-app preview for a local HTML file. Two modes via the menu of the bar:
  *   - Rendered — a sandboxed `<webview>` loading the page over the
  *     conception-sandboxed `condash-file://` protocol, so relative references
  *     (`<img src="sibling.jpg">`, relative CSS/JS) resolve against the file's
@@ -21,12 +21,9 @@ type HtmlMode = 'rendered' | 'source';
  *     under which its scripts run without network, and it loads files only from
  *     its own folder and below. Remote assets, files of other folders
  *     (`../shared/logo.png`) and root-absolute (`/assets/…`) paths do not load;
- *     the open-in-OS button is the fallback.
+ *     "Open in default app" is the fallback.
  *   - Source — the raw markup, syntax-highlighted (read via `readNote`, which
  *     is conception-bounded like every file the tree surfaces).
- *
- * The header also reveals the file in the OS file manager and opens it in the
- * OS default browser.
  *
  * Both follow the file. The page is loaded again at the same place, but what was typed
  * in it is lost.
@@ -102,53 +99,22 @@ export function HtmlModal(props: {
     <Modal
       class="html-modal"
       ariaLabel={`HTML: ${filename()}`}
-      title={filename()}
       path={props.path}
       onClose={props.onClose}
       firstFocus={() => page}
       shows={source.loading ? undefined : url()}
-      headExtra={
-        <>
-          <DiskNotice state={diskState()} onReload={reload} />
-          <div class="modal-seg" role="tablist" aria-label="HTML view mode">
-            <Button
-              type="button"
-              role="tab"
-              variant="default"
-              classList={{ active: mode() === 'rendered' }}
-              aria-selected={mode() === 'rendered'}
-              onClick={showRendered}
-            >
-              Rendered
-            </Button>
-            <Button
-              type="button"
-              role="tab"
-              variant="default"
-              classList={{ active: mode() === 'source' }}
-              aria-selected={mode() === 'source'}
-              onClick={() => setMode('source')}
-            >
-              Source
-            </Button>
-          </div>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onReveal(props.path)}
-            title="Reveal in file manager"
-          >
-            ⤷
-          </Button>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onOpenInOs(props.path)}
-            title="Open in OS default browser"
-          >
-            ↗
-          </Button>
-        </>
+      headLeading={
+        <NoteBar
+          title={filename()}
+          path={props.path}
+          diskNotice={<DiskNotice state={diskState()} onReload={reload} />}
+          actions={{
+            showSource: mode() === 'rendered' && { run: () => setMode('source') },
+            hideSource: mode() === 'source' && { run: showRendered },
+            openInDefaultApp: { run: () => props.onOpenInOs(props.path) },
+            showInFolder: { run: () => props.onReveal(props.path) },
+          }}
+        />
       }
     >
       <div class="html-body">
@@ -162,7 +128,8 @@ export function HtmlModal(props: {
         >
           <Show when={preview.isStopped()}>
             <StoppedPreview>
-              Source still shows its code. Rendered starts the page again.
+              “Show source” in the menu still shows its code. “Hide source” then starts the page
+              again.
             </StoppedPreview>
           </Show>
           <Show keyed when={!preview.isStopped() && !source.loading && url()}>

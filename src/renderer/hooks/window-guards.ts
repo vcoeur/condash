@@ -24,8 +24,9 @@ export interface WindowGuard {
   /** The window's own question. Without one, `isAskingForWindow` asks in its place. */
   question?: {
     /** Ask, then run `leave` in the update that closes the question. Leaving throws
-     *  nothing away: another window may still say no. A save that fails closes the
-     *  question and is reported, since another window may cover the error of this one. */
+     *  nothing away: another window may still say no. When the question offers a save and
+     *  it fails, the question closes and the failure is reported, since another window
+     *  may cover the error of this one. */
     ask: (leave: () => void, reportFailedSave: ReportFailedSave) => void;
     isAsking: () => boolean;
   };

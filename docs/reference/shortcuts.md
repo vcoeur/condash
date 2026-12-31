@@ -81,7 +81,7 @@ From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` 
 
 ## Menus
 
-Every dropdown menu, and the right-click menu of a terminal tab or of a project card, can be used without the mouse.
+Every dropdown menu, the **More** menu of a note or file window included, and the right-click menu of a terminal tab or of a project card, can be used without the mouse.
 
 | Shortcut | Action |
 |---|---|
@@ -148,8 +148,8 @@ Active while the note is the window on top and the focus is not in the terminal 
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (view mode only — edit mode falls through to the browser's native find) |
-| `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode. The editor takes the focus, and the text takes it back |
+| `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (in **Read** only — in **Edit**, the browser's native find opens) |
+| `Ctrl+E` / `Cmd+E` | Switch between **Read** and **Edit**. The editor takes the focus, and the text takes it back |
 | `Escape` | Close the Find bar if open, else close the modal. `Ctrl+E` closes the Find bar too |
 | `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (while the Find bar is open). On a focused button or link, `Enter` presses it |
 
@@ -158,6 +158,8 @@ Inside the CodeMirror edit pane:
 | Shortcut | Action |
 |---|---|
 | `Ctrl+S` / `Cmd+S` | Save (atomic overwrite via the [`writeNote`](ipc-api.md#mutations) IPC verb). Refuses if the file has drifted on disk. |
+
+In a visual note, `Ctrl+S` saves the answers. `Ctrl+S` never closes a window, even while it asks about unsaved text.
 
 ## Embedded terminal — pane-level
 

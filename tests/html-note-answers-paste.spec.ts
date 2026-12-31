@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { formatAnswerText } from '../src/shared/html-note/answer-text';
 import type { NoteAnswer } from '../src/shared/html-note/questions';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { barEntries, chooseInBar, saveButton } from './fixtures/note-bar';
 
 /** Answers that come back from an exported note, pasted into the viewer of the note. */
 
@@ -74,7 +75,7 @@ async function openNote(): Promise<OpenNote> {
     answerTo: (name) => modal.locator(`fieldset[name="${name}"] textarea`),
     check: async (text) => {
       if ((await dialog.count()) === 0) {
-        await modal.getByRole('button', { name: 'Paste answers' }).click();
+        await chooseInBar(modal, 'Paste answers…');
       }
       await dialog.locator('textarea').fill(text);
       await dialog.getByRole('button', { name: 'Check answers' }).click();
@@ -90,7 +91,7 @@ test('pasted answers are listed, then saved without the other unsaved answers', 
     await answerTo('who').fill('Still typing');
     const answers = { parts: ['viewer', 'export'], why: 'It is <close>\nand fast' };
     // As an email client quotes it, below other text.
-    await modal.getByRole('button', { name: 'Paste answers' }).click();
+    await chooseInBar(modal, 'Paste answers…');
     await expect(dialog.locator('textarea')).toBeFocused();
     await dialog.screenshot({ path: join(SHOTS, 'paste-light.png') });
     await check(`Hello!\n\n${sent(answers).replace(/^/gm, '> ')}\nBye`);
@@ -137,7 +138,7 @@ test('pasted answers are listed, then saved without the other unsaved answers', 
     await expect(answerTo('who')).toHaveValue('Still typing');
     await window.keyboard.press('Escape');
     await expect(modal.locator('.modal-confirm')).toContainText('1 answer is not saved');
-    await modal.locator('.modal-confirm').getByRole('button', { name: 'Cancel' }).click();
+    await modal.locator('.modal-confirm').getByRole('button', { name: 'Keep editing' }).click();
 
     // The same text again has nothing to save.
     await check(sent(answers));
@@ -169,7 +170,7 @@ test('answers that do not match the note are refused, and nothing is written', a
     }
     await dialog.screenshot({ path: join(SHOTS, 'refused-light.png') });
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+    await expect(saveButton(modal)).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe(NOTE);
   } finally {
     await booted.cleanup();
@@ -230,7 +231,7 @@ test('leaving the note from search asks about the pasted answers, then about the
     await expect(dialog.locator('li')).toHaveCount(1);
     await openPlain();
     await discardPasted();
-    await modal.locator('.modal-confirm').getByRole('button', { name: 'Cancel' }).click();
+    await modal.locator('.modal-confirm').getByRole('button', { name: 'Keep editing' }).click();
     await expect(answerTo('who')).toHaveValue('typed');
     await expect(dialog.locator('li')).toHaveCount(1);
 
@@ -244,8 +245,9 @@ test('leaving the note from search asks about the pasted answers, then about the
     await expect(modal.locator('.modal-title')).toHaveText('Plain');
     await expect(dialog).toHaveCount(0);
     // A note without questions takes no answers.
-    await expect(modal.getByRole('button', { name: 'Export as HTML' })).toBeVisible();
-    await expect(modal.getByRole('button', { name: 'Paste answers' })).toHaveCount(0);
+    const entries = await barEntries(modal);
+    expect(entries).toContain('Export as HTML…');
+    expect(entries).not.toContain('Paste answers…');
   } finally {
     await booted.cleanup();
   }

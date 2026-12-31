@@ -22,7 +22,6 @@ const LIMIT_PASSED: Record<NoteLimit, string> = {
 export interface OpenedNote {
   path: string;
   title: string | null;
-  kind: string | null;
   issues: NoteIssue[];
   /** The shared stylesheet, then the note's own rules. */
   styles: HTMLStyleElement[];
@@ -48,7 +47,7 @@ export async function openNote(
 ): Promise<OpenedNote> {
   const parsed = parseNoteWithinLimits(source, MAX_NESTING_DEPTH);
   if (typeof parsed === 'string') throw new Error(LIMIT_PASSED[parsed]);
-  const { title, kind, issues } = checkNote(source);
+  const { title, issues } = checkNote(source);
   const html = cleanNote(source, path, isOutside);
   const ownStyles = [...html.querySelectorAll('style')];
   for (const style of ownStyles) style.remove();
@@ -58,7 +57,7 @@ export async function openNote(
   await colourCode(page);
   const sharedStyle = document.createElement('style');
   sharedStyle.textContent = noteCss;
-  return { path, title, kind, issues, styles: [sharedStyle, ...ownStyles], page };
+  return { path, title, issues, styles: [sharedStyle, ...ownStyles], page };
 }
 
 export function readAnswers(source: string): SavedAnswers {

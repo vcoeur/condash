@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
+import { barEntries, chooseInBar, saveButton } from './fixtures/note-bar';
 
 /** A document outside the conception, clicked in a terminal (issue #690): it opens
  *  read-only, says so, and gives the page access to nothing else. */
@@ -204,16 +205,15 @@ async function exportsOf(
   modal: Locator,
   target: string,
 ): Promise<string[]> {
-  await modal.getByRole('button', { name: 'Export as PDF' }).click();
-  await expect(modal.getByTitle('PDF exported')).toBeVisible();
+  await chooseInBar(modal, 'Export as PDF…');
+  await expect(modal.getByText('PDF exported', { exact: true })).toBeVisible();
   const exported = [await app.evaluate(() => (globalThis as { printed?: string }).printed!)];
-  const exportHtml = modal.getByRole('button', { name: 'Export as HTML' });
-  if ((await exportHtml.count()) > 0) {
+  if ((await barEntries(modal)).includes('Export as HTML…')) {
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
     }, target);
-    await exportHtml.click();
-    await expect(modal.getByTitle('HTML exported')).toBeVisible();
+    await chooseInBar(modal, 'Export as HTML…');
+    await expect(modal.getByText('HTML exported', { exact: true })).toBeVisible();
     exported.push(await readFile(target, 'utf8'));
   }
   return exported;
@@ -233,8 +233,9 @@ test('Markdown opens read-only, says so, and leads to no other file', async () =
     await expect(note.locator('.outside-banner')).toContainText(MENTION);
     await window.screenshot({ path: test.info().outputPath('outside-markdown.png') });
 
-    for (const name of ['Switch to edit mode', 'Save', 'Reload'])
+    for (const name of ['Edit', 'Save', 'Reload'])
       await expect(note.getByRole('button', { name, exact: true })).toHaveCount(0);
+    expect(await barEntries(note)).toEqual(['Export as PDF…', 'Open in editor', 'Copy path']);
     await window.keyboard.press('Control+e');
     await window.keyboard.press('Control+s');
     await expect(note.locator('.cm-host')).toHaveCount(0);
@@ -263,7 +264,7 @@ test('Markdown opens read-only, says so, and leads to no other file', async () =
     expect(refusals).toEqual(['rejected', 'rejected', 'rejected']);
     expect(await readFile(guide, 'utf8')).toBe(before);
 
-    await note.getByRole('button', { name: 'Open in external editor' }).click();
+    await chooseInBar(note, 'Open in editor');
     await expect.poll(() => openedPaths(app)).toEqual([guide]);
     await window.keyboard.press('Escape');
     await expect(note).toHaveCount(0);
@@ -288,14 +289,17 @@ test('visual notes open with their questions locked', async () => {
           await expect(modal).toContainText('[custom-html not shown');
           await expect(modal.locator('.cover')).toHaveCount(0);
         }
-        for (const label of ['Save answers', 'Paste answers', 'Reveal in file manager'])
-          await expect(modal.getByRole('button', { name: label })).toHaveCount(0);
+        await expect(saveButton(modal)).toHaveCount(0);
         // The default application of an HTML file is a browser, which runs its scripts.
-        await expect(modal.getByTitle('Open in editor')).toHaveCount(name === 'form.mdx' ? 1 : 0);
+        expect(await barEntries(modal)).toEqual(
+          name === 'form.mdx'
+            ? ['Show source', 'Export as PDF…', 'Open in editor', 'Copy path']
+            : ['Show source', 'Export as PDF…', 'Export as HTML…', 'Copy path'],
+        );
         await modal.getByRole('link', { name: 'other file' }).click();
         await expect(window.locator('.toast')).toContainText('outside the conception');
         await window.locator('.toast').click();
-        await modal.getByRole('tab', { name: 'Source' }).click();
+        await chooseInBar(modal, 'Show source');
         await expect(modal.locator('.outside-banner')).toContainText(MENTION);
         await window.keyboard.press('Escape');
         await expect(modal).toHaveCount(0);

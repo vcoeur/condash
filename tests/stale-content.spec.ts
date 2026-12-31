@@ -17,6 +17,14 @@ import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { breakFolderWatch, countFolderWatches } from './fixtures/folder-watch';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import {
+  barEntry,
+  chooseInBar,
+  modeButton,
+  moreButton,
+  openBarMenu,
+  saveButton,
+} from './fixtures/note-bar';
 import { saveEnded } from './fixtures/settings-window';
 import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
@@ -94,7 +102,7 @@ async function openNote({ app, window: page }: BootedApp, title = 'Long note'): 
 }
 
 async function edit(page: Page): Promise<void> {
-  await noteWindow(page).getByRole('button', { name: 'Switch to edit mode' }).click();
+  await modeButton(noteWindow(page), 'Edit').click();
   await expect(editor(page)).toBeVisible();
 }
 
@@ -594,11 +602,11 @@ test.describe('the open project', () => {
     }, withLocalFolder),
   );
 
-  /** The two Reload buttons of a file that could not be read. */
-  const reloadIn = (page: Page, place: 'header' | 'body'): Locator =>
-    noteWindow(page)
-      .locator(place === 'header' ? '.modal-head' : '.modal-body')
-      .getByRole('button', { name: 'Reload', exact: true });
+  /** The two ways to reload a file that could not be read. */
+  const reloadFrom = (page: Page, place: 'menu' | 'body'): Promise<void> =>
+    place === 'menu'
+      ? chooseInBar(noteWindow(page), 'Reload')
+      : body(page).getByRole('button', { name: 'Reload', exact: true }).click();
   /** Bring the project back on screen, and wait until its new list is there: only that one
    *  holds the file written just before. A row clicked next is not taken away by it. */
   const untilListedAgain = async (
@@ -629,12 +637,12 @@ test.describe('the open project', () => {
   };
 
   for (const { whileGone, onceBack } of [
-    { whileGone: null, onceBack: 'header' },
+    { whileGone: null, onceBack: 'menu' },
     { whileGone: null, onceBack: 'body' },
-    { whileGone: 'header', onceBack: 'header' },
+    { whileGone: 'menu', onceBack: 'menu' },
     { whileGone: 'body', onceBack: 'body' },
-    { whileGone: 'header', onceBack: 'body' },
-    { whileGone: 'body', onceBack: 'header' },
+    { whileGone: 'menu', onceBack: 'body' },
+    { whileGone: 'body', onceBack: 'menu' },
   ] as const) {
     const first = whileGone === null ? '' : `the Reload of the ${whileGone}, then `;
     test(
@@ -654,14 +662,14 @@ test.describe('the open project', () => {
             await expect(body(page)).toContainText(name);
             await expect(body(page)).not.toContainText('Loading');
             if (whileGone !== null) {
-              await reloadIn(page, whileGone).click();
+              await reloadFrom(page, whileGone);
               await settled(page);
               await expect(body(page)).not.toContainText('Loading');
               await expect(body(page)).toContainText('Failed to read');
             }
 
             await writeFile(path, 'back again\n');
-            await reloadIn(page, onceBack).click();
+            await reloadFrom(page, onceBack);
             await expect(rendered(page)).toContainText('back again');
             await expectNoNotice(page);
 
@@ -670,10 +678,10 @@ test.describe('the open project', () => {
               await edit(page);
               await editor(page).click();
               await page.keyboard.type('x');
-              await expect(noteWindow(page).locator('.modal-dirty')).toBeVisible();
+              await expect(saveButton(noteWindow(page))).toBeVisible();
               await expectNoNotice(page);
               await page.keyboard.press('Control+s');
-              await expect(noteWindow(page).locator('.modal-dirty')).toHaveCount(0);
+              await expect(saveButton(noteWindow(page))).toHaveCount(0);
               expect(await readFile(path, 'utf8')).toContain('x');
             }
             await untilListedAgain(page, root, `closed-${name}`, () =>
@@ -705,12 +713,12 @@ test.describe('the open project', () => {
         await openLocalFolder(app, page, root);
         await files(page).getByRole('button', { name: 'closed.md', exact: true }).click();
         await expect(body(page)).toContainText('EACCES');
-        await reloadIn(page, 'header').click();
+        await reloadFrom(page, 'menu');
         await settled(page);
         await expect(body(page)).toContainText('EACCES');
 
         await chmod(path, 0o644);
-        await reloadIn(page, 'body').click();
+        await reloadFrom(page, 'body');
         await expect(rendered(page)).toContainText('the text');
         await expectNoNotice(page);
       },
@@ -738,13 +746,13 @@ test.describe('the open project', () => {
         await unlink(path);
         await row.click();
         await expect(body(page)).toContainText('Failed to read');
-        await noteWindow(page).getByRole('button', { name: 'Switch to edit mode' }).click();
+        await modeButton(noteWindow(page), 'Edit').click();
         await page.keyboard.press('Control+s');
         await settled(page);
         expect(errors).toEqual([]);
 
         await writeFile(path, 'back again\n');
-        await reloadIn(page, 'header').click();
+        await reloadFrom(page, 'menu');
         await expect(editor(page)).toContainText('back again');
         await expectNoNotice(page);
         expect(errors).toEqual([]);
@@ -1021,7 +1029,7 @@ test.describe('a note without unsaved edits', () => {
       const { window: page, conceptionDir: root } = booted;
       await openNote(booted);
       await edit(page);
-      await noteWindow(page).getByRole('button', { name: 'Reload', exact: true }).focus();
+      await moreButton(noteWindow(page)).focus();
       await body(page).evaluate((element) => (element.scrollTop = 1000));
       await settled(page);
       const text = await body(page).evaluate((element) => {
@@ -1051,8 +1059,10 @@ test.describe('a note without unsaved edits', () => {
       await unlink(notePath(root));
       await expect(noteWindow(page).getByText('Deleted on disk')).toBeVisible();
       await expect(rendered(page)).toContainText('number 119.');
-      await noteWindow(page).getByRole('button', { name: 'Reload', exact: true }).click();
-      await expect(noteWindow(page).getByRole('button', { name: 'Reload' })).toBeEnabled();
+      await chooseInBar(noteWindow(page), 'Reload');
+      await openBarMenu(noteWindow(page));
+      await expect(barEntry(noteWindow(page), 'Reload')).toBeEnabled();
+      await page.keyboard.press('Escape');
       await expect(rendered(page)).toContainText('number 119.');
       await writeFile(notePath(root), '# Long note\n\nback again\n');
       await expect(rendered(page)).toContainText('back again');
@@ -1143,7 +1153,6 @@ test(
     const note = noteWindow(page);
     const problem = note.locator('.modal-error');
     const message = 'The file was deleted, so it cannot be saved. Copy your text first.';
-    const reload = note.getByRole('button', { name: 'Reload', exact: true });
     await openNote(booted);
     await edit(page);
     await editor(page).click();
@@ -1151,7 +1160,7 @@ test(
     await page.keyboard.type('mine ');
 
     // Deleted while Reload asks: the answer has nothing to load.
-    await reload.click();
+    await chooseInBar(note, 'Reload');
     const discard = page.getByRole('button', { name: /Discard/ });
     await expect(discard).toBeVisible();
     await unlink(notePath(root));
@@ -1160,20 +1169,22 @@ test(
     await expect(discard).toHaveCount(0);
     await expect(problem).toHaveText(message);
     await expect(editor(page)).toContainText('mine # Long note');
-    await expect(reload).toBeDisabled();
+    await openBarMenu(note);
+    await expect(barEntry(note, 'Reload')).toBeDisabled();
+    await page.keyboard.press('Escape');
 
     await editor(page).click();
     const writes = await holdFirstCalls(booted.app, 'writeNote', 0);
     await page.keyboard.press('Control+s');
     await expect.poll(writes.count).toBe(1);
-    await expect(note.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(saveButton(note)).toBeEnabled();
     await expect(problem).toHaveText(message);
     await expect(readFile(notePath(root), 'utf8')).rejects.toThrow('ENOENT');
 
     await writeFile(notePath(root), '# Long note\n\ntheirs\n');
     await expect(note.getByText('Changed on disk')).toBeVisible();
     await expect(problem).toHaveCount(0);
-    await reload.click();
+    await note.getByRole('button', { name: 'Reload', exact: true }).click();
     await discard.click();
     await expect(editor(page)).toContainText('theirs');
   }),

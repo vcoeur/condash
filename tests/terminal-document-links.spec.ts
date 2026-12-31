@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
+import { saveButton } from './fixtures/note-bar';
 
 const FORM =
   '<QuestionForm id="choice" questions={[{ id: "next", title: "Choose the next step", mode: "single", options: [{ id: "test", label: "Run synthetic checks" }, { id: "wait", label: "Wait" }] }]} />';
@@ -181,7 +182,7 @@ test('labelled OSC documents own one click, preserve gestures, and open native v
       window.locator('.plan-option', { hasText: 'Run synthetic checks' }).locator('input'),
     ).toBeChecked();
     expect((await state(app)).resolves).toBe(0);
-    await window.locator('.mdx-modal [aria-label="Save answers"]').click();
+    await saveButton(window.locator('.mdx-modal')).click();
     await expect
       .poll(() => readFile(join(docs, 'decision.mdx'), 'utf8'))
       .toContain('answer: "test"');

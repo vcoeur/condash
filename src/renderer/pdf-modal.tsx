@@ -1,6 +1,6 @@
 import { createResource, Show } from 'solid-js';
 import { Modal } from './modal';
-import { Button } from './actions';
+import { NoteBar } from './note-bar';
 import type { TreeEvent } from '@shared/types';
 import { createDiskState, DiskNotice, isMissing, readDisk } from './disk-state';
 import { GuestPage, reloadGuestPage } from './guest-page';
@@ -82,36 +82,25 @@ export function PdfModal(props: {
     <Modal
       class="pdf-modal"
       ariaLabel={`PDF: ${resolved()?.filename ?? 'document'}`}
-      title={resolved()?.filename ?? ''}
       path={props.path}
       onClose={props.onClose}
       firstFocus={() => page}
       shows={resolved()?.url}
-      headExtra={
-        <>
-          <DiskNotice state={diskState()} onReload={loadAgain} />
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onReveal(props.path)}
-            title="Reveal in file manager"
-          >
-            ⤷
-          </Button>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onOpenInOs(props.path)}
-            title="Open in OS default viewer"
-          >
-            ↗
-          </Button>
-        </>
+      headLeading={
+        <NoteBar
+          title={resolved()?.filename ?? ''}
+          path={props.path}
+          diskNotice={<DiskNotice state={diskState()} onReload={loadAgain} />}
+          actions={{
+            openInDefaultApp: { run: () => props.onOpenInOs(props.path) },
+            showInFolder: { run: () => props.onReveal(props.path) },
+          }}
+        />
       }
     >
       <div class="pdf-body">
         <Show when={preview.isStopped()}>
-          <StoppedPreview>The ↗ button opens it in the default viewer.</StoppedPreview>
+          <StoppedPreview>“Open in default app” in the menu still shows it.</StoppedPreview>
         </Show>
         <Show keyed when={!preview.isStopped() && resolved()?.url}>
           {(url) => (

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { chooseInBar, saveButton } from './fixtures/note-bar';
 
 /**
  * End-to-end for the HTML visual note viewer: the look in both themes, answers,
@@ -86,14 +87,13 @@ test('the sample reads well in both themes and saves an answer in one line', asy
   const { window, conceptionDir } = booted;
   try {
     const modal = await openResource(booted, 'sample.note.html');
-    await expect(modal.locator('.html-note-kind')).toHaveText('design');
     await expect(modal.locator('.modal-title')).toHaveText('Where a visual note renders');
     await expect(modal.locator('.html-note-issues')).toHaveCount(0);
 
     const option = modal.locator('input[value="app"]');
-    const save = modal.getByRole('button', { name: 'Save answers' });
+    const save = saveButton(modal);
     await modal.screenshot({ path: join(SHOTS, 'sample-light.png') });
-    await expect(save).toBeDisabled();
+    await expect(save).toHaveCount(0);
     await option.check();
     await expect(save).toBeEnabled();
 
@@ -103,10 +103,10 @@ test('the sample reads well in both themes and saves an answer in one line', asy
     const lightPaper = await paper();
     await window.emulateMedia({ colorScheme: 'dark' });
     await expect.poll(paper).not.toBe(lightPaper);
-    await modal.getByRole('tab', { name: 'Source' }).click();
+    await chooseInBar(modal, 'Show source');
     await expect(modal.locator('.html-note-source .hljs')).toContainText('condash-note');
     await expect(modal.locator('.html-note')).toBeHidden();
-    await modal.getByRole('tab', { name: 'Rendered' }).click();
+    await chooseInBar(modal, 'Hide source');
     await expect(option).toBeChecked();
     await modal.screenshot({ path: join(SHOTS, 'sample-dark.png') });
 
@@ -119,7 +119,7 @@ test('the sample reads well in both themes and saves an answer in one line', asy
 
     await window.keyboard.press('Control+s');
     await expect(modal.locator('.modal-saved')).toBeVisible();
-    await expect(save).toBeDisabled();
+    await expect(save).toHaveCount(0);
     const saved = () => readFile(join(conceptionDir, 'resources', 'sample.note.html'), 'utf8');
     const before = source.split('\n');
     const after = (await saved()).split('\n');
@@ -131,7 +131,9 @@ test('the sample reads well in both themes and saves an answer in one line', asy
     // A second save starts from what the first one wrote.
     await modal.locator('input[value="view"]').check();
     await window.keyboard.press('Escape');
-    await modal.locator('.modal-confirm').getByRole('button', { name: 'Save' }).click();
+    await save.click();
+    await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+    await window.keyboard.press('Escape');
     await expect(modal).toHaveCount(0);
     expect((await saved()).match(/<input checked[^>]*>/g)).toEqual([
       '<input checked type="radio" name="where" value="view">',
@@ -215,8 +217,8 @@ test('code, Mermaid, links, full screen and PDF work inside a note', async () =>
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, target);
-    await modal.getByRole('button', { name: 'Export as PDF' }).click();
-    await expect(modal.locator('.modal-saved[title="PDF exported"]')).toBeVisible({
+    await chooseInBar(modal, 'Export as PDF…');
+    await expect(modal.getByText('PDF exported', { exact: true })).toBeVisible({
       timeout: 20000,
     });
     const pdf = await readFile(target);
@@ -225,7 +227,7 @@ test('code, Mermaid, links, full screen and PDF work inside a note', async () =>
     await writeFile(join(SHOTS, 'full.pdf'), pdf);
 
     // One save writes every answer.
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     const saved = () => readFile(join(conceptionDir, 'resources', 'full.note.html'), 'utf8');
     await expect.poll(saved).toContain('<textarea>Because?</textarea>');
     expect(await saved()).toContain('<input checked type="checkbox" value="export">');
@@ -267,7 +269,7 @@ test('answers are not saved into a note that is not valid UTF-8', async () => {
   try {
     const modal = await openResource(booted, 'odd.note.html');
     await modal.locator('textarea').fill('answer');
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     await expect(modal.locator('.modal-error')).toContainText('not valid UTF-8');
     await modal.locator('.html-note-issues summary').click();
     await expect(modal.locator('.html-note-issues li[data-severity="error"]')).toHaveCount(1);
@@ -536,7 +538,7 @@ test('a note that changed on disk is reloaded with the unsaved answers', async (
     const changed = note(`<p>New text</p>${parts}${why}`);
     await writeFile(file, changed);
 
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
     await expect(modal.locator('.html-note')).toContainText('New text');
     await expect(modal.locator('fieldset[name="why"] textarea')).toHaveValue('Because');
@@ -545,7 +547,7 @@ test('a note that changed on disk is reloaded with the unsaved answers', async (
     await modal.screenshot({ path: join(SHOTS, 'reloaded-light.png') });
     expect(await readFile(file, 'utf8')).toBe(changed);
 
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     await expect
       .poll(() => readFile(file, 'utf8'))
       .toBe(
@@ -574,7 +576,7 @@ test('an answer without a question stays through reloads, and comes back with it
     const answerTo = (name: string) => modal.locator(`fieldset[name="${name}"] textarea`);
     const reloadWith = async (content: string) => {
       await writeFile(file, noteWith(content));
-      await modal.getByRole('button', { name: 'Save answers' }).click();
+      await saveButton(modal).click();
       await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
     };
     await answerTo('why').fill('Because');
@@ -591,7 +593,7 @@ test('an answer without a question stays through reloads, and comes back with it
     await expect(modal.locator('.html-note')).toContainText('v4');
     await expect(lost).toHaveCount(0);
     await expect(answerTo('old')).toHaveValue('Long typed answer');
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     await expect
       .poll(() => readFile(file, 'utf8'))
       .toContain('<textarea>Long typed answer</textarea>');
@@ -611,16 +613,16 @@ test('closing asks first when only answers without a question are left', async (
       join(conceptionDir, 'resources', 'changing.note.html'),
       noteWith(textQuestion('new')),
     );
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
     await expect(modal.locator('.html-note-lost')).toBeVisible();
 
     await window.keyboard.press('Escape');
     const question = modal.locator('.modal-confirm');
     await expect(question).toContainText('1 answer has no place in the note any more.');
-    await expect(question.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(saveButton(modal)).toHaveCount(0);
     await modal.screenshot({ path: join(SHOTS, 'leave-lost-light.png') });
-    await question.getByRole('button', { name: 'Cancel' }).click();
+    await question.getByRole('button', { name: 'Keep editing' }).click();
     await expect(modal.locator('.html-note-lost')).toContainText('Long typed answer');
 
     // Once they are dismissed, nothing is left to ask about.
@@ -634,7 +636,7 @@ test('closing asks first when only answers without a question are left', async (
   }
 });
 
-test('Save in the leave question does not leave after Cancel, or with newer text', async () => {
+test('Save under the leave question never leaves, and keeps a newer text', async () => {
   const booted = await bootWithNotes({ 'slow.note.html': noteWith(textQuestion('q')) });
   const { app, window, conceptionDir } = booted;
   try {
@@ -665,13 +667,13 @@ test('Save in the leave question does not leave after Cancel, or with newer text
     const modal = await openResource(booted, 'slow.note.html');
     const answer = modal.locator('textarea');
     const question = modal.locator('.modal-confirm');
-    const save = question.getByRole('button', { name: 'Save' });
+    const save = saveButton(modal);
 
     await answer.fill('one');
     await window.keyboard.press('Escape');
     await save.click();
     await waitForWrite();
-    await question.getByRole('button', { name: 'Cancel' }).click();
+    await question.getByRole('button', { name: 'Keep editing' }).click();
     await finishWrite();
     await expect(modal.locator('.modal-saved')).toBeVisible();
     await expect(modal).toBeVisible();
@@ -686,15 +688,17 @@ test('Save in the leave question does not leave after Cancel, or with newer text
     // The mark of the first save may still be there: only the file tells of this one.
     await expect.poll(saved).toContain('<textarea>one two</textarea>');
     // The app takes the next save once it knows that this one is over.
-    await expect(modal.getByRole('button', { name: 'Save answers' })).toBeEnabled();
+    await expect(saveButton(modal)).toBeEnabled();
     await expect(question).toContainText('1 answer is not saved');
     await expect(answer).toHaveValue('one two three');
 
     await save.click();
     await waitForWrite();
     await finishWrite();
-    await expect(modal).toHaveCount(0);
+    await expect(question).toHaveCount(0);
     expect(await saved()).toContain('<textarea>one two three</textarea>');
+    await window.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
   } finally {
     await booted.cleanup();
   }
@@ -742,12 +746,12 @@ test('a theme change in full screen, and wide content in a narrow window', async
   }
 });
 
-test('Save in the leave question says why it waits during a PDF export', async () => {
+test('Save waits during a PDF export, also under the leave question', async () => {
   const booted = await bootWithNotes({
     'busy.note.html': `<!doctype html><meta charset="utf-8"><title>Busy</title>
       <fieldset class="question" name="q"><legend>Q</legend><textarea></textarea></fieldset>`,
   });
-  const { app, window } = booted;
+  const { app } = booted;
   try {
     const modal = await openResource(booted, 'busy.note.html');
     await modal.locator('textarea').fill('answer');
@@ -758,16 +762,16 @@ test('Save in the leave question says why it waits during a PDF export', async (
             done({ canceled: true, filePath: '' });
         });
     });
-    await modal.getByRole('button', { name: 'Export as PDF' }).click();
+    await chooseInBar(modal, 'Export as PDF…');
     await expect.poll(() => app.evaluate(() => 'closeDialog' in globalThis)).toBe(true);
     await modal.getByRole('button', { name: 'Close' }).click();
-    const save = modal.locator('.modal-confirm').getByRole('button', { name: 'Save' });
-    await save.click();
-    await expect(modal.locator('.modal-error')).toContainText('still running');
+    const save = saveButton(modal);
+    await expect(modal.locator('.modal-confirm')).toBeVisible();
+    await expect(save).toBeDisabled();
     await app.evaluate(() => (globalThis as { closeDialog?: () => void }).closeDialog!());
-    await expect(modal.getByRole('button', { name: 'Save answers' })).toBeEnabled();
+    await expect(save).toBeEnabled();
     await save.click();
-    await expect(modal).toHaveCount(0);
+    await expect(modal.locator('.modal-confirm')).toHaveCount(0);
     expect(
       await readFile(join(booted.conceptionDir, 'resources', 'busy.note.html'), 'utf8'),
     ).toContain('<textarea>answer</textarea>');
@@ -787,7 +791,7 @@ async function openFromSearch({ app, window }: BootedApp, query: string): Promis
 const titledNote = (title: string, content = '') =>
   `<!doctype html>\n<meta charset="utf-8">\n<title>${title}</title>\n<h1>${title}</h1>${content}`;
 
-for (const choice of ['Cancel', 'Discard', 'Save'] as const) {
+for (const choice of ['Keep editing', 'Discard', 'Save'] as const) {
   test(`another note picked in search asks about unsaved answers: ${choice}`, async () => {
     const first = titledNote('Heron', textQuestion('q'));
     const booted = await bootWithNotes({
@@ -805,12 +809,17 @@ for (const choice of ['Cancel', 'Discard', 'Save'] as const) {
       await expect(answer).toHaveValue('typed');
 
       await openFromSearch(booted, 'Magpie');
-      await expect(question).toContainText('1 answer is not saved to the note.');
+      await expect(question).toHaveText(/^1 answer is not saved\./);
       await expect(title).toHaveText('Heron');
-      await question.getByRole('button', { name: choice }).click();
+      if (choice === 'Save') await saveButton(modal).click();
+      else await question.getByRole('button', { name: choice }).click();
       await expect(question).toHaveCount(0);
-      await expect(title).toHaveText(choice === 'Cancel' ? 'Heron' : 'Magpie');
-      if (choice === 'Cancel') await expect(answer).toHaveValue('typed');
+      await expect(title).toHaveText(choice === 'Discard' ? 'Magpie' : 'Heron');
+      if (choice !== 'Discard') await expect(answer).toHaveValue('typed');
+      if (choice === 'Save') {
+        await openFromSearch(booted, 'Magpie');
+        await expect(title).toHaveText('Magpie');
+      }
       const saved = await readFile(
         join(booted.conceptionDir, 'resources', 'heron.note.html'),
         'utf8',
@@ -834,14 +843,14 @@ test('the question about unsaved answers shows above the windows opened over the
   const { window } = booted;
   try {
     const modal = await openResource(booted, 'heron.note.html');
-    const cancel = modal.locator('.modal-confirm').getByRole('button', { name: 'Cancel' });
+    const keep = modal.locator('.modal-confirm').getByRole('button', { name: 'Keep editing' });
     await modal.locator('textarea').fill('typed');
 
     await openFromSearch(booted, 'Curlew');
     await expect(window.locator('.note-modal')).toBeVisible();
     await openFromSearch(booted, 'Magpie');
     await expect(window.locator('.note-modal')).toBeHidden();
-    await cancel.click();
+    await keep.click();
     await window.keyboard.press('Escape');
     await expect(window.locator('.search-modal')).toHaveCount(0);
     await expect(window.locator('.note-modal')).toBeVisible();
@@ -851,7 +860,7 @@ test('the question about unsaved answers shows above the windows opened over the
     await expect(window.locator('.image-modal')).toBeVisible();
     await openFromSearch(booted, 'Magpie');
     await expect(window.locator('.image-modal')).toBeHidden();
-    await cancel.click();
+    await keep.click();
     await expect(window.locator('.image-modal')).toBeVisible();
     await expect(modal.locator('textarea')).toHaveValue('typed');
   } finally {
@@ -877,7 +886,7 @@ test('a save that fails after its note was left shows no error on the next note'
       );
     });
     const modal = await openResource(booted, 'heron.note.html');
-    const save = modal.getByRole('button', { name: 'Save answers' });
+    const save = saveButton(modal);
     await modal.locator('textarea').fill('typed');
     await window.keyboard.press('Control+s');
     await expect.poll(() => app.evaluate(() => 'failWrite' in globalThis)).toBe(true);
@@ -917,13 +926,13 @@ test('quitting asks about answers without a question, until they are dismissed',
       join(conceptionDir, 'resources', 'changing.note.html'),
       noteWith(textQuestion('new')),
     );
-    await modal.getByRole('button', { name: 'Save answers' }).click();
+    await saveButton(modal).click();
     await modal.getByRole('button', { name: 'Reload and keep my answers' }).click();
     await expect(modal.locator('.html-note-lost')).toBeVisible();
-    await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+    await expect(saveButton(modal)).toHaveCount(0);
     await quit();
     await expect(question).toContainText('1 answer has no place in the note any more.');
-    await question.getByRole('button', { name: 'Cancel' }).click();
+    await question.getByRole('button', { name: 'Keep editing' }).click();
     expect(await quits()).toBe(0);
 
     await modal.getByRole('button', { name: 'Dismiss' }).click();

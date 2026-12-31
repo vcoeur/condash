@@ -5,6 +5,7 @@ import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { breakFolderWatch } from './fixtures/folder-watch';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { chooseInBar, saveButton } from './fixtures/note-bar';
 import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
 /** The windows on visual notes, web pages, PDF and images follow their file by themselves. */
@@ -286,7 +287,7 @@ for (const {
         await expect(diagram).toHaveAttribute('data-probe', 'same');
         await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
 
-        await modal.getByRole('tab', { name: 'Source' }).click();
+        await chooseInBar(modal, 'Show source');
         await expect(modal.locator('.hljs')).toContainText('the new text');
         await writeFile(fileOf(name), content({ intro: 'the third text' }));
         await expect(modal.locator('.hljs')).toContainText('the third text');
@@ -450,7 +451,7 @@ for (const {
         await answer.fill('mine');
         await page.keyboard.press('Control+s');
         await expect.poll(() => readFile(fileOf(name), 'utf8')).toContain(saved);
-        await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+        await expect(saveButton(modal)).toHaveCount(0);
         await reads.releaseWithOriginal(0);
         await expect.poll(reads.count).toBeGreaterThan(1);
         await settled(page);
@@ -510,7 +511,7 @@ for (const {
         await app.evaluate(({ dialog }) => {
           dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' });
         });
-        await modal.getByRole('button', { name: 'Export as PDF' }).click();
+        await chooseInBar(modal, 'Export as PDF…');
         await expect.poll(exports.count).toBe(1);
         const second = await eventsOf(page, fileOf(name));
         await writeFile(fileOf(name), content({ intro: 'the third text' }));
@@ -609,7 +610,7 @@ test(
       await answerTo('second').fill('two');
       await page.keyboard.press('Control+s');
       await expect.poll(() => readFile(file, 'utf8')).toContain('answer: "two"');
-      await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+      await expect(saveButton(modal)).toHaveCount(0);
       expect(await readFile(file, 'utf8')).toContain('answer: "one"');
       await expect(answerTo('first')).toHaveValue('one');
       await expect(answerTo('second')).toHaveValue('two');
@@ -637,7 +638,7 @@ test(
         '"freeform", answer: "mine"',
       );
       await expect.poll(() => readFile(fileOf('plan.mdx'), 'utf8')).toBe(saved);
-      await expect(modal.locator('.modal-dirty')).toHaveCount(0);
+      await expect(saveButton(modal)).toHaveCount(0);
       await expect(modal.locator('.plan-answer-text')).toHaveValue('mine');
     },
     { files: { 'plan.mdx': AROUND } },
@@ -657,7 +658,7 @@ test(
       await answer.fill('');
       await page.keyboard.press('Control+s');
       await expect(modal.getByRole('alert')).toContainText('nothing was written');
-      await expect(modal.locator('.modal-dirty')).toBeVisible();
+      await expect(saveButton(modal)).toBeVisible();
       await expect(answer).toHaveValue('');
       expect(await readFile(fileOf('plan.mdx'), 'utf8')).toBe(TWICE);
     },
@@ -690,7 +691,7 @@ test(
     await answer.focus();
     await page.keyboard.press('Control+s');
     await expect.poll(writes.count).toBe(1);
-    await expect(modal.getByRole('button', { name: 'Save answers' })).toBeEnabled();
+    await expect(saveButton(modal)).toBeEnabled();
     await expect(problem).toHaveText(message);
 
     // The earlier Discard was for another state of the file.
@@ -765,11 +766,11 @@ test.describe('a web page', () => {
       await expect.poll(() => inPreview(app, `document.querySelectorAll('p').length`)).toBe(200);
       await expect.poll(scrolled).toBe(1500);
 
-      await modal.getByRole('tab', { name: 'Source' }).click();
+      await chooseInBar(modal, 'Show source');
       await expect(modal.locator('.html-source')).toContainText('new page');
       await writeFile(fileOf('page.html'), PAGE('third page'));
       await expect(modal.locator('.html-source')).toContainText('third page');
-      await modal.getByRole('tab', { name: 'Rendered' }).click();
+      await chooseInBar(modal, 'Hide source');
       await expect.poll(() => heading(app)).toBe('third page');
     }),
   );

@@ -1,0 +1,56 @@
+/* The top bar of the note and file windows, beside their Close button. Its look comes
+ * from the shared window head (`modal-base.css`): here is what lets it be short. */
+
+.note-bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The title takes the room that the rest leaves. */
+.note-bar .modal-title {
+  max-width: none;
+}
+.note-bar .modal-saved,
+.note-bar .modal-banner--warn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.note-bar .note-bar-failed {
+  color: var(--warn);
+}
+
+.note-bar-save {
+  flex-shrink: 0;
+  height: 32px;
+}
+
+/* As tall as the buttons beside it. */
+.note-bar .seg {
+  flex-shrink: 0;
+  height: 32px;
+}
+
+.note-bar-menu {
+  position: fixed;
+  z-index: 1000;
+  transform: translateX(-100%);
+}
+.action-dropdown-menu.note-bar-menu {
+  min-width: 200px;
+}
+/* A page takes the clicks on it for itself, and the menu would not hear them. */
+.modal:has(.note-bar-more[aria-expanded='true']) webview {
+  pointer-events: none;
+}
+.note-bar-menu .action-dropdown-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.note-bar-menu .action-dropdown-menu-item:disabled {
+  background: none;
+  color: var(--text-faint);
+  cursor: default;
+}

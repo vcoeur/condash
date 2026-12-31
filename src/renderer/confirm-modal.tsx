@@ -104,3 +104,17 @@ export function DiscardEditsModal(
     />
   );
 }
+
+/** Asks before every answer given in a visual note is taken back, which nothing brings back. */
+export function UndoAnswersModal(props: Pick<ConfirmModalProps, 'onCancel' | 'onConfirm'>) {
+  return (
+    <ConfirmModal
+      title="Undo all changes?"
+      body="The answers typed since you opened this note will be lost."
+      confirmLabel="Undo all changes"
+      destructive
+      onCancel={props.onCancel}
+      onConfirm={props.onConfirm}
+    />
+  );
+}

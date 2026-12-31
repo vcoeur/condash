@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './electron-app';
 import { holdFirstCalls } from './ipc-hold';
+import { chooseInBar, modeButton, saveButton } from './note-bar';
 
 /** Every kind of window that can hold unsaved text, with a second conception to switch to. */
 
@@ -131,7 +132,10 @@ export interface Typed {
   firstFocus: string;
   cancel: string;
   discard: string;
-  save?: string;
+  /** Saves while the question is up. */
+  save?: Locator;
+  /** A save leaves the window open, so what takes it away has to ask again. */
+  staysAfterSave?: boolean;
   /** What a save changes, by path from the root of the conception. */
   saved?: [path: string, content: RegExp];
   isTyped: () => Promise<void>;
@@ -155,6 +159,31 @@ export async function answer({ question }: Typed, name: string): Promise<void> {
   });
 }
 
+/** Save under the question, then leave: a note is asked to leave a second time. */
+export async function saveAndLeave(typed: Typed, leave: () => Promise<void>): Promise<void> {
+  await expect(typed.question).toBeVisible();
+  await typed.save!.click();
+  if (!typed.staysAfterSave) return;
+  await expect(typed.question).toHaveCount(0);
+  await typed.isTyped();
+  await leave();
+}
+
+/** A save that fails under the question. A note says why itself, and still asks. */
+export async function saveInVain(typed: Typed, toast = ''): Promise<void> {
+  const page = typed.question.page();
+  await expect(typed.question).toBeVisible();
+  await typed.save!.click();
+  await expect(page.locator('.modal-error')).toBeVisible();
+  if (typed.staysAfterSave) {
+    await expect(typed.question).toBeVisible();
+    await expect(page.locator('.toast')).toHaveCount(0);
+    await answer(typed, typed.cancel);
+  } else await expect(page.locator('.toast')).toHaveText(toast);
+  await expect(typed.question).toHaveCount(0);
+  await typed.isTyped();
+}
+
 async function typeInField(
   field: Locator,
   text: string,
@@ -166,7 +195,7 @@ async function typeInField(
 export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
   'a Markdown note': async ({ window: page }) => {
     await openCard(page, 'curlew.md');
-    await page.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await modeButton(page.locator('.note-modal'), 'Edit').click();
     const field = page.locator('.note-modal .cm-content');
     await expect(field).toContainText('First line.');
     await field.click();
@@ -183,10 +212,11 @@ export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
     return {
       ...(await typeInField(page.locator('.html-note-modal textarea'), 'typed text')),
       question: page.locator('.html-note-modal .modal-confirm'),
-      firstFocus: 'Cancel',
-      cancel: 'Cancel',
+      firstFocus: 'Keep editing',
+      cancel: 'Keep editing',
       discard: 'Discard',
-      save: 'Save',
+      save: saveButton(page.locator('.html-note-modal')),
+      staysAfterSave: true,
       saved: ['resources/heron.note.html', />typed text<\/textarea>/],
     };
   },
@@ -195,10 +225,11 @@ export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
     return {
       ...(await typeInField(page.locator('.mdx-modal .plan-answer-text'), 'typed text')),
       question: page.locator('.mdx-modal .modal-confirm'),
-      firstFocus: 'Cancel',
-      cancel: 'Cancel',
+      firstFocus: 'Keep editing',
+      cancel: 'Keep editing',
       discard: 'Discard',
-      save: 'Save',
+      save: saveButton(page.locator('.mdx-modal')),
+      staysAfterSave: true,
       saved: ['resources/magpie.mdx', /answer: "typed text"/],
     };
   },
@@ -207,13 +238,14 @@ export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
     // `fill` also types in a section that is still inert, and the text is lost once it is read.
     await expect(page.getByLabel('Repositories folder')).toBeAttached();
     await expect(page.locator('.settings-section[inert]')).toHaveCount(0);
+    const question = page.getByRole('dialog', { name: 'Unsaved edits' });
     return {
       ...(await typeInField(page.getByLabel('Repositories folder'), WORKSPACE)),
-      question: page.getByRole('dialog', { name: 'Unsaved edits' }),
+      question,
       firstFocus: 'Keep editing',
       cancel: 'Keep editing',
       discard: 'Discard and close',
-      save: 'Save and close',
+      save: question.getByRole('button', { name: 'Save and close', exact: true }),
       saved: ['.condash/settings.json', /"workspace_path": "\/tmp\/first-workspace"/],
     };
   },
@@ -236,7 +268,7 @@ export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
   },
   'pasted answers': async ({ window: page }) => {
     await openCard(page, 'heron.note.html');
-    await page.getByRole('button', { name: 'Paste answers' }).click();
+    await chooseInBar(page.locator('.html-note-modal'), 'Paste answers…');
     const field = page.locator('.html-note-paste textarea');
     return { ...discardQuestion(page), ...(await typeInField(field, 'pasted text')) };
   },
