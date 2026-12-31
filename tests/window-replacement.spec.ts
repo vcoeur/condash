@@ -10,6 +10,8 @@ import {
   isChanging,
   openCard,
   openWaitsFor,
+  saveAndLeave,
+  saveInVain,
   startChange,
   SURFACES,
   waitsFor,
@@ -78,14 +80,12 @@ test(
     const original = await readFile(path, 'utf8');
     await writeFile(path, '{ oops');
     await sendMenu(app, 'search');
-    await answer(typed, typed.save!);
-    await expect(page.locator('.toast')).toHaveText('Not closed: could not save the settings.');
-    await typed.isTyped();
+    await saveInVain(typed, 'Not closed: could not save the settings.');
     await expect(page.locator('.search-modal')).toHaveCount(0);
 
     await writeFile(path, original);
     await sendMenu(app, 'search');
-    await answer(typed, typed.save!);
+    await saveAndLeave(typed, () => sendMenu(app, 'search'));
     await expect(page.locator('.search-modal')).toBeVisible();
     expect(await readFile(path, 'utf8')).toMatch(typed.saved![1]);
   }),
@@ -231,8 +231,11 @@ for (const choice of ['cancel', 'discard', 'save'] as const) {
       const { window: page, conceptionDir, files } = fixture;
       const typed = await SURFACES['an MDX note'](fixture);
       const before = await files();
-      await page.locator('.mdx-modal').getByRole('link', { name: 'to Snipe' }).click();
-      await answer(typed, typed[choice]!);
+      const leave = () =>
+        page.locator('.mdx-modal').getByRole('link', { name: 'to Snipe' }).click();
+      await leave();
+      if (choice === 'save') await saveAndLeave(typed, leave);
+      else await answer(typed, typed[choice]);
       await expect(typed.question).toHaveCount(0);
       await expect(title(page, 'mdx-modal')).toHaveText(choice === 'cancel' ? 'Magpie' : 'Snipe');
       if (choice === 'cancel') await typed.isTyped();
@@ -383,21 +386,19 @@ for (const [name, type] of Object.entries(SURFACES)) {
 test(
   'quitting saves the answers of a note when asked to, and stops when they cannot be',
   withFixture(async (fixture) => {
-    const { window: page, conceptionDir } = fixture;
+    const { conceptionDir } = fixture;
     const quits = await countQuits(fixture);
     const typed = await SURFACES['an MDX note'](fixture);
     const path = join(conceptionDir, typed.saved![0]);
     const original = await readFile(path, 'utf8');
     await writeFile(path, 'changed on disk\n');
     await confirmQuit(fixture);
-    await answer(typed, typed.save!);
-    await expect(page.locator('.toast')).toHaveText('Not quitting: could not save “Magpie”.');
-    await typed.isTyped();
+    await saveInVain(typed);
     expect(await quits()).toBe(0);
 
     await writeFile(path, original);
     await confirmQuit(fixture);
-    await answer(typed, typed.save!);
+    await saveAndLeave(typed, () => confirmQuit(fixture));
     await expect.poll(quits).toBe(1);
     expect(await readFile(path, 'utf8')).toMatch(typed.saved![1]);
   }),

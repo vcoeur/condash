@@ -70,7 +70,7 @@ The Edit-menu roles act on whatever the OS considers focused. They are **not** t
 | `Page Up` / `Page Down` / `Home` / `End` | Scroll the window being read, or the open project when its tab or one of its section links has the focus. In a PDF, only after a click in its pages, or once `Tab` has gone through the toolbar to them | no |
 | `?` | Toggle the keyboard-shortcut cheat-sheet overlay. Not from inside an HTML preview or a PDF | no |
 
-`Tab` goes through the controls of the panes, and there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released, and a button held down with either acts once. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find bar keep their keys too. From a tab or a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the tab or the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus to the window, or back to the tab when the menu was opened with the keyboard.
+`Tab` goes through the controls of the panes, and there is no "switch pane" shortcut. A window takes the keyboard once it opens, and gives the focus back to what opened it when it closes. `Enter` or `Space` still held down at that moment does nothing more until it is released, and a button held down with either acts once. When the terminal is shown beside a window and has the focus, every key of the window, `Escape` included, goes to the shell: click the window first, or use its close button. The name field of a tab and the terminal's Find bar keep their keys too. From a tab or a button of the terminal strip, `Escape` and the shortcuts of the window work, but `Enter` presses the tab or the button and the arrows do not move the selection of Search. Closing the menu of a tab gives the focus back to the terminal that had it, or to the tab when the menu was opened with the keyboard, else to the window.
 
 From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` work too, and the page hears them as well:
 
@@ -81,7 +81,7 @@ From inside an HTML preview or a PDF, the shortcuts with `Ctrl`, `Alt` or `Cmd` 
 
 ## Menus
 
-Every dropdown menu, and the right-click menu of a terminal tab or of a project card, can be used without the mouse.
+Every dropdown menu, the **More** menu of a note or file window included, and the right-click menu of a terminal tab or of a project card, can be used without the mouse.
 
 | Shortcut | Action |
 |---|---|
@@ -148,8 +148,8 @@ Active while the note is the window on top and the focus is not in the terminal 
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (view mode only — edit mode falls through to the browser's native find) |
-| `Ctrl+E` / `Cmd+E` | Toggle between view and the last-used edit mode. The editor takes the focus, and the text takes it back |
+| `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (in **Read** only — in **Edit**, the browser's native find opens) |
+| `Ctrl+E` / `Cmd+E` | Switch between **Read** and **Edit**. The editor takes the focus, and the text takes it back |
 | `Escape` | Close the Find bar if open, else close the modal. `Ctrl+E` closes the Find bar too |
 | `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (while the Find bar is open). On a focused button or link, `Enter` presses it |
 
@@ -158,6 +158,8 @@ Inside the CodeMirror edit pane:
 | Shortcut | Action |
 |---|---|
 | `Ctrl+S` / `Cmd+S` | Save (atomic overwrite via the [`writeNote`](ipc-api.md#mutations) IPC verb). Refuses if the file has drifted on disk. |
+
+In a visual note, `Ctrl+S` saves the answers. `Ctrl+S` never closes a window, even while it asks about unsaved text.
 
 ## Embedded terminal — pane-level
 
@@ -201,7 +203,9 @@ The `?` overlay, `Ctrl+K`, and the two move-tab shortcuts yield to any editable 
 
 The dividers are Tab stops too: the top edge of the pane, and the line between the two columns. `Up` / `Down` change the height, `Left` / `Right` the width of the columns, by 20 pixels a press and within the same limits as the mouse. From a shell, `` Ctrl+` `` then `Tab` reaches the line between the columns, and `Ctrl+F` then `Tab` reaches the top edge, after the rest of the window.
 
-Hiding the terminal while the focus is in it moves the focus to the **Terminal** button, or to the window beside it.
+Hiding the terminal while the focus is in it moves the focus to the **Terminal** button, or to the window beside it. It also closes the menu of a tab: the focus goes back to that tab when the menu was opened from it with the keyboard.
+
+With the mouse, a press on a tab that leads nowhere gives the focus back to what had it: a tab dropped outside or on itself, a menu closed with `Escape`, or **Close** and **Unlink** in that menu. While the terminal is hidden, so do **Refresh**, **Restart** and every move of a tab, by the menu or by a drag. Dragging a tab closes the menu of a tab. When a program ends while its tab, the menu or the name field of that tab has the focus, the focus goes on as after **Close** in the table, never into a shell. When the last tab ends, a focus that was on it or in its terminal goes to **New shell**.
 
 ### Screenshot-paste flow
 

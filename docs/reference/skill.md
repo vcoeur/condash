@@ -176,7 +176,7 @@ The cwd walk-up comes **before** `lastConceptionPath`, so running a skill inside
 
 | Not included | Why |
 |---|---|
-| Generate PDFs | Out of scope — condash ships no conversion script. Use your own pandoc pipeline, or the dashboard's **Export as PDF** button in the note viewer. |
+| Generate PDFs | Out of scope — condash ships no conversion script. Use your own pandoc pipeline, or **Export as PDF…** in the menu of the note viewer. |
 | Move or archive items | Items live at `projects/YYYY-MM/YYYY-MM-DD-slug/` for life. Status flips, directories don't. |
 | Edit `.condash/settings.json` | Use the dashboard's Settings modal or your editor. |
 | Push to a remote without confirmation | The `/pr` skill always confirms before `git push`. |

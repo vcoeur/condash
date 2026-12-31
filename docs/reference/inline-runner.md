@@ -54,7 +54,7 @@ Each branch row of a repo with a configured `run` carries a single button that f
 | State | What you see | What clicking does |
 |---|---|---|
 | **Idle** | `▶ Run` | Starts the command under a PTY, sided to the Code pane. A row appears in **Active runs** without switching tabs. |
-| **Running** | `■ Stop` | Runs the [kill pipeline](../explanation/internals.md#pty-kill-pipeline) against the session: `SIGTERM` → optional `force_stop` → 500 ms → `SIGKILL` on the process group. |
+| **Running** | `■ Stop` | Runs the [kill pipeline](../explanation/internals.md#pty-kill-pipeline) against the session: `SIGTERM` → optional `force_stop` → 500 ms → `SIGHUP` → 100 ms → `SIGKILL` on the process group. |
 
 The Stop button appears on the branch row whose checkout the live session is actually running in; the repo header carries the same branch name next to a live dot, so a session started from a worktree is visible from anywhere in the repo's card.
 
@@ -93,7 +93,7 @@ Runner state changes don't go through a polling loop — the main process pushes
 - A session stays alive for as long as the child process is running, regardless of whether the renderer is attached.
 - **In the Code pane**, an exited run keeps its Active runs row and its output until you dismiss it.
 - **In the bottom terminal pane**, the rule is narrower: a clean `exit 0`, and a stop you asked for, auto-close the tab — a lingering "[process exited 0]" placeholder only forced a manual click. Any *abnormal* death keeps its row, with the verdict badge and a **Restart** button (`termRestart`), because auto-closing would destroy the only evidence of what happened. A Stop that also tripped the cgroup OOM killer counts as abnormal for exactly that reason. The tab strip's **Save buffer** button (xterm's serialize addon) captures the scrollback in either case.
-- On clean shutdown (window close, `quitApp` IPC, `SIGTERM` to the Electron main) every registered runner is reaped through the [PTY kill pipeline](../explanation/internals.md#pty-kill-pipeline): SIGTERM → optional `force_stop` → 500 ms wait → SIGKILL on the process group.
+- On clean shutdown (window close, `quitApp` IPC, `SIGTERM` to the Electron main) every registered runner is reaped through the [PTY kill pipeline](../explanation/internals.md#pty-kill-pipeline): SIGTERM → optional `force_stop` → 500 ms wait → SIGHUP → 100 ms wait → SIGKILL on the process group. condash waits for every runner to end before it quits, so a slow `force_stop` makes the quit slower: by 3 to 4 s when it hangs. It gives up after 4.6 s.
 - On a dirty crash (OOM, `kill -9` on Electron itself) the children are orphaned; you'll find them in `ps` under PID 1. This is the same footprint as the embedded terminal — condash does not install a double-fork sentinel.
 
 ## Known limits

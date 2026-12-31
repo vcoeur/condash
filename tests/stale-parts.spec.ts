@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { modeButton } from './fixtures/note-bar';
 
 /** What a document on screen shows of other files follows them too: the images of a note and
  *  the files of a web page. So does a document whose folder went and came back. */
@@ -217,7 +218,7 @@ test(
     const modal = await open(page, 'note.md', '.note-modal');
     const one = modal.getByRole('img', { name: 'one' });
     await expect.poll(() => widthOf(one)).toBe(100);
-    await modal.getByRole('button', { name: /edit/i }).first().click();
+    await modeButton(modal, 'Edit').click();
     const editor = modal.locator('.cm-content');
     await editor.click();
     await page.keyboard.type('mine ');
@@ -230,7 +231,7 @@ test(
     // No image is on show while the text is edited: it follows its file once it is back.
     await page.keyboard.press('Control+s');
     await expect.poll(() => readFile(fileOf('note.md'), 'utf8')).toContain('mine');
-    await modal.getByRole('button', { name: /view/i }).first().click();
+    await modeButton(modal, 'Read').click();
     await expect(modal.locator('.md-rendered')).toContainText('mine');
     await expect.poll(() => widthOf(one)).toBe(200);
   }),

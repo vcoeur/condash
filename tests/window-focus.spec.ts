@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { barEntry, chooseInBar, moreButton, openBarMenu, saveButton } from './fixtures/note-bar';
 import { listItems } from './fixtures/settings-window';
 
 /** Every window takes the focus, keeps it and gives it back, with real keys only. */
@@ -154,14 +155,14 @@ const WINDOWS: Record<string, WindowCase> = {
   },
   'HTML note': {
     dialog: '.html-note-modal',
-    name: 'note: Asking',
+    name: 'Asking',
     first: '.html-note-frame',
     scrolls: '.html-note-frame',
     open: fromFile('ask.note.html'),
   },
   'MDX note': {
     dialog: '.mdx-modal',
-    name: 'note: Plan',
+    name: 'Plan',
     first: '.mdx-body',
     scrolls: '.mdx-body',
     open: fromFile('plan.mdx'),
@@ -696,12 +697,12 @@ test('the question about unsaved answers takes the focus and gives it back', asy
     await expect(answer).toBeChecked();
     await window.keyboard.press('Escape');
     const question = window.getByRole('alertdialog', { name: 'Unsaved answers' });
-    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
     await window.keyboard.press('Escape');
     await expect(question).toHaveCount(0);
     await expect(answer).toBeFocused();
     await window.keyboard.press('Escape');
-    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
     await window.keyboard.press('Shift+Tab');
     await expect(question.getByRole('button', { name: 'Discard' })).toBeFocused();
     await window.keyboard.press('Enter');
@@ -726,7 +727,7 @@ test('Ctrl+E types in the note, and leaving the editor gives the text the focus'
     await expect(editor).toContainText('Typed at once.');
     await window.keyboard.press('Control+e');
     const question = window.getByRole('alertdialog', { name: 'Unsaved changes' });
-    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
     await window.keyboard.press('Enter');
     await expect(editor).toBeFocused();
     await window.keyboard.press('Control+e');
@@ -926,7 +927,7 @@ const BESIDE_THE_TERMINAL: Record<string, (booted: BootedApp) => Promise<Locator
     await booted.window.keyboard.press('Control+e');
     await expect(note.locator('.cm-content')).toBeFocused();
     await booted.window.keyboard.type('Unsaved. ');
-    await expect(note.locator('.modal-dirty')).toBeVisible();
+    await expect(saveButton(note)).toBeVisible();
     return note;
   },
   'a note being searched': async (booted) => {
@@ -943,14 +944,14 @@ const BESIDE_THE_TERMINAL: Record<string, (booted: BootedApp) => Promise<Locator
     await fromFile('ask.note.html')(booted);
     const note = booted.window.locator('.html-note-modal');
     await note.locator('input[value="two"]').check();
-    await expect(note.locator('.modal-dirty')).toBeVisible();
+    await expect(saveButton(note)).toBeVisible();
     return note;
   },
   'an answered MDX note': async (booted) => {
     await fromFile('form.mdx')(booted);
     const note = booted.window.locator('.mdx-modal');
     await note.locator('.plan-answer-text').fill('mine');
-    await expect(note.locator('.modal-dirty')).toBeVisible();
+    await expect(saveButton(note)).toBeVisible();
     return note;
   },
   Search: async (booted) => {
@@ -1199,51 +1200,51 @@ for (const [name, dialog] of [
   });
 }
 
-/** Buttons that are disabled while they work, by the window and what has the focus after. */
-const BUSY_BUTTONS: Record<
+/** Save leaves the bar, and an entry of the menu closes it: what has the focus after, by window. */
+const BAR_ACTIONS: Record<
   string,
-  { open: (booted: BootedApp) => Promise<unknown>; dialog: string; button: string; then: string }
+  { open: (booted: BootedApp) => Promise<unknown>; dialog: string; action: string; then: string }
 > = {
   'Reload of a note': {
     open: fromFile('01-long.md'),
     dialog: '.note-modal',
-    button: 'Reload',
-    then: '.modal-body',
+    action: 'Reload',
+    then: '.note-bar-more',
   },
   'Export of a note': {
     open: fromFile('01-long.md'),
     dialog: '.note-modal',
-    button: 'Export as PDF',
-    then: '.modal-body',
+    action: 'Export as PDF…',
+    then: '.note-bar-more',
   },
-  'Save answers of an HTML note': {
+  'Save of an HTML note': {
     open: (booted) => BESIDE_THE_TERMINAL['an answered HTML note'](booted),
     dialog: '.html-note-modal',
-    button: 'Save answers',
+    action: 'Save',
     then: '.html-note-frame',
   },
   'Export of an HTML note': {
     open: fromFile('ask.note.html'),
     dialog: '.html-note-modal',
-    button: 'Export as PDF',
-    then: '.html-note-frame',
+    action: 'Export as PDF…',
+    then: '.note-bar-more',
   },
-  'Save answers of an MDX note': {
+  'Save of an MDX note': {
     open: (booted) => BESIDE_THE_TERMINAL['an answered MDX note'](booted),
     dialog: '.mdx-modal',
-    button: 'Save answers',
+    action: 'Save',
     then: '.mdx-body',
   },
   'Export of an MDX note': {
     open: fromFile('plan.mdx'),
     dialog: '.mdx-modal',
-    button: 'Export as PDF',
-    then: '.mdx-body',
+    action: 'Export as PDF…',
+    then: '.note-bar-more',
   },
 };
 
-for (const [title, { open, dialog, button, then }] of Object.entries(BUSY_BUTTONS)) {
-  test(`${title}: the text takes the focus of the disabled button`, async () => {
+for (const [title, { open, dialog, action, then }] of Object.entries(BAR_ACTIONS)) {
+  test(`${title}, by the keyboard, leaves the focus in the window`, async () => {
     const booted = await boot();
     const { app, window } = booted;
     try {
@@ -1252,11 +1253,19 @@ for (const [title, { open, dialog, button, then }] of Object.entries(BUSY_BUTTON
       });
       await open(booted);
       const panel = window.locator(dialog);
-      await panel.getByRole('button', { name: button, exact: true }).press('Enter');
+      if (action === 'Save') await saveButton(panel).press('Enter');
+      else {
+        await moreButton(panel).press('Enter');
+        await barEntry(panel, action).press('Enter');
+      }
       await expect(panel.locator(then)).toBeFocused();
       // Still there once the work is over.
-      if (button === 'Save answers') await expect(panel.locator('.modal-saved')).toBeVisible();
-      else await expect(panel.getByRole('button', { name: button, exact: true })).toBeEnabled();
+      if (action === 'Save') await expect(panel.locator('.modal-saved')).toHaveText('Saved');
+      else {
+        await openBarMenu(panel);
+        await expect(barEntry(panel, action)).toBeEnabled();
+        await window.keyboard.press('Escape');
+      }
       await expect(panel.locator(then)).toBeFocused();
     } finally {
       await booted.cleanup();
@@ -1271,9 +1280,9 @@ test('Save by its button leaves the focus in the editor, at the same place', asy
     const file = join(conceptionDir, 'projects/2026-04/2026-04-27-reader/notes/01-long.md');
     const note = await BESIDE_THE_TERMINAL['a note being edited'](booted);
     const editor = note.locator('.cm-content');
-    await note.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await saveButton(note).press('Enter');
     await expect(editor).toBeFocused();
-    await expect(note.locator('.modal-dirty')).toHaveCount(0);
+    await expect(saveButton(note)).toHaveCount(0);
     await window.keyboard.type('More. ');
     await expect(editor).toContainText('Unsaved. More. # Long');
 
@@ -1281,9 +1290,10 @@ test('Save by its button leaves the focus in the editor, at the same place', asy
     await writeFile(file, 'Changed elsewhere.\n');
     await window.keyboard.press('Control+e');
     const question = window.getByRole('alertdialog', { name: 'Unsaved changes' });
-    await question.getByRole('button', { name: 'Save' }).press('Enter');
+    await saveButton(note).click();
     await expect(note.locator('.modal-error')).toBeVisible();
-    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(question).toBeVisible();
+    await expect(question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
     await window.keyboard.press('Enter');
     await expect(editor).toBeFocused();
   } finally {
@@ -1391,8 +1401,8 @@ for (const [title, act] of Object.entries(BESIDE_A_RESULT)) {
   });
 }
 
-for (const button of ['Reload and keep my answers', 'Export as PDF']) {
-  test(`${button}, pressed under the question of its note, gives the focus to the question`, async () => {
+for (const action of ['Reload and keep my answers', 'Export as PDF…']) {
+  test(`${action}, pressed under the question of its note, leaves the question there`, async () => {
     const booted = await boot();
     const { app, window, conceptionDir } = booted;
     try {
@@ -1405,14 +1415,17 @@ for (const button of ['Reload and keep my answers', 'Export as PDF']) {
       await window.keyboard.press('Control+s');
       await expect(note.locator('.modal-error')).toBeVisible();
       await window.keyboard.press('Escape');
-      const cancel = window
+      const keep = window
         .getByRole('alertdialog', { name: 'Unsaved answers' })
-        .getByRole('button', { name: 'Cancel' });
-      await expect(cancel).toBeFocused();
-      await note.getByRole('button', { name: button, exact: true }).click();
+        .getByRole('button', { name: 'Keep editing' });
+      await expect(keep).toBeFocused();
+      const isInMenu = action === 'Export as PDF…';
+      if (isInMenu) await chooseInBar(note, action);
+      else await note.getByRole('button', { name: action, exact: true }).click();
       await expect(note.locator('.modal-error')).toHaveCount(0);
-      await expect(note.getByRole('button', { name: 'Export as PDF' })).toBeEnabled();
-      await expect(cancel).toBeFocused();
+      await expect(saveButton(note)).toBeEnabled();
+      await expect(isInMenu ? moreButton(note) : keep).toBeFocused();
+      await expect(keep).toBeVisible();
     } finally {
       await booted.cleanup();
     }
@@ -1420,7 +1433,7 @@ for (const button of ['Reload and keep my answers', 'Export as PDF']) {
 }
 
 for (const terminal of ['collapsed', 'shown']) {
-  test(`the menu of a tab gives the focus to the window, terminal ${terminal}`, async () => {
+  test(`the menu of a tab gives the focus back beside a window, terminal ${terminal}`, async () => {
     const booted = await boot({ terminal: true });
     const { window } = booted;
     try {
@@ -1432,6 +1445,8 @@ for (const terminal of ['collapsed', 'shown']) {
         await window.keyboard.press('Control+`');
         await expect(field).toBeFocused();
       }
+      const shell = window.locator('.terminal-pane .xterm-helper-textarea');
+      const hadFocus = terminal === 'collapsed' ? field : shell;
       const tab = window.locator('.terminal-tab');
       const menu = window.locator('.terminal-tab-context-menu');
       for (const arrows of [0, 1]) {
@@ -1441,7 +1456,7 @@ for (const terminal of ['collapsed', 'shown']) {
         await expect(menu.locator(':focus')).toHaveCount(arrows);
         await window.keyboard.press('Escape');
         await expect(menu).toHaveCount(0);
-        await expect(field).toBeFocused();
+        await expect(hadFocus).toBeFocused();
       }
     } finally {
       await booted.cleanup();
@@ -1449,38 +1464,44 @@ for (const terminal of ['collapsed', 'shown']) {
   });
 }
 
-test('the menu of a tab, closed before the end of its press is handled, gives the focus to the window', async () => {
-  const booted = await boot({ terminal: true });
-  const { window } = booted;
-  try {
-    await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
-    await showBeside(booted, BESIDE_THE_TERMINAL.Search);
-    await terminalIsDrawn(window);
-    // The browser may run a timer without a delay after the next key: here it always does.
-    await window.evaluate(() => {
-      const setTimer = window.setTimeout;
-      const held: (() => void)[] = [];
-      window.setTimeout = ((run: () => void, delay?: number) =>
-        delay === undefined ? held.push(run) : setTimer(run, delay)) as typeof setTimeout;
-      (window as any).__runHeldTimers = () => {
-        window.setTimeout = setTimer;
-        for (const run of held) run();
-        return held.length;
-      };
-    });
-    await window.locator('.terminal-tab').click({ button: 'right' });
-    const menu = window.locator('.terminal-tab-context-menu');
-    await expect(menu).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
-    const field = window.locator('.search-modal-input');
-    await expect(field).toBeFocused();
-    expect(await window.evaluate(() => (window as any).__runHeldTimers())).toBeGreaterThan(0);
-    await expect(field).toBeFocused();
-  } finally {
-    await booted.cleanup();
-  }
-});
+for (const [owner, selector] of [
+  ['the window', '.search-modal-input'],
+  ['the terminal', '.terminal-pane .xterm-helper-textarea'],
+]) {
+  test(`the menu of a tab, closed before the end of its press is handled, gives the focus back to ${owner}`, async () => {
+    const booted = await boot({ terminal: true });
+    const { window } = booted;
+    try {
+      await window.evaluate(() => document.body.setAttribute('data-test-xterm-registry', ''));
+      await showBeside(booted, BESIDE_THE_TERMINAL.Search);
+      await terminalIsDrawn(window);
+      const hadFocus = window.locator(selector);
+      await hadFocus.focus();
+      // The browser may run a timer without a delay after the next key: here it always does.
+      await window.evaluate(() => {
+        const setTimer = window.setTimeout;
+        const held: (() => void)[] = [];
+        window.setTimeout = ((run: () => void, delay?: number) =>
+          delay === undefined ? held.push(run) : setTimer(run, delay)) as typeof setTimeout;
+        (window as any).__runHeldTimers = () => {
+          window.setTimeout = setTimer;
+          for (const run of held) run();
+          return held.length;
+        };
+      });
+      await window.locator('.terminal-tab').click({ button: 'right' });
+      const menu = window.locator('.terminal-tab-context-menu');
+      await expect(menu).toBeVisible();
+      await window.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(hadFocus).toBeFocused();
+      expect(await window.evaluate(() => (window as any).__runHeldTimers())).toBeGreaterThan(0);
+      await expect(hadFocus).toBeFocused();
+    } finally {
+      await booted.cleanup();
+    }
+  });
+}
 
 for (const { terminal, key } of ['collapsed', 'shown'].flatMap((state) =>
   ['Escape', 'Enter'].map((key) => ({ terminal: state, key })),
@@ -1744,11 +1765,16 @@ for (const answer of ['Discard', 'Save']) {
     const { window } = booted;
     try {
       const note = await BESIDE_THE_TERMINAL['an answered HTML note'](booted);
-      await note.getByRole('link', { name: 'The text' }).press('Enter');
-      await window
-        .getByRole('alertdialog', { name: 'Unsaved answers' })
-        .getByRole('button', { name: answer })
-        .press('Enter');
+      const link = note.getByRole('link', { name: 'The text' });
+      const question = window.getByRole('alertdialog', { name: 'Unsaved answers' });
+      await link.press('Enter');
+      if (answer === 'Discard')
+        await question.getByRole('button', { name: 'Discard' }).press('Enter');
+      else {
+        await saveButton(note).press('Enter');
+        await expect(question).toHaveCount(0);
+        await link.press('Enter');
+      }
       const next = window.locator('.note-modal');
       await expect(next.locator('.modal-body')).toBeFocused();
       await expect(note).toHaveCount(0);

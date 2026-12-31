@@ -5,10 +5,13 @@ import {
   editAnswer,
   finishPaste,
   finishSave,
+  givenAnswers,
+  isAnythingToUndo,
   isAnythingUnsaved,
   noAnswers,
   reloadAnswers,
   reviewPaste,
+  undoAnswers,
   unsavedAnswers,
   type AnswerState,
 } from './answers';
@@ -203,6 +206,162 @@ describe('lost answers', () => {
     const whole = reloadAnswers(partial, file(choice('parts', ['app', 'old'])));
     expect(whole.drafts).toEqual({ parts: ['app', 'old'] });
     expect(whole.lost).toEqual([]);
+  });
+});
+
+describe('undo', () => {
+  const questions = [choice('where', ['app', 'view'], ['app']), text('why', 'speed'), text('who')];
+  const file1 = file(...questions);
+
+  it('is offered only after a change, and not once the reader has put it back', () => {
+    const state = answered(questions, {});
+    expect(isAnythingToUndo(state)).toBe(false);
+    const changed = editAnswer(state, 'why', 'size');
+    expect(isAnythingToUndo(changed)).toBe(true);
+    expect(isAnythingToUndo(editAnswer(changed, 'why', 'speed'))).toBe(false);
+  });
+
+  it('puts every answer back, and leaves nothing unsaved', () => {
+    const state = answered(questions, { where: ['view'], why: '', who: 'me' });
+    const undone = undoAnswers(state);
+    expect(undone.drafts).toEqual({ where: ['app'], why: 'speed', who: '' });
+    expect(isAnythingUnsaved(undone)).toBe(false);
+    expect(isAnythingToUndo(undone)).toBe(false);
+  });
+
+  it('goes back before a save, which leaves the earlier answer to save', () => {
+    const saved = finishSave(
+      answered(questions, { why: 'size' }),
+      file(questions[0], text('why', 'size'), questions[2]),
+    );
+    expect(isAnythingUnsaved(saved)).toBe(false);
+    expect(isAnythingToUndo(saved)).toBe(true);
+    const undone = undoAnswers(saved);
+    expect(unsavedAnswers(undone)).toEqual({ why: 'speed' });
+    expect(isAnythingToUndo(undone)).toBe(false);
+  });
+
+  it('keeps what somebody else has changed on disk since', () => {
+    const mine = answered(questions, { why: 'size', who: 'me' });
+    const written = file(questions[0], text('why', 'size'), text('who', 'me'));
+    const theirs = file(
+      choice('where', ['app', 'view'], []),
+      text('why', 'theirs'),
+      text('who', 'me'),
+    );
+    const state = reloadAnswers(finishSave(mine, written), theirs);
+    expect(undoAnswers(state).drafts).toEqual({ who: '' });
+  });
+
+  it('goes to what somebody else wrote under an unsaved answer, also after more typing', () => {
+    const theirs = file(questions[0], text('why', 'theirs'), questions[2]);
+    const kept = reloadAnswers(answered(questions, { why: 'size' }), theirs);
+    expect(unsavedAnswers(kept)).toEqual({ why: 'size' });
+    for (const state of [kept, editAnswer(kept, 'why', 'more')]) {
+      expect(isAnythingToUndo(state)).toBe(true);
+      expect(undoAnswers(state).drafts).toEqual({ why: 'theirs' });
+      expect(isAnythingUnsaved(undoAnswers(state))).toBe(false);
+    }
+  });
+
+  /** The file, with this answer to `why` and the reader's to `who`. */
+  const holding = (why: string, who = '') => file(questions[0], text('why', why), text('who', who));
+  const whyAfterUndo = (state: AnswerState) => givenAnswers(undoAnswers(state)).why;
+
+  it('goes to what somebody else wrote, also once the answer kept over it is saved', () => {
+    const typed = answered(questions, { why: 'mine', who: 'me' });
+    const kept = reloadAnswers(typed, holding('theirs'));
+    const saved = finishSave(kept, holding('mine', 'me'));
+    expect(isAnythingToUndo(saved)).toBe(true);
+    expect(unsavedAnswers(undoAnswers(saved))).toEqual({ why: 'theirs', who: '' });
+    expect(whyAfterUndo(editAnswer(saved, 'why', 'more'))).toBe('theirs');
+  });
+
+  it('goes to the last answer of somebody else, whatever was saved in between', () => {
+    let state = reloadAnswers(answered(questions, { why: 'mine' }), holding('theirs'));
+    state = finishSave(state, holding('mine'));
+    state = reloadAnswers(state, holding('mine', 'them'));
+    expect(whyAfterUndo(state)).toBe('theirs');
+    state = reloadAnswers(editAnswer(state, 'why', 'more'), holding('theirs again', 'them'));
+    state = finishSave(state, holding('more', 'them'));
+    state = finishSave(editAnswer(state, 'why', 'and more'), holding('and more', 'them'));
+    expect(whyAfterUndo(state)).toBe('theirs again');
+  });
+
+  it.each([
+    ['the answer saved here', 'mine', 'speed'],
+    ['another answer', 'theirs', 'theirs'],
+  ])('after a question left the note and came back with %s', (_, inFile, undoTo) => {
+    const mine = finishSave(answered(questions, { why: 'mine' }), holding('mine'));
+    const gone = reloadAnswers(mine, file(questions[0], questions[2]));
+    expect(isAnythingToUndo(gone)).toBe(false);
+    const back = reloadAnswers(gone, holding(inFile));
+    expect(whyAfterUndo(back)).toBe(undoTo);
+    const saved = finishSave(editAnswer(back, 'why', 'more'), holding('more'));
+    expect(whyAfterUndo(saved)).toBe(undoTo);
+  });
+
+  it('goes to what came back under an unsaved answer that had lost its question', () => {
+    const typed = answered(questions, { why: 'mine' });
+    const gone = reloadAnswers(typed, file(questions[0], questions[2]));
+    const saved = finishSave(reloadAnswers(gone, holding('theirs')), holding('mine'));
+    expect(whyAfterUndo(saved)).toBe('theirs');
+  });
+
+  it('goes back to the opening when only the order of the choices changed', () => {
+    const typed = answered([choice('where', ['app', 'view'])], { where: ['app', 'view'] });
+    const saved = finishSave(typed, file(choice('where', ['app', 'view'], ['app', 'view'])));
+    const state = reloadAnswers(saved, file(choice('where', ['view', 'app'], ['view', 'app'])));
+    expect(isAnythingUnsaved(state)).toBe(false);
+    expect(unsavedAnswers(undoAnswers(state))).toEqual({ where: [] });
+  });
+
+  it('goes back to the opening after a reload that brought another change', () => {
+    const saved = file(questions[0], text('why', 'size'), questions[2]);
+    const mine = finishSave(answered(questions, { why: 'size' }), saved);
+    const theirs = file(questions[0], text('why', 'size'), text('who', 'them'));
+    const undone = undoAnswers(reloadAnswers(editAnswer(mine, 'why', 'more'), theirs));
+    expect(unsavedAnswers(undone)).toEqual({ why: 'speed' });
+  });
+
+  it('drops the answers that the note has no place for', () => {
+    const state = reloadAnswers(answered(questions, { who: 'me' }), file(questions[0]));
+    expect(state.lost).toHaveLength(1);
+    expect(isAnythingToUndo(state)).toBe(true);
+    expect(isAnythingUnsaved(undoAnswers(state))).toBe(false);
+  });
+
+  it('puts pasted answers back too', () => {
+    const state = answered(questions, {});
+    const review = reviewPaste(
+      state,
+      { file: 'n', title: 'n', saved: file1 },
+      { file: 'n', title: 'n', answers: { why: 'pasted' } },
+    );
+    const written = file(questions[0], text('why', 'pasted'), questions[2]);
+    const pasted = finishPaste(state, file1, review.ok ? review.pasted : [], written);
+    expect(unsavedAnswers(undoAnswers(pasted))).toEqual({ why: 'speed' });
+  });
+
+  it('works for a question with a name that objects reserve', () => {
+    const state = editAnswer(finishSave(noAnswers, file(text('__proto__'))), '__proto__', 'typed');
+    expect(isAnythingToUndo(state)).toBe(true);
+    expect(isAnythingUnsaved(undoAnswers(state))).toBe(false);
+  });
+});
+
+describe('the answers to copy', () => {
+  it('are those given, saved or not, without the empty ones', () => {
+    const questions = [
+      choice('where', ['app'], ['app']),
+      text('why', 'speed'),
+      text('who'),
+      text('blank'),
+      choice('when', ['now'], ['now']),
+    ];
+    const state = answered(questions, { why: 'size', blank: '  ', when: [] });
+    expect(givenAnswers(state)).toEqual({ where: ['app'], why: 'size' });
+    expect(givenAnswers(noAnswers)).toEqual({});
   });
 });
 

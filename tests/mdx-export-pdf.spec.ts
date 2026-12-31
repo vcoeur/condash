@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
+import { barEntries, chooseInBar } from './fixtures/note-bar';
 
 /**
  * End-to-end export pipeline for visual notes: open an `.mdx` in the MDX
@@ -77,8 +78,8 @@ test('Export as PDF prints the open visual note, and blocks fill the document wi
     // Tick an answer first: the PDF freezes the live form state.
     await win.locator('.mdx-modal .plan-option', { hasText: 'Option B' }).locator('input').check();
 
-    await win.click('.mdx-modal button[aria-label="Export as PDF"]');
-    await win.waitForSelector('.mdx-modal .modal-saved[title="PDF exported"]', {
+    await chooseInBar(win.locator('.mdx-modal'), 'Export as PDF…');
+    await expect(win.locator('.mdx-modal .modal-saved')).toHaveText('PDF exported', {
       timeout: 20000,
     });
 
@@ -90,7 +91,7 @@ test('Export as PDF prints the open visual note, and blocks fill the document wi
   }
 });
 
-test('the export button is absent in source mode', async () => {
+test('the menu offers no export in source mode', async () => {
   const booted = await bootApp({
     prepare: async (conceptionDir) => {
       const res = join(conceptionDir, 'resources');
@@ -106,9 +107,9 @@ test('the export button is absent in source mode', async () => {
       .locator('.resources-card-body')
       .click();
     await expect(win.locator('.mdx-modal')).toBeVisible();
-    await expect(win.locator('.mdx-modal button[aria-label="Export as PDF"]')).toBeVisible();
-    await win.locator('.mdx-modal .modal-seg .btn', { hasText: 'Source' }).click();
-    await expect(win.locator('.mdx-modal button[aria-label="Export as PDF"]')).toHaveCount(0);
+    expect(await barEntries(win.locator('.mdx-modal'))).toContain('Export as PDF…');
+    await chooseInBar(win.locator('.mdx-modal'), 'Show source');
+    expect(await barEntries(win.locator('.mdx-modal'))).not.toContain('Export as PDF…');
   } finally {
     await booted.cleanup();
   }

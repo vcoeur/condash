@@ -76,8 +76,8 @@ configurable in the **Terminal** section of **File → Settings**.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+F` | Open the find bar (view mode only) |
-| `Ctrl+E` | Toggle between view and edit |
+| `Ctrl+F` | Open the find bar (in **Read** only) |
+| `Ctrl+E` | Switch between **Read** and **Edit** |
 | `Ctrl+S` | Save (refuses if the file drifted on disk) |
 | `Esc` | Close the find bar, then close the modal |
 

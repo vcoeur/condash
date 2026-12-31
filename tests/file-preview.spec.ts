@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
+import { chooseInBar } from './fixtures/note-bar';
 
 /**
  * End-to-end for the in-app file viewers + reveal affordance added by
@@ -67,7 +68,7 @@ test('Resources viewers: image, highlighted code, HTML rendered/source, reveal',
     await window.keyboard.press('Escape');
     await expect(window.locator('.image-modal')).toHaveCount(0);
 
-    // HTML → rendered webview by default, with a Rendered/Source toggle.
+    // HTML → rendered webview by default, with its source one entry of the menu away.
     await window
       .locator('.resources-card', { hasText: 'page.html' })
       .locator('.resources-card-body')
@@ -75,7 +76,7 @@ test('Resources viewers: image, highlighted code, HTML rendered/source, reveal',
     await expect(window.locator('.html-modal')).toBeVisible();
     await expect(window.locator('.html-modal .html-webview')).toBeVisible();
     // Flip to Source → highlighted markup.
-    await window.locator('.html-modal .modal-seg .btn', { hasText: 'Source' }).click();
+    await chooseInBar(window.locator('.html-modal'), 'Show source');
     await expect(window.locator('.html-modal .html-source .hljs')).toBeVisible();
     await window.screenshot({ path: join(SHOTS, 'html-source.png') }).catch(() => undefined);
     await window.keyboard.press('Escape');

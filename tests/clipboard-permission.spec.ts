@@ -2,6 +2,7 @@ import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { modeButton } from './fixtures/note-bar';
 
 /**
  * No page reads the clipboard through a browser permission, the app's own
@@ -133,7 +134,7 @@ test('the user copies and pastes in a text field, the note editor and an answer'
     await expect(window.locator('.html-note-modal')).toHaveCount(0);
 
     await resourceCard(booted, 'Resources home').locator('.resources-card-body').click();
-    await window.locator('.note-modal button[aria-label="Switch to edit mode"]').click();
+    await modeButton(window.locator('.note-modal'), 'Edit').click();
     const editor = window.locator('.note-modal .cm-content');
     await copyAndPaste(editor, () => editor.innerText());
   } finally {

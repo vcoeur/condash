@@ -1,6 +1,6 @@
 import { createResource, createSignal, on, createComputed, onCleanup, Show } from 'solid-js';
 import { Modal } from './modal';
-import { Button } from './actions';
+import { NoteBar } from './note-bar';
 import { createDiskState, DiskNotice, isBeingWritten, readDisk } from './disk-state';
 import { GuestPage, isTypedIn, noteTyping, reloadGuestPage, reloadStyleSheets } from './guest-page';
 import { highlightCode, pathToCondashFileUrl } from './markdown';
@@ -19,7 +19,7 @@ const QUIET_MS = 400;
 const MOST_WAIT_MS = 3000;
 
 /**
- * In-app preview for a local HTML file. Two modes via the header toggle:
+ * In-app preview for a local HTML file. Two modes via the menu of the bar:
  *   - Rendered — a sandboxed `<webview>` loading the page over the
  *     conception-sandboxed `condash-file://` protocol, so relative references
  *     (`<img src="sibling.jpg">`, relative CSS/JS) resolve against the file's
@@ -27,16 +27,13 @@ const MOST_WAIT_MS = 3000;
  *     under which its scripts run without network, and it loads files only from
  *     its own folder and below. Remote assets, files of other folders
  *     (`../shared/logo.png`) and root-absolute (`/assets/…`) paths do not load;
- *     the open-in-OS button is the fallback.
+ *     "Open in default app" is the fallback.
  *   - Source — the raw markup, syntax-highlighted (read via `readNote`, which
  *     is conception-bounded like every file the tree surfaces).
  *
- * The header also reveals the file in the OS file manager and opens it in the
- * OS default browser.
- *
  * Both follow the file, and the page also the files that it has loaded. A style sheet is
  * replaced in place. For anything else the page is loaded again at the same place, unless
- * the reader has typed something in it: the header then offers a Reload.
+ * the reader has typed something in it: the bar then offers a Reload.
  */
 export function HtmlModal(props: {
   path: string;
@@ -187,57 +184,28 @@ export function HtmlModal(props: {
     <Modal
       class="html-modal"
       ariaLabel={`HTML: ${filename()}`}
-      title={filename()}
       path={props.path}
       onClose={props.onClose}
       firstFocus={() => page}
       shows={source.loading ? undefined : url()}
-      headExtra={
-        <>
-          <DiskNotice
-            state={diskState() === 'same' && isHeld() ? 'changed' : diskState()}
-            onReload={reload}
-            reloadTitle={isHeld() ? 'Reload from disk and lose what you typed' : undefined}
-          />
-          <div class="modal-seg" role="tablist" aria-label="HTML view mode">
-            <Button
-              type="button"
-              role="tab"
-              variant="default"
-              classList={{ active: mode() === 'rendered' }}
-              aria-selected={mode() === 'rendered'}
-              onClick={showRendered}
-            >
-              Rendered
-            </Button>
-            <Button
-              type="button"
-              role="tab"
-              variant="default"
-              classList={{ active: mode() === 'source' }}
-              aria-selected={mode() === 'source'}
-              onClick={() => setMode('source')}
-            >
-              Source
-            </Button>
-          </div>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onReveal(props.path)}
-            title="Reveal in file manager"
-          >
-            ⤷
-          </Button>
-          <Button
-            variant="default"
-            class="btn--modal-head"
-            onClick={() => props.onOpenInOs(props.path)}
-            title="Open in OS default browser"
-          >
-            ↗
-          </Button>
-        </>
+      headLeading={
+        <NoteBar
+          title={filename()}
+          path={props.path}
+          diskNotice={
+            <DiskNotice
+              state={diskState() === 'same' && isHeld() ? 'changed' : diskState()}
+              onReload={reload}
+              reloadTitle={isHeld() ? 'Reload from disk and lose what you typed' : undefined}
+            />
+          }
+          actions={{
+            showSource: mode() === 'rendered' && { run: () => setMode('source') },
+            hideSource: mode() === 'source' && { run: showRendered },
+            openInDefaultApp: { run: () => props.onOpenInOs(props.path) },
+            showInFolder: { run: () => props.onReveal(props.path) },
+          }}
+        />
       }
     >
       <div class="html-body">
@@ -251,7 +219,8 @@ export function HtmlModal(props: {
         >
           <Show when={preview.isStopped()}>
             <StoppedPreview>
-              Source still shows its code. Rendered starts the page again.
+              “Show source” in the menu still shows its code. “Hide source” then starts the page
+              again.
             </StoppedPreview>
           </Show>
           <Show keyed when={!preview.isStopped() && !source.loading && url()}>

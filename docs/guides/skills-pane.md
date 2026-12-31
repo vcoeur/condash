@@ -5,7 +5,7 @@ description: Browse the markdown skills condash ships — the conception's .agen
 
 # The Skills pane
 
-An open skill of the conception updates by itself when its file changes. Those of the User scope are not watched: use **Reload** in the header. See [Open-document freshness](knowledge-tree.md#open-document-freshness).
+An open skill of the conception updates by itself when its file changes. Those of the User scope are not watched: use **Reload** in the menu of the window. See [Open-document freshness](knowledge-tree.md#open-document-freshness).
 
 > **Audience.** Daily user.
 

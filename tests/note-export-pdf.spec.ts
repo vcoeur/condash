@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp } from './fixtures/electron-app';
+import { barEntries, chooseInBar, modeButton } from './fixtures/note-bar';
 
 /**
  * End-to-end export pipeline: open a markdown note in the viewer, click
@@ -26,10 +27,9 @@ test('Export as PDF prints the open note to the picked path', async () => {
     await win.getByRole('menuitem', { name: 'README.md', exact: true }).click();
     await win.waitForSelector('.modal.note-modal', { state: 'visible' });
 
-    await win.click('.modal.note-modal button[aria-label="Export as PDF"]');
-    // The transient exported-✓ pill appears once the main process reports
-    // the written file.
-    await win.waitForSelector('.modal.note-modal .modal-saved[title="PDF exported"]', {
+    await chooseInBar(win.locator('.note-modal'), 'Export as PDF…');
+    // Said for a moment once the main process reports the written file.
+    await expect(win.locator('.note-modal .modal-saved')).toHaveText('PDF exported', {
       timeout: 15000,
     });
 
@@ -40,7 +40,7 @@ test('Export as PDF prints the open note to the picked path', async () => {
   }
 });
 
-test('the export button is absent in edit mode', async () => {
+test('the menu offers no export in edit mode', async () => {
   const booted = await bootApp();
   try {
     const win = booted.window;
@@ -51,12 +51,10 @@ test('the export button is absent in edit mode', async () => {
     await win.getByRole('menuitem', { name: 'README.md', exact: true }).click();
     await win.waitForSelector('.modal.note-modal', { state: 'visible' });
 
-    await expect(win.locator('.modal.note-modal button[aria-label="Export as PDF"]')).toBeVisible();
+    expect(await barEntries(win.locator('.note-modal'))).toContain('Export as PDF…');
     // Switch to edit mode — the affordance only applies to the rendered view.
-    await win.click('.modal.note-modal button[aria-label="Switch to edit mode"]');
-    await expect(win.locator('.modal.note-modal button[aria-label="Export as PDF"]')).toHaveCount(
-      0,
-    );
+    await modeButton(win.locator('.note-modal'), 'Edit').click();
+    expect(await barEntries(win.locator('.note-modal'))).not.toContain('Export as PDF…');
   } finally {
     await booted.cleanup();
   }

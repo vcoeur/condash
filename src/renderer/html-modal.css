@@ -27,8 +27,8 @@
   background: var(--bg-elevated);
 }
 
-/* Rendered / Source segmented toggle in the modal head. Tightens the gap so
- * the two buttons read as one control rather than two stray head buttons. */
+/* Segmented toggle of a full-screen diagram or of a diff. Tightens the gap so
+ * the two buttons read as one control rather than two stray ones. */
 .modal-seg {
   display: inline-flex;
   gap: 4px;

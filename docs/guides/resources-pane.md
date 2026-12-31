@@ -45,12 +45,12 @@ Each card carries a coloured glyph for its file type:
 A button row at the bottom of each card exposes:
 
 - **view** — opens the file in-app, picking the viewer by type:
-    - Markdown → the editable note modal, rendered by default; use the edit toggle and **Save** to write it back.
+    - Markdown → the editable note modal, opened to **Read**; press **Edit** to change it and **Save** to write it back.
     - Text / source code (JSON, YAML, CSS, JS, …) → the note modal, **read-only**, syntax-highlighted by extension.
     - PDF → the PDF viewer modal.
-    - HTML → the HTML viewer modal, rendered, with a **Rendered / Source** toggle in the header.
-    - `.mdx` → the **visual-note block viewer** — typed blocks (wireframes, diffs, data models, …) with the same Rendered / Source toggle. See [Older notes in MDX](plan-documents.md#older-notes-in-mdx).
-    - `.note.html` → the **HTML visual note viewer**, with the same toggle. See [HTML visual notes](plan-documents.md#html-visual-notes-notehtml).
+    - HTML → the HTML viewer modal, rendered. **Show source** in its menu (the three dots) shows the code instead.
+    - `.mdx` → the **visual-note block viewer** — typed blocks (wireframes, diffs, data models, …) with the same **Show source**. See [Older notes in MDX](plan-documents.md#older-notes-in-mdx).
+    - `.note.html` → the **HTML visual note viewer**, with the same **Show source**. See [HTML visual notes](plan-documents.md#html-visual-notes-notehtml).
     - Image (raster or SVG) → the image viewer modal, fit-to-window.
     - Audio, video, archives and binaries have no in-app viewer — the button is hidden and the card opens them in the OS default app instead.
 - **open** — opens the file via your `open_with.main_ide` slot. That is a **personal, global-only** setting: it lives in the per-machine `settings.json`, never in a conception's `.condash/settings.json`. If nothing happens, the slot is probably unconfigured — see [Repositories and open-with launchers](repositories-and-open-with.md#the-three-open_with-slots).
@@ -60,7 +60,7 @@ A button row at the bottom of each card exposes:
 
 Clicking the card body itself runs the most-likely action for the file type — view for inline-viewable types, open-in-IDE otherwise.
 
-Each in-app viewer (PDF, HTML, image) carries the same reveal + open-in-OS escape hatches in its header, so a file that can't render in-app (e.g. an HTML page pulling root-absolute or remote assets, or an image outside the conception tree) is always one click from the real application.
+The menu of each in-app viewer (PDF, HTML, image) has **Open in default app** and **Show in folder**, so a file that can't render in-app (e.g. an HTML page pulling root-absolute or remote assets, or an image outside the conception tree) is never far from the real application.
 
 ### Viewers follow their file
 

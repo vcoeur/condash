@@ -19,7 +19,7 @@ import { isHeldFromElsewhere } from './held-keys';
 import { liveTerms } from './xterm-registry';
 import { PromptDecorations } from './prompt-decorations';
 import { webglPool, type WebglSlot } from './webgl-pool';
-import { terminalDocumentLinks } from './terminal-document-links';
+import { PLAIN_WEB_ADDRESS, terminalDocumentLinks } from './terminal-document-links';
 
 export type XtermPrefs = TerminalXtermPrefs;
 
@@ -95,6 +95,8 @@ interface MountOptions {
   /** Renderer-side custom key hook. Return false to swallow. Stacked with the
    * built-in copy/paste handler — built-ins still run first. */
   onCustomKey?: (ev: KeyboardEvent) => boolean;
+  /** Whether a repaint holds the terminal one row short: no click opens a link then. */
+  isHeldShort?: () => boolean;
 }
 
 // The live-terminal registry + refreshAllXtermThemes live in the leaf module
@@ -232,7 +234,7 @@ export function mountXterm(
     allowProposedApi: true,
   });
 
-  const documentLinks = terminalDocumentLinks(term, hostElement, sessionId);
+  const documentLinks = terminalDocumentLinks(term, hostElement, sessionId, options.isHeldShort);
   term.options.linkHandler = documentLinks.handler;
 
   // ---- core addons ----
@@ -246,7 +248,11 @@ export function mountXterm(
   term.loadAddon(serialize);
 
   // Bare URLs retain the browser route; labelled OSC 8 uses linkHandler above.
-  term.loadAddon(new WebLinksAddon((event, uri) => documentLinks.openBareUrl(event, uri)));
+  term.loadAddon(
+    new WebLinksAddon((event, uri) => documentLinks.openBareUrl(event, uri), {
+      urlRegex: PLAIN_WEB_ADDRESS,
+    }),
+  );
 
   // Paths and project names in plain text take the lowest link priority:
   // registered after the WebLinksAddon so OSC 8 and bare URLs keep their ranges,

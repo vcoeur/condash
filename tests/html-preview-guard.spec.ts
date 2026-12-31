@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { chooseInBar } from './fixtures/note-bar';
 
 /**
  * An untrusted `.html` file opened in the preview must not read conception
@@ -726,9 +727,9 @@ test('a page that floods the app is stopped with a message, and the app answers'
           await window.emulateMedia({ colorScheme });
           await window.screenshot({ path: join(SHOTS, `stopped-${colorScheme}.png`) });
         }
-        await window.locator('.html-modal').getByRole('tab', { name: 'Source' }).click();
+        await chooseInBar(window.locator('.html-modal'), 'Show source');
         await expect(window.locator('.html-source')).toContainText('while (true)');
-        await window.locator('.html-modal').getByRole('tab', { name: 'Rendered' }).click();
+        await chooseInBar(window.locator('.html-modal'), 'Hide source');
         await expect(message).toBeVisible();
       }
       await closePreview(window);

@@ -8,6 +8,8 @@ import {
   openCard,
   openNamePrompt,
   startChange,
+  saveAndLeave,
+  saveInVain,
   SURFACES,
   windows,
   withFixture,
@@ -213,16 +215,13 @@ for (const way of ['close', 'reload'] as const) {
       const original = await readFile(path, 'utf8');
       await writeFile(path, 'changed on disk\n');
       await leaveBy(fixture, way);
-      await answer(typed, typed.save!);
-      await expect(page.locator('.toast')).toHaveText(
-        `Not ${way === 'close' ? 'closing' : 'reloading'}: could not save “Magpie”.`,
-      );
-      await typed.isTyped();
+      await saveInVain(typed);
+      await wait(page);
       expect(await loads()).toBe(0);
 
       await writeFile(path, original);
       await leaveBy(fixture, way);
-      await answer(typed, typed.save!);
+      await saveAndLeave(typed, () => leaveBy(fixture, way));
       if (way === 'close') await expect.poll(hasExited).toBe(true);
       else await expectReloaded(page, loads);
       expect(await readFile(path, 'utf8')).toMatch(typed.saved![1]);

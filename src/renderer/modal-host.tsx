@@ -260,6 +260,7 @@ export function ModalHost(props: ModalHostProps) {
           }
           onClose={() => router.closeChildModal(() => setModal(null))}
           onOpenInEditor={handleOpenInEditor}
+          onReveal={(p) => void window.condash.showInFolder(p)}
           onOpenDeliverable={openDeliverable}
           onWikilink={handleWikilink}
           onOpenMarkdown={(path) => router.navigateInModal({ path })}

@@ -30,9 +30,9 @@ import {
 } from './persistence';
 import { createResizeHandlers } from './resize';
 import { createSearchController } from './search';
-import { placeAfterMove, tabElement, type TabMove } from './tab-strip';
+import { isTabMenuOpen, placeAfterMove, tabBeside, tabElement, type TabMove } from './tab-strip';
 import { createTransitionBuffers } from './transition-buffers';
-import { type Column, displayName, type Tab } from './types';
+import { type Column, displayName, type Tab, type TabPress } from './types';
 import {
   activeIdsAfterDrop,
   desiredDomIds,
@@ -43,9 +43,11 @@ import { mountForSession, type XtermHandle } from './mount-session';
 import { TerminalWorkerManager } from '../terminal-worker-manager';
 import {
   leaveFocusToTerminal,
+  placeFocusOnStrip,
   stopWaitingForTerminal,
   terminalMayTakeFocus,
 } from '../modal-helpers';
+import { closeMenus } from '../dropdown-menu';
 import { rendererPerf } from '../perf-renderer';
 import { pruneLinks, repointSid, setActiveSession } from '../link-store';
 import type {
@@ -314,18 +316,21 @@ export function createTerminalController(props: TerminalPaneProps) {
     if (handle && terminalMayTakeFocus()) handle.term.focus();
   };
 
-  /** Focus + fit the active DOM Terminal, if one exists. */
-  const focusActiveDom = (): void => {
-    const id = activeIdIn(activeColumn());
-    // fitWhenReady skips a nudging session (its pty is held one row short) and
-    // retries until the host is laid out, so a tab shown before its flex box
-    // settles still fills the host rather than stranding at 80×24.
-    if (id) fitWhenReady(id);
-    focusSelected();
+  /**
+   * The focus leaves a tab that goes away, for the tab beside it, else for New shell: never
+   * for a terminal, where the keys meant for the strip would be typed.
+   */
+  const focusBeside = (id: string): void => {
+    const next = tabBeside(myTabs(), id, (other) => closingTabs.has(other), activeIdIn('left'));
+    if (next) tabElement(next)?.focus();
+    else document.querySelector<HTMLElement>('.terminal-tab-dropdown')?.focus();
   };
 
+  /** Whether the focus is on a tab, or on its name field or a button in it. */
+  const hasFocus = (id: string): boolean => !!tabElement(id)?.contains(document.activeElement);
+
   // Keep the visible terminal fitted to its host at all times. The explicit fits
-  // (focusActiveDom / view-switch / nudge / splitter-drag / window-resize) each
+  // (syncVisibility / view-switch / nudge / splitter-drag / window-resize) each
   // fire at one moment; none covers a host that changes size for some OTHER
   // reason — a flex/grid reflow settling a frame late, the top band collapsing,
   // a window maximize the 'resize' listener sampled mid-animation. Once a fit has
@@ -544,7 +549,11 @@ export function createTerminalController(props: TerminalPaneProps) {
       }
     }
 
-    if (movesFocus) focusActiveDom();
+    // Both columns: a tab can come on screen in the one that is not selected, at the size
+    // or with the font it had before. fitWhenReady skips a nudging session (its pty is held
+    // one row short) and retries until the host is laid out.
+    for (const id of [active.left, active.right]) if (id) fitWhenReady(id);
+    if (movesFocus) focusSelected();
   };
 
   /** Public sync entry used by search and handle methods that need the active
@@ -559,9 +568,17 @@ export function createTerminalController(props: TerminalPaneProps) {
     visibilityChain = visibilityChain.then(() => syncVisibility(false)).catch(() => undefined);
   };
 
-  /** The user is back in the terminal, which takes the focus from whatever has it. */
+  /** One for both columns: a press in one can follow the menu of a tab of the other. */
+  const press: TabPress = {};
+
+  /** The user is back in the terminal from a tab: it takes the focus from whatever has it.
+   *  A hidden one cannot, so what had the focus before the press gets it back. */
   const giveFocusToTerminal = (): void => {
-    leaveFocusToTerminal();
+    if (props.open) leaveFocusToTerminal();
+    else {
+      press.focusBefore?.element()?.focus();
+      placeFocusOnStrip('.nav-toggle');
+    }
     focusActive();
   };
 
@@ -612,6 +629,10 @@ export function createTerminalController(props: TerminalPaneProps) {
     setActiveIn,
     setActiveColumn,
     transitioningInColumn,
+    isHeldShort: (id: string): boolean => {
+      const handle = xterms.get(id);
+      return !!handle && nudging.isHeldBy(id, handle);
+    },
   };
 
   /** The fields of a broadcast `TermSession` this controller consumes. Declared
@@ -757,6 +778,15 @@ export function createTerminalController(props: TerminalPaneProps) {
     const toDrop = tabs()
       .filter((t) => stillMyById.get(t.id) !== true)
       .map((t) => t.id);
+    // The menu of a tab goes with it, and first gives the focus back.
+    if (toDrop.some((id) => isTabMenuOpen(id))) closeMenus();
+    const focusedTab = toDrop.find(hasFocus);
+    const isReplaced = !!focusedTab && restartedTabs.has(focusedTab);
+    const wasInTerminal = toDrop.some((id) =>
+      xterms.get(id)?.element.contains(document.activeElement),
+    );
+    for (const id of toDrop) closingTabs.add(id);
+    if (focusedTab && !isReplaced) focusBeside(focusedTab);
     for (const id of toDrop) {
       const handle = xterms.get(id);
       handle?.detachListeners?.();
@@ -777,10 +807,10 @@ export function createTerminalController(props: TerminalPaneProps) {
       // The tab is gone from the snapshot — its close has landed, so the
       // closing guard can be released (otherwise the set grows forever).
       closingTabs.delete(id);
+      restartedTabs.delete(id);
     }
     if (toDrop.length > 0) {
       const dropped = new Set(toDrop);
-      const wasOnDroppedTab = toDrop.some((id) => tabElement(id) === document.activeElement);
       setTabs((prev) => prev.filter((t) => !dropped.has(t.id)));
       const remaining = tabs().filter((t) => t.side === 'my');
       // ONE signal write for the new active ids. Nulling the dropped ids and
@@ -794,10 +824,12 @@ export function createTerminalController(props: TerminalPaneProps) {
       leaveEmptyColumn();
       // A program that ends at once can close its tab before its terminal is ready.
       const selectedId = activeIdIn(activeColumn());
-      if (!selectedId) stopWaitingForTerminal();
-      // No terminal takes the focus while the pane is hidden: the tab that replaces this
-      // one does, after a Restart from its menu.
-      else if (wasOnDroppedTab && !props.open) tabElement(selectedId)?.focus();
+      if (!selectedId) {
+        stopWaitingForTerminal();
+        if (wasInTerminal) placeFocusOnStrip('.terminal-tab-dropdown');
+      }
+      // After a Restart, the new terminal takes the focus, or its tab while the pane is hidden.
+      else if (isReplaced && !props.open) tabElement(selectedId)?.focus();
       queueMicrotask(focusActive);
     }
     // Every relation of a sid that left the roster dies with it — a closed
@@ -973,7 +1005,9 @@ export function createTerminalController(props: TerminalPaneProps) {
     transitionBuffers.clear();
   });
 
-  const closeTab = (id: string) => {
+  /** Close a tab. With `keepFocus`, the focus was on the tab and stays in the strip. */
+  const closeTab = (id: string, keepFocus = false) => {
+    if (keepFocus) focusBeside(id);
     if (closingTabs.has(id)) return;
     closingTabs.add(id);
     void window.condash.termClose(id);
@@ -1190,6 +1224,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     // error toast; swallowing the duplicate here keeps the common case quiet.
     if (restartingTabs.has(id)) return;
     restartingTabs.add(id);
+    restartedTabs.add(id);
     setNextSpawnColumn(tab.column);
     void window.condash
       .termRestart(id)
@@ -1214,6 +1249,7 @@ export function createTerminalController(props: TerminalPaneProps) {
         // replacement broadcast may not have arrived yet, and pruning then
         // would drop the relations repoint just moved onto the new sid.)
         restartingTabs.delete(id);
+        restartedTabs.delete(id);
         pruneLinks(
           new Set(
             tabs()
@@ -1227,6 +1263,8 @@ export function createTerminalController(props: TerminalPaneProps) {
 
   /** Ids with a restart in flight, so a double-click can't fire two spawns. */
   const restartingTabs = new Set<string>();
+  /** Restarted ids whose tab is still there: another one takes its place. */
+  const restartedTabs = new Set<string>();
 
   /** Test seam (mirrors `__condashXterms` / `__condashRefreshLog`): count a
    *  repaint as started or as fully finished. A Playwright test that has to
@@ -1357,7 +1395,7 @@ export function createTerminalController(props: TerminalPaneProps) {
         }
         // Hold the pty one row short across REPAINT_NUDGE_MS so a debounced TUI
         // samples the smaller size and repaints; `nudging` keeps a competing fit
-        // from restoring the size early (see `focusActiveDom`).
+        // from restoring the size early (see `syncVisibility`).
         const { cols, rows } = live.term;
         claimed = live;
         nudging.claim(id, live);
@@ -1516,6 +1554,7 @@ export function createTerminalController(props: TerminalPaneProps) {
     renamingId,
     focusActive,
     giveFocusToTerminal,
+    press,
     setActiveColumn,
     setActiveIn,
     setRenamingId,

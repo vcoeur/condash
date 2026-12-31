@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
+import { chooseInBar } from './fixtures/note-bar';
 
 // 1×1 transparent PNG.
 const PNG_BYTES = Buffer.from(
@@ -129,8 +130,8 @@ test('Markdown and MDX documents show images of the conception only', async () =
         for (const { alt, isShown } of await shown())
           expect.soft(isShown, alt).toBe(alt.startsWith('inside'));
         await window.screenshot({ path: test.info().outputPath(`${file}.png`) });
-        await modal.getByRole('button', { name: 'Export as PDF' }).click();
-        await expect(modal.getByTitle('PDF exported')).toBeVisible();
+        await chooseInBar(modal, 'Export as PDF…');
+        await expect(modal.getByText('PDF exported', { exact: true })).toBeVisible();
         await window.keyboard.press('Escape');
         await expect(modal).toHaveCount(0);
       });

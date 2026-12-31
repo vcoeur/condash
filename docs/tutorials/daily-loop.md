@@ -90,7 +90,7 @@ Fix the panic in your editor. Come back to the dashboard whenever you finish a s
 
 Incidents accumulate `notes/` and usually end with a deliverable in `deliverables/`. In the demo, `deliverables/incident-report.pdf` is already there as a placeholder.
 
-To produce your own: open the note you want to publish — the incident's `notes/repro.md`, say — and click **Export as PDF** in the note modal's header. condash renders the Markdown and asks where to save; point it at the item's `deliverables/` directory. No external toolchain, no script.
+To produce your own: open the note you want to publish — the incident's `notes/repro.md`, say — and choose **Export as PDF…** in the menu of its window (the three dots). condash renders the Markdown and asks where to save; point it at the item's `deliverables/` directory. No external toolchain, no script.
 
 Then declare it: add a Markdown link under the README's `## Deliverables` heading —
 

@@ -87,33 +87,29 @@ export function DialogPanel(
   );
 }
 
-/** Asks inside a window about what would be lost. Cancel takes the focus. */
+/** Asks inside a window about what would be lost. Keep editing takes the focus. The Save
+ *  of the window's bar stays usable meanwhile, so the question has none of its own. */
 export function UnsavedQuestion(props: {
   ariaLabel: string;
   message: string;
-  onCancel: () => void;
-  cancelTitle?: string;
-  /** The other answers, before Cancel. */
-  children: JSX.Element;
+  onDiscard: () => void;
+  onKeep: () => void;
 }): JSX.Element {
-  let cancelButton!: HTMLButtonElement;
+  let keepButton!: HTMLButtonElement;
   return (
     <DialogPanel
       class="modal-confirm"
       role="alertdialog"
       ariaLabel={props.ariaLabel}
       isWindow={false}
-      firstFocus={() => cancelButton}
+      firstFocus={() => keepButton}
     >
       <span class="modal-confirm-message">{props.message}</span>
-      {props.children}
-      <Button
-        ref={cancelButton}
-        variant="default"
-        onClick={() => props.onCancel()}
-        title={props.cancelTitle}
-      >
-        Cancel
+      <Button variant="default" onClick={() => props.onDiscard()}>
+        Discard
+      </Button>
+      <Button ref={keepButton} variant="default" onClick={() => props.onKeep()}>
+        Keep editing
       </Button>
     </DialogPanel>
   );
@@ -159,7 +155,7 @@ export function Modal(props: ModalProps): JSX.Element {
       >
         <header class="modal-head" classList={props.headClass ? { [props.headClass]: true } : {}}>
           <Show
-            when={props.headLeading}
+            when={'headLeading' in props}
             fallback={<ModalHead title={props.title} path={props.path} />}
           >
             {props.headLeading}

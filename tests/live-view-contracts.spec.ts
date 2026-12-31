@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { barEntry, chooseInBar, modeButton, openBarMenu, saveButton } from './fixtures/note-bar';
 import type { TreeEvent } from '../src/shared/types';
 
 const localSettings = {
@@ -577,10 +578,7 @@ test('A held dynamic editor mount cannot seed pre-Reload content or save an unmo
         } else callback({});
       });
     });
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Switch to edit mode' })
-      .click();
+    await modeButton(window.locator('.note-modal'), 'Edit').click();
     await expect
       .poll(() =>
         app.evaluate(
@@ -594,10 +592,7 @@ test('A held dynamic editor mount cannot seed pre-Reload content or save an unmo
     await window.keyboard.press('Control+s');
     expect(await writes.count()).toBe(0);
     const read = await holdFirstCalls(app, 'readNote', 1);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(read.count).toBe(1);
     await read.releaseWithValue(0, '# New editor baseline\n');
     await app.evaluate(() =>
@@ -617,17 +612,11 @@ test('Note Reload retains mounted editor selection and real scroll; shorter prev
   try {
     const { app, window, conceptionDir } = fixture;
     await openNote(app, window);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Switch to edit mode' })
-      .click();
+    await modeButton(window.locator('.note-modal'), 'Edit').click();
     const editor = window.locator('.cm-content');
     await expect(editor).toBeVisible();
     const gate = await holdFirstCalls(app, 'readNote', 1);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(gate.count).toBe(1);
     await editor.click();
     await window.keyboard.press('Control+Home');
@@ -673,10 +662,7 @@ test('Note Reload retains mounted editor selection and real scroll; shorter prev
     await expect(window.locator('.cm-scroller')).toHaveAttribute('data-owner-probe', 'same-editor');
     await expect.poll(editorSelection).toEqual(selectedRange);
     await gate.uninstall();
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Switch to view mode' })
-      .click();
+    await modeButton(window.locator('.note-modal'), 'Read').click();
     await window.locator('.note-modal .modal-body').evaluate((element) => {
       element.scrollTop = 1000;
     });
@@ -699,10 +685,7 @@ test('Notes reject held Reload after root departure and late navigation replies'
     const { app, window, conceptionDir } = fixture;
     await openNote(app, window);
     const gate = await holdFirstCalls(app, 'readNote', 1);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(gate.count).toBe(1);
     await switchRoot(app, window, root);
     await gate.releaseWithValue(0, '# Forbidden old-root reply\n');
@@ -720,10 +703,7 @@ test('Notes reject held Reload after root departure and late navigation replies'
     await expect(window.locator('.knowledge-card', { hasText: 'Linked document' })).toBeVisible();
     await window.locator('.knowledge-card', { hasText: 'Linked document' }).click();
     const held = await holdFirstCalls(app, 'readNote', 1);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(held.count).toBe(1);
     await window.locator('.note-modal .md-rendered').getByRole('link', { name: 'Next' }).click();
     await expect(window.locator('.note-modal .md-rendered')).toContainText('paragraph 119');
@@ -772,18 +752,12 @@ test('Note Reload guards discard, allows held-read typing, blocks Save and resee
   try {
     const { app, window, conceptionDir } = fixture;
     await openNote(app, window);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Switch to edit mode' })
-      .click();
+    await modeButton(window.locator('.note-modal'), 'Edit').click();
     const editor = window.locator('.note-modal .cm-content');
     await expect(editor).toContainText('paragraph 0');
     const gate = await holdFirstCalls(app, 'readNote', 1);
     const writes = await holdFirstCalls(app, 'writeNote', 0);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(gate.count).toBe(1);
     await editor.click();
     await window.keyboard.press('Control+End');
@@ -795,10 +769,7 @@ test('Note Reload guards discard, allows held-read typing, blocks Save and resee
     await expect(editor).not.toContainText('Replacement that must not paint');
     await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
     await gate.uninstall();
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await window
       .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
       .getByRole('button', { name: 'Cancel', exact: true })
@@ -806,19 +777,14 @@ test('Note Reload guards discard, allows held-read typing, blocks Save and resee
     await expect(editor).toContainText('held typing survives');
     await writeFile(join(conceptionDir, 'knowledge', 'probe.md'), '# Accepted disk replacement\n');
     await window.screenshot({ path: testInfo.outputPath('before-discard-reload.png') });
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click({ timeout: 5000 });
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await window
       .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
       .getByRole('button', { name: 'Discard changes' })
       .click();
     await expect(editor).toContainText('Accepted disk replacement');
     await expect(editor).not.toContainText('held typing survives');
-    await expect(
-      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }),
-    ).toBeDisabled();
+    await expect(saveButton(window.locator('.note-modal'))).toHaveCount(0);
   } finally {
     await fixture.cleanup();
   }
@@ -829,10 +795,7 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
   try {
     const { app, window, conceptionDir } = fixture;
     await openNote(app, window);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Switch to edit mode' })
-      .click();
+    await modeButton(window.locator('.note-modal'), 'Edit').click();
     const editor = window.locator('.note-modal .cm-content');
     await expect(editor).toBeVisible();
     await editor.click();
@@ -840,37 +803,26 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
     await window.keyboard.type('submitted text');
     const gate = await holdFirstCalls(app, 'writeNote', 1);
     const path = join(conceptionDir, 'knowledge', 'probe.md');
-    await withItsEvent(window, path, () =>
-      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }).click(),
-    );
+    await withItsEvent(window, path, () => saveButton(window.locator('.note-modal')).click());
     await expect.poll(gate.count).toBe(1);
-    await expect(
-      window.locator('.note-modal').getByRole('button', { name: 'Reload', exact: true }),
-    ).toBeDisabled();
+    await openBarMenu(window.locator('.note-modal'));
+    await expect(barEntry(window.locator('.note-modal'), 'Reload')).toBeDisabled();
+    await window.keyboard.press('Escape');
     await editor.click();
     await window.keyboard.press('Control+End');
     await window.keyboard.type('later typing');
     await gate.releaseWithOriginal(0);
     await expect(editor).toContainText('later typing');
-    await expect(
-      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }),
-    ).toBeEnabled();
+    await expect(saveButton(window.locator('.note-modal'))).toBeEnabled();
     await gate.uninstall();
-    await withItsEvent(window, path, () =>
-      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }).click(),
-    );
-    await expect(
-      window.locator('.note-modal').getByRole('button', { name: 'Save', exact: true }),
-    ).toBeDisabled();
+    await withItsEvent(window, path, () => saveButton(window.locator('.note-modal')).click());
+    await expect(saveButton(window.locator('.note-modal'))).toHaveCount(0);
     await editor.click();
     await window.keyboard.type('unsaved');
     await withItsEvent(window, path, () => writeFile(path, '# New disk state\n'));
     await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
     const discardAndReload = async (): Promise<void> => {
-      await window
-        .locator('.note-modal')
-        .getByRole('button', { name: 'Reload', exact: true })
-        .click();
+      await chooseInBar(window.locator('.note-modal'), 'Reload');
       await window
         .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
         .getByRole('button', { name: 'Discard changes' })
@@ -887,9 +839,9 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
     await discardAndReload();
     await expect.poll(readGate.count).toBe(1);
     await batch(app, window, [{ kind: 'knowledge', op: 'change', path }]);
-    await expect(
-      window.locator('.note-modal').getByRole('button', { name: 'Reload', exact: true }),
-    ).toBeDisabled();
+    await openBarMenu(window.locator('.note-modal'));
+    await expect(barEntry(window.locator('.note-modal'), 'Reload')).toBeDisabled();
+    await window.keyboard.press('Escape');
     expect(await readGate.count()).toBe(1);
     await readGate.releaseWithValue(0, '# Older snapshot\n');
     // The change during the Reload is read after it.
@@ -924,10 +876,7 @@ test('Exact mixed-batch note paths survive shared README tickets; late close rep
     await expect.poll(reads.count).toBeGreaterThan(0);
     await reads.uninstall();
     const gate = await holdFirstCalls(app, 'readNote', 1);
-    await window
-      .locator('.note-modal')
-      .getByRole('button', { name: 'Reload', exact: true })
-      .click();
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(gate.count).toBe(1);
     await window.locator('.note-modal').getByRole('button', { name: 'Close', exact: true }).click();
     await gate.releaseWithValue(0, '# Departed snapshot\n');

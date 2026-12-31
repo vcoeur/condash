@@ -12,6 +12,7 @@ import {
   HOSTILE_DIAGRAMS,
   HOSTILE_DIAGRAMS_NOTE,
 } from './fixtures/mermaid-hostile';
+import { chooseInBar } from './fixtures/note-bar';
 
 /** An HTML note exported to one file, from the app and from the CLI, then opened in a browser. */
 
@@ -104,10 +105,10 @@ async function exportFromApp(
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
   }, output);
-  await modal.getByRole('button', { name: 'Export as HTML' }).click();
+  await chooseInBar(modal, 'Export as HTML…');
   const outcome = modal.locator('.modal-saved, .modal-error');
   await expect(outcome).toBeVisible({ timeout: 20_000 });
-  await expect(outcome).toHaveAttribute('title', 'HTML exported');
+  await expect(outcome).toHaveText('HTML exported');
 }
 
 /** Open an exported file, and record whatever it asks for beyond itself. */
@@ -490,7 +491,7 @@ for (const from of ['the app', 'the CLI'] as const) {
         }
         const text = await answerExport(browser, output);
 
-        await modal.getByRole('button', { name: 'Paste answers' }).click();
+        await chooseInBar(modal, 'Paste answers…');
         const dialog = window.getByRole('dialog', { name: 'Paste answers' });
         await dialog.locator('textarea').fill(text);
         await dialog.getByRole('button', { name: 'Check answers' }).click();

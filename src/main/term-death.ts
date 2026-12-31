@@ -126,8 +126,8 @@ export function deriveDeath(evidence: DeathEvidence): TermDeath {
   // branch: the pipeline's own SIGKILL is exactly what would otherwise be read
   // as an external kill.
   //
-  // But it must not swallow the evidence either. The stop window is up to 3.5 s
-  // wide (force_stop timeout plus the SIGKILL grace), and a tab can genuinely
+  // But it must not swallow the evidence either. The stop window is up to 3.6 s
+  // wide (force_stop timeout plus the two graces), and a tab can genuinely
   // trip its own MemoryMax inside it. `oom_kill` only moves when the cgroup OOM
   // killer fires, so a positive delta is real regardless of who asked for the
   // stop, and reporting a bare "stopped" would auto-close the row and lose it.

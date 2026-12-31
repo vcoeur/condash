@@ -86,6 +86,7 @@ function createCtx(host?: HTMLDivElement): MountSessionContext {
     setActiveIn: () => undefined,
     setActiveColumn: () => undefined,
     transitioningInColumn: { left: 0, right: 0 },
+    isHeldShort: () => false,
   };
 }
 

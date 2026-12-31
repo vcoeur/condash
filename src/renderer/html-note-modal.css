@@ -39,30 +39,6 @@
   padding: 16px;
 }
 
-/* What the note is: a design, a plan, a review or a plain note. */
-.html-note-kind {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-2xs);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.html-note-kind[data-kind='design'] {
-  border-color: var(--col-soon);
-  color: var(--col-soon);
-}
-.html-note-kind[data-kind='plan'] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.html-note-kind[data-kind='review'] {
-  border-color: var(--col-review);
-  color: var(--col-review);
-}
-
 .html-note-issues {
   flex-shrink: 0;
   margin: 12px 16px;

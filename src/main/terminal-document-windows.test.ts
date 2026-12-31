@@ -14,7 +14,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 vi.mock('node:path', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:path')>();
-  return { ...actual, resolve: actual.win32.resolve };
+  return { ...actual, resolve: actual.win32.resolve, relative: actual.win32.relative };
 });
 vi.mock('node:url', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:url')>();
@@ -43,6 +43,13 @@ describe('terminal document paths on Windows', () => {
     await expect(resolveTerminalDocument(uri, cwd, root)).resolves.toEqual({ path });
     expect(boundary).toHaveBeenCalledTimes(1);
     expect(boundary).toHaveBeenCalledWith(path, root);
+  });
+
+  it('is read-only for a file under a root folder that starts with a dot', async () => {
+    const path = 'C:\\conception\\.claude\\skills\\pr\\SKILL.md';
+    await expect(
+      resolveTerminalDocument('../.claude/skills/pr/SKILL.md', cwd, root),
+    ).resolves.toEqual({ path, readOnly: true });
   });
 
   it.each([

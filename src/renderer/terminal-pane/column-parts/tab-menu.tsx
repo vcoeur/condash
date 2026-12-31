@@ -6,6 +6,7 @@ import type { Column } from '../types';
 export interface TabMenuProps {
   position: { top: number; left: number };
   ref: (element: HTMLDivElement) => void;
+  sid: string;
   /** The column of the tab. */
   column: Column;
   /** Whether the session ended on its own and can be started again. */
@@ -37,6 +38,7 @@ export function TabMenu(props: TabMenuProps) {
         ref={props.ref}
         class="terminal-tab-context-menu portal"
         role="menu"
+        data-sid={props.sid}
         style={{ top: `${props.position.top}px`, left: `${props.position.left}px` }}
       >
         <Entry onChoose={props.onRename}>Rename</Entry>
