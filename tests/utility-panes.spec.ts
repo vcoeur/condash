@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bootApp, closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { modeButton } from './fixtures/note-bar';
 import { openGroup } from './fixtures/settings-window';
 
 type Probe = {
@@ -225,7 +226,7 @@ test('a window and its prompt take focus, keep Tab inside, close child first and
     const note = window.locator('.note-modal');
     await expect(terminal).toHaveClass(/closed/);
     await tabStaysInside(note);
-    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     await window.keyboard.press('Escape');

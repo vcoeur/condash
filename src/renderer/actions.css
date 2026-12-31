@@ -21,8 +21,8 @@
  *                      warn in every pane, not pane-by-pane.
  *   .action-bar        footer commit/cancel row (cancel left, primary right)
  *   .seg / .seg-item   segmented toggle group (scope / view switches)
- *   .btn--modal-head   the chunky 32 px modal-head icon idiom (close, reveal,
- *                      edit/save/pdf, …) — the former standalone .modal-button,
+ *   .btn--modal-head   the chunky 32 px modal-head icon idiom (close, more,
+ *                      find steppers, …) — the former standalone .modal-button,
  *                      now a modifier in this one vocabulary; a head button
  *                      with a word adds .btn--modal-head-text
  *
@@ -154,8 +154,8 @@
   stroke-width: 1.7;
 }
 
-/* Modal-head icon button — the chunky 32 px head idiom (close, reveal,
- * open-in-OS, edit/save/pdf, delete-session, the note find-bar steppers).
+/* Modal-head icon button — the chunky 32 px head idiom (close, the menu of a
+ * note or file window, the note find-bar steppers).
  * Larger box + glyph than the quiet .btn--icon row button, and prominent
  * (text-body, inherited from .btn--default) at rest rather than muted.
  * Rehomed verbatim from the former standalone `.modal-button`; pair it with
@@ -169,7 +169,7 @@
   gap: 0;
   border-radius: 7px;
   flex-shrink: 0;
-  /* Glyph buttons (×, ↑, ↓, ⤷) inherited the 14 px body size; `.btn` forces
+  /* Glyph buttons (×, ↑, ↓) inherited the 14 px body size; `.btn` forces
    * 13 px, so restore it. Harmless for the SVG-icon buttons. */
   font-size: var(--text-md);
 }
@@ -189,11 +189,6 @@
   color: var(--text-faint);
   background: var(--bg-subtle);
   border-color: var(--border);
-}
-/* Pressed toggle (the note modal's edit/view switch). */
-.btn--modal-head.active {
-  background: var(--bg-hover);
-  border-color: var(--accent);
 }
 
 /* ---- Semantic tone (the verb's colour) --------------------------------- */

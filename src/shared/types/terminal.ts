@@ -330,6 +330,9 @@ export interface TerminalDocument {
   /** The text of a document outside the conception, read once, on the click. Absent
    *  for one inside, which the note verbs read. */
   outsideText?: string;
+  /** True for agent instructions (a root `AGENTS.md` or `CLAUDE.md`, a root folder that
+   *  starts with a dot). It holds for this opening only, not for the file elsewhere. */
+  readOnly?: boolean;
 }
 
 /** A link found in a terminal's plain text. */

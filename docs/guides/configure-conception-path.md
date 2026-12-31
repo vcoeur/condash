@@ -33,7 +33,8 @@ Each way of switching works the same. If a window holds text you have not saved,
 
 - **Cancel**, **Keep editing** or `Esc`: nothing changes, and every text is still there, even in a window where you had already answered *Discard*.
 - **Discard**: the text is dropped once the other conception is open.
-- **Save**, where it is offered: the text is saved in the conception you are leaving, then condash switches. If the save fails, you stay: a message names what could not be saved, and its window says why.
+- **Save** in the top bar of a note: the text is saved in the conception you are leaving, and the note stays open. Switch again to leave. If the save fails, the note says why.
+- **Save and close** in Settings: the settings are saved, then condash switches. If the save fails, you stay: a message says so, and Settings says why.
 
 Then every window closes, Help and Settings included. With **File → Open…**, the questions come before the folder picker; if you cancel the picker, the windows come back as they were. If you reload the window while the picker is open, a folder you then choose in it changes nothing: open the picker again. Until the change is over, only the terminal can be used. If a note or a folder is still being created, the switch waits for it, and a message says so.
 

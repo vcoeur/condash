@@ -4,6 +4,7 @@
  * tried freely as long as it stays cheap.
  */
 import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isItemFolderName } from '../shared/header';
@@ -146,23 +147,31 @@ async function pathEnds(
   return kept.reverse();
 }
 
-/** The longest existing path at the start of `text`, the first place winning a tie. */
+/**
+ * The longest existing path at the start of `printed`, the first place winning a tie.
+ * `home` is the home folder when it answers, else empty.
+ */
 async function findPath(
-  text: string,
+  printed: string,
   ends: readonly number[],
   searched: readonly string[],
+  home: readonly string[],
   check: Check,
   documentsOpen: boolean,
 ): Promise<FoundLink | null> {
-  if (startsWithTwoSlashes(text) || text.startsWith('~') || /^[a-z][a-z\d+.-]*:\/\//i.test(text))
-    return null;
+  const isInHome = printed.startsWith('~/');
+  if (startsWithTwoSlashes(printed) || /^[a-z][a-z\d+.-]*:\/\//i.test(printed)) return null;
+  // `~name` is the home of another user.
+  if (printed.startsWith('~') && !isInHome) return null;
+  // As long as what is printed, so that the ends stay those of the link.
+  const text = isInHome ? `.${printed.slice(1)}` : printed;
   let longest: FoundLink | null = null;
-  for (const folder of text.startsWith('/') ? ['/'] : searched) {
+  for (const folder of isInHome ? home : text.startsWith('/') ? ['/'] : searched) {
     for (const end of await pathEnds(text, ends, folder, check)) {
       if (longest && end <= longest.end) break;
       const candidate = text.slice(0, end);
-      // A lone root, or one cut out of punctuation, is not a path worth a link.
-      if (candidate.startsWith('/') && !/[^/.]/.test(candidate)) continue;
+      // A lone root or home, or one cut out of punctuation, is not a path worth a link.
+      if (/^~?\/[/.]*$/.test(printed.slice(0, end))) continue;
       const path = resolve(folder, candidate);
       const found = await check(path);
       if (found === null || (found === 'file' && candidate.endsWith('/'))) continue;
@@ -221,8 +230,14 @@ export async function findTerminalLinks(
 
   // Each check on a dead mount holds one of Node's few file threads for good, so a
   // base must answer now, not from the cache, before any word is tried under it.
-  const baseFound = await Promise.all(bases.map((base) => check(base, true)));
-  const searched = bases.filter((_, index) => baseFound[index] === 'folder');
+  const thatAnswer = async (folders: readonly string[]): Promise<string[]> => {
+    const found = await Promise.all(folders.map((folder) => check(folder, true)));
+    return folders.filter((_, index) => found[index] === 'folder');
+  };
+  const [searched, home] = await Promise.all([
+    thatAnswer(bases),
+    thatAnswer(text.includes('~/') ? [homedir()] : []),
+  ]);
 
   const findProject = async (candidate: string): Promise<FoundLink | null> => {
     if (conception === null || !searched.includes(conception)) return null;
@@ -243,7 +258,7 @@ export async function findTerminalLinks(
       const rest = word.slice(start);
       const ends = wordEnds.filter((end) => end > start).map((end) => end - start);
       const link =
-        (await findPath(rest, ends, searched, check, documentsOpen)) ??
+        (await findPath(rest, ends, searched, home, check, documentsOpen)) ??
         // A project name holds no mark, so only the first end can be its own.
         (await findProject(rest.slice(0, ends[0])));
       if (!link) continue;

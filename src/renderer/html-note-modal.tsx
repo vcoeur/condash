@@ -12,11 +12,12 @@ import {
   untrack,
 } from 'solid-js';
 import { categorise } from '@shared/file-category';
-import { parseAnswerText } from '@shared/html-note/answer-text';
+import { formatAnswerText, parseAnswerText } from '@shared/html-note/answer-text';
 import type { NoteAnswer } from '@shared/html-note/questions';
 import type { TreeEvent } from '@shared/types';
 import { WRITE_DRIFT_MARKER } from '@shared/ipc-channels';
 import { Button } from './actions';
+import { UndoAnswersModal } from './confirm-modal';
 import {
   createDiskState,
   DeletedUnderEdits,
@@ -24,16 +25,19 @@ import {
   isBeingWritten,
   readDisk,
 } from './disk-state';
-import type { GuardWindow, ReportFailedSave } from './hooks/window-guards';
+import type { GuardWindow } from './hooks/window-guards';
 import {
   dismissLostAnswers,
   editAnswer,
   finishPaste,
   finishSave,
+  givenAnswers,
+  isAnythingToUndo,
   isAnythingUnsaved,
   noAnswers,
   reloadAnswers,
   reviewPaste,
+  undoAnswers,
   unsavedAnswers,
   type AnswerState,
   type PastedAnswer,
@@ -46,15 +50,14 @@ import {
   drawNewDiagrams,
 } from './html-note-modal-parts/diagrams';
 import { DiagramLightbox, type LightboxDiagram } from './html-note-modal-parts/diagram-lightbox';
-import { IconExportHtml, IconPasteAnswers } from './html-note-modal-parts/icons';
 import type { OpenedNote, SavedAnswers } from './html-note-modal-parts/open-note';
 import { answerAt, lockUnsavableControls, showAnswer } from './html-note-modal-parts/questions';
 import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { Modal, UnsavedQuestion } from './modal';
+import { NoteBar } from './note-bar';
 import { OutsideBanner } from './outside-banner';
 import { ownsKey } from './modal-helpers';
-import { IconPdf, IconSave } from './note-modal-parts/icons';
 import { RenderedHtml, updateContent } from './note-modal-parts/rendered-html';
 import { followPath } from './path-changes';
 import './html-note-modal.css';
@@ -70,11 +73,9 @@ interface LoadedNote {
 }
 
 /** Something that takes the note away, held until the reader has decided about
- *  the unsaved answers. Each request is an object of its own, to tell it from a
- *  later one for the same thing. */
+ *  the unsaved answers. */
 interface LeaveRequest {
   leave: () => void;
-  reportFailedSave?: ReportFailedSave;
 }
 
 /**
@@ -116,6 +117,7 @@ export function HtmlNoteModal(props: {
   const [lightbox, setLightbox] = createSignal<LightboxDiagram | null>(null);
   const [isPasting, setPasting] = createSignal(false);
   const [pendingLeave, setPendingLeave] = createSignal<LeaveRequest | null>(null);
+  const [isAskingToUndo, setAskingToUndo] = createSignal(false);
 
   const [diskState, setDiskState] = createDiskState(() => props.path);
 
@@ -135,7 +137,7 @@ export function HtmlNoteModal(props: {
     () => props.path,
     async (path) => {
       const opened = await load(path);
-      if (path === props.path) setAnswers({ ...noAnswers, saved: opened.saved });
+      if (path === props.path) setAnswers(reloadAnswers(noAnswers, opened.saved));
       return opened;
     },
   );
@@ -384,7 +386,8 @@ export function HtmlNoteModal(props: {
         setPasting(false);
       });
       closeMootQuestion();
-      showDone('Saved');
+      // Another answer may still be unsaved.
+      showDone('Pasted answers saved');
       return null;
     } catch (cause) {
       const message = messageOf(cause);
@@ -433,31 +436,44 @@ export function HtmlNoteModal(props: {
     element: () => body,
     hasUnsaved: () => isAnythingUnsaved(answers()),
     question: {
-      ask: (leave, reportFailedSave) => setPendingLeave({ leave, reportFailedSave }),
-      isAsking: () => pendingLeave() !== null,
+      ask: (leave) => setPendingLeave({ leave }),
+      isAsking: () => pendingLeave() !== null || isAskingToUndo(),
     },
   });
   const closeMootQuestion = (): void => {
     if (!isAnythingUnsaved(answers())) setPendingLeave(null);
   };
-  /** Save, then leave if that was the request and nothing is unsaved. */
-  const saveFor = async (request: LeaveRequest | null): Promise<void> => {
-    if (request && busy()) {
-      setError('An export or a save is still running. Press Save again when it is done.');
-      return;
+  /** Never leaves by itself, whatever was asked: the reader closes the note again. */
+  const saveAnswers = async (): Promise<void> => {
+    if (await save()) closeMootQuestion();
+  };
+  // The file may change under the question, and take away what there was to undo.
+  createEffect(() => {
+    if (!isAnythingToUndo(answers())) setAskingToUndo(false);
+  });
+  const undoAll = (): void => {
+    setAskingToUndo(false);
+    const page = note()?.page;
+    if (!page) return;
+    const undone = undoAnswers(answers());
+    for (const [name, answer] of Object.entries(undone.drafts)) showAnswer(page, name, answer);
+    setAnswers(undone);
+    setError(null);
+    closeMootQuestion();
+  };
+  const copyAnswers = async (): Promise<void> => {
+    try {
+      const content = {
+        file: fileNameOf(props.path),
+        title: title(),
+        answers: givenAnswers(answers()),
+      };
+      const text = formatAnswerText(content, answers().saved?.questions ?? []);
+      await navigator.clipboard.writeText(text);
+      showDone('Answers copied');
+    } catch (cause) {
+      setError(`Could not copy the answers: ${messageOf(cause)}`);
     }
-    const isSaved = await save();
-    // The reader may have cancelled during the write, or typed more.
-    const isStillAsked = pendingLeave() === request;
-    // In one update: what opens in place of the note reads its opener from the question.
-    batch(() => {
-      if (isSaved) closeMootQuestion();
-      if (!isStillAsked) return;
-      if (!isSaved) {
-        setPendingLeave(null);
-        request?.reportFailedSave?.(`“${title()}”`);
-      } else if (!isAnythingUnsaved(answers())) request?.leave();
-    });
   };
   const dismissLost = (): void => {
     setAnswers(dismissLostAnswers(answers()));
@@ -573,7 +589,7 @@ export function HtmlNoteModal(props: {
     if (event.shiftKey || event.altKey || unsavedCount() === 0) return;
     event.preventDefault();
     event.stopPropagation();
-    void saveFor(null);
+    void saveAnswers();
   };
   onMount(() => window.addEventListener('keydown', handleKeydown, true));
   onCleanup(() => window.removeEventListener('keydown', handleKeydown, true));
@@ -581,8 +597,8 @@ export function HtmlNoteModal(props: {
   const leaveQuestion = (): string => {
     const lostCount = answers().lost.length;
     return [
-      unsavedCount() === 1 && '1 answer is not saved to the note.',
-      unsavedCount() > 1 && `${unsavedCount()} answers are not saved to the note.`,
+      unsavedCount() === 1 && '1 answer is not saved.',
+      unsavedCount() > 1 && `${unsavedCount()} answers are not saved.`,
       lostCount === 1 && '1 answer has no place in the note any more.',
       lostCount > 1 && `${lostCount} answers have no place in the note any more.`,
     ]
@@ -590,7 +606,8 @@ export function HtmlNoteModal(props: {
       .join(' ');
   };
   const title = (): string => note()?.title || fileNameOf(props.path);
-  const kind = (): string => note()?.kind || 'note';
+  const hasQuestions = (): boolean => (answers().saved?.questions.length ?? 0) > 0;
+  const isRendered = (): boolean => mode() === 'rendered' && note() !== undefined;
   const issues = () => note()?.issues ?? [];
   const errorCount = (): number => issues().filter(({ severity }) => severity === 'error').length;
   const issueSummary = (): string =>
@@ -601,122 +618,41 @@ export function HtmlNoteModal(props: {
   return (
     <Modal
       class="html-note-modal"
-      ariaLabel={`${kind()}: ${title()}`}
-      title={title()}
+      ariaLabel={title()}
       path={props.path}
       onClose={requestClose}
       firstFocus={() => (mode() === 'source' ? sourceView : frame)}
-      headExtra={
-        <>
-          <span class="html-note-kind" data-kind={kind()}>
-            {kind()}
-          </span>
-          <div class="modal-seg" role="tablist" aria-label="View mode">
-            <Button
-              type="button"
-              role="tab"
-              variant="default"
-              classList={{ active: mode() === 'rendered' }}
-              aria-selected={mode() === 'rendered'}
-              onClick={() => setMode('rendered')}
-            >
-              Rendered
-            </Button>
-            <Button
-              type="button"
-              role="tab"
-              variant="default"
-              classList={{ active: mode() === 'source' }}
-              aria-selected={mode() === 'source'}
-              onClick={() => setMode('source')}
-            >
-              Source
-            </Button>
-          </div>
-          <DiskNotice
-            state={diskState()}
-            isBusy={busy()}
-            onReload={() => void reload()}
-            reloadTitle="Reload from disk and keep my answers"
-          />
-          <Show when={unsavedCount() > 0}>
-            <span class="modal-dirty" title="Unsaved answers" aria-label="Unsaved answers">
-              ●
-            </span>
-          </Show>
-          <Show when={done()}>
-            {(what) => (
-              <span class="modal-saved" title={what()} aria-label={what()}>
-                ✓
-              </span>
-            )}
-          </Show>
-          <Show when={answers().saved?.questions.length}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => void saveFor(null)}
-              disabled={unsavedCount() === 0 || busy()}
-              title="Save answers (Ctrl+S)"
-              aria-label="Save answers"
-            >
-              <IconSave />
-            </Button>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => setPasting(true)}
-              disabled={busy()}
-              title="Paste answers"
-              aria-label="Paste answers"
-            >
-              <IconPasteAnswers />
-            </Button>
-          </Show>
-          <Show when={mode() === 'rendered' && note()}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => void exportPdf()}
-              disabled={busy()}
-              title="Export as PDF"
-              aria-label="Export as PDF"
-            >
-              <IconPdf />
-            </Button>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => void exportHtml()}
-              disabled={busy()}
-              title="Export as HTML"
-              aria-label="Export as HTML"
-            >
-              <IconExportHtml />
-            </Button>
-          </Show>
-          <Show when={props.onReveal}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => props.onReveal?.(props.path)}
-              title="Reveal in file manager"
-            >
-              ⤷
-            </Button>
-          </Show>
-          {/* Often a browser, which would run the scripts that are left out here. */}
-          <Show when={!isOutside()}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => props.onOpenInEditor(props.path)}
-              title="Open in editor"
-            >
-              ↗
-            </Button>
-          </Show>
-        </>
+      headLeading={
+        <NoteBar
+          title={title()}
+          path={props.path}
+          diskNotice={
+            <DiskNotice
+              state={diskState()}
+              isBusy={busy()}
+              onReload={() => void reload()}
+              reloadTitle="Reload from disk and keep my answers"
+            />
+          }
+          done={done()}
+          onSave={unsavedCount() > 0 ? () => void saveAnswers() : undefined}
+          isSaveDisabled={busy()}
+          actions={{
+            showSource: mode() === 'rendered' && { run: () => setMode('source') },
+            hideSource: mode() === 'source' && { run: () => setMode('rendered') },
+            copyAnswers: hasQuestions() && {
+              run: () => void copyAnswers(),
+              isDisabled: Object.keys(givenAnswers(answers())).length === 0,
+            },
+            pasteAnswers: hasQuestions() && { run: () => setPasting(true), isDisabled: busy() },
+            undoAll: isAnythingToUndo(answers()) && { run: () => setAskingToUndo(true) },
+            exportPdf: isRendered() && { run: () => void exportPdf(), isDisabled: busy() },
+            exportHtml: isRendered() && { run: () => void exportHtml(), isDisabled: busy() },
+            // Often a browser, which would run the scripts that are left out here.
+            openInEditor: !isOutside() && { run: () => props.onOpenInEditor(props.path) },
+            showInFolder: props.onReveal && { run: () => props.onReveal?.(props.path) },
+          }}
+        />
       }
     >
       <Show when={isOutside()}>
@@ -726,17 +662,9 @@ export function HtmlNoteModal(props: {
         <UnsavedQuestion
           ariaLabel="Unsaved answers"
           message={leaveQuestion()}
-          onCancel={() => setPendingLeave(null)}
-        >
-          <Show when={unsavedCount() > 0}>
-            <Button variant="default" onClick={() => void saveFor(pendingLeave())}>
-              Save
-            </Button>
-          </Show>
-          <Button variant="default" onClick={discardAndLeave}>
-            Discard
-          </Button>
-        </UnsavedQuestion>
+          onDiscard={discardAndLeave}
+          onKeep={() => setPendingLeave(null)}
+        />
       </Show>
       <Show when={isDeletedUnderAnswers()}>
         <DeletedUnderEdits />
@@ -816,6 +744,9 @@ export function HtmlNoteModal(props: {
           onClose={() => setPasting(false)}
           guardWindow={props.guardWindow}
         />
+      </Show>
+      <Show when={isAskingToUndo()}>
+        <UndoAnswersModal onCancel={() => setAskingToUndo(false)} onConfirm={undoAll} />
       </Show>
     </Modal>
   );

@@ -15,6 +15,7 @@ import {
   HOSTILE_DIAGRAMS_NOTE,
   watchDrawing,
 } from './fixtures/mermaid-hostile';
+import { chooseInBar } from './fixtures/note-bar';
 
 /** What an untrusted HTML note can do to the app that shows it: nothing. */
 
@@ -232,8 +233,8 @@ test('hostile diagrams are drawn harmless, in the note and on paper', async () =
         return 'printed.pdf';
       });
     });
-    await modal.getByRole('button', { name: 'Export as PDF' }).click();
-    await expect(modal.locator('.modal-saved[title="PDF exported"]')).toBeVisible();
+    await chooseInBar(modal, 'Export as PDF…');
+    await expect(modal.getByText('PDF exported', { exact: true })).toBeVisible();
     const printed = await app.evaluate(() => (globalThis as { printed?: string }).printed ?? '');
     const drawn = await window.evaluate(
       ({ html, activeElements }) => {

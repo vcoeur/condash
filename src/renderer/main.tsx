@@ -18,7 +18,7 @@ import type {
   TreeEvent,
   WorkingSurface,
 } from '@shared/types';
-import { isHtmlNote } from '@shared/file-category';
+import { categorise, isHtmlNote } from '@shared/file-category';
 import { TerminalPane, type TerminalPaneHandle } from './terminal-pane';
 import { ModalHost } from './modal-host';
 import { WelcomeScreen } from './welcome-screen';
@@ -570,11 +570,16 @@ function App() {
     if (conceptionChanging() || heightModalOpen()) return;
     const root = conceptionPath();
     try {
-      const { path, outsideText } = await window.condash.termResolveDocument(sessionId, uri);
+      const { path, outsideText, readOnly } = await window.condash.termResolveDocument(
+        sessionId,
+        uri,
+      );
       // A pending resolution may not replace a viewer/draft or cross a root change.
       if (conceptionPath() !== root || conceptionChanging() || heightModalOpen()) return;
-      if (outsideText === undefined) handleOpenDeliverable(path);
-      else setOutsideDocument({ path, text: outsideText });
+      if (outsideText !== undefined) setOutsideDocument({ path, text: outsideText });
+      // A note is editable, as from its project. A deliverable would be read-only.
+      else if (categorise(path) === 'markdown' && !readOnly) setModal({ path });
+      else handleOpenDeliverable(path);
     } catch (error) {
       if (conceptionPath() === root)
         flashToast(`Cannot open terminal document: ${errorMessage(error)}`, 'error');

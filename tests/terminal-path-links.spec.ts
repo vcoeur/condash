@@ -1,8 +1,9 @@
 import { test, expect, type Page, type ElectronApplication } from '@playwright/test';
-import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { addToNote, editButton } from './fixtures/note-editing';
 
 // Plain absolute paths printed as terminal text (issue #617): the link
 // provider underlines an existing path on hover and routes the click — a
@@ -280,9 +281,13 @@ interface TargetFixture {
 }
 
 /** A conception with two projects, and a folder of its own for the terminal. */
-async function bootTargets(prepare?: (root: string) => Promise<void>): Promise<TargetFixture> {
+async function bootTargets(
+  prepare?: (root: string) => Promise<void>,
+  options: Pick<NonNullable<Parameters<typeof bootApp>[0]>, 'env' | 'extraConfig'> = {},
+): Promise<TargetFixture> {
   let root = '';
   const booted = await bootApp({
+    ...options,
     globalConfig: {
       layout: { terminal: true },
       terminal: { shell: '/bin/bash', memory: { enabled: false } },
@@ -382,6 +387,100 @@ test('folders, relative paths, punctuation and project names are links', async (
     expect((await state(app)).opened).toEqual([]);
   } finally {
     await booted.cleanup();
+  }
+});
+
+test('a note of the conception is edited and saved, a skill or a note outside is only read', async () => {
+  test.setTimeout(120_000);
+  const outside = await realpath(await mkdtemp(join(tmpdir(), 'terminal-paths-outside-')));
+  await writeFile(join(outside, 'outside.md'), '# Outside note\n');
+  const skill = '.agents/skills/sample/SKILL.md';
+  const fixture = await bootTargets(async (root) => {
+    await mkdir(join(root, '.agents', 'skills', 'sample'), { recursive: true });
+    await writeFile(join(root, skill), '# Sample skill\n');
+  });
+  const { booted, work } = fixture;
+  const { window } = booted;
+  const note = window.locator('.note-modal');
+  try {
+    const { id } = await printLines(fixture, [
+      `Outside: ${join(outside, 'outside.md')}`,
+      `Skill: ${skill}`,
+      'Note: shots/plan.md',
+    ]);
+    for (const [label, text] of [
+      [join(outside, 'outside.md'), 'Outside note'],
+      [skill, 'Sample skill'],
+    ]) {
+      await clickLabel(window, id, label);
+      await expect(note.locator('.md-rendered')).toContainText(text);
+      await expect(editButton(note)).toHaveCount(0);
+      await window.keyboard.press('Escape');
+      await expect(note).toHaveCount(0);
+      await ready(window, id, 'Note:');
+    }
+
+    await clickLabel(window, id, 'shots/plan.md');
+    await expect(note.locator('.md-rendered')).toContainText('Relative plan');
+    await addToNote(note, 'Added from the terminal.');
+    await expect
+      .poll(() => readFile(join(work, 'shots', 'plan.md'), 'utf8'))
+      .toBe('# Relative plan\nAdded from the terminal.');
+  } finally {
+    await booted.cleanup();
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('a path in the home folder opens like any other', async () => {
+  test.setTimeout(120_000);
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'terminal-paths-home-')));
+  await mkdir(join(home, 'pictures'));
+  await writeFile(join(home, 'pictures', 'a.png'), 'png');
+  await writeFile(join(home, 'outside.md'), '# Home note\n');
+  const fixture = await bootTargets((root) => symlink(root, join(home, 'tree')), {
+    env: { HOME: home },
+    extraConfig: { workspace_path: home },
+  });
+  const { booted, work } = fixture;
+  const { window, app } = booted;
+  const note = window.locator('.note-modal');
+  try {
+    const { id } = await printLines(fixture, [
+      'File: (~/pictures/a.png).',
+      'Folder: ~/pictures/ here',
+      'Missing: ~/missing.png',
+      'Outside: ~/outside.md',
+      'Inside: ~/tree/resources/work/shots/plan.md',
+    ]);
+    for (const [label, path] of [
+      ['~/pictures/a.png', join(home, 'pictures', 'a.png')],
+      ['~/pictures/ here', join(home, 'pictures')],
+    ]) {
+      await reset(app);
+      await clickLabel(window, id, label);
+      await expect.poll(async () => (await state(app)).opened).toEqual([path]);
+    }
+    await hoverLabel(window, id, '~/missing.png');
+    await expectNoLink(window, id);
+
+    await clickLabel(window, id, '~/outside.md');
+    await expect(note.locator('.md-rendered')).toContainText('Home note');
+    await expect(note.locator('.outside-banner')).toBeVisible();
+    await expect(editButton(note)).toHaveCount(0);
+    await window.keyboard.press('Escape');
+    await expect(note).toHaveCount(0);
+    await ready(window, id, 'Inside:');
+
+    await clickLabel(window, id, '~/tree/resources');
+    await expect(note.locator('.md-rendered')).toContainText('Relative plan');
+    await addToNote(note, 'Added through home.');
+    await expect
+      .poll(() => readFile(join(work, 'shots', 'plan.md'), 'utf8'))
+      .toBe('# Relative plan\nAdded through home.');
+  } finally {
+    await booted.cleanup();
+    await rm(home, { recursive: true, force: true });
   }
 });
 

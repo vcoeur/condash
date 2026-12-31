@@ -81,8 +81,8 @@ const SURFACES: Record<string, (app: AppWithoutDebugger) => Promise<string>> = {
   'a note': async (app) => {
     await waitFor(app, '.resources-card');
     await click(app, '.resources-card-body', 'curlew.md');
-    await waitFor(app, '[aria-label="Switch to edit mode"]');
-    await click(app, '[aria-label="Switch to edit mode"]');
+    await waitFor(app, '.note-modal .seg-item[aria-pressed="false"]');
+    await click(app, '.note-modal .seg-item[aria-pressed="false"]');
     await typeIn(app, '.note-modal .cm-content');
     return 'document.querySelector(".note-modal .cm-content")?.textContent';
   },

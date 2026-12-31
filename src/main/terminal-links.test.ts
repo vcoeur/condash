@@ -16,6 +16,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return { ...actual, stat };
 });
 
+const user = vi.hoisted(() => ({ home: '' }));
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  homedir: () => user.home,
+}));
+
 import { findTerminalLinks, type LinkPlaces } from './terminal-links';
 
 const EXAMPLE = '2026-01-02-example';
@@ -44,11 +50,14 @@ beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'terminal-links-')));
   conception = join(root, 'conception');
   work = join(root, 'work');
+  user.home = join(root, 'home');
   await put(work, 'src', 'a.ts');
   await put(work, 'src', 'plan.md');
   await put(work, 'src', '(draft).');
   await put(work, 'src', '(draft)');
   await put(work, 'folder.md', 'inside.txt');
+  await put(user.home, 'notes', 'a.md');
+  await put(user.home, 'notes', 'b.txt');
   await put(work, 'shared', 'file.txt');
   await put(project(EXAMPLE), 'README.md');
   await put(project(EXAMPLE), 'local', 'shots', 'one.png');
@@ -162,8 +171,8 @@ describe('punctuation', () => {
     ]);
   });
 
-  it('is only what was decided: a line number or a tilde makes no link', async () => {
-    expect(await find('src/a.ts:12 src/a.ts:12:3 ~/src ~')).toEqual([]);
+  it('is only what was decided: a line number makes no link', async () => {
+    expect(await find('src/a.ts:12 src/a.ts:12:3')).toEqual([]);
   });
 });
 
@@ -210,6 +219,67 @@ describe('relative paths', () => {
     expect(
       await targetOf('src/a.ts', { cwd: null, linkedSlugs: ['../../../work', work] }),
     ).toBeUndefined();
+  });
+});
+
+describe('paths in the home folder', () => {
+  const inHome = (...names: string[]) => join(user.home, ...names);
+
+  it('finds a file, a document and a folder, and keeps the text as printed', async () => {
+    expect(await find('~/notes/b.txt ~/notes/a.md ~/notes ~/notes/ ~//notes')).toEqual([
+      ['~/notes/b.txt', 'path', inHome('notes', 'b.txt')],
+      ['~/notes/a.md', 'document', pathToFileURL(inHome('notes', 'a.md')).href],
+      ['~/notes', 'path', inHome('notes')],
+      ['~/notes/', 'path', inHome('notes')],
+      ['~//notes', 'path', inHome('notes')],
+    ]);
+  });
+
+  it('follows the rules of the other paths for punctuation and the longest form', async () => {
+    await put(user.home, 'notes', '(draft)');
+    await put(user.home, 'notes', '(draft');
+    const target = inHome('notes', 'b.txt');
+    for (const text of ['(~/notes/b.txt).', '"~/notes/b.txt",', '[x](~/notes/b.txt)']) {
+      expect(await find(text), text).toEqual([['~/notes/b.txt', 'path', target]]);
+    }
+    expect(await find('~/notes/(draft).')).toEqual([
+      ['~/notes/(draft)', 'path', inHome('notes', '(draft)')],
+    ]);
+  });
+
+  it('finds nothing for the home alone or a missing path', async () => {
+    const texts = ['~', '~/', '(~/)', '~/...', '~/..', '~/missing', '~/notes/b.txt/'];
+    for (const text of texts) expect(await find(text), text).toEqual([]);
+  });
+
+  it('finds nothing for the home of another user, even with a folder of that name here', async () => {
+    await put(work, '~root', 'notes', 'b.txt');
+    expect(await find('~root/notes ~root/notes/b.txt')).toEqual([]);
+  });
+
+  it('never falls back to the current folder', async () => {
+    expect(await find('src/a.ts')).toHaveLength(1);
+    expect(await find('~/src/a.ts')).toEqual([]);
+  });
+
+  it('starts only where another path could start', async () => {
+    expect(await find('foo=~/notes "$X"~/notes')).toEqual([]);
+    expect(await find('foo="~/notes"')).toEqual([['~/notes', 'path', inHome('notes')]]);
+  });
+
+  it('needs no current folder', async () => {
+    expect(await find('~/notes', { cwd: null, conception: null })).toHaveLength(1);
+  });
+
+  it('is never a folder named `~` of the current folder, as in a shell', async () => {
+    await put(work, '~', 'notes', 'b.txt');
+    await put(work, '~', 'only-here.txt');
+    await put(work, 'a~', 'b.txt');
+    expect(await find('~/notes/b.txt ~/only-here.txt ./~/only-here.txt a~/b.txt')).toEqual([
+      ['~/notes/b.txt', 'path', inHome('notes', 'b.txt')],
+      ['./~/only-here.txt', 'path', join(work, '~', 'only-here.txt')],
+      ['a~/b.txt', 'path', join(work, 'a~', 'b.txt')],
+    ]);
   });
 });
 
@@ -315,6 +385,24 @@ describe('a path that never answers', () => {
       expect(stats.paths.filter((path) => path.startsWith(stuck))).toEqual([stuck]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('is checked once when it is the home folder, whatever the words', async () => {
+    // It answered a moment ago.
+    await find('~/notes');
+    stats.paths.length = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { home } = user;
+    try {
+      stats.stuck = home;
+      const links = await findInTime('~/x/1 ~/x/2 ~/notes src/a.ts');
+      expect(links.map(([printed]) => printed)).toEqual(['src/a.ts']);
+      expect(stats.paths.filter((path) => path.startsWith(home))).toEqual([home]);
+    } finally {
+      vi.useRealTimers();
+      // Its check never ends, so no later test may use this folder.
+      user.home = join(root, 'other-home');
     }
   });
 

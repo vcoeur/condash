@@ -318,6 +318,13 @@ export function focusedField(): HTMLElement | null {
   return isField ? focused : null;
 }
 
+/** For the press of a button that acts on the text of its window: the field in which the
+ *  user types there keeps the focus, and its caret. */
+export function keepFocusInField(press: MouseEvent): void {
+  const field = focusedField();
+  if (field && windowOf(field) === windowOf(press.currentTarget as Element)) press.preventDefault();
+}
+
 /** Whether a terminal has the focus, or its host does while it waits for one. */
 function isFocusInTerminal(): boolean {
   return !!focusedElement()?.closest('.terminal-host');

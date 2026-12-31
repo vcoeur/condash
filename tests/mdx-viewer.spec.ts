@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
+import { chooseInBar, saveButton } from './fixtures/note-bar';
 
 /**
  * End-to-end for the visual-note MDX viewer: a `.mdx` file opens in the
@@ -64,7 +65,6 @@ test('MDX plan opens in the block viewer with issues banner and source toggle', 
       .locator('.resources-card-body')
       .click();
     await expect(window.locator('.mdx-modal')).toBeVisible();
-    await expect(window.locator('.mdx-modal .plan-kind-pill')).toHaveText('review');
 
     // Typed blocks render natively.
     await expect(window.locator('.mdx-modal .plan-callout')).toBeVisible();
@@ -80,19 +80,18 @@ test('MDX plan opens in the block viewer with issues banner and source toggle', 
     await expect(window.locator('.mdx-modal .plan-issues li').first()).toContainText('Bogus');
 
     // Interactive question-forms: answer in BOTH forms, then save once. The
-    // head Save button is the only save control, and it stays disabled until
-    // an answer is actually pending.
-    const saveButton = window.locator('.mdx-modal [aria-label="Save answers"]');
+    // Save of the bar is the only save control, and it is only there while an
+    // answer is actually pending.
+    const save = saveButton(window.locator('.mdx-modal'));
     await expect(window.locator('.mdx-modal .plan-answer-save')).toHaveCount(0);
-    await expect(saveButton).toBeDisabled();
+    await expect(save).toHaveCount(0);
 
     const optionB = window
       .locator('.mdx-modal .plan-option', { hasText: 'Option B' })
       .locator('input');
     await optionB.check();
     await window.locator('.mdx-modal .plan-answer-text').fill('one more thing');
-    await expect(saveButton).toBeEnabled();
-    await expect(window.locator('.mdx-modal .modal-dirty')).toBeVisible();
+    await expect(save).toBeEnabled();
 
     // Ctrl+S writes every pending form in one pass — pre-fix, the second
     // form's answer was dropped on the floor.
@@ -102,26 +101,16 @@ test('MDX plan opens in the block viewer with issues banner and source toggle', 
     await expect.poll(() => readFile(mdxPath, 'utf8')).toContain('answer: "one more thing"');
     await expect(optionB).toBeChecked();
     await expect(window.locator('.mdx-modal .plan-answer-text')).toHaveValue('one more thing');
-    await expect(saveButton).toBeDisabled();
-    await expect(window.locator('.mdx-modal .modal-dirty')).toHaveCount(0);
+    await expect(save).toHaveCount(0);
 
     await mkdir(SHOTS, { recursive: true }).catch(() => undefined);
     await window.screenshot({ path: join(SHOTS, 'mdx-rendered.png') }).catch(() => undefined);
 
-    // The Rendered tab is pressed from the first paint — a `classList` entry
-    // that is true at mount has to survive <Button>'s own class string (it
-    // used to be wiped until a false→true cycle).
-    const renderedTab = window.locator('.mdx-modal .modal-seg .btn', { hasText: 'Rendered' });
-    const sourceTab = window.locator('.mdx-modal .modal-seg .btn', { hasText: 'Source' });
-    await expect(renderedTab).toHaveClass(/\bactive\b/);
-    await expect(sourceTab).not.toHaveClass(/\bactive\b/);
-
-    // Source toggle → highlighted MDX.
-    await sourceTab.click();
+    // Show source → highlighted MDX, and back.
+    await chooseInBar(window.locator('.mdx-modal'), 'Show source');
     await expect(window.locator('.mdx-modal .mdx-source .hljs')).toBeVisible();
-    await expect(sourceTab).toHaveClass(/\bactive\b/);
-    await expect(renderedTab).not.toHaveClass(/\bactive\b/);
-    await renderedTab.click();
+    await chooseInBar(window.locator('.mdx-modal'), 'Hide source');
+    await expect(window.locator('.mdx-modal .mdx-source')).toHaveCount(0);
 
     // Closing with unsaved answers is gated rather than silently discarding.
     await window.locator('.mdx-modal .plan-answer-text').fill('not saved yet');

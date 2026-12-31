@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
+import { modeButton, saveButton } from './fixtures/note-bar';
 
 /**
  * End-to-end smoke for the Resources and Skills working surfaces.
@@ -57,12 +58,12 @@ test('Resources pane: handle, render, copy path, edit markdown', async () => {
       .click();
     await expect(window.locator('.note-modal')).toBeVisible();
     await expect(window.locator('.modal-readonly-tag')).toHaveCount(0);
-    await window.locator('.note-modal button[aria-label="Switch to edit mode"]').click();
+    await modeButton(window.locator('.note-modal'), 'Edit').click();
     await expect(window.locator('.note-modal .cm-editor')).toBeVisible();
     await window
       .locator('.note-modal .cm-content')
       .fill('# Resources home\n\nEdited in condash.\n');
-    await window.locator('.note-modal button[aria-label="Save"]').click();
+    await saveButton(window.locator('.note-modal')).click();
     await expect(window.locator('.note-modal .modal-saved')).toBeVisible();
     await expect(readFile(join(conceptionDir, 'resources', 'README.md'), 'utf8')).resolves.toBe(
       '# Resources home\n\nEdited in condash.\n',

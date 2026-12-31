@@ -1,6 +1,7 @@
 import {
   batch,
   createEffect,
+  createMemo,
   createResource,
   createSignal,
   For,
@@ -20,8 +21,8 @@ import type { GuardWindow } from './hooks/window-guards';
 import { DialogPanel, UnsavedQuestion } from './modal';
 import { isEnterOnControl, ownsKey, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
-import { IconClose, IconExternal } from './icons';
-import { IconEdit, IconPdf, IconSave, IconView } from './note-modal-parts/icons';
+import { IconClose } from './icons';
+import { NoteBar } from './note-bar';
 import {
   clearFindHighlights,
   focusFindMatch,
@@ -32,7 +33,7 @@ import {
   FIND_CURRENT_CLASS,
 } from './note-modal-parts/find';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
-import { DeletedUnderEdits, isMissing } from './disk-state';
+import { DeletedUnderEdits, DiskNotice, isMissing } from './disk-state';
 import { OutsideBanner } from './outside-banner';
 import { followPath } from './path-changes';
 import { ConfigSummaryPanel } from './note-modal-parts/config-summary';
@@ -48,6 +49,11 @@ function loadEditor(): Promise<typeof import('./editor')> {
 
 type Mode = 'view' | 'edit';
 
+const MODES = [
+  { name: 'view', label: 'Read' },
+  { name: 'edit', label: 'Edit' },
+] as const;
+
 function inferLanguage(path: string): 'markdown' | 'json' {
   return path.toLowerCase().endsWith('.json') ? 'json' : 'markdown';
 }
@@ -55,6 +61,11 @@ function inferLanguage(path: string): 'markdown' | 'json' {
 function isMarkdown(path: string): boolean {
   const lower = path.toLowerCase();
   return lower.endsWith('.md') || lower.endsWith('.markdown');
+}
+
+/** The editor turns every line break into one kind. */
+function isSameText(one: string, other: string): boolean {
+  return one.replace(/\r\n?/g, '\n') === other.replace(/\r\n?/g, '\n');
 }
 
 function isConceptionConfig(path: string): boolean {
@@ -70,6 +81,7 @@ export function NoteModal(props: {
   deliverables?: Deliverable[];
   onClose: () => void;
   onOpenInEditor: (path: string) => void;
+  onReveal?: (path: string) => void;
   onOpenDeliverable: (deliverable: Deliverable) => void;
   onWikilink: (slug: string) => void;
   /** Open a markdown file referenced by a relative `[text](path.md)` link in
@@ -119,8 +131,10 @@ export function NoteModal(props: {
       },
     ),
   );
-  const [draft, setDraft] = createSignal('');
-  const [dirty, setDirty] = createSignal(false);
+  /** The text of the editor, and null without one: outside Edit there is nothing to save. */
+  const [draft, setDraft] = createSignal<string | null>(null);
+  /** The last text that came from the disk and not from this window. */
+  const [textBefore, setTextBefore] = createSignal<string | null>(null);
   const [reloading, setReloading] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   /** The file against the text it was opened with. A deleted one keeps that text on screen. */
@@ -137,7 +151,7 @@ export function NoteModal(props: {
   const [findMatch, setFindMatch] = createSignal<{ index: number; total: number } | null>(null);
   // Toggling out of edit mode tears down the CodeMirror instance, so any
   // unsaved draft is gone the moment we flip to view. Hold the request in this
-  // signal until the user picks Save or Discard.
+  // signal until the user saves, discards or keeps editing.
   const [pendingViewSwitch, setPendingViewSwitch] = createSignal(false);
 
   /** Pending dirty-discard prompt — set when the user attempts a navigation
@@ -160,7 +174,7 @@ export function NoteModal(props: {
   props.guardWindow({
     place: 'markdown',
     element: () => bodyRef,
-    hasUnsaved: dirty,
+    hasUnsaved: () => dirty(),
     question: {
       ask: (leave) => setPendingDirtyAction({ verb: 'close', run: leave }),
       isAsking: () => pendingDirtyAction() !== null,
@@ -178,8 +192,8 @@ export function NoteModal(props: {
     if (savedAtTimer !== null) clearTimeout(savedAtTimer);
   });
 
-  // PDF export: busy flag (debounces the button) + a transient exported-✓
-  // pill mirroring the saved-✓ one.
+  // PDF export: busy flag (debounces the menu entry) + a transient "PDF exported"
+  // mirroring "Saved".
   const [exporting, setExporting] = createSignal(false);
   const [exportedAt, setExportedAt] = createSignal<number | null>(null);
   let exportedAtTimer: ReturnType<typeof setTimeout> | null = null;
@@ -201,7 +215,6 @@ export function NoteModal(props: {
   // re-fetches `content`; we reset everything else explicitly here.
   let lastPath: string | null = null;
   let bodyRef: HTMLDivElement | undefined;
-  let editorParent: HTMLDivElement | undefined;
   let findInput: HTMLInputElement | undefined;
   let editor: MountedEditor | null = null;
   const resetDocument = (): void => {
@@ -215,8 +228,7 @@ export function NoteModal(props: {
     setReloading(false);
     setSaving(false);
     setPendingDirtyAction(null);
-    setDraft('');
-    setDirty(false);
+    setTextBefore(null);
     setError(null);
     setSavedAt(null);
     setExportedAt(null);
@@ -224,16 +236,6 @@ export function NoteModal(props: {
     setFindQuery('');
     setFindMatch(null);
     setPendingViewSwitch(false);
-    // Tear down any live CodeMirror instance so the mount effect re-seeds it
-    // from the new file's content. Without this, navigating to another file
-    // while staying in edit mode keeps the previous editor (and its text)
-    // alive under the new path — one keystroke + Save then writes the old
-    // file's content into the new one. Any unsaved edits were already
-    // resolved by the dirty guard on the navigation that changed the path.
-    if (editor) {
-      editor.destroy();
-      editor = null;
-    }
   };
 
   const readContent = (path: string, kind?: string) =>
@@ -255,12 +257,20 @@ export function NoteModal(props: {
       if (!path) return null;
       const readOwner = owner;
       const text = props.state?.outsideText ?? (await readContent(path, kind));
-      return !disposed && readOwner === owner ? text : null;
+      if (disposed || readOwner !== owner) return null;
+      setTextBefore(text);
+      return text;
     },
   );
 
   /** Null too when the file could not be read: `content()` then throws. */
   const readableContent = (): string | null | undefined => (content.error ? null : content());
+
+  /** Compared and never set, so that a save which ends late cannot bring it back. */
+  const dirty = createMemo(() => {
+    const typed = draft();
+    return typed !== null && !isSameText(typed, readableContent() ?? '');
+  });
 
   // markdown-it + highlight.js are lazy-loaded (out of the boot chunk), so the
   // rendered HTML is a resource keyed on the loaded text rather than a memo.
@@ -277,79 +287,44 @@ export function NoteModal(props: {
     text == null ? '' : highlightCode(text, props.state?.path ?? ''),
   );
 
-  // Mount / unmount the CodeMirror editor when entering / leaving edit mode.
-  // CodeMirror lives in a dynamically-imported chunk so the renderer's initial
-  // load only pays for it once the user opens an editor.
-  const [mounting, setMounting] = createSignal(false);
-  createEffect(() => {
-    const m = mode();
-    const text = readableContent();
-    // `content()` keeps the previous file's value while a new path's read is
-    // in flight, so gate on `content.loading` — otherwise a path change in
-    // edit mode would seed the fresh editor with the *old* file's text.
-    if (
-      m === 'edit' &&
-      editorParent &&
-      text != null &&
-      !content.loading &&
-      !editor &&
-      !mounting()
-    ) {
-      setMounting(true);
-      const parent = editorParent;
-      const initial = text;
-      const pathAtMount = props.state?.path;
-      const mountOwner = owner;
-      const mountRequest = requestGeneration;
-      const mountDraft = draftRevision;
-      const language = props.state ? inferLanguage(props.state.path) : 'markdown';
-      void loadEditor()
-        .then(({ mountEditor }) => {
-          // Bail if the user left edit mode or navigated to another file
-          // while the chunk was loading.
-          if (
-            disposed ||
-            mode() !== 'edit' ||
-            props.state?.path !== pathAtMount ||
-            owner !== mountOwner ||
-            requestGeneration !== mountRequest ||
-            draftRevision !== mountDraft
-          ) {
-            if (!disposed) setMounting(false);
-            return;
-          }
-          editor = mountEditor({
-            parent,
-            initial,
-            language,
-            dark: props.dark,
-            onSave: () => void save(),
-            onChange: (next) => {
-              if (reseeding || disposed || mountOwner !== owner) return;
-              draftRevision++;
-              setDraft(next);
-              setDirty(next !== content());
-            },
-          });
-          setDraft(initial);
-          setDirty(false);
-          setMounting(false);
-          // The text gives way to the editor; a button keeps the focus, since a
-          // held Enter would type in the note.
-          if (document.activeElement === bodyRef) editor.view.focus();
-        })
-        .catch((err) => {
-          if (!disposed && owner === mountOwner) {
-            setError(`Failed to load editor: ${(err as Error).message}`);
-            // Do not retry a failed import until the next explicit mode/path change.
-          }
-        });
-    }
-    if (m !== 'edit' && editor) {
-      editor.destroy();
+  /**
+   * The editor lives exactly as long as its place on the screen, which goes with Edit and
+   * with each read of the file: a kept editor would offer to save an old text over a newer
+   * one. CodeMirror comes in a chunk of its own, loaded with the first editor.
+   */
+  const mountEditorIn = (parent: HTMLDivElement): void => {
+    let isGone = false;
+    onCleanup(() => {
+      isGone = true;
+      editor?.destroy();
       editor = null;
-    }
-  });
+      setDraft(null);
+    });
+    void loadEditor()
+      .then(({ mountEditor }) => {
+        const initial = readableContent();
+        if (isGone || !props.state || initial == null) return;
+        editor = mountEditor({
+          parent,
+          initial,
+          language: inferLanguage(props.state.path),
+          dark: props.dark,
+          onSave: () => void save(),
+          onChange: (next) => {
+            if (reseeding || isGone) return;
+            draftRevision++;
+            setDraft(next);
+          },
+        });
+        setDraft(initial);
+        // The text gives way to the editor; a button keeps the focus, since a
+        // held Enter would type in the note.
+        if (document.activeElement === bodyRef) editor.view.focus();
+      })
+      .catch((err) => {
+        if (!isGone) setError(`Failed to load editor: ${(err as Error).message}`);
+      });
+  };
 
   // Live theme flip without remount: reconfigure the per-mount theme
   // compartment when the host's `dark` prop changes.
@@ -442,7 +417,8 @@ export function NoteModal(props: {
     focusFindMatch(bodyRef, next);
   };
 
-  const save = async (): Promise<boolean> => {
+  const save = async (): Promise<void> => {
+    const next = draft();
     if (
       !props.state ||
       props.state.readOnly ||
@@ -451,15 +427,13 @@ export function NoteModal(props: {
       saving() ||
       content.loading ||
       readableContent() == null ||
-      (mode() === 'edit' && !editor)
+      next === null
     )
-      return false;
+      return;
     const saveOwner = owner;
     const saveRequest = ++requestGeneration;
-    const saveDraft = draftRevision;
     const path = props.state.path;
     const expected = content() ?? '';
-    const next = draft();
     setError(null);
 
     if (props.state.path.toLowerCase().endsWith('.json')) {
@@ -467,24 +441,21 @@ export function NoteModal(props: {
         parseJson(next);
       } catch (err) {
         setError(`Not saved: ${(err as Error).message}`);
-        return false;
+        return;
       }
     }
 
     try {
       setSaving(true);
       await window.condash.writeNote(path, expected, next);
-      if (disposed || saveOwner !== owner || saveRequest !== requestGeneration) return false;
+      if (disposed || saveOwner !== owner || saveRequest !== requestGeneration) return;
       mutateContent(next);
       setDiskState('same');
-      const stillSubmitted = saveDraft === draftRevision && draft() === next;
-      setDirty(!stillSubmitted);
       setSavedAt(Date.now());
       // Snap the saved-at flag back after a moment so the indicator is
       // transient. Track the timer ID and clear in onCleanup so a modal
       // closed mid-grace doesn't fire setSavedAt on a disposed scope.
       scheduleSavedAtClear();
-      return stillSubmitted;
     } catch (err) {
       const isGone = await isMissing(path).catch(() => false);
       if (!disposed && owner === saveOwner && requestGeneration === saveRequest) {
@@ -494,7 +465,6 @@ export function NoteModal(props: {
           setError((err as Error).message);
         }
       }
-      return false;
     } finally {
       if (!disposed && owner === saveOwner && requestGeneration === saveRequest) setSaving(false);
     }
@@ -503,7 +473,7 @@ export function NoteModal(props: {
   // Export the current note as a PDF: build the self-contained document
   // (fresh render + inline print CSS) and hand it to the main process, which
   // owns the save dialog and the hidden print window. A `null` result means
-  // the user cancelled the dialog — only a real save shows the ✓ pill.
+  // the user cancelled the dialog — only a real save says so in the bar.
   const exportPdf = async (): Promise<void> => {
     const state = props.state;
     const text = readableContent();
@@ -528,11 +498,11 @@ export function NoteModal(props: {
   };
 
   // Request a switch to view mode. If the editor is dirty, defer until the
-  // user resolves the Save / Discard / Cancel dialog so edits aren't silently
-  // lost when CodeMirror unmounts.
-  const requestViewMode = () => {
-    if (props.state?.readOnly || saving() || reloading()) return;
-    if (mode() !== 'edit') {
+  // user answers the question so edits aren't silently lost when CodeMirror
+  // unmounts.
+  const requestMode = (wanted: Mode) => {
+    if (props.state?.readOnly || saving() || reloading() || wanted === mode()) return;
+    if (wanted === 'edit') {
       setMode('edit');
       setFindOpen(false);
       return;
@@ -545,17 +515,9 @@ export function NoteModal(props: {
     setFindOpen(false);
   };
 
-  const confirmSaveAndSwitch = async () => {
-    const ok = await save();
-    if (!ok) return;
-    setPendingViewSwitch(false);
-    setMode('view');
-    setFindOpen(false);
-  };
-
+  /** Leaving Edit drops the text. A save already under way still ends: Read then shows
+   *  what it wrote. */
   const confirmDiscardAndSwitch = () => {
-    setDraft('');
-    setDirty(false);
     setPendingViewSwitch(false);
     setMode('view');
     setFindOpen(false);
@@ -567,16 +529,31 @@ export function NoteModal(props: {
 
   /** @param isUndoable The editor's undo can bring the text before back. */
   const showText = (text: string, isUndoable: boolean): void => {
-    reseeding = true;
-    try {
-      mutateContent(text);
-      editor?.setValue(text, { isUndoable, scroller: bodyRef });
-    } finally {
-      reseeding = false;
-    }
-    setDraft(text);
+    // At once, or the text would count as unsaved between the two.
+    batch(() => {
+      reseeding = true;
+      try {
+        mutateContent(text);
+        editor?.setValue(text, { isUndoable, scroller: bodyRef });
+      } finally {
+        reseeding = false;
+      }
+      setTextBefore(text);
+      if (editor) setDraft(text);
+    });
     draftRevision++;
-    setDirty(false);
+  };
+
+  const title = (): string => props.state?.title ?? props.state?.path.split('/').pop() ?? '';
+
+  const isAnythingToUndo = (): boolean => {
+    const text = textBefore();
+    const typed = draft();
+    return typed !== null && text !== null && !isSameText(typed, text);
+  };
+  const undoAll = (): void => {
+    const text = textBefore();
+    if (text !== null) editor?.setValue(text, { isUndoable: true, scroller: bodyRef });
   };
 
   const reload = async () => {
@@ -637,6 +614,10 @@ export function NoteModal(props: {
   });
   createEffect(
     on(dirty, (isDirty) => {
+      if (!isDirty) {
+        setPendingViewSwitch(false);
+        setPendingDirtyAction(null);
+      }
       if (!isDirty && diskState() === 'changed') markOutOfDate();
     }),
   );
@@ -677,7 +658,7 @@ export function NoteModal(props: {
       e.preventDefault();
       // The editor takes the focus over from the text once it is there.
       if (mode() === 'view') bodyRef?.focus();
-      requestViewMode();
+      requestMode(mode() === 'edit' ? 'view' : 'edit');
       return;
     }
 
@@ -708,7 +689,6 @@ export function NoteModal(props: {
     owner++;
     requestGeneration++;
     document.removeEventListener('keydown', handleKeydown, true);
-    if (editor) editor.destroy();
   });
 
   const handleBackdropClose = () => {
@@ -718,7 +698,7 @@ export function NoteModal(props: {
   const handleBackClick = () => {
     guardDirty('leave', () => {
       // The note that comes back takes the place of this one, which has asked.
-      setDirty(false);
+      setDraft(null);
       if (props.onBack) props.onBack();
       else props.onClose();
     });
@@ -734,115 +714,68 @@ export function NoteModal(props: {
     >
       <DialogPanel
         class="modal note-modal"
-        ariaLabel={props.state?.title ?? props.state?.path}
+        ariaLabel={title()}
         firstFocus={() => editor?.view.contentDOM ?? bodyRef}
         shows={() => props.state?.path}
       >
         <header class="modal-head">
-          <Show when={props.state?.backLabel}>
-            <button
-              class="modal-back-button"
-              onClick={handleBackClick}
-              title="Back"
-              aria-label={`Back to ${props.state?.backLabel}`}
-            >
-              <span class="modal-back-arrow" aria-hidden="true">
-                ←
-              </span>
-              <span class="modal-back-label">Back to {props.state?.backLabel}</span>
-            </button>
-          </Show>
-          <span class="modal-title">{props.state?.title ?? props.state?.path ?? ''}</span>
-          <Show when={props.state?.readOnly}>
-            <span class="modal-readonly-tag" title="Read-only — open in IDE to edit">
-              read-only
-            </span>
-          </Show>
-          <span class="modal-head-spacer" />
-          <Show when={diskState() !== 'same'}>
-            <span
-              class="modal-banner--warn"
-              role="status"
-              title={
-                diskState() === 'deleted' ? 'The window keeps the last text it had' : undefined
-              }
-            >
-              {diskState() === 'deleted' ? 'Deleted on disk' : 'Changed on disk'}
-            </span>
-          </Show>
-          <Show when={props.state?.outsideText === undefined}>
-            <Button
-              variant="default"
-              class="btn--modal-head btn--modal-head-text"
-              onClick={requestReload}
-              disabled={reloading() || saving() || content.loading || isDeletedUnderEdits()}
-              aria-label="Reload"
-              title="Reload from disk"
-            >
-              {reloading() ? 'Reloading…' : 'Reload'}
-            </Button>
-          </Show>
-          <Show when={dirty()}>
-            <span class="modal-dirty" title="Unsaved changes" aria-label="Unsaved changes">
-              ●
-            </span>
-          </Show>
-          <Show when={savedAt() !== null}>
-            <span class="modal-saved" title="Saved" aria-label="Saved">
-              ✓
-            </span>
-          </Show>
-          <Show when={exportedAt() !== null}>
-            <span class="modal-saved" title="PDF exported" aria-label="PDF exported">
-              ✓
-            </span>
-          </Show>
-          <Show when={!props.state?.readOnly}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              classList={{ active: mode() === 'edit' }}
-              onClick={requestViewMode}
-              title={mode() === 'edit' ? 'View (Ctrl+E)' : 'Edit (Ctrl+E)'}
-              aria-label={mode() === 'edit' ? 'Switch to view mode' : 'Switch to edit mode'}
-            >
-              {mode() === 'edit' ? <IconView /> : <IconEdit />}
-            </Button>
-          </Show>
-          <Show when={mode() === 'edit' && !props.state?.readOnly}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => void save()}
-              disabled={!dirty() || reloading() || saving()}
-              title="Save (Ctrl+S)"
-              aria-label="Save"
-            >
-              <IconSave />
-            </Button>
-          </Show>
-          <Show when={mode() === 'view' && props.state && isMarkdown(props.state.path)}>
-            <Button
-              variant="default"
-              class="btn--modal-head"
-              onClick={() => void exportPdf()}
-              disabled={exporting()}
-              title="Export as PDF"
-              aria-label="Export as PDF"
-            >
-              <IconPdf />
-            </Button>
-          </Show>
-          <Button
-            variant="default"
-            tone="open"
-            class="btn--modal-head"
-            onClick={() => props.state && props.onOpenInEditor(props.state.path)}
-            title="Open in $EDITOR"
-            aria-label="Open in external editor"
+          <NoteBar
+            title={title()}
+            path={props.state?.path ?? ''}
+            back={
+              props.state?.backLabel
+                ? { label: props.state.backLabel, onBack: handleBackClick }
+                : undefined
+            }
+            isReadOnly={props.state?.readOnly}
+            diskNotice={
+              <DiskNotice
+                state={diskState()}
+                isBusy={reloading() || saving() || content.loading}
+                onReload={requestReload}
+              />
+            }
+            done={savedAt() !== null ? 'Saved' : exportedAt() !== null ? 'PDF exported' : null}
+            onSave={dirty() ? () => void save() : undefined}
+            isSaveDisabled={reloading() || saving()}
+            actions={{
+              reload: props.state?.outsideText === undefined && {
+                run: requestReload,
+                isDisabled: reloading() || saving() || content.loading || isDeletedUnderEdits(),
+              },
+              undoAll: isAnythingToUndo() && { run: undoAll },
+              exportPdf: mode() === 'view' &&
+                isMarkdown(props.state?.path ?? '') && {
+                  run: () => void exportPdf(),
+                  isDisabled: exporting(),
+                },
+              openInEditor: {
+                run: () => props.state && props.onOpenInEditor(props.state.path),
+              },
+              showInFolder: props.onReveal && {
+                run: () => props.state && props.onReveal?.(props.state.path),
+              },
+            }}
           >
-            <IconExternal />
-          </Button>
+            <Show when={!props.state?.readOnly}>
+              <div class="seg" role="group" aria-label="Read or edit">
+                <For each={MODES}>
+                  {({ name, label }) => (
+                    <button
+                      type="button"
+                      class="seg-item"
+                      classList={{ 'seg-item--active': mode() === name }}
+                      aria-pressed={mode() === name}
+                      onClick={() => requestMode(name)}
+                      title={mode() === name ? undefined : `${label} (Ctrl+E)`}
+                    >
+                      {label}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </NoteBar>
           <Button
             variant="default"
             class="btn--modal-head"
@@ -924,26 +857,10 @@ export function NoteModal(props: {
         <Show when={pendingViewSwitch()}>
           <UnsavedQuestion
             ariaLabel="Unsaved changes"
-            message="Unsaved changes — switch to view mode?"
-            onCancel={cancelViewSwitch}
-            cancelTitle="Stay in edit mode"
-          >
-            <Button
-              variant="default"
-              onClick={() => void confirmSaveAndSwitch()}
-              disabled={saving() || reloading()}
-              title="Save and switch to view"
-            >
-              Save
-            </Button>
-            <Button
-              variant="default"
-              onClick={confirmDiscardAndSwitch}
-              title="Discard changes and switch to view"
-            >
-              Discard
-            </Button>
-          </UnsavedQuestion>
+            message="Your changes are not saved."
+            onDiscard={confirmDiscardAndSwitch}
+            onKeep={cancelViewSwitch}
+          />
         </Show>
 
         <div
@@ -1012,7 +929,7 @@ export function NoteModal(props: {
             <RenderedHtml class="md-rendered raw-code" html={codeHtml() ?? ''} />
           </Show>
           <Show when={!content.loading && !content.error && mode() === 'edit'}>
-            <div class="cm-host" ref={(el) => (editorParent = el)} />
+            <div class="cm-host" ref={mountEditorIn} />
           </Show>
         </div>
       </DialogPanel>

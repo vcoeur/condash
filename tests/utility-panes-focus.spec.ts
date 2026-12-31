@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { modeButton, saveButton } from './fixtures/note-bar';
 
 /** The topmost open dialog owns the focus and its keys, whatever opened it and in
  *  whichever order the dialogs under it arrived. */
@@ -55,7 +56,7 @@ async function openNote(page: Page): Promise<Locator> {
 
 async function editNote(page: Page): Promise<Locator> {
   const note = await openNote(page);
-  await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+  await modeButton(note, 'Edit').click();
   await note.locator('.cm-content').click();
   await page.keyboard.type('unsaved');
   return note;
@@ -339,7 +340,7 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
     await sendMenu(app, 'show-knowledge');
     await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
     const note = window.locator('.note-modal');
-    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     await sendMenu(app, 'show-resources');
@@ -359,7 +360,7 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
           .click();
         await dialog.locator('.plan-answer-text').fill(text);
       }
-      await expect(dialog.locator('.modal-dirty')).toBeVisible();
+      await expect(saveButton(dialog)).toBeVisible();
       await openSettingsField(app, window);
       await window.keyboard.press('Control+s');
       await window.waitForTimeout(300);
@@ -368,7 +369,7 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
       await expect(settings).toHaveCount(0);
       await window.keyboard.press('Control+s');
       await expect.poll(() => readFile(file, 'utf8')).toContain(text);
-      await expect(dialog.locator('.modal-dirty')).toHaveCount(0);
+      await expect(saveButton(dialog)).toHaveCount(0);
       await window.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
     }
@@ -620,7 +621,7 @@ test('holding Enter on "Discard changes" presses nothing in the pane behind', as
     await sendMenu(app, 'show-knowledge');
     await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
     const note = window.locator('.note-modal');
-    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     // The card that opened the note leaves with its pane.
@@ -663,7 +664,7 @@ test('with no pane on screen, a held Enter on "Discard changes" stays out of the
     };
 
     await openFromSearch();
-    await note.getByRole('button', { name: 'Switch to edit mode' }).click();
+    await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     await note.getByRole('button', { name: 'Close', exact: true }).click();
