@@ -52,6 +52,25 @@ describe('listProjectFiles', () => {
     );
   });
 
+  it('gives names that differ only in Unicode form in the same order at each read', async () => {
+    const r = readme();
+    const names = ['caf\u00e9.md', 'cafe\u0301.md'];
+    const list = fs.promises.readdir;
+    const orders: string[][] = [];
+    for (const order of [names, [...names].reverse()]) {
+      vi.spyOn(fs.promises, 'readdir').mockImplementationOnce((async () =>
+        order.map((name) => ({
+          name,
+          isFile: () => true,
+          isDirectory: () => false,
+        }))) as unknown as typeof list);
+      orders.push((await listProjectFiles(r)).map(({ name }) => name));
+    }
+    vi.restoreAllMocks();
+    expect(orders[0]).toHaveLength(2);
+    expect(orders[1]).toEqual(orders[0]);
+  });
+
   it('surfaces empty directories', async () => {
     const r = readme();
     mkdirSync(join(tmp, 'scripts'));

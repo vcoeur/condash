@@ -35,6 +35,7 @@ import {
 import { RenderedHtml } from './note-modal-parts/rendered-html';
 import { DeletedUnderEdits, DiskNotice, isMissing } from './disk-state';
 import { OutsideBanner } from './outside-banner';
+import { followImages } from './live-images';
 import { followPath } from './path-changes';
 import { ConfigSummaryPanel } from './note-modal-parts/config-summary';
 import { buildNotePdfHtml } from './note-modal-parts/export-pdf';
@@ -621,6 +622,11 @@ export function NoteModal(props: {
       if (!isDirty && diskState() === 'changed') markOutOfDate();
     }),
   );
+  const [body, setBody] = createSignal<HTMLElement>();
+  followImages({
+    events: () => props.treeEvents,
+    root: () => (props.state?.outsideText === undefined ? body() : undefined),
+  });
   /** The edits have no file to go to, and Reload has none to read. */
   const isDeletedUnderEdits = (): boolean => dirty() && diskState() === 'deleted';
   const requestReload = (): void => {
@@ -865,7 +871,7 @@ export function NoteModal(props: {
 
         <div
           class="modal-body"
-          ref={(el) => (bodyRef = el)}
+          ref={(el) => setBody((bodyRef = el))}
           tabIndex={mode() === 'view' ? 0 : -1}
           onClick={handleBodyClick}
         >

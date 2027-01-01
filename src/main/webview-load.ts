@@ -1,7 +1,8 @@
-import type { Session, WebContents } from 'electron';
+import { webContents, type Session, type WebContents } from 'electron';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import { createFloodCounter } from './flood-counter';
 import { createJobLimiter } from './job-limiter';
+import { notePageFile } from './page-files';
 import { safeSend } from './safe-send';
 
 /** Far above what a busy page sends, far below what blocks the main process. */
@@ -64,20 +65,27 @@ export function countWebviewCall(webview: WebContents): void {
   loads.get(webview)?.countEvent();
 }
 
-/** Who asked for an address, from the moment it asks until the handler takes it. */
-const askers = new Map<string, WebContents>();
+/** Says who asks for a file, and whether as its page. The protocol handler is not told, and two
+ *  webviews can ask for one address. A page cannot write it: its policy lets no `fetch` out. */
+const ASKER_HEADER = 'X-Condash-Asker';
 
 /**
- * Count the file requests of each webview, without delaying any, and note who
- * asks: the protocol handler, which comes next, is not told.
+ * Count the file requests of each webview, without delaying any, and tell the
+ * protocol handler, which comes next, who asks.
  */
-export function watchFileRequests({ webRequest }: Session): void {
-  webRequest.onSendHeaders({ urls: ['condash-file://*/*'] }, ({ url, webContents }) => {
-    // None for a frame that is already gone.
-    if (!webContents) return;
-    askers.set(url, webContents);
-    loads.get(webContents)?.countFileRequest();
-  });
+export function watchFileRequests({ webRequest }: Session, conception: () => string | null): void {
+  webRequest.onBeforeSendHeaders(
+    { urls: ['condash-file://*/*'] },
+    ({ url, webContents: asker, resourceType, requestHeaders }, send) => {
+      // None for a frame that is already gone.
+      if (!asker) return send({});
+      const isPage = resourceType === 'mainFrame';
+      send({ requestHeaders: { ...requestHeaders, [ASKER_HEADER]: `${asker.id} ${isPage}` } });
+      const load = loads.get(asker);
+      load?.countFileRequest();
+      if (load && !isPage) notePageFile(asker, url, conception());
+    },
+  );
 }
 
 /** Few at a time: more load no faster, and delay the files of the app. */
@@ -93,20 +101,23 @@ const limitForPages = createJobLimiter(FILE_REQUEST_LIMITS);
  * A place covers the work until the answer is ready, not the reading of its
  * content, so a paused video holds none.
  *
- * @param url Address asked for.
- * @param answer Does the work.
+ * @param request What is asked for.
+ * @param answer Does the work. It is given the webview that asks for its page.
  * @returns The answer, or `undefined` when too many wait or the page has ended.
  */
 export async function limitFileRequest(
-  url: string,
-  answer: () => Promise<Response>,
+  request: Request,
+  answer: (loadedIn?: WebContents) => Promise<Response>,
 ): Promise<Response | undefined> {
-  const asker = askers.get(url);
-  askers.delete(url);
+  const [id, isPage] = request.headers.get(ASKER_HEADER)?.split(' ') ?? [];
+  const asker = id === undefined ? undefined : webContents.fromId(Number(id));
+  if (id !== undefined && !asker) return undefined;
   const hasEnded = (): boolean => !!asker && (asker.isDestroyed() || asker.isCrashed());
   if (hasEnded()) return undefined;
-  if (asker?.getType() === 'window') return limitForApp(answer);
-  const result = await limitForPages(async () => (hasEnded() ? undefined : answer()));
+  if (asker?.getType() === 'window') return limitForApp(() => answer());
+  const result = await limitForPages(async () =>
+    hasEnded() ? undefined : answer(isPage === 'true' ? asker : undefined),
+  );
   // Too many wait. A busy main process counts too few in a second to notice.
   if (!result && asker && !hasEnded()) loads.get(asker)?.stop();
   return result;

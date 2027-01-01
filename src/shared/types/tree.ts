@@ -194,3 +194,45 @@ export interface ConceptionInitState {
   /** Both projects/ and condash.json (or legacy configuration.json) present. */
   looksInitialised: boolean;
 }
+
+/** Something short that differs when the content of a file differs. Null when there is no
+ *  such file, undefined when it cannot be read now. */
+export type ContentMark = string | null | undefined;
+
+/** A file that the page of a webview has loaded. */
+export interface PageFile {
+  path: string;
+  /** What it held at that moment. */
+  mark: ContentMark;
+}
+
+/** What the page of a webview was loaded from, and all the files that it has asked for so far. */
+export interface PageFiles {
+  webContentsId: number;
+  /** What its own file held as it was loaded. Null when that could not be read, undefined
+   *  while it is not known yet. */
+  pageMark: ContentMark;
+  /** The page was to be loaded again, but its file was empty or missing: it stayed. */
+  isKept: boolean;
+  files: PageFile[];
+}
+
+/** A place in a PDF, as the address of a PDF gives it: `#page=2&zoom=150,0,40`. */
+export interface PdfPlace {
+  /** From 1. */
+  page: number;
+  /** In percent. */
+  zoom: number;
+  /** From the corner of the page, before the zoom. */
+  left: number;
+  top: number;
+}
+
+/** What the viewer of a PDF says of it. */
+export interface ShownPdf {
+  /** Null while the viewer has none to give, as for a file that is half written. */
+  place: PdfPlace | null;
+  /** The reader changed a form of the PDF, or is typing in one. Also true when the viewer
+   *  does not tell. */
+  hasEdits: boolean;
+}

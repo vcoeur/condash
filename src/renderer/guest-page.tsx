@@ -1,7 +1,10 @@
 import { onCleanup } from 'solid-js';
+import type { PdfPlace, ShownPdf } from '@shared/types';
 
 interface WebviewElement extends HTMLElement {
   executeJavaScript(code: string): Promise<unknown>;
+  getWebContentsId(): number;
+  loadURL(address: string): Promise<void>;
   reloadIgnoringCache(): void;
 }
 
@@ -20,24 +23,122 @@ const nextEvent = (page: HTMLElement, name: string): Promise<unknown> =>
 
 const lastReloads = new WeakMap<HTMLElement, Promise<void>>();
 
-/**
- * Load the page of a webview again, at the same place. One reload after the other: during
- * one, the page has lost its place. The page is not trusted: one that does not tell its
- * place loads again at its top.
- */
-export function reloadGuestPage(page: HTMLElement): Promise<void> {
+/** One reload after the other: during one, the page has lost its place. */
+function afterLastReload(page: HTMLElement, load: () => Promise<void>): Promise<void> {
   const reload = (lastReloads.get(page) ?? Promise.resolve())
-    .then(() => reloadAtPlace(page as WebviewElement))
+    .then(load)
     .catch((error) => console.error('could not load the page again', error));
   lastReloads.set(page, reload);
   return reload;
 }
 
-async function reloadAtPlace(page: WebviewElement): Promise<void> {
+/**
+ * Load the page of a webview again, at the same place. The page is not trusted: one that
+ * does not tell its place loads again at its top.
+ *
+ * @param mayLoad Asked last, since the page can take seconds to tell its place.
+ */
+export const reloadGuestPage = (page: HTMLElement, mayLoad: () => boolean): Promise<void> =>
+  afterLastReload(page, () => reloadAtPlace(page as WebviewElement, mayLoad));
+
+const lastPdfPlaces = new WeakMap<HTMLElement, PdfPlace>();
+
+async function readPdf(page: HTMLElement): Promise<ShownPdf | null> {
+  try {
+    const pdf = await window.condash.readPdfPlace((page as WebviewElement).getWebContentsId());
+    if (pdf?.place) lastPdfPlaces.set(page, pdf.place);
+    return pdf;
+  } catch {
+    // The webview has no page yet.
+    return null;
+  }
+}
+
+/** Whether a reload would lose what the reader filled in a form of the PDF. Also true when
+ *  the viewer does not tell. */
+export const hasPdfEdits = async (page: HTMLElement): Promise<boolean> =>
+  Boolean((await readPdf(page))?.hasEdits);
+
+/**
+ * Load the PDF of a webview again, at the same page, place and zoom. The viewer takes them
+ * from the address, and shows the last page when that one is no longer there.
+ *
+ * @param address The PDF, without a place.
+ */
+export const reloadPdf = (page: HTMLElement, address: string): Promise<void> =>
+  afterLastReload(page, async () => {
+    await readPdf(page);
+    // The last one, when a file that was half written has no place to give.
+    const place = lastPdfPlaces.get(page);
+    const fragment = place
+      ? `#page=${place.page}&zoom=${place.zoom},${place.left},${place.top}`
+      : '';
+    const loaded = nextEvent(page, 'did-stop-loading');
+    // Another address, or it would only move in the PDF on show.
+    void (page as WebviewElement)
+      .loadURL(`${address}?v=${Date.now()}${fragment}`)
+      .catch(() => undefined);
+    await inTime(loaded);
+  });
+
+/** What a script fills in is not trusted, and does not count. */
+const NOTE_TYPING = `addEventListener('input', ({ isTrusted }) => {
+  if (isTrusted) window.__condashTypedIn = true;
+}, true)`;
+const IS_TYPED_IN = 'window.__condashTypedIn === true';
+
+/** Have a page tell later whether the reader typed something in it. */
+export function noteTyping(page: HTMLElement): void {
+  page.addEventListener('dom-ready', () => {
+    void (page as WebviewElement).executeJavaScript(NOTE_TYPING).catch(() => undefined);
+  });
+}
+
+/** Whether a reload may lose something that the reader typed or chose in the page, but not in
+ *  a frame inside it, nor after a `document.open()` without its `close()`. Also true when the
+ *  page does not tell in time. */
+export async function isTypedIn(page: HTMLElement): Promise<boolean> {
+  let answer: Promise<unknown>;
+  try {
+    answer = (page as WebviewElement).executeJavaScript(IS_TYPED_IN);
+  } catch {
+    // The webview has no page yet.
+    return false;
+  }
+  return (await inTime(answer)) !== false;
+}
+
+/**
+ * Load again some style sheets of a page, and nothing else of it. The old one stays until the
+ * new one is there.
+ *
+ * @returns False when the page does not link to each of them itself.
+ */
+export async function reloadStyleSheets(page: HTMLElement, addresses: string[]): Promise<boolean> {
+  const code = `(() => {
+    const plain = (address) => address.replace(/[?#].*$/, '');
+    const links = [...document.querySelectorAll('link[rel~="stylesheet" i]')];
+    const wanted = ${JSON.stringify(addresses)}.map((address) => plain(new URL(address).href));
+    const linksTo = (address) => links.filter(({ href }) => plain(href) === address);
+    if (!wanted.every((address) => linksTo(address).length > 0)) return false;
+    for (const link of wanted.flatMap(linksTo)) {
+      const next = link.cloneNode();
+      next.href = plain(link.href) + '?v=' + Date.now();
+      next.onload = () => link.remove();
+      next.onerror = () => next.remove();
+      link.after(next);
+    }
+    return true;
+  })()`;
+  return (await inTime((page as WebviewElement).executeJavaScript(code))) === true;
+}
+
+async function reloadAtPlace(page: WebviewElement, mayLoad: () => boolean): Promise<void> {
   const readPlace = async (): Promise<unknown> =>
     page.executeJavaScript('(() => { try { return [+scrollX, +scrollY] } catch { return [] } })()');
   // It throws while the first page is not there: that one may already be out of date.
   const place = await inTime(readPlace().catch(() => nextEvent(page, 'dom-ready').then(readPlace)));
+  if (!mayLoad()) return;
   const loaded = nextEvent(page, 'did-stop-loading');
   page.reloadIgnoringCache();
   await inTime(loaded);

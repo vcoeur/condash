@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell, webContents } from 'electron';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,7 +13,9 @@ import {
 } from '../settings';
 import { resolveConceptionConfigPath } from '../effective-config';
 import { assertInitTargetAllowed, detectConceptionState, initConception } from '../conception-init';
+import { contentMark } from '../content-mark';
 import { htmlToPdf } from '../export-pdf';
+import { readPdfPlace } from '../pdf-place';
 import { locatePath, requirePathUnder, requirePathUnderWorkspace } from '../path-bounds';
 import {
   conceptionToOpen,
@@ -30,7 +32,12 @@ import { atomicWrite } from '../atomic-write';
 import { findExportTargetProblem } from '../note-export-target';
 import { readNoteImage } from '../note-image';
 import { ExportTooHeavyError, MAX_EXPORT_CHARACTERS } from '../../shared/html-note/export/limits';
-import { requireMainWindowSender, requireNonEmptyString, requireStringArray } from './utils';
+import {
+  requireId,
+  requireMainWindowSender,
+  requireNonEmptyString,
+  requireStringArray,
+} from './utils';
 
 /** Backstop cap on renderer-built payloads handed to `exportNotePdf` / `saveSvg`. */
 const MAX_EXPORT_HTML_CHARS = 8 * 1024 * 1024;
@@ -151,6 +158,19 @@ export function registerSystemIpc(opts: {
     requireNonEmptyString('locateInConception', path);
     const { lastConceptionPath: conceptionPath } = await readSettings();
     return conceptionPath ? locatePath(path, conceptionPath) : 'outside';
+  });
+
+  ipcMain.handle('contentMark', async (event, path: string, isOfPage?: boolean) => {
+    requireMainWindowSender(event);
+    requireNonEmptyString('contentMark', path);
+    const { lastConceptionPath: conceptionPath } = await readSettings();
+    return conceptionPath ? contentMark(path, conceptionPath, isOfPage === true) : null;
+  });
+
+  ipcMain.handle('readPdfPlace', (event, webContentsId: number) => {
+    requireMainWindowSender(event);
+    const webview = webContents.fromId(requireId('readPdfPlace', webContentsId));
+    return webview?.hostWebContents === event.sender ? readPdfPlace(webview) : null;
   });
 
   ipcMain.handle('followOnScreen', (event, path: string) => {
