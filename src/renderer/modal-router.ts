@@ -1,13 +1,5 @@
 import { createSignal } from 'solid-js';
-import type { ModalState } from './modal-types';
-
-/** Display label for a modal state — used to render "← Back to <X>" on
- *  the next note's back button when the user navigates deeper. */
-function modalLabel(m: NonNullable<ModalState>): string {
-  if (m.title) return m.title;
-  const base = m.path.split('/').pop();
-  return base && base.length > 0 ? base : m.path;
-}
+import { modalLabel, type ModalState } from './modal-types';
 
 export interface ModalRouterDeps {
   /** Read the currently-displayed modal state. */
@@ -50,8 +42,10 @@ export function createModalRouter(deps: ModalRouterDeps): ModalRouter {
       deps.setModal({ ...next, backLabel: cur.backLabel });
     } else {
       deps.leaveModalThen(() => {
-        setModalStack((s) => [...s, cur]);
-        deps.setModal({ ...next, backLabel: next.backLabel ?? modalLabel(cur) });
+        // The note may go on in a copy since it was asked to leave.
+        const left = deps.modal() ?? cur;
+        setModalStack((s) => [...s, left]);
+        deps.setModal({ ...next, backLabel: next.backLabel ?? modalLabel(left) });
       });
     }
   };

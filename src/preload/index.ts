@@ -91,6 +91,11 @@ const api: CondashApi = {
   readNote: (path) => ipcRenderer.invoke('readNote', path),
   writeNote: (path, expectedContent, newContent) =>
     ipcRenderer.invoke('writeNote', path, expectedContent, newContent),
+  saveNote: (path, expectedContent, newContent) =>
+    ipcRenderer.invoke('saveNote', path, expectedContent, newContent),
+  createConflictCopy: (path, content) => ipcRenderer.invoke('createConflictCopy', path, content),
+  keepReplacedText: (path, content) => ipcRenderer.invoke('keepReplacedText', path, content),
+  giveUpNoteSave: (path) => ipcRenderer.invoke('giveUpNoteSave', path),
   readHelpDoc: (name) => ipcRenderer.invoke('readHelpDoc', name),
   exportNotePdf: (path, html) => ipcRenderer.invoke('exportNotePdf', path, html),
   exportNoteHtml: (path, html, missingImages) =>

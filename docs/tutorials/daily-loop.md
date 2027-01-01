@@ -71,7 +71,7 @@ cargo build --release
 ./target/release/helio search --format=json /tmp/fixtures/1g-corpus.log 'ERROR'
 ```
 
-The process dies with `Killed` — confirmed reproducible. Paste the evidence into the item: open `notes/stack-trace.md` from the open item, drop the new trace at the bottom, and hit **Save** (`Ctrl+S`). If you try to close the note with unsaved edits still in the buffer, condash asks before discarding.
+The process dies with `Killed` — confirmed reproducible. Paste the evidence into the item: open `notes/stack-trace.md` from the open item, and drop the new trace at the bottom. The note saves itself: the top bar says **Saved** once the text is on disk.
 
 In your own tree `~/src/helio` won't exist — run the repro from your own incident's notes instead. A missing path here is the expected outcome, not an error.
 

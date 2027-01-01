@@ -34,3 +34,15 @@ export type ModalState = {
   /** The text of a document outside the conception, which no IPC reads again. */
   outsideText?: string;
 } | null;
+
+/** How a document is named in a window, and on the button that goes back to it. */
+export function modalLabel({ title, path }: NonNullable<ModalState>): string {
+  return title || path.split('/').pop() || path;
+}
+
+export const COPY_MARK = ' (your copy)';
+
+/** The title of a window that goes on in a copy of its note. */
+export function copyTitle(title: string): string {
+  return title.endsWith(COPY_MARK) ? title : title + COPY_MARK;
+}

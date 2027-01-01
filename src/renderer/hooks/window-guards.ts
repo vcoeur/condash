@@ -6,6 +6,7 @@ import {
   onCleanup,
   untrack,
 } from 'solid-js';
+import { focusTopWindow } from '../modal-helpers';
 
 /** Tells the user that a text could not be saved.
  *  @param name What it belongs to, as the user knows it. */
@@ -29,6 +30,8 @@ export interface WindowGuard {
      *  may cover the error of this one. */
     ask: (leave: () => void, reportFailedSave: ReportFailedSave) => void;
     isAsking: () => boolean;
+    /** Whether the user can work on while it asks. What they ask for then takes its place. */
+    mayBeReplaced?: () => boolean;
   };
 }
 
@@ -38,19 +41,22 @@ export type GuardWindow = (guard: WindowGuard) => void;
 export interface WindowGuards {
   guardWindow: GuardWindow;
   /** Ask each window with unsaved text in turn, the top one first, then run `leave`.
-   *  One refusal drops the request, and so does a question already on screen. What
-   *  `leave` calls does not ask the same windows again.
+   *  One refusal drops the request, and so does a question already on screen, unless it may
+   *  be replaced. What `leave` calls does not ask the same windows again.
    *  @param places Ask only the windows shown there; all of them by default. */
   leaveWindowsThen: (
     leave: () => void,
     reportFailedSave: ReportFailedSave,
     places?: readonly WindowPlace[],
   ) => void;
+  /** Show the other windows again beside a question that may be replaced. It stays in its
+   *  window, and its answer still counts. */
+  showOthers: () => void;
   /** Whether a window shown there has unsaved text. */
   hasUnsavedIn: (place: WindowPlace) => boolean;
   /** Whether anything at all is unsaved. */
   hasUnsaved: () => boolean;
-  /** Whether a question about unsaved text is on screen, whatever asked it. */
+  /** Whether a question about unsaved text has to be answered first, whatever asked it. */
   isAsking: () => boolean;
   /** True while a window that has no question of its own must be asked about. */
   isAskingForWindow: () => boolean;
@@ -69,6 +75,8 @@ function topmost(guards: WindowGuard[]): WindowGuard | undefined {
   }, undefined);
 }
 
+const mayBeReplaced = ({ question }: WindowGuard): boolean => question?.mayBeReplaced?.() === true;
+
 export function createWindowGuards(): WindowGuards {
   const guards = new Set<WindowGuard>();
   const [asked, setAsked] = createSignal<{ guard: WindowGuard; leave: () => void } | null>(null);
@@ -85,7 +93,8 @@ export function createWindowGuards(): WindowGuards {
   };
 
   const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave, places) => {
-    if (asked()) return;
+    const current = asked();
+    if (current && !mayBeReplaced(current.guard)) return;
     const answered = new Set(agreed);
     const nextToAsk = (): WindowGuard | undefined =>
       topmost(
@@ -131,6 +140,8 @@ export function createWindowGuards(): WindowGuards {
     const backdrop = asked()?.guard.element?.()?.closest('.modal-backdrop') ?? undefined;
     previous?.removeAttribute('data-asking');
     backdrop?.setAttribute('data-asking', '');
+    // A window that comes back would be over the one in which the user types.
+    if (previous && !backdrop) queueMicrotask(focusTopWindow);
     return backdrop;
   });
   createEffect(() => {
@@ -140,11 +151,19 @@ export function createWindowGuards(): WindowGuards {
   return {
     guardWindow,
     leaveWindowsThen,
+    showOthers: () => {
+      const current = untrack(asked);
+      if (current && mayBeReplaced(current.guard)) setAsked(null);
+    },
     hasUnsavedIn: (place) =>
       [...guards].some((guard) => guard.place === place && guard.hasUnsaved()),
     hasUnsaved: () => [...guards].some((guard) => guard.hasUnsaved()),
     isAsking: () =>
-      asked() !== null || [...guards].some((guard) => guard.question?.isAsking() === true),
+      [...guards].some(
+        (guard) =>
+          (asked()?.guard === guard || guard.question?.isAsking() === true) &&
+          !mayBeReplaced(guard),
+      ),
     isAskingForWindow: () => asked() !== null && !asked()!.guard.question,
     answerForWindow: (mayLeave) => {
       if (mayLeave) asked()?.leave();

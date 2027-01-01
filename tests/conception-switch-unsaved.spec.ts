@@ -5,11 +5,13 @@ import { sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import { saveEnded } from './fixtures/settings-window';
 import {
+  allowNoteSaves,
   answer,
   boot,
   choose,
   clickAnyway,
   conception,
+  expectStayed,
   isChanging,
   openCard,
   openWaitsFor,
@@ -42,21 +44,24 @@ async function expectNotSwitched({ window: page, conceptionDir }: Fixture): Prom
 
 for (const [name, type] of Object.entries(SURFACES)) {
   test(
-    `${name}: Cancel and Escape keep the conception, the text and the focus`,
+    `${name}: what is not agreed to keeps the conception, the text and the focus`,
     withFixture(async (fixture) => {
       const { window: page, second, switchTo, files } = fixture;
       const typed = await type(fixture);
       const before = await files();
       for (const leave of ['button', 'Escape'] as const) {
+        // In a note, Escape is a key of the field.
+        if (leave === 'Escape' && typed.cancel === null) break;
         await switchTo(second);
         await expect(typed.question).toBeVisible();
-        const first = typed.question.getByRole('button', { name: typed.firstFocus, exact: true });
-        await expect(first).toBeFocused();
+        if (typed.firstFocus) {
+          const first = typed.question.getByRole('button', { name: typed.firstFocus, exact: true });
+          await expect(first).toBeFocused();
+        }
         if (leave === 'Escape') await page.keyboard.press('Escape');
         else await answer(typed, typed.cancel);
-        await expect(typed.question).toHaveCount(0);
+        await expectStayed(typed);
         await expect(typed.field).toBeFocused();
-        await typed.isTyped();
         await expectNotSwitched(fixture);
       }
       expect(await files()).toEqual(before);
@@ -76,45 +81,48 @@ for (const [name, type] of Object.entries(SURFACES)) {
   );
 }
 
-const SAVED_WINDOWS = ['an HTML note', 'an MDX note', 'Settings'];
+/** Type in a window, then leave its conception with what was typed saved there. */
+async function saveThenSwitch(fixture: Fixture, name: string): Promise<void> {
+  const typed = await SURFACES[name](fixture);
+  const before = await fixture.files();
+  // A note needs no more than a disk that works.
+  if (!typed.save) await allowNoteSaves(fixture.app);
+  await fixture.switchTo(fixture.second);
+  if (typed.save) await saveAndLeave(typed);
+  await expectSwitched(fixture);
+  const [path, content] = typed.saved!;
+  const savedPath = join(fixture.conceptionDir, path);
+  const after = await fixture.files();
+  expect(after[savedPath]).toMatch(content);
+  expect({ ...after, [savedPath]: before[savedPath] }).toEqual(before);
+}
+
+const SAVED_WINDOWS = ['a Markdown note', 'an HTML note', 'an MDX note', 'Settings'];
 
 for (const name of SAVED_WINDOWS) {
   test(
-    `${name}: Save writes in the conception that is left, then switches`,
-    withFixture(async (fixture) => {
-      const typed = await SURFACES[name](fixture);
-      const before = await fixture.files();
-      const leave = () => fixture.switchTo(fixture.second);
-      await leave();
-      await saveAndLeave(typed, leave);
-      await expectSwitched(fixture);
-      const [path, content] = typed.saved!;
-      const savedPath = join(fixture.conceptionDir, path);
-      const after = await fixture.files();
-      expect(after[savedPath]).toMatch(content);
-      expect({ ...after, [savedPath]: before[savedPath] }).toEqual(before);
-    }),
-  );
-
-  test(
-    `${name}: a save that fails stops the switch and says why`,
-    withFixture(async (fixture) => {
-      const typed = await SURFACES[name](fixture);
-      const path = join(fixture.conceptionDir, typed.saved![0]);
-      const changed = name === 'Settings' ? '{ oops' : 'changed on disk\n';
-      await writeFile(path, changed);
-      await fixture.switchTo(fixture.second);
-      await saveInVain(typed, 'Conception not changed: could not save the settings.');
-      await expectNotSwitched(fixture);
-      expect(await readFile(path, 'utf8')).toBe(changed);
-    }),
+    `${name}: saved in the conception that is left, which then switches`,
+    withFixture((fixture) => saveThenSwitch(fixture, name)),
   );
 }
 
 test(
+  'Settings: a save that fails stops the switch and says why',
+  withFixture(async (fixture) => {
+    const typed = await SURFACES.Settings(fixture);
+    const path = join(fixture.conceptionDir, typed.saved![0]);
+    await writeFile(path, '{ oops');
+    await fixture.switchTo(fixture.second);
+    await saveInVain(typed, 'Conception not changed: could not save the settings.');
+    await expectNotSwitched(fixture);
+    expect(await readFile(path, 'utf8')).toBe('{ oops');
+  }),
+);
+
+test(
   'Settings over a note: each is asked in turn, the top one first',
   withFixture(async (fixture) => {
-    const { second, switchTo, files } = fixture;
+    const { app, window: page, second, switchTo, files } = fixture;
     const note = await SURFACES['a Markdown note'](fixture);
     const settings = await SURFACES.Settings(fixture);
     const before = await files();
@@ -129,35 +137,19 @@ test(
     await expect(settings.field).toBeHidden();
     await expect(note.field).toBeVisible();
     await answer(note, note.cancel);
-    // The first answer threw nothing away: the switch did not happen.
-    await expect(settings.field).toBeFocused();
-    await settings.isTyped();
-    await note.isTyped();
+    await expectStayed(note);
     await expectNotSwitched(fixture);
+    // The first answer threw nothing away: the switch did not happen.
+    await sendMenu(app, 'open-settings');
+    await expect(settings.field).toBeVisible();
+    await expect(page.locator('.settings-modal :focus')).toHaveCount(1);
+    await settings.isTyped();
 
     await switchTo(second);
     await answer(settings, settings.discard);
     await answer(note, note.discard);
     await expectSwitched(fixture);
     expect(await files()).toEqual(before);
-  }),
-);
-
-test(
-  'an HTML note under a clean window asks where it can be read',
-  withFixture(async (fixture) => {
-    const { app, window: page, second, switchTo } = fixture;
-    const note = await SURFACES['an HTML note'](fixture);
-    await sendMenu(app, 'open-settings');
-    const search = page.locator('.settings-modal input').first();
-    await expect(page.locator('.settings-modal')).toBeVisible();
-    await switchTo(second);
-    await expect(note.question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
-    await expect(page.locator('.settings-modal')).toBeHidden();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.settings-modal')).toBeVisible();
-    await expect(search).toBeFocused();
-    await expectNotSwitched(fixture);
   }),
 );
 
@@ -220,7 +212,7 @@ test(
 test(
   'File → Open asks first, and a folder not chosen keeps everything',
   withFixture(async (fixture) => {
-    const { app, window: page, second } = fixture;
+    const { app, second } = fixture;
     const typed = await SURFACES['a Markdown note'](fixture);
     const pickers = () => app.evaluate(() => (globalThis as { pickers?: number }).pickers ?? 0);
 
@@ -260,7 +252,7 @@ test(
 test(
   'nothing can be typed in a window while the conception changes',
   withFixture(async (fixture) => {
-    const { app, window: page, second, switchTo } = fixture;
+    const { app, second, switchTo } = fixture;
     const typed = await SURFACES['a Markdown note'](fixture);
     const gate = await holdFirstCalls(app, 'openConception', 1);
     await switchTo(second);
@@ -510,18 +502,8 @@ for (const name of SAVED_WINDOWS) {
   test(
     `the settings file names another conception: ${name} is still saved in its own`,
     withFixture(async (fixture) => {
-      const typed = await SURFACES[name](fixture);
       await writeLastConception(fixture, fixture.second);
-      const before = await fixture.files();
-      const leave = () => fixture.switchTo(fixture.second);
-      await leave();
-      await saveAndLeave(typed, leave);
-      await expectSwitched(fixture);
-      const [path, content] = typed.saved!;
-      const savedPath = join(fixture.conceptionDir, path);
-      const after = await fixture.files();
-      expect(after[savedPath]).toMatch(content);
-      expect({ ...after, [savedPath]: before[savedPath] }).toEqual(before);
+      await saveThenSwitch(fixture, name);
     }),
   );
 }
@@ -698,38 +680,43 @@ test(
   }),
 );
 
-for (const name of ['an HTML note', 'an MDX note']) {
+for (const name of ['a Markdown note', 'an HTML note', 'an MDX note']) {
   test(
     `${name} under Settings: a save that fails is told in the note, which is on show`,
     withFixture(async (fixture) => {
-      const { app, window: page, conceptionDir, second, switchTo } = fixture;
+      const { app, window: page, second, switchTo } = fixture;
       const note = await SURFACES[name](fixture);
       await sendMenu(app, 'open-settings');
-      await expect(page.locator('.settings-modal')).toBeVisible();
-      await writeFile(join(conceptionDir, note.saved![0]), 'changed on disk\n');
+      const settings = page.locator('.settings-modal');
+      await expect(settings).toBeVisible();
       await switchTo(second);
-      await expect(page.locator('.settings-modal')).toBeHidden();
-      await saveInVain(note);
-      await expect(page.locator('.settings-modal')).toBeVisible();
+      await answer(note, note.cancel);
+      await expect(settings).toBeHidden();
+      await expect(note.field).toBeVisible();
+      await expect(page.locator('.toast')).toHaveCount(0);
       await expectNotSwitched(fixture);
+      // It is there again when it is asked for, and hears the keys.
+      await sendMenu(app, 'open-settings');
+      await expect(settings).toBeVisible();
+      await expect(settings.locator(':focus')).toHaveCount(1);
     }),
   );
 }
 
 test(
-  'an MDX note: Save waits for the save under way, and takes the text typed since',
+  'an MDX note: a switch waits for the save under way, and takes the text typed since',
   withFixture(async (fixture) => {
     const { app, window: page, conceptionDir, second, switchTo } = fixture;
     const typed = await SURFACES['an MDX note'](fixture);
-    const gate = await holdFirstCalls(app, 'writeNote', 1);
+    await allowNoteSaves(app);
+    const gate = await holdFirstCalls(app, 'saveNote', 1);
     await page.keyboard.press('Control+s');
     await expect.poll(gate.count).toBe(1);
     await typed.field.fill('typed later');
     await switchTo(second);
-    await expect(typed.question).toBeVisible();
-    await expect(typed.save!).toBeDisabled();
+    await page.waitForTimeout(300);
+    await expectNotSwitched(fixture);
     await gate.releaseWithOriginal(0);
-    await saveAndLeave({ ...typed, isTyped: async () => undefined }, () => switchTo(second));
     await expectSwitched(fixture);
     const saved = await readFile(join(conceptionDir, 'resources', 'magpie.mdx'), 'utf8');
     expect(saved).toContain('answer: "typed later"');

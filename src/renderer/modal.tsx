@@ -87,34 +87,6 @@ export function DialogPanel(
   );
 }
 
-/** Asks inside a window about what would be lost. Keep editing takes the focus. The Save
- *  of the window's bar stays usable meanwhile, so the question has none of its own. */
-export function UnsavedQuestion(props: {
-  ariaLabel: string;
-  message: string;
-  onDiscard: () => void;
-  onKeep: () => void;
-}): JSX.Element {
-  let keepButton!: HTMLButtonElement;
-  return (
-    <DialogPanel
-      class="modal-confirm"
-      role="alertdialog"
-      ariaLabel={props.ariaLabel}
-      isWindow={false}
-      firstFocus={() => keepButton}
-    >
-      <span class="modal-confirm-message">{props.message}</span>
-      <Button variant="default" onClick={() => props.onDiscard()}>
-        Discard
-      </Button>
-      <Button ref={keepButton} variant="default" onClick={() => props.onKeep()}>
-        Keep editing
-      </Button>
-    </DialogPanel>
-  );
-}
-
 /**
  * Shared centered-modal shell. Owns the backdrop, the centered panel, the
  * `.modal-head` bar (title / path / extra actions / close button) and the

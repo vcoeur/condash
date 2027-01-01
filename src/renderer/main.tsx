@@ -148,6 +148,7 @@ function App() {
     setHtmlNotePath,
     outsideDocument,
     setOutsideDocument,
+    goOnInCopy,
     documentOrder,
     heightModalOpen,
     helpDoc,
@@ -1206,6 +1207,7 @@ function App() {
         setHtmlNotePath={setHtmlNotePath}
         outsideDocument={outsideDocument}
         setOutsideDocument={setOutsideDocument}
+        goOnInCopy={goOnInCopy}
         documentOrder={documentOrder}
         leavePlacesThen={leavePlacesThen}
         leftStepField={projectTabs.leftStepField}

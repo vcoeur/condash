@@ -318,6 +318,18 @@ export function focusedField(): HTMLElement | null {
   return isField ? focused : null;
 }
 
+/** Answer Escape while the user types in a field of a window: only leave the field.
+ *  @param element Any element of the window.
+ *  @param target Takes the focus.
+ *  @returns Whether there was such a field. */
+export function leaveField(element: HTMLElement | undefined, target: HTMLElement): boolean {
+  const field = focusedField();
+  const isTypedIn = field && !field.matches('[type="radio"], [type="checkbox"]');
+  if (!isTypedIn || !element || windowOf(field) !== windowOf(element)) return false;
+  target.focus({ preventScroll: true });
+  return true;
+}
+
 /** For the press of a button that acts on the text of its window: the field in which the
  *  user types there keeps the focus, and its caret. */
 export function keepFocusInField(press: MouseEvent): void {

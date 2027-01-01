@@ -82,33 +82,21 @@ only.
   white card in the dark theme.
 - **Images.** A relative `src` is read from the note's folder. It must stay inside
   the conception.
-- **Answers.** Save all of them at once with **Save** or **Ctrl+S**. The button shows only
-  while an answer is not saved, and the note stays open. Only the answers change in the
-  file; the rest stays as it was written. The menu of the window (the three dots) has two
-  more entries for them. **Copy answers** copies every answered question, saved or not, as
-  text that [**Paste answers…**](#answering-an-exported-note) reads back. **Undo all
-  changes** puts back the answers as they were when you opened the note, after asking, since
-  nothing brings yours back; save again if you had saved in between. An answer that somebody
-  else has changed in the file since goes back to theirs.
-- **Closing.** Closing the viewer, following a link out of the note, or opening another
-  HTML note over it (from search, for example) asks first when an answer is not saved or
-  has no question any more. **Discard** drops it and goes on, **Keep editing** goes back
-  to the note. To keep the answers, press **Save**, then close the note again.
-  **File → Quit** asks too, once you have confirmed it, and so do the close button of the
-  condash window and **View → Reload window**.
-- **A save that is refused.** If the file has changed on disk in the meantime, nothing is
-  written: **Reload and keep my answers** shows the new text with your answers in it, and
-  lists those whose question is gone until you dismiss them. If a later version of the
-  file asks the question again, the listed answer goes back into it, unless you have
-  answered it anew. Save again to write them.
+- **Answers.** An answer [saves itself](knowledge-tree.md#notes-save-themselves), like
+  the text of a Markdown note. Only the answers change in the file; the rest stays as it
+  was written. The menu of the window (the three dots) has two more entries for them.
+  **Copy answers** copies every answered question as text that
+  [**Paste answers…**](#answering-an-exported-note) reads back. **Undo all changes** puts
+  back the answers as they were when you opened the note, and saves them, after asking,
+  since nothing brings yours back. An answer that somebody else has changed in the file
+  since goes back to theirs.
 - **Changes on disk.** The note follows its file, at the place you are reading. It waits
-  while a drawing is in full screen, answers are being pasted or an export runs. An
-  unsaved answer counts as an edit: the top bar says **Changed on disk**, nothing is
-  overwritten, and **Reload** shows the new text with your answers in it. If you undo the
-  answer instead, the note updates. When the file is deleted, the top bar says
-  **Deleted on disk** and the note stays, with your unsaved answers and a message that they
-  cannot be saved. A file that becomes empty is most often being
-  written: the note stays until the next change, or until you press **Reload**.
+  while a drawing is in full screen, answers are being pasted or an export runs. An answer
+  that you are giving stays and goes into the new version. When the same answer changed on
+  both sides, or its question is gone, your version goes to a copy of the note. When the
+  file is deleted, the top bar says **Deleted on disk** and the note stays. A file that
+  becomes empty is most often being written: the note stays until the next change, or until
+  you press **Reload**.
 - **Links.** A link to another note, a PDF, an image or an `.html` file opens in its
   viewer, a web link in the browser, and `#id` scrolls to that place. Any other file opens in its
   default program. A file outside the conception is not opened, and a message says so.
@@ -182,12 +170,11 @@ To bring the answers back:
 
 1. Open the note in condash and choose **Paste answers…** in its menu.
 2. Paste the whole message and press **Check answers**. Nothing is saved yet: each
-   question is listed with the answer in the note and the pasted one. The list also says
-   when a pasted answer replaces one that you have not saved.
+   question is listed with the answer in the note and the pasted one.
 3. Press **Save to the note**.
 
-Your unsaved answers to other questions stay on screen, still unsaved. The check compares
-the text with the file as it is on disk. It refuses everything when the file name, the
+Your own answers are saved first. The check compares the text with the file as it is on
+disk. It refuses everything when the file name, the
 title, a question or an option differs, or when the coded lines are damaged, and says
 what does not match. A renamed note, or one with a new title, therefore no longer takes
 answers from an older export. When a message holds several different sets of answers,
@@ -258,8 +245,7 @@ way a classic `.md` note does — no centred reading measure. Wireframe and
 diagram HTML is sanitized and themed through `--wf-*` tokens, so screens read
 correctly in light and dark.
 
-The document follows its file in the same way as an HTML note, except that **Reload**
-asks whether to discard the unsaved answers.
+The document follows its file in the same way as an HTML note.
 
 **Export as PDF…** in the menu prints the document you see —
 form answers as ticked, mermaid re-rendered light, inline SVG kept as vector
@@ -275,14 +261,11 @@ SVG-only allow-list; `<style>`, `<script>`, `<foreignObject>`, `<use>` and
 the animation family are dropped, and `condash mdx check` warns on each
 before you open the viewer.
 
-Question-forms are answered in place, and the **document** saves as a whole:
-answer as many forms as you like, then save once with **Save** in the top bar or
-**Ctrl+S** — every pending answer is written back into the `.mdx` in a single
-pass. **Save** shows only while an answer is not saved, and closing the viewer
-then asks **Discard** or **Keep editing** rather than dropping the answers. **Undo all
-changes** in the menu puts back the answers of the opening, after asking. A save
+Question-forms are answered in place, and each answer
+[saves itself](knowledge-tree.md#notes-save-themselves). **Undo all changes** in the menu
+puts back the answers of the opening, after asking. A save
 changes only the `answer` of the questions you changed, and gives an `id` to a form that has none: comments, layout and text inside the form stay as
-they are. If that cannot be done safely, nothing is written and the viewer says so.
+they are. If that cannot be done safely, nothing is written and the red bar says so.
 
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-light.png#only-light)
 ![MDX viewer — a plan document with its PLAN pill, a table, a split diff with line annotations, a decision callout, and the approval question-form](../assets/screenshots/plan-document-dark.png#only-dark)

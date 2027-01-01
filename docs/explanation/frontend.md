@@ -95,7 +95,7 @@ Fixed in PR [#289](https://github.com/vcoeur/condash/pull/289), v4.19.4.
 
 Every window answers Esc through `useModalEscHandler` (`src/renderer/modal-helpers.ts`): one capture-phase listener per window, all on `window`, ahead of every `document` listener. It acts only for the window on top (`ownsKey`) and calls `stopImmediatePropagation`. `stopPropagation` stops propagation to other *nodes*, never a sibling listener on the same node: once the window on top is closed, the listener of the window under it, if it registered later, would find itself on top and close too.
 
-A window with more to close first — a question, a find bar — does it in the callback it gives to that hook, as the note and Settings do. The MDX and HTML viewers, built on the `Modal` shell, which installs the hook itself, layer a **second** listener for their unsaved-answers question. It registers first and must also use `stopImmediatePropagation`. With `stopPropagation`, the shell's listener ran in the same event, found the answers still unsaved and raised the question again: Esc read as a dead key.
+A window with more to close first — a question, a find bar — does it in the callback it gives to that hook, as the note and Settings do. The MDX and HTML viewers, built on the `Modal` shell, which installs the hook itself, layer a **second** listener: Esc in a text field of a note only leaves the field. It registers first and must also use `stopImmediatePropagation`. With `stopPropagation`, the shell's listener ran in the same event and closed the note.
 
 **Rule: any Esc branch layered on the shared shell must `stopImmediatePropagation`, never `stopPropagation`.** The same trap applies to any other key the shell ever claims.
 
@@ -107,7 +107,27 @@ A window with more to close first — a question, a find bar — does it in the 
 
 **A second `Modal` shell stacked on the first (v4.113.0)**, such as the svg-block lightbox (`src/renderer/mdx-modal-parts/svg-lightbox.tsx`) over the MDX viewer, is portalled to `document.body`, after `#root`. All backdrops share one z-index, so the last visible dialog in document order is the one on top, and the one that owns Esc.
 
-Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gate gone, modal open, pending answer intact) fails on the pre-fix build and passes after (PR [#477](https://github.com/vcoeur/condash/pull/477), v4.100.0). Stacked-shell e2e in `tests/mdx-svg-block.spec.ts` (Esc closes only the lightbox) for v4.113.0 (PR [#531](https://github.com/vcoeur/condash/pull/531)). `tests/window-focus.spec.ts` covers one Esc per layer and the keys typed in the terminal beside each window.
+Stacked-shell e2e in `tests/mdx-svg-block.spec.ts` (Esc closes only the lightbox) for v4.113.0 (PR [#531](https://github.com/vcoeur/condash/pull/531)). `tests/window-focus.spec.ts` covers one Esc per layer and the keys typed in the terminal beside each window.
+
+## Notes save themselves
+
+`createNoteSaver` (`src/renderer/note-saver.ts`) saves the three note windows. It knows neither the page nor the disk: `createNoteSaving` (`note-saving.tsx`) gives it both, and each window gives its text, puts a saved or merged text in place and goes on in a copy.
+
+- One write at a time. What is typed meanwhile is written next.
+- A text counts as saved only once the file was read again with it. A write that did not prove its arrival is remembered (`sent`): found in the file later, it is no change by somebody else.
+- `saveNote` answers `saved`, `changed` or `missing`, because an IPC error keeps only its message. Everything else is a failure, tried again after 5 s. Main compares the file once more just before the rename, so only a write in the instant between the two is lost.
+- A write that has not answered after 5 s has failed for the user, so a hung disk never holds a note. One more is tried by itself, and never a third beside them; **Try again** and leaving start a new one. The late answer still counts.
+- A write that was given up must not land later: **Discard** calls `giveUpNoteSave`, and a newer text takes the place of an older one still under way (`wanted-writes.ts`). After **Discard**, nothing is saved by itself before the next key. For that reason a window calls `resume` and `saveByItself`, and not `touch` and `save`, where neither a key nor the user asked.
+- When the file changed, `merge` puts the answers of a visual note into the new text. It refuses when the same answer changed on both sides or its question is gone. A Markdown note with unsaved text never merges. Then `createConflictCopy` writes the user's text to a new file, and `goOnInCopy` (`use-modals.ts`) changes the path of the window without showing it again, so the caret, the scroll and the undo history stay.
+- A program can write an older version over text that is already saved. For an answer, each window remembers what the question held (`answer-history.ts`): an earlier value keeps the reader's answer as unsaved, and a new value wins. In Markdown nothing tells an older version from a change on purpose, so the window does not guess: it shows the version of the program, and keeps the user's aside when a typed line is not in it.
+    - `note-modal-parts/typed-lines.ts` counts the lines that the user typed, whole and without the spaces around them. A save adds the lines that appeared and takes out those that went. A program's version has lost one when it holds fewer of that line than the file did. The lines still there go on counting.
+    - `keepReplacedText` writes the user's version to `replaced-notes/` in Electron's `userData` before the other text is shown, and keeps the newest 100. When that fails, the window holds the text and says so (`kept-versions.tsx`). If the note is being left at that moment, a toast tells about the file, or the text goes to a copy when it could not be written.
+    - The same rule holds for a text that was saved and replaced before it was read again. Text that is not saved yet still goes to a copy.
+- A copy that was made but cannot be read back is taken up again at the next try, and not made again.
+- A file found empty or missing is read again after 300 ms first: a program may be writing it anew.
+- A `.json` opened for editing keeps its Save button and its question: a half-typed settings file is never saved.
+
+`src/renderer/note-saver.test.ts` covers the rules with fake timers, and `tests/note-autosave.spec.ts` the three windows.
 
 ## A window with unsaved text is asked before anything takes it away
 
@@ -122,7 +142,7 @@ Regression assertion in `tests/mdx-viewer.spec.ts` (Esc against the gate → gat
 
 `tests/window-replacement.spec.ts` has one test for each pair.
 
-**One Save, which never leaves.** A Save in the head that kept the note open, and another in the question that closed it, looked the same: readers took the second for a crash. So the question inside a note has only Discard and Keep editing, and the Save of the bar stays usable beside it. The question goes once nothing is unsaved, and drops what it held: the reader closes again.
+**A note is saved, and asks only when that fails.** Its guard has a question like the others, but `ask` saves first and then goes on. If the save fails, the question is **Discard** in the red bar. The user can go on typing beside it, so it does not hold the app (`mayBeReplaced`): a newer way to leave takes its place, a save that works drops it and the note stays, and a window that opens shows the others again (`showOthers`).
 
 **Undo all changes asks only where it cannot be undone**: in the visual notes, not in the Markdown editor, whose own undo brings the text back. The answer works on the note as it is then, not as it was when the question came: a save may have ended meanwhile, or the file changed. The question goes by itself when nothing is left to undo.
 
@@ -146,11 +166,11 @@ Covered by `tests/window-close.spec.ts`, and by `tests/window-close-busy.spec.ts
 
 Every way to switch (File → Open…, Open Recent, the list in Settings, the button of the empty screen) goes through `useConception`, never straight to `openConception`: main would then serve one tree while the app shows another. Before main hears of it, `leaveWindowsThen` (`src/renderer/hooks/window-guards.ts`) asks each window with unsaved text, the top one first.
 
-- A window whose text can be lost calls `guardWindow` with what tells that it has unsaved text. It can bring its own question, as the note, MDX, HTML note and Settings do; otherwise the host asks with the words of the note.
+- A window whose text can be lost calls `guardWindow` with what tells that it has unsaved text. It can bring its own question, as the notes and Settings do; otherwise the host asks with the words of the note.
 - "Discard" only lets the request go on. It clears nothing, because the next window may still answer no, and the folder picker may be cancelled.
 - A question is asked in the update that sets it, and closes in the update that runs `leave`. `delayFocusRestores` must be called before the closing question gives the focus back.
 - The window that asks carries `data-asking`, and `modal-base.css` hides those drawn over it. They come back with the next answer.
-- A save that fails stops the switch. The window calls `reportFailedSave`, which names it in a toast drawn over the windows: its own error may be under another window.
+- A save that fails stops the switch. Settings calls `reportFailedSave`, which names it in a toast drawn over the windows: its own error may be under another window. A note says it in its red bar, since the window that asks is on show.
 - Main keeps the conception of the session (`setOpenConception`, `src/main/open-conception.ts`). It is set at the start, from `CONDASH_CONCEPTION_PATH` or else `settings.json`, and in a switch, nowhere else. `readSettings` lays it over `lastConceptionPath`, so every handler, a page reloaded and a switch that failed are on the same conception. An edit of the file counts at the next start. When the variable is set, it follows a switch, for the terminals and other processes started later.
 - A page can be reloaded while a switch is under way. `bootstrap` calls `startPage` before it reads the conception: a switch that the page before asked for and that has not started (folder picker open, folder being checked) is given up, so the text typed in the new page is safe; one that has started is waited for, and the new page starts on its conception. Switches run one after the other (`switchFrom`). A switch can also end before the first load of its own page does: the path that `bootstrap` then brings is ignored.
 - Whether a path is the conception already open is asked of main (`isConceptionOpen`), which compares real folders: the path asked, the path in use, and the folder it led to when it was opened. That folder is remembered: after a link was changed, no path tells where it led before. If all are the same folder, the trees are only read again: no question, no window closed. A symbolic link that now leads to another folder is a switch, and that conception is then opened under its real path.
@@ -195,7 +215,7 @@ Four things follow for code around a note:
 
 - An event seen outside the shadow root has the host as its `target`. The app's shortcuts read `event.composedPath()[0]`, or typing `?` in an answer would open the shortcuts sheet. Link clicks are listened to inside the root.
 - `data-*` attributes survive cleaning, so an attribute found on note content proves nothing. The app keeps its state about an element in a map or on elements it created. Mermaid is the exception: the shared engine keeps `data-processed` and `data-mermaid-source` on the note's own `<pre>`, so `forgetMermaidState` (`open-note.ts`) removes them before the first drawing.
-- Every way to open or replace a note ends in `setHtmlNotePath` (`hooks/use-modals.ts`), which asks the open note first: with unsaved answers, the change waits for Discard; Keep editing drops it, and so does a Save, after which it must be asked again. An opener needs no check of its own, and must not count on the path having changed when the call returns. While the note asks, the windows drawn over it are hidden.
+- Every way to open or replace a note ends in `setHtmlNotePath` (`hooks/use-modals.ts`), which saves the open note first; when that fails, the change waits for Discard. An opener needs no check of its own, and must not count on the path having changed when the call returns. While the note saves or asks, the windows drawn over it are hidden.
 - The full-screen drawing is a second `Modal`, portalled to `document.body`, with a copy of the note's styles in its own shadow root.
 
 `tests/html-note-isolation.spec.ts` opens every file of the hostile folder in the app.

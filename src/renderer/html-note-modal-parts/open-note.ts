@@ -2,10 +2,10 @@ import { checkNote, type NoteIssue } from '@shared/html-note/check';
 import {
   applyAnswers,
   extractQuestions,
-  hasReplacementCharacter,
   type NoteAnswer,
   type NoteQuestion,
 } from '@shared/html-note/questions';
+import { requireUtf8Text } from '@shared/utf8-text';
 import { MAX_ELEMENTS, MAX_NESTING_DEPTH } from '@shared/html-note/policy';
 import { parseNoteWithinLimits, type NoteLimit } from '@shared/html-note/source';
 import { NOTE_CODE_LANGUAGE_PREFIX } from '@shared/html-note/vocabulary';
@@ -70,9 +70,7 @@ export function readAnswers(source: string): SavedAnswers {
  * @throws when they cannot be saved without damaging the file
  */
 export function writeAnswers(source: string, answers: Record<string, NoteAnswer>): string {
-  if (hasReplacementCharacter(source)) {
-    throw new Error('the file is not valid UTF-8, and saving it would lose characters');
-  }
+  requireUtf8Text(source);
   const applied = applyAnswers(source, answers);
   if (!applied.ok) throw new Error(applied.errors.join('; '));
   return applied.source;

@@ -13,6 +13,18 @@
 .note-bar .modal-title {
   max-width: none;
 }
+/* Of a long title, the name is cut and not the mark after it. */
+.note-bar .modal-title:has(> .note-bar-copy-mark) {
+  display: flex;
+}
+.note-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note-bar-copy-mark {
+  flex-shrink: 0;
+  white-space: pre;
+}
 .note-bar .modal-saved,
 .note-bar .modal-banner--warn {
   flex-shrink: 0;
@@ -71,4 +83,39 @@
   background: none;
   color: var(--text-faint);
   cursor: default;
+}
+
+/* A line under the bar about the saves, with what the user can do. */
+.note-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-body);
+  font-size: var(--text-xs);
+}
+.note-strip--failed {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-elevated));
+  color: var(--warn);
+}
+.note-strip-message {
+  flex: 1 1 240px;
+}
+.note-kept-text {
+  flex: none;
+  max-height: 40vh;
+  margin: 0;
+  padding: 10px 14px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-body);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }

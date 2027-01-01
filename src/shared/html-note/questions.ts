@@ -84,14 +84,6 @@ export function extractQuestions(source: string): NoteQuestion[] {
 }
 
 /**
- * Whether bytes were lost when the file was read as UTF-8. Saving such a text
- * would write the loss back, so an editor should refuse to.
- */
-export function hasReplacementCharacter(source: string): boolean {
-  return source.includes('\ufffd');
-}
-
-/**
  * Write answers into a note.
  *
  * @param answers question name → answer; questions left out keep theirs

@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
+import { isHtmlNote } from '../shared/file-category';
 import { toPosix } from '../shared/path';
 
 export async function readNote(path: string): Promise<string> {
@@ -79,4 +80,81 @@ export async function createProjectNote(projectPath: string, slug: string): Prom
   // an existing file.
   await fs.writeFile(path, body, { encoding: 'utf8', flag: 'wx' });
   return toPosix(path);
+}
+
+const CONFLICT_MARK = /-conflict-\d{4}-\d{2}-\d{2}-\d{4}(?:-(\d+))?$/;
+const MAX_CONFLICTS_A_MINUTE = 100;
+
+/**
+ * Keep the user's version of a note that somebody else changed or deleted: in a new file
+ * beside it, where its images and links still work.
+ *
+ * @param path The note, which may be gone. Its folder must exist.
+ * @param isWanted Whether the caller still wants the copy.
+ * @returns The path of the new file.
+ */
+export async function createConflictCopy(
+  path: string,
+  content: string,
+  isWanted: () => boolean = () => true,
+  now = new Date(),
+): Promise<string> {
+  const name = basename(path);
+  const extension = isHtmlNote(name) ? name.slice(-'.note.html'.length) : extname(name);
+  // The copy of a copy takes its place in the same row of names.
+  const fullStem = name.slice(0, name.length - extension.length);
+  const stem = fullStem.replace(CONFLICT_MARK, '');
+  const copyName = `${stem}-conflict-${timeStamp(now).slice(0, -2)}`;
+  // After a copy made this minute, which may just have been deleted: under its name, whoever
+  // deleted it would delete this one too.
+  const lastNumber = fullStem.startsWith(copyName) ? CONFLICT_MARK.exec(fullStem)?.[1] : '0';
+  const first = Number(lastNumber ?? 1) + 1;
+  for (let count = first; count < first + MAX_CONFLICTS_A_MINUTE; count += 1) {
+    const copyPath = join(
+      dirname(path),
+      `${copyName}${count === 1 ? '' : `-${count}`}${extension}`,
+    );
+    if (await createWith(copyPath, content, isWanted)) return toPosix(copyPath);
+  }
+  throw new Error(`there are too many copies of ${name}`);
+}
+
+/** The local time as `YYYY-MM-DD-HHMMSS`, for the name of a file. */
+export function timeStamp(time: Date): string {
+  const [year, month, day, hours, minutes, seconds] = [
+    time.getFullYear(),
+    time.getMonth() + 1,
+    time.getDate(),
+    time.getHours(),
+    time.getMinutes(),
+    time.getSeconds(),
+  ].map((part) => String(part).padStart(2, '0'));
+  return `${year}-${month}-${day}-${hours}${minutes}${seconds}`;
+}
+
+/** @returns False when there is already a file of that name, which is left as it is. */
+export async function createWith(
+  path: string,
+  content: string,
+  isWanted: () => boolean = () => true,
+): Promise<boolean> {
+  let file: fs.FileHandle;
+  try {
+    file = await fs.open(path, 'wx');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
+  }
+  try {
+    await file.writeFile(content, 'utf8');
+    await file.sync();
+    if (!isWanted()) throw new Error('this copy was given up');
+  } catch (error) {
+    // Half a text would pass for the user's version.
+    await fs.unlink(path).catch(() => undefined);
+    throw error;
+  } finally {
+    await file.close();
+  }
+  return true;
 }

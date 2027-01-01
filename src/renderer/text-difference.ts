@@ -87,7 +87,7 @@ function inPairs(span: ChangedSpan): ChangedSpan[] {
   }));
 }
 
-const linesOf = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+/g) ?? [];
+export const linesOf = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+/g) ?? [];
 
 /** The changes, in order, that make `next` of `current`: by line, then within the line. */
 export function textChanges(current: string, next: string): TextChange[] {

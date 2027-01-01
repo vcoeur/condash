@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
-import { saveButton } from './fixtures/note-bar';
+import { saveState } from './fixtures/note-bar';
 import { addToNote, editButton } from './fixtures/note-editing';
 
 const FORM =
@@ -183,12 +183,14 @@ test('labelled OSC documents own one click, preserve gestures, and open native v
       window.locator('.plan-option', { hasText: 'Run synthetic checks' }).locator('input'),
     ).toBeChecked();
     expect((await state(app)).resolves).toBe(0);
-    await saveButton(window.locator('.mdx-modal')).click();
+    await expect(saveState(window.locator('.mdx-modal'))).toHaveText('Saved');
     await expect
       .poll(() => readFile(join(docs, 'decision.mdx'), 'utf8'))
       .toContain('answer: "test"');
     await window.screenshot({ path: test.info().outputPath('interactive-mdx.png') });
-    await window.keyboard.press('Escape');
+    // The terminal has the keyboard.
+    await window.locator('.mdx-modal').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(window.locator('.mdx-modal')).toHaveCount(0);
     await ready(window, spawned.id, 'Visit the website');
     await reset(app);
     await clickLabel(window, spawned.id, 'Visit the website');

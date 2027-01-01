@@ -1,7 +1,7 @@
-import { batch, createSignal, type Setter } from 'solid-js';
+import { batch, createComputed, createSignal, on, type Setter } from 'solid-js';
 import type { LeaveAction } from '@shared/api';
 import type { RepoEntry } from '@shared/types';
-import type { ModalState } from '../modal-types';
+import { copyTitle, modalLabel, type ModalState } from '../modal-types';
 import type { HelpDoc } from '../help-modal';
 import type { OutsideDocument } from '../outside-document';
 import type { Section } from '../settings-modal-parts/data';
@@ -54,7 +54,7 @@ export interface UseModalsDeps {
  * what they set may come later or never. The document already open comes to the top.
  * Null closes at once: the window that closes itself has asked.
  */
-export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
+export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn' | 'showOthers'> {
   /** Ask the windows of these places, then run `leave`: for an opener that does more
    *  than set what is open. */
   leavePlacesThen: (places: readonly WindowPlace[], leave: () => void) => void;
@@ -73,6 +73,8 @@ export interface UseModals extends Omit<WindowGuards, 'hasUnsavedIn'> {
   /** A document outside the conception. It opens from a terminal, over no other window. */
   outsideDocument: () => OutsideDocument | null;
   setOutsideDocument: (document: OutsideDocument | null) => void;
+  /** The window goes on in a copy of its file with the text on show, so nothing is asked. */
+  goOnInCopy: (kind: DocumentKind, path: string) => void;
   /** The documents from bottom to top: the last one opened is over the others. */
   documentOrder: () => readonly DocumentKind[];
   /** The single active-overlay signal backing the boolean accessors below. */
@@ -163,7 +165,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
       settle();
     }
   };
-  const { hasUnsavedIn, ...windowGuards } = createWindowGuards();
+  const { hasUnsavedIn, showOthers, ...windowGuards } = createWindowGuards();
   const leaveWindowsThen: WindowGuards['leaveWindowsThen'] = (leave, reportFailedSave) => {
     if (!conceptionChanging()) windowGuards.leaveWindowsThen(leave, reportFailedSave);
   };
@@ -203,6 +205,12 @@ export function useModals(deps: UseModalsDeps): UseModals {
     if (path === null) applyHtmlNotePath(null);
     else if (path === htmlNotePath()) show();
     else leavePlacesThen(['htmlNote'], show);
+  };
+  const goOnInCopy: UseModals['goOnInCopy'] = (kind, path) => {
+    const current = modal();
+    if (kind === 'mdx') applyMdxPath(path);
+    else if (kind === 'htmlNote') applyHtmlNotePath(path);
+    else if (current) applyModal({ ...current, path, title: copyTitle(modalLabel(current)) });
   };
   const closeWindows = (): void =>
     batch(() => {
@@ -253,6 +261,27 @@ export function useModals(deps: UseModalsDeps): UseModals {
     missing: string[];
   } | null>(null);
   const [forceStopState, setForceStopState] = createSignal<RepoEntry | null>(null);
+  // What the user opens is seen, also while a note under it waits for an answer. Before the
+  // window is drawn, or it could not take the focus.
+  const shownWindows = (): unknown[] => [
+    modal(),
+    pdfPath(),
+    htmlPath(),
+    imagePath(),
+    mdxPath(),
+    htmlNotePath(),
+    outsideDocument(),
+    activeModal(),
+    quitConfirmOpen(),
+    leaveAnyway(),
+    initConfirmState(),
+    forceStopState(),
+  ];
+  createComputed(
+    on(shownWindows, (now, before) => {
+      if (now.some((window, index) => window && window !== before?.[index])) showOthers();
+    }),
+  );
   const [settingsSection, setSettingsSection] = createSignal<Section | null>(null);
 
   // Toggle one singleton overlay on/off. Opening any overlay implicitly
@@ -306,6 +335,7 @@ export function useModals(deps: UseModalsDeps): UseModals {
     setHtmlNotePath,
     outsideDocument,
     setOutsideDocument,
+    goOnInCopy,
     documentOrder,
     activeModal,
     setActiveModal,

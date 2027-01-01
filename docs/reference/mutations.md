@@ -61,13 +61,16 @@ All paths live under an item's directory (`projects/YYYY-MM/YYYY-MM-DD-slug/...`
 | Action | IPC verb | Trigger | Effect |
 |---|---|---|---|
 | Read a note | `readNote` | Click a file in the open project | Returns plain bytes — no write |
-| Overwrite a note | `writeNote` | Save in the note editor | Atomic rewrite via `.tmp` + rename. Full-content drift check refuses stale overwrites. For `.condash/settings.json` (or the legacy `condash.json`), the bytes written may differ from the input (Zod canonicalisation reorders keys). |
+| Save a note | `saveNote` | Typing in a note, or answering in a visual note | Writes only while the file holds what the window last knew of it. Answers `saved`, `changed` or `missing`; the last two wrote nothing. |
+| Keep a copy of a note | `createConflictCopy` | A note changed or deleted on disk while you type in it | Creates `<name>-conflict-YYYY-MM-DD-HHMM<ext>` beside the note, never over an existing file. |
+| Keep a replaced version | `keepReplacedText` | A program replaces saved text that you typed in an open Markdown note | Creates `<name>-YYYY-MM-DD-HHMMSS<ext>` in `replaced-notes/`, in the data folder of condash and not in the conception. Then removes all but the newest 100. |
+| Overwrite a file | `writeNote` | Save in Settings | Atomic rewrite via `.tmp` + rename. Full-content drift check refuses stale overwrites. For `.condash/settings.json` (or the legacy `condash.json`), the bytes written may differ from the input (Zod canonicalisation reorders keys). |
 | Create a note | `createProjectNote` | Click "+ Add note" in the open project | Creates `<projectPath>/notes/NN-<slug>.md` with the next zero-padded counter; returns the new path. |
 | Create a file | `createProjectFile` | "New file" in the open project's file tree (root buttons or a dir's hover "+") | Creates an empty file with the given name inside the chosen project subdirectory. Refuses existing targets, names with path separators / leading or trailing dots, and Windows reserved device names; the target is realpath-bounded to a real item directory (`projects/<month>/<dated-slug>/`). |
 | Create a folder | `createProjectDir` | "New folder" in the open project's file tree | Same bounding and name rules as `createProjectFile`; non-recursive `mkdir`, so an existing entry (symlinks included) is refused. |
 | List item files | `listProjectFiles` | Open the item | Lists the item directory's files **and** directories recursively (`kind` distinguishes them) — no write. Feeds its collapsible file tree. |
 
-The `writeNote` verb takes `(path, expectedContent, newContent)`. If `expectedContent` no longer matches what's on disk, the renderer surfaces a "reload before saving" toast and the write is refused. No merge — the user re-opens the note and redoes their edit.
+`saveNote` and `writeNote` take `(path, expectedContent, newContent)`, and write nothing if `expectedContent` is no longer what is on disk. An open note then [keeps your text in a copy](../guides/knowledge-tree.md#notes-save-themselves), or puts your answers into the new version.
 
 ## Config edits
 
@@ -146,7 +149,7 @@ The embedded terminal (`termSpawn`) takes a `cwd` field that goes through the sa
 | Existing files under `knowledge/` | The tree pane **creates** files and folders and **imports** files (above), but never rewrites an existing one — every create refuses an occupied target. Editing a knowledge body is your editor's job, or the `/knowledge` skill's. |
 | Existing non-Markdown files under `resources/` | The tree pane **creates** files and folders and **imports** files (above), but the in-app viewer does not rewrite existing non-Markdown resources. Use your editor for those files. Markdown resources are editable in the note modal. |
 | Anything under `.agents/skills/` | The Skills pane is read-only in both scopes; [agedum](skill.md#the-harness-launcher-agedum) owns those sources. `condash skills install` (a CLI verb, not a dashboard action) is the only writer. |
-| Lock files | Concurrent edits are detected via the drift check on `toggleStep` / `editStepText` / `writeNote`; there's no advisory lock. |
+| Lock files | Concurrent edits are detected via the drift check on `toggleStep` / `editStepText` / `saveNote` / `writeNote`; there's no advisory lock. |
 
 **Caches are a partial exception.** Three are memory-only and read-side: the mtime-keyed `parseReadme` memo (`src/main/parse-cache.ts`), the in-memory search index (both kept fresh by chokidar, invalidated on change / unlink), and an mtime+size-keyed `settings.json` read memo (`src/main/settings.ts`), invalidated on every write through the settings queue. The CLI's `.condash/cache/readme-parse.json` is the one that touches disk — see [Machine-generated state](#machine-generated-state). Content writes always hit disk regardless; nothing is buffered behind a cache.
 
@@ -156,6 +159,6 @@ The [shipped management skills](skill.md) drive the `condash` CLI and plain file
 
 ## Concurrency
 
-Every write is atomic at the OS level (`.tmp` file + `rename` after `fsync`). Concurrency between the dashboard and an external editor is handled by the drift check on `toggleStep` / `editStepText` / `writeNote`: if the on-disk content doesn't match the renderer's snapshot, the write is refused and the UI surfaces a conflict banner. No merge — the user re-opens the file and redoes their edit.
+Every write is atomic at the OS level (`.tmp` file + `rename` after `fsync`). Concurrency between the dashboard and an external editor is handled by the drift check on `toggleStep` / `editStepText` / `saveNote` / `writeNote`: if the on-disk content doesn't match the renderer's snapshot, the write is refused. For a step, a message says so and the user does the edit again. An open note keeps the text in a copy beside the file.
 
 Concurrent writes from within condash are serialised by the per-file write queue in [`mutate-shared.ts:withFileQueue`](https://github.com/vcoeur/condash/blob/main/src/main/mutate-shared.ts) — concurrent toggles on the same file never interleave, and a failure in one write doesn't poison the queue.

@@ -1,10 +1,18 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdir, writeFile, unlink, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, unlink, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
-import { barEntry, chooseInBar, modeButton, openBarMenu, saveButton } from './fixtures/note-bar';
+import {
+  barEntry,
+  chooseInBar,
+  failedBar,
+  modeButton,
+  openBarMenu,
+  saveState,
+} from './fixtures/note-bar';
+import { refuseNoteSaves } from './fixtures/unsaved-windows';
 import type { TreeEvent } from '../src/shared/types';
 
 const localSettings = {
@@ -588,7 +596,7 @@ test('A held dynamic editor mount cannot seed pre-Reload content or save an unmo
         ),
       )
       .toBe(1);
-    const writes = await holdFirstCalls(app, 'writeNote', 0);
+    const writes = await holdFirstCalls(app, 'saveNote', 0);
     await window.keyboard.press('Control+s');
     expect(await writes.count()).toBe(0);
     const read = await holdFirstCalls(app, 'readNote', 1);
@@ -747,7 +755,7 @@ test('A note that updates preserves real preview scroll/find and clamps active m
   }
 });
 
-test('Note Reload guards discard, allows held-read typing, blocks Save and reseeds the mounted editor', async ({}, testInfo) => {
+test('Note Reload keeps what is typed during its read, and asks before it drops what cannot be saved', async ({}, testInfo) => {
   const fixture = await boot();
   try {
     const { app, window, conceptionDir } = fixture;
@@ -756,41 +764,39 @@ test('Note Reload guards discard, allows held-read typing, blocks Save and resee
     const editor = window.locator('.note-modal .cm-content');
     await expect(editor).toContainText('paragraph 0');
     const gate = await holdFirstCalls(app, 'readNote', 1);
-    const writes = await holdFirstCalls(app, 'writeNote', 0);
     await chooseInBar(window.locator('.note-modal'), 'Reload');
     await expect.poll(gate.count).toBe(1);
     await editor.click();
     await window.keyboard.press('Control+End');
     await window.keyboard.type('held typing survives');
-    await window.keyboard.press('Control+s');
-    expect(await writes.count()).toBe(0);
     await gate.releaseWithValue(0, '# Replacement that must not paint\n');
     await expect(editor).toContainText('held typing survives');
     await expect(editor).not.toContainText('Replacement that must not paint');
-    await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
     await gate.uninstall();
-    await chooseInBar(window.locator('.note-modal'), 'Reload');
-    await window
-      .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
-      .getByRole('button', { name: 'Cancel', exact: true })
-      .click();
-    await expect(editor).toContainText('held typing survives');
-    await writeFile(join(conceptionDir, 'knowledge', 'probe.md'), '# Accepted disk replacement\n');
+    const note = window.locator('.note-modal');
+    const path = join(conceptionDir, 'knowledge', 'probe.md');
+    await expect.poll(() => readFile(path, 'utf8')).toContain('held typing survives');
+    await expect(saveState(note)).toHaveText('Saved');
+
+    await refuseNoteSaves(app);
+    await editor.click();
+    await window.keyboard.type('refused typing');
+    await chooseInBar(note, 'Reload');
+    const discard = failedBar(note).getByRole('button', { name: 'Discard' });
+    await expect(discard).toBeVisible();
+    await expect(editor).toContainText('refused typing');
+    await writeFile(path, '# Accepted disk replacement\n');
     await window.screenshot({ path: testInfo.outputPath('before-discard-reload.png') });
-    await chooseInBar(window.locator('.note-modal'), 'Reload');
-    await window
-      .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
-      .getByRole('button', { name: 'Discard changes' })
-      .click();
+    await discard.click();
     await expect(editor).toContainText('Accepted disk replacement');
-    await expect(editor).not.toContainText('held typing survives');
-    await expect(saveButton(window.locator('.note-modal'))).toHaveCount(0);
+    await expect(editor).not.toContainText('typing');
+    await expect(saveState(note)).toHaveCount(0);
   } finally {
     await fixture.cleanup();
   }
 });
 
-test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newer disk reads retain the notice', async () => {
+test('a save takes later typing too, rejects Reload overlap, and failed/newer disk reads retain the notice', async () => {
   const fixture = await boot();
   try {
     const { app, window, conceptionDir } = fixture;
@@ -801,35 +807,40 @@ test('Note Save keeps later typing dirty, rejects Reload overlap and failed/newe
     await editor.click();
     await window.keyboard.press('Control+End');
     await window.keyboard.type('submitted text');
-    const gate = await holdFirstCalls(app, 'writeNote', 1);
+    const gate = await holdFirstCalls(app, 'saveNote', 1);
     const path = join(conceptionDir, 'knowledge', 'probe.md');
-    await withItsEvent(window, path, () => saveButton(window.locator('.note-modal')).click());
+    await window.keyboard.press('Control+s');
     await expect.poll(gate.count).toBe(1);
-    await openBarMenu(window.locator('.note-modal'));
-    await expect(barEntry(window.locator('.note-modal'), 'Reload')).toBeDisabled();
-    await window.keyboard.press('Escape');
     await editor.click();
     await window.keyboard.press('Control+End');
     await window.keyboard.type('later typing');
+    // A Reload asked meanwhile reads nothing before both are saved.
+    const reads = await holdFirstCalls(app, 'readNote', 0);
+    await chooseInBar(window.locator('.note-modal'), 'Reload');
+    await window.waitForTimeout(300);
+    expect(await reads.count()).toBe(0);
+    await reads.uninstall();
     await gate.releaseWithOriginal(0);
     await expect(editor).toContainText('later typing');
-    await expect(saveButton(window.locator('.note-modal'))).toBeEnabled();
+    await expect(saveState(window.locator('.note-modal'))).toHaveText('Saved');
+    expect(await readFile(path, 'utf8')).toContain('later typing');
     await gate.uninstall();
-    await withItsEvent(window, path, () => saveButton(window.locator('.note-modal')).click());
-    await expect(saveButton(window.locator('.note-modal'))).toHaveCount(0);
+    await refuseNoteSaves(app);
     await editor.click();
     await window.keyboard.type('unsaved');
     await withItsEvent(window, path, () => writeFile(path, '# New disk state\n'));
     await expect(window.locator('.note-modal').getByText('Changed on disk')).toBeVisible();
-    const discardAndReload = async (): Promise<void> => {
+    const discardAndReload = async (beforeReading?: () => Promise<void>): Promise<void> => {
       await chooseInBar(window.locator('.note-modal'), 'Reload');
-      await window
-        .getByRole('alertdialog', { name: 'Reload with unsaved changes?' })
-        .getByRole('button', { name: 'Discard changes' })
-        .click();
+      const discard = failedBar(window.locator('.note-modal')).getByRole('button', {
+        name: 'Discard',
+      });
+      await expect(discard).toBeVisible();
+      await beforeReading?.();
+      await discard.click();
     };
-    await failNext(app, 'readNote');
-    await discardAndReload();
+    // Only then: a read in the background would take the error.
+    await discardAndReload(() => failNext(app, 'readNote'));
     await expect(window.locator('.note-modal .modal-error')).toContainText(
       'local injected failure',
     );

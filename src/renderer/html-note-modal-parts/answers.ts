@@ -1,35 +1,20 @@
 import type { AnswerText } from '@shared/html-note/answer-text';
 import type { NoteAnswer, NoteQuestion } from '@shared/html-note/questions';
+import { addToHistory, isPutBack, type AnswerHistory } from '../answer-history';
 import type { SavedAnswers } from './open-note';
 
-/** An answer that the note on disk has no place for any more, or only for a part. */
-export interface LostAnswer {
-  name: string;
-  /** All that the reader answered. */
-  answer: NoteAnswer;
-  /** The part without a place. */
-  missing: NoteAnswer;
-  /** The reader has answered the question anew since: this one never replaces that. */
-  isReplaced: boolean;
-}
-
 /** What a question has held in the file while the note was open. */
-interface AnswerInFile {
-  latest: NoteAnswer;
+interface AnswerInFile extends AnswerHistory<NoteAnswer> {
   /** The answer at the opening, or the last one that somebody else has put there since. */
   undoTo: NoteAnswer;
 }
 
-/**
- * The reader's answers to the questions of a note. Only {@link dismissLostAnswers},
- * {@link undoAnswers} and {@link noAnswers} drop one that did not reach the file.
- */
+/** The reader's answers to the questions of a note. */
 export interface AnswerState {
   /** What the file held when it was last read or written; null before that. */
   saved: SavedAnswers | null;
   /** The reader's answers by question name, those that the file now holds included. */
   drafts: Record<string, NoteAnswer>;
-  lost: readonly LostAnswer[];
   /** By question name. A question that left the note stays, since it may come back. */
   inFile: ReadonlyMap<string, AnswerInFile>;
 }
@@ -39,53 +24,69 @@ export interface PastedAnswer {
   /** With the answer that the file holds. */
   question: NoteQuestion;
   answer: NoteAnswer;
-  /** An unsaved answer on screen that it replaces. */
-  unsaved: NoteAnswer | null;
 }
 
 export type PasteReview = { ok: true; pasted: PastedAnswer[] } | { ok: false; problem: string };
 
-export const noAnswers: AnswerState = { saved: null, drafts: {}, lost: [], inFile: new Map() };
+export const noAnswers: AnswerState = { saved: null, drafts: {}, inFile: new Map() };
 
 /** The reader changed the answer to a question. */
 export function editAnswer(state: AnswerState, name: string, answer: NoteAnswer): AnswerState {
-  return {
-    ...state,
-    drafts: { ...state.drafts, [name]: answer },
-    lost: state.lost.map((lost) => (lost.name === name ? { ...lost, isReplaced: true } : lost)),
-  };
+  return { ...state, drafts: { ...state.drafts, [name]: answer } };
 }
 
-/** A save finished. The drafts stay: the reader may have gone on typing meanwhile. */
+/** The file was opened, or a save finished. The drafts stay: the reader may have gone on typing meanwhile. */
 export function finishSave(state: AnswerState, saved: SavedAnswers): AnswerState {
   const inFile = new Map(state.inFile);
-  for (const { name, answer } of saved.questions)
-    inFile.set(name, { latest: answer, undoTo: inFile.get(name)?.undoTo ?? answer });
+  for (const { name, answer } of saved.questions) {
+    const before = inFile.get(name);
+    const history = addToHistory(before, answer, before !== undefined, isSameAnswer);
+    inFile.set(name, { ...history, undoTo: before?.undoTo ?? answer });
+  }
   return { ...state, saved, inFile };
 }
 
-/** The file was opened, or read again: put each answer where the note still has a place for it. */
-export function reloadAnswers(state: AnswerState, saved: SavedAnswers): AnswerState {
-  // A lost answer that was not replaced is the reader's last word on its question.
-  const wanted = new Map(Object.entries(unsavedAnswers(state)));
-  for (const { name, answer, isReplaced } of state.lost) if (!isReplaced) wanted.set(name, answer);
+/** The reader wants what the file holds, and none of the answers of this window. */
+export function dropAnswers(state: AnswerState): AnswerState {
+  const inFile = [...state.inFile].map(([name, history]): [string, AnswerInFile] => [
+    name,
+    { ...history, isReaders: false },
+  ]);
+  return { ...state, drafts: {}, inFile: new Map(inFile) };
+}
 
-  // A map, since a question may have the name of a property that every object has.
+/**
+ * Somebody else changed the file: put the unsaved answers into what it holds now, and those
+ * that were saved and that it takes back to an earlier value.
+ *
+ * @returns null when one of them has no place there, or when its question holds another new
+ *   answer: only the reader could choose between the two
+ */
+export function mergeAnswers(state: AnswerState, saved: SavedAnswers): AnswerState | null {
+  // Maps, since a question may have the name of a property that every object has.
+  const unsaved = new Map(Object.entries(unsavedAnswers(state)));
+  const asked = new Set(saved.questions.map(({ name }) => name));
+  if ([...unsaved.keys()].some((name) => !asked.has(name))) return null;
   const drafts = new Map<string, NoteAnswer>();
-  const lost = state.lost.filter(({ isReplaced }) => isReplaced);
-  for (const [name, answer] of wanted) {
-    const question = saved.questions.find((candidate) => candidate.name === name);
-    const { kept, missing } = fitAnswer(answer, question);
-    if (kept !== null) drafts.set(name, kept);
-    if (missing !== null) lost.push({ name, answer, missing, isReplaced: false });
-  }
   const inFile = new Map(state.inFile);
-  for (const { name, answer } of saved.questions) {
+  for (const question of saved.questions) {
+    const { name, answer } = question;
+    const history = inFile.get(name);
+    const mine = shownAnswer(state, name) ?? history?.latest ?? answer;
+    const isTakenBack = isPutBack(history, answer, mine, isSameAnswer);
+    const { kept, missing } = fitAnswer(mine, question);
+    const hasPlace = kept !== null && missing === null;
+    if (unsaved.has(name)) {
+      const isChangedThere = !isSameAnswer(answer, savedAnswer(state, name));
+      const isAnotherNewOne = isChangedThere && !isTakenBack && !isSameAnswer(answer, kept);
+      if (!hasPlace || isAnotherNewOne) return null;
+    }
+    if (hasPlace && (unsaved.has(name) || isTakenBack)) drafts.set(name, kept);
     // Another answer than the latest one was put there by somebody else.
-    if (!isSameAnswer(inFile.get(name)?.latest, answer))
-      inFile.set(name, { latest: answer, undoTo: answer });
+    if (!(hasPlace && isTakenBack) && !isSameAnswer(history?.latest, answer))
+      inFile.set(name, { ...addToHistory(history, answer, false, isSameAnswer), undoTo: answer });
   }
-  return { saved, drafts: Object.fromEntries(drafts), lost, inFile };
+  return { saved, drafts: Object.fromEntries(drafts), inFile };
 }
 
 /**
@@ -94,7 +95,6 @@ export function reloadAnswers(state: AnswerState, saved: SavedAnswers): AnswerSt
  * @returns every pasted answer next to what it replaces, or why none is accepted
  */
 export function reviewPaste(
-  state: AnswerState,
   note: { file: string; title: string | null; saved: SavedAnswers },
   content: AnswerText,
 ): PasteReview {
@@ -108,7 +108,6 @@ export function reviewPaste(
     );
   }
   const questions = new Map(note.saved.questions.map((question) => [question.name, question]));
-  const unsaved = new Map(Object.entries(unsavedAnswers(movedTo(state, note.saved))));
   const pasted: PastedAnswer[] = [];
   for (const [name, answer] of Object.entries(content.answers)) {
     const question = questions.get(name);
@@ -121,15 +120,14 @@ export function reviewPaste(
       const values = typeof missing === 'string' ? missing : missing?.join(', ');
       return refused(`The question "${question.legend || name}" does not take "${values}".`);
     }
-    const draft = unsaved.get(name) ?? null;
-    pasted.push({ question, answer: kept, unsaved: isSameAnswer(draft, kept) ? null : draft });
+    pasted.push({ question, answer: kept });
   }
   if (pasted.length === 0) return refused('The text holds no answer.');
   return { ok: true, pasted };
 }
 
 /**
- * Pasted answers were saved. The other unsaved answers stay unsaved.
+ * Pasted answers were saved. Every other answer was saved before.
  *
  * @param read what the file held when the pasted answers were compared with it
  * @param saved what it holds now
@@ -142,23 +140,19 @@ export function finishPaste(
 ): AnswerState {
   const answered = pasted.reduce(
     (current, { question, answer }) => editAnswer(current, question.name, answer),
-    movedTo(state, read),
+    mergeAnswers(state, read) ?? state,
   );
   return finishSave(answered, saved);
 }
 
-export function dismissLostAnswers(state: AnswerState): AnswerState {
-  return { ...state, lost: [] };
-}
-
 /** Whether {@link undoAnswers} would change anything. */
 export function isAnythingToUndo(state: AnswerState): boolean {
-  return state.lost.length > 0 || Object.keys(answersToPutBack(state)).length > 0;
+  return Object.keys(answersToPutBack(state)).length > 0;
 }
 
 /** Put back the answers of the opening, or those that somebody else has written since. */
 export function undoAnswers(state: AnswerState): AnswerState {
-  return { ...state, drafts: { ...state.drafts, ...answersToPutBack(state) }, lost: [] };
+  return { ...state, drafts: { ...state.drafts, ...answersToPutBack(state) } };
 }
 
 /** Every question with an answer, saved or not. */
@@ -181,7 +175,7 @@ export function unsavedAnswers({ saved, drafts }: AnswerState): Record<string, N
 
 /** Whether closing the note would lose an answer. */
 export function isAnythingUnsaved(state: AnswerState): boolean {
-  return state.lost.length > 0 || Object.keys(unsavedAnswers(state)).length > 0;
+  return Object.keys(unsavedAnswers(state)).length > 0;
 }
 
 /** Choices are the same in any order, which is only that of the options in the file. */
@@ -201,7 +195,7 @@ function savedAnswer({ saved }: AnswerState, name: string): NoteAnswer | undefin
 }
 
 /** What the page shows for a question, or undefined when the note has no such question. */
-function shownAnswer(state: AnswerState, name: string): NoteAnswer | undefined {
+export function shownAnswer(state: AnswerState, name: string): NoteAnswer | undefined {
   const inFile = savedAnswer(state, name);
   return inFile !== undefined && Object.hasOwn(state.drafts, name) ? state.drafts[name] : inFile;
 }
@@ -217,10 +211,6 @@ function answersToPutBack(state: AnswerState): Record<string, NoteAnswer> {
       return isSameAnswer(target, shownAnswer(state, name)) ? [] : [[name, target]];
     }),
   );
-}
-
-function movedTo(state: AnswerState, saved: SavedAnswers): AnswerState {
-  return state.saved?.source === saved.source ? state : reloadAnswers(state, saved);
 }
 
 function refused(problem: string): PasteReview {

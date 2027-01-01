@@ -28,6 +28,18 @@ export function showAnswer(page: HTMLElement, name: string, answer: NoteAnswer):
   }
 }
 
+/** Take the answers that came with the file out of the page: {@link showAnswer} shows them.
+ *  Else the page of a later file would differ from this one wherever an answer was saved. */
+export function clearAnswers(page: HTMLElement, questions: readonly NoteQuestion[]): void {
+  const names = new Set(questions.map(({ name }) => name));
+  for (const fieldset of page.querySelectorAll(QUESTION_SELECTOR)) {
+    if (!names.has(questionName(fieldset))) continue;
+    const { textarea, inputs } = controlsOf(fieldset);
+    textarea?.replaceChildren();
+    for (const input of inputs) input.removeAttribute('checked');
+  }
+}
+
 /** A question may stand inside another one, whose controls are not its own. */
 function controlsOf(fieldset: Element) {
   const isOwn = (element: Element): boolean => element.closest(QUESTION_SELECTOR) === fieldset;

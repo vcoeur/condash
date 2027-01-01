@@ -75,9 +75,7 @@ export function AnswersPasteDialog(props: {
     if (work() !== 'save') props.onClose();
   };
   const changesNothing = (paste: AcceptedPaste): boolean =>
-    paste.pasted.every(
-      ({ question, answer, unsaved }) => unsaved === null && isSameAnswer(question.answer, answer),
-    );
+    paste.pasted.every(({ question, answer }) => isSameAnswer(question.answer, answer));
 
   return (
     <Portal mount={document.body}>
@@ -171,10 +169,6 @@ function PastedRow(props: PastedAnswer) {
             ? 'The same answer'
             : readable(props.question, props.answer)}
         </dd>
-        <Show when={props.unsaved !== null}>
-          <dt class="replaced">Replaces your unsaved answer</dt>
-          <dd class="replaced">{readable(props.question, props.unsaved!)}</dd>
-        </Show>
       </dl>
     </li>
   );

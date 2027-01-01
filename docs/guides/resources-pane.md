@@ -45,7 +45,7 @@ Each card carries a coloured glyph for its file type:
 A button row at the bottom of each card exposes:
 
 - **view** — opens the file in-app, picking the viewer by type:
-    - Markdown → the editable note modal, opened to **Read**; press **Edit** to change it and **Save** to write it back.
+    - Markdown → the editable note modal, opened to **Read**; press **Edit** to change it. It [saves itself](knowledge-tree.md#notes-save-themselves).
     - Text / source code (JSON, YAML, CSS, JS, …) → the note modal, **read-only**, syntax-highlighted by extension.
     - PDF → the PDF viewer modal.
     - HTML → the HTML viewer modal, rendered. **Show source** in its menu (the three dots) shows the code instead.
@@ -72,7 +72,7 @@ When a file changes while it is open, its viewer shows the new version:
 
 When the file is deleted, the top bar says **Deleted on disk** and the viewer keeps what it shows. The files of `resources/local/` and those in a `local/` folder of a project update in the same way.
 
-Markdown and visual notes have [unsaved edits to protect](knowledge-tree.md#open-document-freshness).
+Markdown and visual notes [keep what you type](knowledge-tree.md#open-document-freshness).
 
 ## Creating and importing files
 

@@ -13,6 +13,7 @@ import type {
   LayoutState,
   NextChangeResult,
   NextFields,
+  NoteSaveOutcome,
   OpenedConception,
   OpenPullRequest,
   OpenWithSlotKey,
@@ -324,6 +325,26 @@ export interface CondashApi {
    * its CAS baseline aligned with disk.
    */
   writeNote(path: string, expectedContent: string, newContent: string): Promise<string>;
+  /**
+   * Like `writeNote`, for a note that saves itself: that somebody else changed or deleted the
+   * file is an answer and not an error. Nothing is written then.
+   */
+  saveNote(path: string, expectedContent: string, newContent: string): Promise<NoteSaveOutcome>;
+  /**
+   * Write the user's version of a note that somebody else changed or deleted to a new file
+   * beside it, `<name>-conflict-YYYY-MM-DD-HHMM<ext>`, and never over an existing one.
+   * Returns the path of the new file.
+   */
+  createConflictCopy(path: string, content: string): Promise<string>;
+  /**
+   * Keep the user's version of a note in which a program replaced typed text:
+   * `replaced-notes/<name>-YYYY-MM-DD-HHMMSS<ext>` in the data folder of condash, where the
+   * newest 100 stay. Never over an existing file. Returns the path of the new file.
+   */
+  keepReplacedText(path: string, content: string): Promise<string>;
+  /** A `saveNote` or `createConflictCopy` of this note that is still under way, on a disk that
+   *  hangs for instance, must not land any more. */
+  giveUpNoteSave(path: string): Promise<void>;
   /**
    * Read one of the bundled help docs (`docs/<name>.md`). The main process
    * whitelists the shipped names; anything else rejects.

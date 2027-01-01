@@ -73,3 +73,7 @@ export type UiFontSize = (typeof UI_FONT_SIZES)[number];
 
 /** Where a path leads, seen from a folder. */
 export type PathLocation = 'inside' | 'outside' | 'missing';
+
+/** What became of the save of a note: somebody else may have changed or deleted its file, and
+ *  then nothing was written. */
+export type NoteSaveOutcome = 'saved' | 'changed' | 'missing';

@@ -5,8 +5,12 @@ import {
   annotatedLines,
   answersEqual,
   applyAllAnswers,
+  mergeAnswers,
+  unsavedAsText,
   buildFileTree,
   collectQuestionForms,
+  finishSave,
+  noAnswers,
   computeSplitRows,
   computeUnifiedRows,
   keyBlocks,
@@ -250,6 +254,165 @@ describe('question-form answers', () => {
     expect(answersEqual({ q: ['x'] }, {})).toBe(false);
     expect(answersEqual({ q: ['x', 'y'] }, { q: ['y', 'x'] })).toBe(false);
     expect(answersEqual({ constructor: 'x' } as never, {})).toBe(false);
+  });
+});
+
+describe('mergeAnswers', () => {
+  const textQuestion = (id: string, answer?: string): string =>
+    `{ id: "${id}", title: "${id}?", mode: "freeform"${answer ? `, answer: "${answer}"` : ''} }`;
+  const form = (questions: string[], attributes = ''): string =>
+    `<QuestionForm ${attributes}questions={[${questions.join(', ')}]} />`;
+  const file = (...blocks: string[]): string => `---\nkind: plan\n---\n\n${blocks.join('\n\n')}\n`;
+  type Typed = (Record<string, string | string[]> | undefined)[];
+
+  /** What is unsaved, and what Undo goes to, once `after` has taken the place of `before`. */
+  function merge(before: string, typed: Typed, after: string) {
+    const forms = formsOf(before);
+    const byId = (answersOf: (place: number) => Record<string, string | string[]>) =>
+      new Map(forms.flatMap(({ id }, place) => (typed[place] ? [[id, answersOf(place)]] : [])));
+    const reader = {
+      ...noAnswers,
+      drafts: byId((place) => typed[place]!),
+      before: byId((place) => seedAnswers(questionsOf(forms[place]))),
+    };
+    const freshForms = formsOf(after);
+    const merged = mergeAnswers(forms, reader, freshForms);
+    return (
+      merged && {
+        drafts: freshForms.map(({ id }) => merged.drafts.get(id)),
+        before: freshForms.map(({ id }) => merged.before.get(id)),
+      }
+    );
+  }
+
+  it('puts an answer beside the one that somebody else gave to another question', () => {
+    const before = file(form([textQuestion('a'), textQuestion('b')], 'id="f" '));
+    const after = file('# New', form([textQuestion('a'), textQuestion('b', 'theirs')], 'id="f" '));
+    expect(merge(before, [{ a: 'mine' }], after)).toEqual({
+      drafts: [{ a: 'mine', b: 'theirs' }],
+      before: [{ a: '', b: 'theirs' }],
+    });
+  });
+
+  it('follows a form without an id by its questions', () => {
+    const [one, two] = [form([textQuestion('a')]), form([textQuestion('b')])];
+    const merged = merge(file(one, two), [undefined, { b: 'mine' }], file(two, '# New', one));
+    expect(merged?.drafts).toEqual([{ b: 'mine' }, undefined]);
+  });
+
+  it('tells forms that ask the same by their rank, and only while none came or went', () => {
+    const same = form([textQuestion('a')]);
+    const merged = merge(file(same, same), [undefined, { a: 'mine' }], file('# New', same, same));
+    expect(merged?.drafts).toEqual([undefined, { a: 'mine' }]);
+    expect(merge(file(same, same), [undefined, { a: 'mine' }], file(same))).toBeNull();
+  });
+
+  it.each([
+    ['another new answer', [textQuestion('a', 'theirs')]],
+    ['no such question', [textQuestion('b')]],
+    [
+      'another kind of question',
+      ['{ id: "a", title: "a?", mode: "single", options: [{ id: "x", label: "X" }] }'],
+    ],
+  ])('refuses when the form has %s', (_, questions) => {
+    const before = file(form([textQuestion('a')], 'id="f" '));
+    expect(merge(before, [{ a: 'mine' }], file(form(questions, 'id="f" ')))).toBeNull();
+  });
+
+  it('refuses a choice whose option is gone, and accepts the same answer', () => {
+    const choice = (options: string[], answer = ''): string =>
+      `{ id: "a", title: "a?", mode: "single"${answer}, options: [${options
+        .map((id) => `{ id: "${id}", label: "${id}" }`)
+        .join(', ')}] }`;
+    const before = file(form([choice(['x', 'y'])], 'id="f" '));
+    expect(merge(before, [{ a: 'y' }], file(form([choice(['x'])], 'id="f" ')))).toBeNull();
+    const same = file(form([choice(['x', 'y'], ', answer: "y"')], 'id="f" '));
+    expect(merge(before, [{ a: 'y' }], same)?.drafts).toEqual([{ a: 'y' }]);
+  });
+
+  it('lets the file win over an answer that was saved, and Undo go to it', () => {
+    const saved = file(form([textQuestion('a', 'mine')], 'id="f" '));
+    const theirs = file(form([textQuestion('a', 'theirs')], 'id="f" '));
+    expect(merge(saved, [{ a: 'mine' }], theirs)).toEqual({
+      drafts: [undefined],
+      before: [{ a: 'theirs' }],
+    });
+  });
+
+  describe('with a version that a program had read earlier', () => {
+    const asked = (a?: string, b?: string) =>
+      formsOf(file(form([textQuestion('a', a), textQuestion('b', b)], 'id="f" ')));
+    /** The reader gave these answers to `a`, each of them saved; the file held `old` before. */
+    const answered = (...answers: string[]) =>
+      answers.reduce(
+        ({ reader, forms }, answer) => {
+          const typed = {
+            ...reader,
+            drafts: new Map([['f', { a: answer, b: '' }]]),
+            before: new Map([['f', { a: 'old', b: '' }]]),
+          };
+          return { reader: finishSave(typed, forms, asked(answer)), forms: asked(answer) };
+        },
+        { reader: noAnswers, forms: asked('old') },
+      );
+
+    it('keeps the answers that it takes back, beside what it changes', () => {
+      for (const earlier of ['old', 'mine']) {
+        const { reader, forms } = answered('mine', 'mine too');
+        const stale = asked(earlier, 'theirs');
+        const merged = mergeAnswers(forms, reader, stale)!;
+        expect(merged.drafts.get('f')).toEqual({ a: 'mine too', b: 'theirs' });
+        expect(merged.before.get('f')).toEqual({ a: 'old', b: 'theirs' });
+        // Once more, before the answer is back in the file.
+        const again = mergeAnswers(stale, merged, asked(earlier))!;
+        expect(again.drafts.get('f')).toEqual({ a: 'mine too' });
+      }
+    });
+
+    it.each([
+      ['took the form out', () => formsOf(file('# Plan'))],
+      ['took the question out', () => formsOf(file(form([textQuestion('b')], 'id="f" ')))],
+    ])('keeps them after a program %s', (_, without) => {
+      const { reader, forms } = answered('mine');
+      const merged = mergeAnswers(forms, reader, without())!;
+      const back = mergeAnswers(without(), merged, asked('old'))!;
+      expect(back.drafts.get('f')).toMatchObject({ a: 'mine' });
+      const other = mergeAnswers(without(), merged, asked('theirs'))!;
+      expect(other.drafts.size).toBe(0);
+    });
+
+    it('gives the answers of a form that is gone to no other form', () => {
+      const { reader, forms } = answered('mine');
+      const alike = formsOf(file(form([textQuestion('a'), textQuestion('b')])));
+      const both = [...forms, ...alike];
+      const merged = mergeAnswers(both, reader, alike)!;
+      expect(mergeAnswers(alike, merged, alike)!.drafts.size).toBe(0);
+    });
+
+    it('keeps an answer that the reader cleared, and takes a new one of the program', () => {
+      const cleared = answered('');
+      const kept = mergeAnswers(cleared.forms, cleared.reader, asked('old'));
+      expect(kept!.drafts.get('f')).toEqual({ a: '' });
+      const { reader, forms } = answered('mine');
+      expect(mergeAnswers(forms, reader, asked('theirs'))!.drafts.size).toBe(0);
+    });
+  });
+
+  it('gives the unsaved answers as text, with the labels of the choices', () => {
+    const [asked] = formsOf(
+      file(
+        form([
+          textQuestion('a'),
+          textQuestion('b', 'old'),
+          '{ id: "c", title: "c?", mode: "multi", options: [{ id: "x", label: "The X" }] }',
+          textQuestion('d', 'kept'),
+        ]),
+      ),
+    );
+    const answers = { a: 'mine', b: '', c: ['x'], d: 'kept' };
+    expect(unsavedAsText([{ form: asked, answers }])).toBe(
+      'a?\nmine\n\nb?\n(no answer)\n\nc?\nThe X',
+    );
   });
 });
 

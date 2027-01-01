@@ -78,8 +78,8 @@ configurable in the **Terminal** section of **File → Settings**.
 |---|---|
 | `Ctrl+F` | Open the find bar (in **Read** only) |
 | `Ctrl+E` | Switch between **Read** and **Edit** |
-| `Ctrl+S` | Save (refuses if the file drifted on disk) |
-| `Esc` | Close the find bar, then close the modal |
+| `Ctrl+S` | Save now (a note also saves itself as you type) |
+| `Esc` | Close the find bar, or leave the field you type in; then close the note |
 
 ## More
 

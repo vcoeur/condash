@@ -129,7 +129,8 @@ test('the user copies and pastes in a text field, the note editor and an answer'
     await resourceCard(booted, 'plan.note.html').locator('.resources-card-body').click();
     const answer = window.locator('.html-note-modal fieldset[name="why"] textarea');
     await copyAndPaste(answer, () => answer.inputValue());
-    await answer.fill('');
+    // The first one only leaves the field.
+    await window.keyboard.press('Escape');
     await window.keyboard.press('Escape');
     await expect(window.locator('.html-note-modal')).toHaveCount(0);
 

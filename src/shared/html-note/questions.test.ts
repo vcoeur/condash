@@ -2,12 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkNote } from './check';
-import {
-  applyAnswers,
-  extractQuestions,
-  hasReplacementCharacter,
-  type NoteAnswer,
-} from './questions';
+import { applyAnswers, extractQuestions, type NoteAnswer } from './questions';
 
 const SAMPLE = readFileSync(
   resolve(__dirname, '../../../tests/fixtures/html-notes/sample.note.html'),
@@ -290,13 +285,5 @@ describe('applyAnswers', () => {
       ok: false,
       errors: [expect.stringContaining('holds a NUL character')],
     });
-  });
-});
-
-describe('hasReplacementCharacter', () => {
-  it('finds text that was not UTF-8', () => {
-    const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
-    expect(hasReplacementCharacter(latin1.toString('utf8'))).toBe(true);
-    expect(hasReplacementCharacter(NOTE)).toBe(false);
   });
 });

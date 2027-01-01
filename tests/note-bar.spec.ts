@@ -7,15 +7,16 @@ import {
   barEntry,
   barMenu,
   chooseInBar,
+  failedBar,
   modeButton,
   moreButton,
   openBarMenu,
-  saveButton,
+  saveState,
   underTheMouse,
 } from './fixtures/note-bar';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import { repaintsSettled } from './fixtures/terminal-tabs';
-import { openCard } from './fixtures/unsaved-windows';
+import { allowNoteSaves, openCard, refuseNoteSaves } from './fixtures/unsaved-windows';
 
 /** The top bar that every note and file window shares: a title, the state of the text,
  *  one menu and Close. What each export writes is in the specs of the exports. */
@@ -154,7 +155,7 @@ const buttonNames = (modal: Locator): Promise<string[]> =>
         .map((button) => button.getAttribute('aria-label') ?? button.textContent!.trim()),
     );
 
-/** Every Save that the reader sees in the window. The terminal has one of its own, for its text. */
+/** Every Save that the reader sees in the window: a note saves itself. */
 const savesIn = (modal: Locator): Locator =>
   modal.locator('button:visible').filter({ hasText: /save/i });
 
@@ -273,6 +274,8 @@ test(
   }),
 );
 
+const expectSaved = (modal: Locator): Promise<void> => expect(saveState(modal)).toHaveText('Saved');
+
 /** What Undo all changes asks in a visual note. */
 const undoQuestion = (page: Page): Locator =>
   page.getByRole('alertdialog', { name: 'Undo all changes?' });
@@ -335,19 +338,18 @@ for (const [name, { change, before, after, saved }] of Object.entries(CHANGES)) 
   };
 
   test(
-    `${name}: Save is there only while something is unsaved, and says when it is done`,
+    `${name}: no Save button, and the bar says when the text is saved`,
     withWindow(name, async (opened) => {
       const { modal, file } = opened;
       await expect(moreButton(modal)).toBeVisible();
-      await expect(savesIn(modal)).toHaveCount(0);
+      await expect(saveState(modal)).toHaveCount(0);
       const field = await change(opened);
-      await expect(savesIn(modal)).toHaveText(['Save']);
-      await saveButton(modal).click();
-      await expect(modal.getByRole('status').getByText('Saved', { exact: true })).toBeVisible();
+      await expect(saveState(modal)).toHaveText('Saving…');
       await expect(savesIn(modal)).toHaveCount(0);
+      await expectSaved(modal);
       expect(await readFile(file, 'utf8')).toMatch(saved);
+      await expect(savesIn(modal)).toHaveCount(0);
       await expectText(field, after);
-      await expect(modal).toBeVisible();
     }),
   );
 
@@ -363,22 +365,20 @@ for (const [name, { change, before, after, saved }] of Object.entries(CHANGES)) 
 
       await undoAll(name, opened);
       await expectText(field, before);
-      await expect(saveButton(modal)).toHaveCount(0);
       expect(await barEntries(modal)).not.toContain('Undo all changes');
-      expect(await readFile(file, 'utf8')).toBe(original);
+      await expect.poll(() => readFile(file, 'utf8')).toBe(original);
 
       if (name === 'a Markdown note') {
         await field.press('Control+End');
         await field.pressSequentially('typed text');
       } else await field.fill('typed text');
-      await saveButton(modal).click();
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expectSaved(modal);
+      expect(await readFile(file, 'utf8')).toMatch(saved);
       await undoAll(name, opened);
       await expectText(field, before);
-      // The file holds the other text: this one is not saved yet.
-      await saveButton(modal).click();
-      await expect(saveButton(modal)).toHaveCount(0);
-      expect(await readFile(file, 'utf8')).toBe(original);
+      // The file held the other text: this one is saved too.
+      await expect.poll(() => readFile(file, 'utf8')).toBe(original);
+      await expectSaved(modal);
       expect(await barEntries(modal)).not.toContain('Undo all changes');
     }),
   );
@@ -386,15 +386,14 @@ for (const [name, { change, before, after, saved }] of Object.entries(CHANGES)) 
 
 for (const [name, { change }] of Object.entries(CHANGES)) {
   test(
-    `${name}: a click on Save leaves the caret where the user types`,
+    `${name}: a save leaves the caret and the selection where the user types`,
     withWindow(name, async (opened) => {
       const { page, modal, file } = opened;
       const field = await change(opened);
       await field.press('Home');
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('Shift+ArrowRight');
-      await saveButton(modal).click();
-      await expect(modal.locator('.modal-saved')).toHaveText('Saved');
+      await expectSaved(modal);
       await expect(field).toBeFocused();
       // In place of the letter that was selected.
       await page.keyboard.type('i');
@@ -406,66 +405,46 @@ for (const [name, { change }] of Object.entries(CHANGES)) {
   test(
     `${name}: "Saved" does not show over what was typed since`,
     withWindow(name, async (opened) => {
-      const { booted, modal } = opened;
-      const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+      const { booted, page, modal, file } = opened;
+      const gate = await holdFirstCalls(booted.app, 'saveNote', 2, { whenReleased: true });
       const field = await change(opened);
-      await saveButton(modal).click();
+      await page.keyboard.press('Control+s');
       await expect.poll(gate.count).toBe(1);
       await field.press('End');
       await field.pressSequentially(' and more');
       await gate.releaseWithOriginal(0);
-      await expect(saveButton(modal)).toBeEnabled();
-      // Read once: it would go by itself after a moment.
-      expect(await modal.locator('.modal-saved').count()).toBe(0);
-      await chooseInBar(modal, 'Copy path');
-      await expect(modal.locator('.modal-saved')).toHaveText('Path copied');
-      await saveButton(modal).click();
-      await expect(modal.getByRole('status').getByText('Saved', { exact: true })).toBeVisible();
-    }),
-  );
-}
-
-for (const [name, text] of [
-  ['an HTML note', '.html-note-frame'],
-  ['an old MDX note', '.mdx-body'],
-]) {
-  test(
-    `${name}: a click on Save from no field gives the focus to the text`,
-    withWindow(name, async (opened) => {
-      const { modal } = opened;
-      await CHANGES[name].change(opened);
-      await moreButton(modal).focus();
-      await saveButton(modal).click();
-      await expect(modal.locator('.modal-saved')).toHaveText('Saved');
-      await expect(modal.locator(text)).toBeFocused();
+      await expect.poll(gate.count).toBe(2);
+      await expect(saveState(modal)).toHaveText('Saving…');
+      expect(await readFile(file, 'utf8')).not.toContain('and more');
+      await gate.releaseWithOriginal(0);
+      await expectSaved(modal);
+      expect(await readFile(file, 'utf8')).toContain('typed text and more');
     }),
   );
 }
 
 for (const isTypedSince of [false, true]) {
   test(
-    `a Markdown note: the question of a quit asked during a save ${isTypedSince ? 'stays for what was typed since' : 'goes with the save'}`,
+    `a Markdown note: a quit asked during a save waits for it${isTypedSince ? ', and for what was typed since' : ''}`,
     withWindow('a Markdown note', async (opened) => {
-      const { booted, page, modal, file } = opened;
-      const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+      const { booted, page, file } = opened;
+      let hasExited = false;
+      booted.app.process().once('exit', () => (hasExited = true));
+      const gate = await holdFirstCalls(booted.app, 'saveNote', 1);
       const editor = await CHANGES['a Markdown note'].change(opened);
-      await saveButton(modal).click();
+      await page.keyboard.press('Control+s');
       await expect.poll(gate.count).toBe(1);
       if (isTypedSince) await editor.pressSequentially(' and more');
       await booted.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
-      const question = page.getByRole('alertdialog', { name: 'Close with unsaved changes?' });
-      await expect(question).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(hasExited).toBe(false);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
       await gate.releaseWithOriginal(0);
-      if (isTypedSince) {
-        await expect(saveButton(modal)).toBeEnabled();
-        await expect(question).toBeVisible();
-        await question.getByRole('button', { name: 'Cancel' }).click();
-      }
-      await expect(question).toHaveCount(0);
-      await expect(editor).toBeFocused();
-      await expect(saveButton(modal)).toHaveCount(isTypedSince ? 1 : 0);
-      expect(await readFile(file, 'utf8')).toMatch(/typed text$/);
+      await expect.poll(() => hasExited).toBe(true);
+      expect(await readFile(file, 'utf8')).toMatch(
+        isTypedSince ? /typed text and more$/ : /typed text$/,
+      );
     }),
   );
 }
@@ -478,7 +457,6 @@ for (const name of ['an HTML note', 'an old MDX note']) {
       `${name}: Undo all changes asks first, and ${refusal} keeps everything`,
       withWindow(name, async (opened) => {
         const { page, modal, file } = opened;
-        const original = await readFile(file, 'utf8');
         const field = await change(opened);
         await moreButton(modal).focus();
         await page.keyboard.press('Enter');
@@ -500,8 +478,8 @@ for (const name of ['an HTML note', 'an old MDX note']) {
         await expect(modal.getByRole('alertdialog')).toHaveCount(0);
         await expect(moreButton(modal)).toBeFocused();
         await expect(field).toHaveValue(after);
-        await expect(saveButton(modal)).toBeVisible();
-        expect(await readFile(file, 'utf8')).toBe(original);
+        await expectSaved(modal);
+        expect(await readFile(file, 'utf8')).toMatch(saved);
       }),
     );
   }
@@ -524,21 +502,20 @@ for (const name of ['an HTML note', 'an old MDX note']) {
     withWindow(name, async (opened) => {
       const { booted, page, modal, file } = opened;
       const original = await readFile(file, 'utf8');
-      const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+      const gate = await holdFirstCalls(booted.app, 'saveNote', 1);
       const field = await change(opened);
-      await saveButton(modal).click();
+      await page.keyboard.press('Control+s');
       await expect.poll(gate.count).toBe(1);
       await chooseInBar(modal, 'Undo all changes');
       await expect(undoQuestion(page)).toBeVisible();
       await gate.releaseWithOriginal(0);
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expectSaved(modal);
       expect(await readFile(file, 'utf8')).toMatch(saved);
 
       await undoQuestion(page).getByRole('button', { name: 'Undo all changes' }).click();
       await expect(field).toHaveValue(before);
-      await saveButton(modal).click();
-      await expect(saveButton(modal)).toHaveCount(0);
-      expect(await readFile(file, 'utf8')).toBe(original);
+      await expect.poll(() => readFile(file, 'utf8')).toBe(original);
+      await expectSaved(modal);
     }),
   );
 
@@ -548,15 +525,17 @@ for (const name of ['an HTML note', 'an old MDX note']) {
       const { page, modal, file } = opened;
       const original = await readFile(file, 'utf8');
       const field = await change(opened);
+      await expectSaved(modal);
       await chooseInBar(modal, 'Undo all changes');
       await expect(undoQuestion(page)).toBeVisible();
-      await writeFile(file, original.replace(/Heron|Magpie/g, 'Wren'));
-      await expect(modal.getByText('Changed on disk', { exact: true })).toBeVisible();
+      const renamed = (text: string): string => text.replace(/Heron|Magpie/g, 'Wren');
+      await writeFile(file, renamed(await readFile(file, 'utf8')));
+      await expect(modal.locator('.modal-title').first()).toHaveText('Wren');
       await expect(field).toHaveValue(after);
+      await expect(undoQuestion(page)).toBeVisible();
       await undoQuestion(page).getByRole('button', { name: 'Undo all changes' }).click();
-      await expect(modal.locator('.modal-title')).toHaveText('Wren');
       await expect(field).toHaveValue(before);
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expect.poll(() => readFile(file, 'utf8')).toBe(renamed(original));
       expect(await barEntries(modal)).not.toContain('Undo all changes');
     }),
   );
@@ -566,8 +545,7 @@ for (const name of ['an HTML note', 'an old MDX note']) {
     withWindow(name, async (opened) => {
       const { page, modal, file } = opened;
       const field = await change(opened);
-      await saveButton(modal).click();
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expectSaved(modal);
       await chooseInBar(modal, 'Undo all changes');
       await expect(undoQuestion(page)).toBeVisible();
       await writeFile(file, (await readFile(file, 'utf8')).replace(after, 'their text'));
@@ -576,7 +554,7 @@ for (const name of ['an HTML note', 'an old MDX note']) {
       expect(await barEntries(modal)).not.toContain('Undo all changes');
       // It does not come back by itself.
       await field.fill('typed again');
-      await expect(saveButton(modal)).toBeVisible();
+      await expectSaved(modal);
       await expect(undoQuestion(page)).toHaveCount(0);
       await undoAll(name, opened);
       await expect(field).toHaveValue('their text');
@@ -587,14 +565,15 @@ for (const name of ['an HTML note', 'an old MDX note']) {
 test(
   'Undo all changes in the editor can itself be undone',
   withWindow('a Markdown note', async (opened) => {
-    const { page, modal } = opened;
+    const { page, modal, file } = opened;
     const editor = await CHANGES['a Markdown note'].change(opened);
     await chooseInBar(modal, 'Undo all changes');
     await expect(editor).not.toContainText('typed text');
     await editor.focus();
     await page.keyboard.press('Control+z');
     await expect(editor).toContainText('typed text');
-    await expect(saveButton(modal)).toBeVisible();
+    await expectSaved(modal);
+    expect(await readFile(file, 'utf8')).toContain('typed text');
   }),
 );
 
@@ -603,8 +582,8 @@ test(
   withWindow('an HTML note', async ({ booted, page, modal, file }) => {
     const answerTo = (name: string) => modal.locator(`fieldset[name="${name}"] textarea`);
     await answerTo('why').fill('It is saved');
-    await saveButton(modal).click();
-    await expect(saveButton(modal)).toHaveCount(0);
+    await expectSaved(modal);
+    await refuseNoteSaves(booted.app);
     await answerTo('when').fill('Not saved yet');
     await chooseInBar(modal, 'Copy answers');
     await expect(modal.getByRole('status').getByText('Answers copied')).toBeVisible();
@@ -612,9 +591,8 @@ test(
     expect(copied).toContain('It is saved');
     expect(copied).toContain('Not saved yet');
     expect(copied).not.toContain('who');
-    // Nothing is written, and the answer is still unsaved.
-    await expect(saveButton(modal)).toBeVisible();
     expect(await readFile(file, 'utf8')).not.toContain('Not saved yet');
+    await allowNoteSaves(booted.app);
 
     await answerTo('when').fill('');
     await chooseInBar(modal, 'Paste answers…');
@@ -632,19 +610,28 @@ test(
   'a long title gives its room to the rest, in a narrow window with everything to say',
   withWindow(
     'an HTML note',
-    async ({ page, modal, file }) => {
+    async ({ booted, page, modal, file }) => {
+      await refuseNoteSaves(booted.app);
       await page.setViewportSize({ width: 520, height: 700 });
       const title = modal.locator('.modal-title');
       await expect(title).toHaveText(LONG_TITLE);
       await expect(title).toHaveAttribute('title', file);
       await modal.locator('textarea').fill('typed');
-      await writeFile(file, FILES['long.note.html'].replace('<h1>Long', '<h1>Longer'));
+      await writeFile(
+        file,
+        FILES['long.note.html'].replace('<textarea></textarea>', '<textarea>theirs</textarea>'),
+      );
       const notice = modal.locator('.modal-head').getByText('Changed on disk', { exact: true });
       await expect(notice).toBeVisible();
-      await expect.poll(() => buttonNames(modal)).toEqual(['Reload', 'Save', 'More', 'Close']);
+      await expect.poll(() => buttonNames(modal)).toEqual(['Reload', 'More', 'Close']);
+      await expect(saveState(modal)).toHaveText('Not saved');
 
       const head = (await modal.locator('.modal-head').boundingBox())!;
-      const parts = [notice, ...(await modal.locator('.modal-head button').all())];
+      const parts = [
+        notice,
+        saveState(modal),
+        ...(await modal.locator('.modal-head button').all()),
+      ];
       for (const part of parts) {
         const box = (await part.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(head.x);
@@ -701,8 +688,9 @@ for (const name of ['a Markdown note', 'an HTML note']) {
   test(
     `${name}: in a narrow window, all that the bar can say leaves each button free`,
     withWindow(name, async (opened) => {
-      const { page, modal, file } = opened;
+      const { booted, page, modal, file } = opened;
       const isMarkdown = name === 'a Markdown note';
+      await refuseNoteSaves(booted.app);
       if (isMarkdown) {
         await modal.getByRole('link', { name: 'to Dunlin' }).click();
         await modeButton(modal, 'Edit').click();
@@ -713,11 +701,15 @@ for (const name of ['a Markdown note', 'an HTML note']) {
         await writeFile(join(file, '..', 'dunlin.md'), '# Dunlin\n\nTheir text.\n');
       } else {
         await CHANGES[name].change(opened);
-        await writeFile(file, HTML_NOTE.replace('<h1>Heron', '<h1>Wren'));
+        await writeFile(
+          file,
+          HTML_NOTE.replace('<textarea></textarea>', '<textarea>theirs</textarea>'),
+        );
       }
       const notice = modal.locator('.modal-head').getByText('Changed on disk', { exact: true });
       await expect(notice).toBeVisible();
-      const names = ['Reload', 'Save', ...(isMarkdown ? ['Read', 'Edit'] : []), 'More', 'Close'];
+      await expect(saveState(modal)).toHaveText('Not saved');
+      const names = ['Reload', ...(isMarkdown ? ['Read', 'Edit'] : []), 'More', 'Close'];
       await expect
         .poll(() => buttonNames(modal))
         .toEqual([...(isMarkdown ? [expect.stringMatching(/^Back to /)] : []), ...names]);
@@ -731,7 +723,7 @@ for (const name of ['a Markdown note', 'an HTML note']) {
         expect(shown, `the title at ${width} px`).toBeGreaterThanOrEqual(Math.min(whole, 60));
         // A trial does all of a click but the press: nothing may cover the button.
         for (const button of [
-          saveButton(modal),
+          failedBar(modal).getByRole('button', { name: 'Try again' }),
           moreButton(modal),
           modal.getByRole('button', { name: 'Close', exact: true }),
         ])
@@ -800,8 +792,8 @@ async function openFromTerminal(booted: BootedApp, file: string): Promise<void> 
   await page.mouse.up();
 }
 
-for (const choice of ['Save', 'Discard', 'Keep editing'] as const) {
-  test(`a note opened from a terminal, changed and closed: one Save on screen, and ${choice}`, async () => {
+for (const way of ['a click outside', 'Close', 'Escape'] as const) {
+  test(`a note opened from a terminal, one answer changed, closed by ${way}: no question, and the answer is kept`, async () => {
     const booted = await bootApp({
       prepare: async (root) => {
         await mkdir(join(root, 'resources'), { recursive: true });
@@ -817,34 +809,24 @@ for (const choice of ['Save', 'Discard', 'Keep editing'] as const) {
       const file = join(conceptionDir, 'resources', 'heron.note.html');
       const modal = page.locator('.html-note-modal');
       const answer = modal.locator('textarea').first();
-      const question = modal.getByRole('alertdialog', { name: 'Unsaved answers' });
       await openFromTerminal(booted, file);
       await answer.click();
       await page.keyboard.type('Because');
-      await page.keyboard.press('Escape');
+      await expect(savesIn(modal)).toHaveCount(0);
 
-      await expect(question).toBeVisible();
-      await expect(question).toHaveText(/^1 answer is not saved\.\s*Discard\s*Keep editing$/);
-      await expect(savesIn(modal)).toHaveText(['Save']);
-      if (choice === 'Save') await saveButton(modal).click();
-      else await question.getByRole('button', { name: choice, exact: true }).click();
-
-      if (choice === 'Discard') {
-        await expect(modal).toHaveCount(0);
-        expect(await readFile(file, 'utf8')).toBe(HTML_NOTE);
-        return;
+      if (way === 'Close') await modal.getByRole('button', { name: 'Close', exact: true }).click();
+      else if (way === 'a click outside') await page.mouse.click(5, 120);
+      else {
+        await page.keyboard.press('Escape');
+        await expect(answer).not.toBeFocused();
+        await expect(modal).toBeVisible();
+        await page.keyboard.press('Escape');
       }
-      // Save keeps the note open, as it does without the question.
-      await expect(question).toHaveCount(0);
-      await expect(answer).toHaveValue('Because');
+      await expect(modal).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
       expect(await readFile(file, 'utf8')).toBe(
-        choice === 'Save'
-          ? HTML_NOTE.replace('<textarea></textarea>', '<textarea>Because</textarea>')
-          : HTML_NOTE,
+        HTML_NOTE.replace('<textarea></textarea>', '<textarea>Because</textarea>'),
       );
-      await page.keyboard.press('Escape');
-      if (choice === 'Save') await expect(modal).toHaveCount(0);
-      else await expect(question).toBeVisible();
     } finally {
       await booted.cleanup();
     }
@@ -852,16 +834,21 @@ for (const choice of ['Save', 'Discard', 'Keep editing'] as const) {
 }
 
 test(
-  'leaving the editor of a Markdown note asks beside the one Save, which stays in the editor',
+  'the editor of a Markdown note stays when its text cannot be saved before Read',
   withWindow('a Markdown note', async (opened) => {
-    const { modal, file } = opened;
+    const { booted, modal, file } = opened;
+    await refuseNoteSaves(booted.app);
     const editor = await CHANGES['a Markdown note'].change(opened);
     await modeButton(modal, 'Read').click();
-    const question = modal.getByRole('alertdialog', { name: 'Unsaved changes' });
-    await expect(question).toHaveText(/^Your changes are not saved\.\s*Discard\s*Keep editing$/);
-    await expect(savesIn(modal)).toHaveText(['Save']);
-    await saveButton(modal).click();
-    await expect(question).toHaveCount(0);
+    await expect(failedBar(modal).getByRole('button')).toHaveText([
+      'Try again',
+      'Copy my text',
+      'Discard',
+    ]);
+    await expect(editor).toContainText('typed text');
+    await allowNoteSaves(booted.app);
+    await failedBar(modal).getByRole('button', { name: 'Try again' }).click();
+    await expectSaved(modal);
     await expect(editor).toContainText('typed text');
     expect(await readFile(file, 'utf8')).toContain('typed text');
     await modeButton(modal, 'Read').click();
@@ -875,21 +862,18 @@ test(
   withWindow('a Markdown note', async (opened) => {
     const { booted, page, modal, file } = opened;
     const original = await readFile(file, 'utf8');
-    const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+    const gate = await holdFirstCalls(booted.app, 'saveNote', 1);
     const editor = await CHANGES['a Markdown note'].change(opened);
     await modeButton(modal, 'Read').click();
-    const question = modal.getByRole('alertdialog', { name: 'Unsaved changes' });
-    await expect(question).toBeVisible();
-    await saveButton(modal).click();
     await expect.poll(gate.count).toBe(1);
-    await question.getByRole('button', { name: 'Discard' }).click();
+    await failedBar(modal).getByRole('button', { name: 'Discard' }).click();
     await expect(editor).toHaveCount(0);
     await expect(modal.locator('.md-rendered')).toContainText('First line.');
-    await expect(saveButton(modal)).toHaveCount(0);
+    await expect(saveState(modal)).toHaveCount(0);
 
     await gate.releaseWithOriginal(0);
     await expect(modal.locator('.md-rendered')).toContainText('typed text');
-    await expect(saveButton(modal)).toHaveCount(0);
+    await expect(saveState(modal)).toHaveCount(0);
     await modal.locator('.modal-body').focus();
     await page.keyboard.press('Control+s');
     expect(await gate.count()).toBe(1);
@@ -897,33 +881,32 @@ test(
 
     await modeButton(modal, 'Edit').click();
     await expect(editor).toContainText('typed text');
-    await expect(saveButton(modal)).toHaveCount(0);
+    await expect(saveState(modal)).toHaveCount(0);
     await editor.press('Control+End');
     await editor.pressSequentially(' and more');
-    await saveButton(modal).click();
-    await expect(saveButton(modal)).toHaveCount(0);
+    await expectSaved(modal);
     expect(await readFile(file, 'utf8')).toBe(`${original}typed text and more`);
   }),
 );
 
 test(
-  'Undo all changes in the editor while a save is running leaves the earlier text to save',
+  'Undo all changes in the editor while a save is running saves the earlier text after it',
   withWindow('a Markdown note', async (opened) => {
-    const { booted, modal, file } = opened;
+    const { booted, page, modal, file } = opened;
     const original = await readFile(file, 'utf8');
-    const gate = await holdFirstCalls(booted.app, 'writeNote', 1);
+    const gate = await holdFirstCalls(booted.app, 'saveNote', 2, { whenReleased: true });
     const editor = await CHANGES['a Markdown note'].change(opened);
-    await saveButton(modal).click();
+    await page.keyboard.press('Control+s');
     await expect.poll(gate.count).toBe(1);
     await chooseInBar(modal, 'Undo all changes');
     await expect(editor).not.toContainText('typed text');
 
     await gate.releaseWithOriginal(0);
-    await expect(saveButton(modal)).toBeEnabled();
+    await expect.poll(gate.count).toBe(2);
     expect(await readFile(file, 'utf8')).toBe(`${original}typed text`);
     await expect(editor).not.toContainText('typed text');
-    await saveButton(modal).click();
-    await expect(saveButton(modal)).toHaveCount(0);
+    await gate.releaseWithOriginal(0);
+    await expectSaved(modal);
     expect(await readFile(file, 'utf8')).toBe(original);
   }),
 );
@@ -959,7 +942,7 @@ test(
       await expect(editor).toHaveCount(1);
       await expect(editor).toContainText(line);
       await expect(modeButton(modal, 'Edit')).toHaveAttribute('aria-pressed', 'true');
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expect(saveState(modal)).toHaveCount(0);
       expect(await barEntries(modal)).not.toContain('Undo all changes');
       expect(await readFile(file, 'utf8')).toBe(theirs);
     }
@@ -971,8 +954,8 @@ test(
     await editor.pressSequentially('typed text');
     await openAgain();
     await expect(editor).toContainText('typed text');
-    await saveButton(modal).click();
-    await expect(saveButton(modal)).toHaveCount(0);
-    expect(await readFile(file, 'utf8')).toBe('# Curlew\n\nTheir second line.\ntyped text');
+    await expect
+      .poll(() => readFile(file, 'utf8'))
+      .toBe('# Curlew\n\nTheir second line.\ntyped text');
   }),
 );
