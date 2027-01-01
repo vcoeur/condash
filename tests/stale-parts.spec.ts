@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
-import { modeButton } from './fixtures/note-bar';
+import { chooseInBar, modeButton } from './fixtures/note-bar';
 
 /** What a document on screen shows of other files follows them too: the images of a note and
  *  the files of a web page. So does a document whose folder went and came back. */
@@ -448,6 +448,7 @@ test(
 test(
   'a web page whose file is emptied as it loads again stays as it is, time after time',
   withApp(async ({ app, window: page }, fileOf) => {
+    test.slow();
     const modal = await open(page, 'page.html', '.html-modal');
     await expect.poll(() => word(app)).toBe('old');
     await inPreview(app, 'scrollTo(0, 1500)');
@@ -636,6 +637,77 @@ test(
     await expect.poll(() => word(app)).toBe('new');
     await expect.poll(() => scrolled(app)).toBe(1500);
     await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+  }),
+);
+
+/** Hold the time limits of 5 s that the app gives to a page.
+ *  @returns `count`, those held so far, and `end`, which lets them all pass. */
+async function holdPatience(
+  page: Page,
+): Promise<{ count: () => Promise<number>; end: () => Promise<void> }> {
+  await page.evaluate(() => {
+    const slot = window as unknown as { limits: (() => void)[] };
+    slot.limits = [];
+    const { setTimeout: start } = window;
+    window.setTimeout = ((work: () => void, wait?: number, ...rest: unknown[]) =>
+      wait === 5000 ? slot.limits.push(work) : start(work, wait, ...rest)) as typeof setTimeout;
+  });
+  return {
+    count: () => page.evaluate(() => (window as unknown as { limits: unknown[] }).limits.length),
+    end: () =>
+      page.evaluate(() => {
+        const { limits } = window as unknown as { limits: (() => void)[] };
+        for (const pass of limits.splice(0)) pass();
+      }),
+  };
+}
+
+test(
+  'a web page follows its file after a Reload that came too late for the page before it',
+  withApp(async ({ app, window: page }, fileOf) => {
+    await page.evaluate(() => {
+      const told = ((window as any).told = [] as number[]);
+      (window as any).condash.onPageFiles(({ webContentsId }: { webContentsId: number }) => {
+        if (!told.includes(webContentsId)) told.push(webContentsId);
+      });
+    });
+    const toldPages = (): Promise<number> => page.evaluate(() => (window as any).told.length);
+    const write = (version: string): Promise<void> =>
+      writeFile(fileOf('page.html'), `<!doctype html><h1>${version}</h1>`);
+    await write('one');
+    const modal = await open(page, 'page.html', '.html-modal');
+    await expect.poll(() => heading(app)).toBe('one');
+    await expect.poll(toldPages).toBe(1);
+
+    const patience = await holdPatience(page);
+    await inPreview(app, 'void setTimeout(() => { while (true); })');
+    await write('two');
+    await expect.poll(patience.count).toBe(1);
+    await patience.end();
+    await expect(notice(modal, 'Changed on disk')).toBeVisible();
+    // The update for "two" can come twice, and holds a limit each time.
+    const heldBefore = await patience.count();
+    await modal.locator('.modal-head').getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect.poll(patience.count).toBeGreaterThan(heldBefore);
+
+    await chooseInBar(modal, 'Show source');
+    await expect(modal.locator('.html-source')).toContainText('two');
+    const webviews = (): Promise<number> =>
+      app.evaluate(
+        ({ webContents }) =>
+          webContents.getAllWebContents().filter((one) => one.getType() === 'webview').length,
+      );
+    await expect.poll(webviews).toBe(0);
+    await chooseInBar(modal, 'Hide source');
+    await expect.poll(() => heading(app)).toBe('two');
+    await expect.poll(toldPages).toBe(2);
+    await patience.end();
+
+    for (const version of ['three', 'four', 'five']) {
+      await write(version);
+      await expect.poll(() => heading(app)).toBe(version);
+      await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+    }
   }),
 );
 

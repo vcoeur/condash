@@ -1,6 +1,6 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { createSocket, type Socket } from 'node:dgram';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -792,6 +792,79 @@ test('a page that was stopped does not start again from an empty file', async ()
     await writeFile(file, '<p>corrected</p>');
     await expect(message).toHaveCount(0);
     await expect.poll(() => inPreview(app, 'document.body.textContent')).toContain('corrected');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a page that was stopped starts again only when one of its own files changes', async () => {
+  test.slow();
+  // A project folder that comes or goes can concern any path with such a folder in it.
+  const booted = await bootWithResources(
+    {
+      'projects/heavy.html': '<!doctype html><p>heavy</p><script src="part.js"></script>',
+      'projects/part.js': 'window.part = 1;',
+    },
+    'projects',
+  );
+  const { app, window, conceptionDir } = booted;
+  const fileOf = (name: string): string => join(conceptionDir, 'resources', 'projects', name);
+  const message = window.locator('.html-modal [role="alert"]');
+  const stop = async (): Promise<void> => {
+    await expect.poll(() => flood(app, 'heavy.html')).toBe(true);
+    await expect(message).toContainText('stopped this page');
+  };
+  try {
+    await app.evaluate(({ app: electron }) => {
+      const slot = globalThis as unknown as { starts: number };
+      slot.starts = 0;
+      electron.on('web-contents-created', () => (slot.starts += 1));
+    });
+    const starts = (): Promise<number> =>
+      app.evaluate(() => (globalThis as unknown as { starts: number }).starts);
+    await window.evaluate(() => {
+      (window as any).condash.onPageFiles(({ files }: { files: unknown[] }) => {
+        (window as any).__followedCount = files.length;
+      });
+    });
+    await openPreview(window, app, 'heavy.html');
+    await expect.poll(() => window.evaluate(() => (window as any).__followedCount)).toBe(1);
+    await stop();
+
+    const reads = await holdFirstCalls(app, 'readNote', 0);
+    const changeOthers = async (startsSoFar: number): Promise<void> => {
+      const folder = join(conceptionDir, 'projects', '2026-01', '2026-01-02-other');
+      for (const change of [
+        () => writeFile(join(conceptionDir, 'knowledge', 'other.html'), `${Math.random()}`),
+        () => mkdir(folder, { recursive: true }),
+        () => rm(folder, { recursive: true }),
+      ]) {
+        const before = await reads.count();
+        await change();
+        // One read as the app is told, and one as it decides whether the page starts again.
+        await expect
+          .poll(async () => ({
+            starts: await starts(),
+            isDecided: (await reads.count()) >= before + 2,
+          }))
+          .toEqual({ starts: startsSoFar, isDecided: true });
+      }
+      await writeFile(fileOf('other.js'), 'window.other = 1;');
+      await expect(message).toContainText('stopped this page');
+    };
+    await changeOthers(1);
+    expect(await starts()).toBe(1);
+
+    await writeFile(fileOf('part.js'), 'window.part = 2;');
+    await expect(message).toHaveCount(0);
+    await stop();
+    await changeOthers(2);
+    expect(await starts()).toBe(2);
+
+    await writeFile(fileOf('heavy.html'), '<p>corrected</p>');
+    await expect(message).toHaveCount(0);
+    await expect.poll(() => inPreview(app, 'document.body.textContent')).toContain('corrected');
+    expect(await starts()).toBe(3);
   } finally {
     await booted.cleanup();
   }

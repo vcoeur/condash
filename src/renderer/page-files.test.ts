@@ -140,6 +140,21 @@ describe('createChangedPageFiles', () => {
     expect(changedFiles.size).toBe(0);
   });
 
+  it('takes the files of a new webview as they are when it starts, until it tells them', async () => {
+    const { load, change, changedFiles, startAfresh, onChange } = setUp();
+    await load(LOADED);
+    await change(IMAGE, 'image 2');
+    await change(STYLE, null);
+    startAfresh(true);
+    onChange.mockClear();
+    await change(IMAGE, 'image 2');
+    await change(STYLE, null);
+    expect(changedFiles.size).toBe(0);
+    expect(onChange).not.toHaveBeenCalled();
+    await change(IMAGE, 'image 1');
+    expect([...changedFiles]).toEqual([[IMAGE, 'image 1']]);
+  });
+
   it('leaves the page alone when a file cannot be read now', async () => {
     const { load, change, changedFiles, onChange } = setUp();
     await load(LOADED);

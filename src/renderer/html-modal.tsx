@@ -81,6 +81,8 @@ export function HtmlModal(props: {
   });
   /** Counts the webviews that were asked for in place of the one on show. */
   const [renewals, setRenewals] = createSignal(0);
+  /** What the file held when the page on show was loaded, as last read here. */
+  let loadedText: string | null | undefined;
   const update = async (isAsked: boolean): Promise<void> => {
     clearTimeout(updateTimer);
     updateTimer = undefined;
@@ -93,7 +95,8 @@ export function HtmlModal(props: {
     if (preview.isStopped()) {
       // It starts in a new webview, which has no page to keep while the file is empty.
       const text = isAsked ? undefined : await readDisk(file);
-      if (text !== '' && text !== null && file === props.path) preview.restart();
+      const isChanged = isOld || changedFiles.size > 0 || text !== loadedText;
+      if ((isAsked || (text && isChanged)) && file === props.path) preview.restart();
       return;
     }
     // The page on show would stay.
@@ -109,7 +112,8 @@ export function HtmlModal(props: {
     if (!shown?.isConnected) return;
     // It may go while it answers: the window closes, or shows the source or another file. The
     // app may also be told that its file was emptied.
-    const isGone = (): boolean => shown !== page || !shown.isConnected || diskState() !== 'same';
+    const isReplaced = (): boolean => shown !== page || !shown.isConnected;
+    const isGone = (): boolean => isReplaced() || diskState() !== 'same';
     const sheets = [...changedFiles].flatMap(([path, mark]) =>
       mark !== null && /\.css$/i.test(path) ? [pathToCondashFileUrl(path)] : [],
     );
@@ -124,7 +128,9 @@ export function HtmlModal(props: {
     }
     // Main reads the file as it answers, and has the page stay when that is empty or missing.
     await reloadGuestPage(shown, () => {
-      if (!isAsked && isGone()) return false;
+      if (isAsked ? isReplaced() : isGone()) return false;
+      const text = source();
+      shown.addEventListener('did-navigate', () => (loadedText = text), { once: true });
       startAfresh();
       setHeld(false);
       return true;
@@ -243,7 +249,8 @@ export function HtmlModal(props: {
               <GuestPage
                 ref={(element) => {
                   page = element;
-                  startAfresh();
+                  loadedText = source();
+                  startAfresh(true);
                   setHeld(false);
                   noteTyping(element);
                   onCleanup(() => {

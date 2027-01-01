@@ -9,7 +9,8 @@ import { followPath } from './path-changes';
  * @param page.shows Whether a webview is the one of the page.
  * @returns `changedFiles`, those that differ now from what the page loaded, null for one that
  *   is gone; `isPageOld`, whether its own file differs from what it was loaded from;
- *   `startAfresh`, for when it is loaded again; and `forgetFiles`, for when the page goes.
+ *   `startAfresh`, for when it is loaded again, in the same webview or in a new one; and
+ *   `forgetFiles`, for when the page goes.
  */
 export function createChangedPageFiles(page: {
   path: () => string;
@@ -19,7 +20,7 @@ export function createChangedPageFiles(page: {
 }): {
   changedFiles: Map<string, string | null>;
   isPageOld: () => Promise<boolean>;
-  startAfresh: () => void;
+  startAfresh: (isNewWebview?: boolean) => void;
   forgetFiles: () => void;
 } {
   const [files, setFiles] = createSignal<PageFile[]>([]);
@@ -78,7 +79,14 @@ export function createChangedPageFiles(page: {
     isAskedTooSoon = pageMark === undefined;
     return typeof mark === 'string' && !isAskedTooSoon && mark !== pageMark;
   };
-  const startAfresh = (): void => {
+  const startAfresh = (isNewWebview = false): void => {
+    // It can be stopped before main tells its files: until then, they are as it finds them.
+    if (isNewWebview)
+      setFiles((old) =>
+        old.map((file) =>
+          changedFiles.has(file.path) ? { ...file, mark: changedFiles.get(file.path) } : file,
+        ),
+      );
     forgotten = [...changedFiles];
     changedFiles.clear();
     pageMark = undefined;
