@@ -190,6 +190,8 @@ test('the header is short: Waits for is on the row of the facts, the steps are i
 test('a long reason starts beside the facts and shows whole, at any width', async () => {
   const { page, conceptionDir, cleanup } = await boot();
   try {
+    // Room beside the facts also when their date shows its year, as it does from 2027 on.
+    await page.setViewportSize({ width: 1600, height: 900 });
     await open(page, 'waiting');
     await expect(page.locator('.project-next-button')).toContainText(LONG_REASON);
     const wide = await headerOf(page);
