@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import {
   appendFile,
@@ -102,6 +103,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   shown.releaseAll();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await rm(top, { recursive: true, force: true });
 });
@@ -124,14 +126,21 @@ describe('a document', () => {
   });
 
   it('is told once its writing has ended', async () => {
+    const open = countWatches();
     await shown.follow(at(`${LOCAL}/a.md`));
+    const watcherOfFolder = [...open].at(-1)!;
+    // The writes and their events are real. Only the clock is held: a slow machine would
+    // otherwise leave the file alone for long enough between two writes.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     for (let count = 0; count < 10; count += 1) {
+      const noted = once(watcherOfFolder, 'change');
       await appendFile(at(`${LOCAL}/a.md`), 'more');
-      await pause(30);
+      await noted;
+      await vi.advanceTimersByTimeAsync(99);
+      expect(told).toEqual([]);
     }
-    expect(told).toEqual([]);
-    await waitFor(`${LOCAL}/a.md`);
-    expect(told).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(told).toEqual([`${LOCAL}/a.md`]);
   });
 
   it('is followed again after its folders went and came back', async () => {
