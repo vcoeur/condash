@@ -212,6 +212,8 @@ export interface PageFiles {
   /** What its own file held as it was loaded. Null when that could not be read, undefined
    *  while it is not known yet. */
   pageMark: ContentMark;
+  /** The page was to be loaded again, but its file was empty or missing: it stayed. */
+  isKept: boolean;
   files: PageFile[];
 }
 

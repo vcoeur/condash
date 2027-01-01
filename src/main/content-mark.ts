@@ -47,7 +47,11 @@ function knownMark(real: string, stats: Stats, isOfPage: boolean): Promise<Conte
   return mark;
 }
 
+const markOfLarge = ({ size, mtimeMs }: Stats): string => `${size}-${mtimeMs}`;
+
 const MISSING_CODES = new Set(['ENOENT', 'ENOTDIR', 'ELOOP']);
+const markOfFailure = (error: unknown): ContentMark =>
+  MISSING_CODES.has((error as NodeJS.ErrnoException).code ?? '') ? null : undefined;
 
 /**
  * Something short that differs when the content of a file differs. A file is read again only
@@ -69,9 +73,32 @@ export async function contentMark(
     if ((await locatePath(real, conception)) !== 'inside') return null;
     const stats = await fs.stat(real);
     if (!stats.isFile()) return null;
-    if (stats.size > MOST_BYTES_READ) return `${stats.size}-${stats.mtimeMs}`;
+    if (stats.size > MOST_BYTES_READ) return markOfLarge(stats);
     return await knownMark(real, stats, isOfPage);
   } catch (error) {
-    return MISSING_CODES.has((error as NodeJS.ErrnoException).code ?? '') ? null : undefined;
+    return markOfFailure(error);
+  }
+}
+
+/**
+ * Read a file once, to serve it with the mark of these very bytes.
+ *
+ * @param real A real path that may be read: it is not checked here.
+ * @returns The `contentMark` of the same content. No bytes for a file that is too large to be
+ *   held whole, or that could not be read.
+ */
+export async function readWithMark(
+  real: string,
+): Promise<{ bytes?: NonSharedBuffer; mark: ContentMark }> {
+  try {
+    const stats = await fs.stat(real);
+    if (!stats.isFile()) return { mark: null };
+    if (stats.size > MOST_BYTES_READ) return { mark: markOfLarge(stats) };
+    const bytes = await fs.readFile(real);
+    // Out of the main thread, which a large page would hold.
+    const hash = await crypto.subtle.digest('SHA-1', bytes);
+    return { bytes, mark: Buffer.from(hash).toString('hex') };
+  } catch (error) {
+    return { mark: markOfFailure(error) };
   }
 }

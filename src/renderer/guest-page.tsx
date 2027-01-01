@@ -38,10 +38,8 @@ function afterLastReload(page: HTMLElement, load: () => Promise<void>): Promise<
  *
  * @param mayLoad Asked last, since the page can take seconds to tell its place.
  */
-export const reloadGuestPage = (
-  page: HTMLElement,
-  mayLoad: () => Promise<boolean>,
-): Promise<void> => afterLastReload(page, () => reloadAtPlace(page as WebviewElement, mayLoad));
+export const reloadGuestPage = (page: HTMLElement, mayLoad: () => boolean): Promise<void> =>
+  afterLastReload(page, () => reloadAtPlace(page as WebviewElement, mayLoad));
 
 const lastPdfPlaces = new WeakMap<HTMLElement, PdfPlace>();
 
@@ -135,12 +133,12 @@ export async function reloadStyleSheets(page: HTMLElement, addresses: string[]):
   return (await inTime((page as WebviewElement).executeJavaScript(code))) === true;
 }
 
-async function reloadAtPlace(page: WebviewElement, mayLoad: () => Promise<boolean>): Promise<void> {
+async function reloadAtPlace(page: WebviewElement, mayLoad: () => boolean): Promise<void> {
   const readPlace = async (): Promise<unknown> =>
     page.executeJavaScript('(() => { try { return [+scrollX, +scrollY] } catch { return [] } })()');
   // It throws while the first page is not there: that one may already be out of date.
   const place = await inTime(readPlace().catch(() => nextEvent(page, 'dom-ready').then(readPlace)));
-  if (!(await mayLoad())) return;
+  if (!mayLoad()) return;
   const loaded = nextEvent(page, 'did-stop-loading');
   page.reloadIgnoringCache();
   await inTime(loaded);

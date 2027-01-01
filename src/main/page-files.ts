@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import type { WebContents } from 'electron';
 import { EVENT_CHANNELS } from '../shared/ipc-channels';
 import type { ContentMark, PageFiles } from '../shared/types';
-import { contentMark } from './content-mark';
+import { contentMark, readWithMark } from './content-mark';
 import { locatePath } from './path-bounds';
 import { safeSend } from './safe-send';
 import { isUnder } from './shown-watcher';
@@ -24,6 +24,8 @@ interface NotedFile {
 interface LoadedFiles {
   /** As in `PageFiles`. */
   pageMark: ContentMark;
+  /** The path of the page, once the webview shows it with a text. */
+  shownPath: string | null;
   noted: Map<string, NotedFile>;
   timer: NodeJS.Timeout | null;
 }
@@ -44,45 +46,59 @@ export function pathOfAddress(address: string): string | null {
 /**
  * Note a file that a page loads, and tell the app the files of the page, so that it can
  * follow them. A path outside the conception is not kept.
- *
- * @param isPage The file is the page itself: it starts afresh. The app follows that one by
- *   itself, and is told what it held.
  */
 export function notePageFile(
   webview: WebContents,
   address: string,
-  isPage: boolean,
   conception: string | null,
 ): void {
-  let files = loadedFiles.get(webview);
-  if (isPage || !files) {
-    clearTimeout(files?.timer ?? undefined);
-    files = { pageMark: undefined, noted: new Map(), timer: null };
-    loadedFiles.set(webview, files);
-  }
-  if (isPage) {
-    tellSoon(webview, files);
-    void notePage(webview, files, address, conception);
-  } else if (conception && address.length <= MOST_ADDRESS_LENGTH) {
-    const path = pathOfAddress(address);
-    // No `..` is answered, so the page has loaded nothing there.
-    if (!path || path.split(/[\\/]/).includes('..')) return;
-    // As the events name it: a page can write `parts//one.svg`.
-    const plain = posix.normalize(path);
-    if (isUnder(plain, conception)) void noteFile(webview, files, plain, conception);
-  }
+  if (!conception || address.length > MOST_ADDRESS_LENGTH) return;
+  const path = pathOfAddress(address);
+  // No `..` is answered, so the page has loaded nothing there.
+  if (!path || path.split(/[\\/]/).includes('..')) return;
+  // As the events name it: a page can write `parts//one.svg`.
+  const plain = posix.normalize(path);
+  if (!isUnder(plain, conception)) return;
+  const files = loadedFiles.get(webview) ?? startFiles(webview, undefined);
+  void noteFile(webview, files, plain, conception);
 }
 
-async function notePage(
+/** The page of a webview is loaded: what the one before had loaded is forgotten. */
+function startFiles(webview: WebContents, pageMark: ContentMark): LoadedFiles {
+  clearTimeout(loadedFiles.get(webview)?.timer ?? undefined);
+  const files: LoadedFiles = { pageMark, shownPath: null, noted: new Map(), timer: null };
+  loadedFiles.set(webview, files);
+  return files;
+}
+
+/**
+ * Answer a webview that loads its page, from one reading of the file, and tell the app what the
+ * page was loaded from. A file that is empty or missing is most often being written: a webview
+ * that shows this page with a text keeps it, since Chromium drops a load that is answered 204.
+ *
+ * @param path The page, as its address names it.
+ * @param real Its real path, null when it is missing, undefined when it may not be read.
+ * @returns Undefined when the file is to be answered as any other: refused, or too large to be
+ *   held whole.
+ */
+export async function answerPage(
   webview: WebContents,
-  files: LoadedFiles,
-  address: string,
-  conception: string | null,
-): Promise<void> {
-  const path = pathOfAddress(address);
-  if (!path || !conception) return;
-  files.pageMark = (await contentMark(path, conception)) ?? null;
+  path: string,
+  real: string | null | undefined,
+): Promise<Response | undefined> {
+  const { bytes, mark } = real ? await readWithMark(real) : { mark: null };
+  const isGone = real !== undefined && mark === null;
+  const shown = loadedFiles.get(webview);
+  if (shown?.shownPath === path && (isGone || bytes?.length === 0)) {
+    tell(webview, shown, true);
+    return new Response(null, { status: 204 });
+  }
+  const files = startFiles(webview, mark ?? null);
   tellSoon(webview, files);
+  const hasText = typeof mark === 'string' && bytes?.length !== 0;
+  // Not before: a load can fail, or give way to the next one.
+  if (hasText) webview.once('did-navigate', () => (files.shownPath = path));
+  return bytes && new Response(bytes, { headers: { 'Content-Type': 'text/html' } });
 }
 
 async function noteFile(
@@ -111,16 +127,21 @@ async function noteFile(
 function tellSoon(webview: WebContents, files: LoadedFiles): void {
   files.timer ??= setTimeout(() => {
     files.timer = null;
-    // The page may have gone, or started afresh.
-    if (webview.isDestroyed() || loadedFiles.get(webview) !== files) return;
-    const { hostWebContents, id } = webview;
-    const loaded: PageFiles = {
-      webContentsId: id,
-      pageMark: files.pageMark,
-      files: [...files.noted].flatMap(([path, { isKnown, mark }]) =>
-        isKnown ? [{ path, mark }] : [],
-      ),
-    };
-    if (hostWebContents) safeSend(hostWebContents, EVENT_CHANNELS.pageFiles, loaded);
+    // The page may have started afresh.
+    if (loadedFiles.get(webview) === files) tell(webview, files, false);
   }, TOLD_AFTER_MS);
+}
+
+function tell(webview: WebContents, files: LoadedFiles, isKept: boolean): void {
+  if (webview.isDestroyed()) return;
+  const { hostWebContents, id } = webview;
+  const loaded: PageFiles = {
+    webContentsId: id,
+    pageMark: files.pageMark,
+    isKept,
+    files: [...files.noted].flatMap(([path, { isKnown, mark }]) =>
+      isKnown ? [{ path, mark }] : [],
+    ),
+  };
+  if (hostWebContents) safeSend(hostWebContents, EVENT_CHANNELS.pageFiles, loaded);
 }

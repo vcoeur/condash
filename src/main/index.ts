@@ -1,4 +1,14 @@
-import { app, BrowserWindow, dialog, net, protocol, session, shell, type Session } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  net,
+  protocol,
+  session,
+  shell,
+  type Session,
+  type WebContents,
+} from 'electron';
 import { spawnSync } from 'node:child_process';
 import { existsSync, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
@@ -6,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { guardAnswer } from './condash-file-policy';
-import { pathOfAddress } from './page-files';
+import { answerPage, pathOfAddress } from './page-files';
 import { decideDispatch } from './dispatch';
 import { locatePath } from './path-bounds';
 import { createExternalAddressGate, describeAddress } from './external-address';
@@ -333,12 +343,15 @@ async function createWindow(initialPath: string | null): Promise<BrowserWindow> 
  */
 function registerNoteAssetProtocol(): void {
   protocol.handle('condash-file', async (request) => {
-    const answer = await limitFileRequest(request.url, () => answerNoteAssetRequest(request));
+    const answer = await limitFileRequest(request, (loadedIn) =>
+      answerNoteAssetRequest(request, loadedIn),
+    );
     return answer ? guardAnswer(answer, request.url) : Response.error();
   });
 }
 
-async function answerNoteAssetRequest(request: Request): Promise<Response> {
+/** @param loadedIn The webview, when it asks for its page. */
+async function answerNoteAssetRequest(request: Request, loadedIn?: WebContents): Promise<Response> {
   const requested = pathOfAddress(request.url);
   if (requested === null) return new Response('bad address', { status: 400 });
   const root = cachedConceptionPath;
@@ -352,9 +365,12 @@ async function answerNoteAssetRequest(request: Request): Promise<Response> {
   // links that leave the conception.
   const resolved = await fsp.realpath(requested).catch(() => null);
   const rootResolved = await fsp.realpath(root).catch(() => root);
-  if (!resolved || !isPathUnder(resolved, rootResolved)) {
-    return new Response('forbidden', { status: 403 });
+  const isOutside = resolved !== null && !isPathUnder(resolved, rootResolved);
+  if (loadedIn) {
+    const answer = await answerPage(loadedIn, requested, isOutside ? undefined : resolved);
+    if (answer) return answer;
   }
+  if (!resolved || isOutside) return new Response('forbidden', { status: 403 });
   return net.fetch(pathToFileURL(resolved).toString());
 }
 

@@ -357,6 +357,32 @@ test(
 
 const shownText = (app: ElectronApplication): Promise<unknown> =>
   inPreview(app, `document.body?.innerText.trim() ?? ''`);
+const heading = (app: ElectronApplication): Promise<unknown> =>
+  inPreview(app, `document.querySelector('h1')?.textContent`);
+
+/** Have the page's file emptied as main is about to read it for the next load of the page.
+ *  What main reads meanwhile for another reason still finds the text. */
+const emptyAtNextLoad = (app: ElectronApplication, file: string): Promise<void> =>
+  app.evaluate(({ net }, path) => {
+    const fs = (process as any).getBuiltinModule('node:fs');
+    const { readFile } = fs.promises;
+    const { fetch } = net;
+    const empty = async (): Promise<void> => {
+      fs.promises.readFile = readFile;
+      net.fetch = fetch;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      fs.writeFileSync(path, '');
+    };
+    fs.promises.readFile = async (...args: unknown[]) => {
+      // The app reads the text of a file with an encoding.
+      if (args[0] === path && args.length === 1) await empty();
+      return readFile(...args);
+    };
+    net.fetch = async (...args) => {
+      if (String(args[0]).endsWith(path)) await empty();
+      return fetch(...args);
+    };
+  }, file);
 
 test(
   'a web page whose file is empty while it is written stays, and is whole after',
@@ -380,27 +406,128 @@ test(
     expect(await shownText(app)).toBe('report');
     await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
 
-    // A load that falls on the moment when the file is empty.
+    // Loads that fall on the moment when the file is empty, then gone. The page has gone to
+    // one of its parts, which its address then names.
+    await inPreview(app, `window.probe = 'same'; location.hash = 'part'`);
+    const loads = await countLoads(app);
+    const loadAgain = (): Promise<void> =>
+      app.evaluate(({ webContents }) =>
+        webContents
+          .getAllWebContents()
+          .find((contents) => contents.getType() === 'webview')!
+          .reload(),
+      );
     await writeFile(fileOf('page.html'), '');
     await expect(notice(modal, 'Changed on disk')).toBeVisible();
-    await app.evaluate(({ webContents }) =>
-      webContents
-        .getAllWebContents()
-        .find((contents) => contents.getType() === 'webview')!
-        .reload(),
-    );
-    await expect.poll(() => shownText(app)).toBe('');
+    await loadAgain();
+    await expect.poll(loads).toBe(1);
     await page.waitForTimeout(500);
+    expect(await isSamePage(app)).toBe(true);
+    await unlink(fileOf('page.html'));
+    await expect(notice(modal, 'Deleted on disk')).toBeVisible();
+    await loadAgain();
+    await expect.poll(loads).toBe(2);
+    await page.waitForTimeout(500);
+    expect(await isSamePage(app)).toBe(true);
     await writeFile(fileOf('page.html'), report);
-    await expect.poll(() => shownText(app)).toBe('report');
+    await expect(notice(modal, 'Deleted on disk')).toHaveCount(0);
     await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+    expect(await shownText(app)).toBe('report');
 
-    // One that stays empty shows as empty once it is asked for.
+    // One that stays empty shows as empty once it is asked for, and follows its file again.
     await writeFile(fileOf('page.html'), '');
     await expect(notice(modal, 'Changed on disk')).toBeVisible();
     await modal.locator('.modal-head').getByRole('button', { name: 'Reload', exact: true }).click();
     await expect.poll(() => shownText(app)).toBe('');
     await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+    await writeFile(fileOf('page.html'), report);
+    await expect.poll(() => shownText(app)).toBe('report');
+  }),
+);
+
+test(
+  'a web page whose file is emptied as it loads again stays as it is, time after time',
+  withApp(async ({ app, window: page }, fileOf) => {
+    const modal = await open(page, 'page.html', '.html-modal');
+    await expect.poll(() => word(app)).toBe('old');
+    await inPreview(app, 'scrollTo(0, 1500)');
+    let lastWord = 'old';
+    for (const nextWord of ['one', 'two', 'three', 'four', 'five']) {
+      // Written by a script, or the page would not be loaded again.
+      await inPreview(app, `document.querySelector('#field').value = 'mine'; probe = 'same'`);
+      await emptyAtNextLoad(app, fileOf('page.html'));
+      await writeFile(fileOf('parts/page.js'), SCRIPT(nextWord));
+      await expect.poll(() => readFile(fileOf('page.html'), 'utf8')).toBe('');
+      await expect(notice(modal, 'Changed on disk')).toBeVisible();
+      expect(await isSamePage(app)).toBe(true);
+      expect(await word(app)).toBe(lastWord);
+      expect(await scrolled(app)).toBe(1500);
+      expect(await inPreview(app, `document.querySelector('#field').value`)).toBe('mine');
+
+      // The text that it had before: only the script is new.
+      await writeFile(fileOf('page.html'), PAGE);
+      await expect.poll(() => word(app)).toBe(nextWord);
+      await expect.poll(() => scrolled(app)).toBe(1500);
+      await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+      lastWord = nextWord;
+    }
+  }),
+);
+
+test(
+  'a web page that opened from an empty file is filled by the text that was there before',
+  withApp(async ({ app, window: page }, fileOf) => {
+    await emptyAtNextLoad(app, fileOf('page.html'));
+    const modal = await open(page, 'page.html', '.html-modal');
+    await expect.poll(() => readFile(fileOf('page.html'), 'utf8')).toBe('');
+    await expect(notice(modal, 'Changed on disk')).toBeVisible();
+    expect(await shownText(app)).toBe('');
+    await writeFile(fileOf('page.html'), PAGE);
+    await expect.poll(() => heading(app)).toBe('a page');
+    await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+  }),
+);
+
+test(
+  'the empty file of a web page is an answer of its own for each webview that asks at once',
+  withApp(async ({ app, window: page }, fileOf) => {
+    const modal = await open(page, 'page.html', '.html-modal');
+    await expect.poll(() => word(app)).toBe('old');
+    await inPreview(app, `window.probe = 'same'`);
+    await writeFile(fileOf('page.html'), '');
+    await expect(notice(modal, 'Changed on disk')).toBeVisible();
+    await app.evaluate(({ app: electron, webContents }) => {
+      const shown = webContents.getAllWebContents().find((one) => one.getType() === 'webview')!;
+      const slot = globalThis as unknown as { shown: typeof shown; seconds: (typeof shown)[] };
+      slot.shown = shown;
+      slot.seconds = [];
+      electron.on('web-contents-created', (_event, second) => {
+        slot.seconds.push(second);
+        second.once('did-start-loading', () => shown.reload());
+      });
+    });
+    const loads = await countLoads(app);
+    for (let turn = 0; turn < 10; turn += 1) {
+      await page.evaluate(() => {
+        const second = document.createElement('webview');
+        second.id = 'second';
+        second.setAttribute('src', document.querySelector('webview')!.getAttribute('src')!);
+        document.body.append(second);
+      });
+      const pages = (): Promise<unknown> =>
+        app.evaluate(async (_electron, index) => {
+          const { shown, seconds } = globalThis as unknown as {
+            shown: Electron.WebContents;
+            seconds: Electron.WebContents[];
+          };
+          if (!seconds[index] || seconds[index].isLoading() || shown.isLoading()) return 'loading';
+          const isKept = await shown.executeJavaScript(`window.probe === 'same'`);
+          return { isKept, secondHasPage: seconds[index].mainFrame.url.endsWith('/page.html') };
+        }, turn);
+      await expect.poll(loads).toBe(turn + 1);
+      await expect.poll(pages).toEqual({ isKept: true, secondHasPage: true });
+      await page.evaluate(() => document.querySelector('#second')!.remove());
+    }
   }),
 );
 
@@ -425,8 +552,6 @@ async function shownDuring(
   await looking;
   return shown;
 }
-const heading = (app: ElectronApplication): Promise<unknown> =>
-  inPreview(app, `document.querySelector('h1')?.textContent`);
 
 test(
   'a web page is not loaded from its file when that was emptied just before',
@@ -506,8 +631,10 @@ test(
     await writeFile(fileOf('parts/page.js'), SCRIPT('new'));
     await expect(notice(modal, 'Changed on disk')).toBeVisible();
     expect(await field()).toBe('mine');
+    await inPreview(app, 'scrollTo(0, 1500)');
     await modal.locator('.modal-head').getByRole('button', { name: 'Reload', exact: true }).click();
     await expect.poll(() => word(app)).toBe('new');
+    await expect.poll(() => scrolled(app)).toBe(1500);
     await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
   }),
 );

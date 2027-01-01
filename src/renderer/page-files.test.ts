@@ -52,9 +52,10 @@ function setUp() {
     loaded: PageFile[],
     webContentsId = 7,
     pageMark?: ContentMark,
+    isKept = false,
   ): Promise<void> => {
     reads.length = 0;
-    tell({ webContentsId, pageMark, files: loaded });
+    tell({ webContentsId, pageMark, isKept, files: loaded });
     await nextTask();
   };
   const change = async (path: string, mark: ContentMark): Promise<void> => {
@@ -110,6 +111,33 @@ describe('createChangedPageFiles', () => {
       disk[PAGE] = mark;
       expect(await isPageOld()).toBe(false);
     }
+  });
+
+  it('gets back the changed files that it forgot for a load, when the page stays', async () => {
+    const { load, change, changedFiles, isPageOld, startAfresh } = setUp();
+    disk[PAGE] = 'whole';
+    await load(LOADED, 7, 'whole');
+    await change(IMAGE, 'image 2');
+    startAfresh();
+    expect(changedFiles.size).toBe(0);
+    // It went meanwhile: the last thing known of a file counts.
+    await change(STYLE, null);
+    await load(LOADED, 7, 'whole', true);
+    expect(new Map(changedFiles)).toEqual(
+      new Map([
+        [STYLE, null],
+        [IMAGE, 'image 2'],
+      ]),
+    );
+    expect(await isPageOld()).toBe(false);
+
+    // The page is loaded for good: the files are those that it has now.
+    startAfresh();
+    const now = [{ path: IMAGE, mark: 'image 2' }];
+    await load(now, 7, 'whole');
+    expect(changedFiles.size).toBe(0);
+    await load(now, 7, 'whole', true);
+    expect(changedFiles.size).toBe(0);
   });
 
   it('leaves the page alone when a file cannot be read now', async () => {

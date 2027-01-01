@@ -24,14 +24,19 @@ export function createChangedPageFiles(page: {
 } {
   const [files, setFiles] = createSignal<PageFile[]>([]);
   const changedFiles = new Map<string, string | null>();
+  /** What the last `startAfresh` took away, for a page that stays after all. */
+  let forgotten: [string, string | null][] = [];
   const followed = new Map<string, () => void>();
   let pageMark: ContentMark;
   /** `isPageOld` was asked before main had told what the page was loaded from. */
   let isAskedTooSoon = false;
   onCleanup(
-    window.condash.onPageFiles(({ webContentsId, pageMark: loadedMark, files: loaded }) => {
+    window.condash.onPageFiles(({ webContentsId, pageMark: loadedMark, isKept, files: loaded }) => {
       if (!page.shows(webContentsId)) return;
       pageMark = loadedMark;
+      for (const [path, mark] of isKept ? forgotten : [])
+        if (!changedFiles.has(path)) changedFiles.set(path, mark);
+      forgotten = [];
       const paths = new Set(loaded.map(({ path }) => path));
       for (const path of changedFiles.keys()) if (!paths.has(path)) changedFiles.delete(path);
       const marks = new Map(files().map(({ path, mark }) => [path, mark]));
@@ -74,11 +79,13 @@ export function createChangedPageFiles(page: {
     return typeof mark === 'string' && !isAskedTooSoon && mark !== pageMark;
   };
   const startAfresh = (): void => {
+    forgotten = [...changedFiles];
     changedFiles.clear();
     pageMark = undefined;
   };
   const forgetFiles = (): void => {
     startAfresh();
+    forgotten = [];
     setFiles([]);
   };
   return { changedFiles, isPageOld, startAfresh, forgetFiles };

@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
+import { holdFirstCalls } from './fixtures/ipc-hold';
 import { chooseInBar } from './fixtures/note-bar';
 
 /**
@@ -762,6 +763,33 @@ test('a page that was stopped at once starts again when its file is corrected', 
     const message = window.locator('.html-modal [role="alert"]');
     await expect(message).toContainText('stopped this page');
     await writeFile(join(conceptionDir, 'resources', 'flood.html'), '<p>corrected</p>');
+    await expect(message).toHaveCount(0);
+    await expect.poll(() => inPreview(app, 'document.body.textContent')).toContain('corrected');
+  } finally {
+    await booted.cleanup();
+  }
+});
+
+test('a page that was stopped does not start again from an empty file', async () => {
+  const booted = await bootWithResources({
+    'flood.html': floodPage(`while (true) ${FLOODS.console}`),
+  });
+  const { app, window, conceptionDir } = booted;
+  const file = join(conceptionDir, 'resources', 'flood.html');
+  try {
+    await openPreview(window, app, 'flood.html');
+    const message = window.locator('.html-modal [role="alert"]');
+    await expect(message).toContainText('stopped this page');
+    // The app asks for it just before it starts the page again.
+    const marks = await holdFirstCalls(app, 'contentMark', 1);
+    await writeFile(file, '<p>corrected</p>');
+    await expect.poll(marks.count).toBe(1);
+    await writeFile(file, '');
+    await marks.releaseWithOriginal(0);
+    await expect(window.locator('.html-modal .modal-head')).toContainText('Changed on disk');
+    await expect(message).toContainText('stopped this page');
+
+    await writeFile(file, '<p>corrected</p>');
     await expect(message).toHaveCount(0);
     await expect.poll(() => inPreview(app, 'document.body.textContent')).toContain('corrected');
   } finally {

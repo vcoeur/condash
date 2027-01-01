@@ -1,4 +1,12 @@
-import { createResource, createSignal, on, createComputed, onCleanup, Show } from 'solid-js';
+import {
+  createResource,
+  createSignal,
+  on,
+  createComputed,
+  onCleanup,
+  Show,
+  untrack,
+} from 'solid-js';
 import { Modal } from './modal';
 import { NoteBar } from './note-bar';
 import { createDiskState, DiskNotice, isBeingWritten, readDisk } from './disk-state';
@@ -71,16 +79,8 @@ export function HtmlModal(props: {
     shows: preview.shows,
     onChange: () => updateSoon(),
   });
-  /** To ask just before a load: the events tell late that a file was emptied or deleted. */
-  const isFileThere = async (): Promise<boolean> => {
-    const { path: file } = props;
-    const text = await readDisk(file);
-    if (file !== props.path || diskState() !== 'same') return false;
-    if (text !== null && !isBeingWritten(text, source() ?? undefined)) return true;
-    // The header says it, and the next change brings the update back.
-    markOutOfDate();
-    return false;
-  };
+  /** Counts the webviews that were asked for in place of the one on show. */
+  const [renewals, setRenewals] = createSignal(0);
   const update = async (isAsked: boolean): Promise<void> => {
     clearTimeout(updateTimer);
     updateTimer = undefined;
@@ -91,7 +91,14 @@ export function HtmlModal(props: {
     if (file !== props.path || diskState() !== 'same') return;
     // First: a page that was stopped early is not known to be old.
     if (preview.isStopped()) {
-      if (isAsked || (await isFileThere())) preview.restart();
+      // It starts in a new webview, which has no page to keep while the file is empty.
+      const text = isAsked ? undefined : await readDisk(file);
+      if (text !== '' && text !== null && file === props.path) preview.restart();
+      return;
+    }
+    // The page on show would stay.
+    if (isAsked && source() === '') {
+      setRenewals((count) => count + 1);
       return;
     }
     if (!isAsked && !isOld && changedFiles.size === 0) {
@@ -100,8 +107,8 @@ export function HtmlModal(props: {
     }
     const shown = page;
     if (!shown?.isConnected) return;
-    // It may go while it answers: the window closes, or shows the source or another file. Its
-    // file may also be emptied.
+    // It may go while it answers: the window closes, or shows the source or another file. The
+    // app may also be told that its file was emptied.
     const isGone = (): boolean => shown !== page || !shown.isConnected || diskState() !== 'same';
     const sheets = [...changedFiles].flatMap(([path, mark]) =>
       mark !== null && /\.css$/i.test(path) ? [pathToCondashFileUrl(path)] : [],
@@ -115,8 +122,9 @@ export function HtmlModal(props: {
       setHeld(isOld || changedFiles.size > 0);
       return;
     }
-    await reloadGuestPage(shown, async () => {
-      if (!isAsked && (!(await isFileThere()) || isGone())) return false;
+    // Main reads the file as it answers, and has the page stay when that is empty or missing.
+    await reloadGuestPage(shown, () => {
+      if (!isAsked && isGone()) return false;
       startAfresh();
       setHeld(false);
       return true;
@@ -223,8 +231,8 @@ export function HtmlModal(props: {
               again.
             </StoppedPreview>
           </Show>
-          <Show keyed when={!preview.isStopped() && !source.loading && url()}>
-            {(src) => (
+          <Show keyed when={!preview.isStopped() && !source.loading && `${renewals()} ${url()}`}>
+            {(_renewedAddress) => (
               // Deliberately NO `partition` — same lesson as the PDF viewer
               // (3.19.4): a custom partition runs in a non-default session.
               // Worse here, the `condash-file://` protocol handler is registered
@@ -244,7 +252,7 @@ export function HtmlModal(props: {
                   });
                   preview.setWebview(element);
                 }}
-                src={src}
+                src={untrack(url)}
                 class="html-webview"
               />
             )}

@@ -44,7 +44,7 @@ describe('isTypedIn', () => {
 });
 
 describe('reloadGuestPage', () => {
-  const mayLoad = async (): Promise<boolean> => true;
+  const mayLoad = (): boolean => true;
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
@@ -67,7 +67,7 @@ describe('reloadGuestPage', () => {
   it('asks whether it may load once the page has told its place, and not before', async () => {
     let tellPlace = (_place: number[]): void => undefined;
     const { page, reloads } = pageThat(() => new Promise((resolve) => (tellPlace = resolve)), true);
-    const mayNotLoad = vi.fn(async () => false);
+    const mayNotLoad = vi.fn(() => false);
     const reload = reloadGuestPage(page, mayNotLoad);
     await vi.advanceTimersByTimeAsync(1000);
     expect(mayNotLoad).not.toHaveBeenCalled();
