@@ -12,6 +12,7 @@ import {
 import type {
   NextChangeResult,
   NextFields,
+  NoteSaveOutcome,
   Project,
   ProjectCreateInput,
   ProjectCreateResult,
@@ -32,11 +33,15 @@ import {
   addStep,
   changeNext,
   editStepText,
+  saveNote,
   toggleStep,
   transitionStatus,
   writeNote,
 } from '../mutate';
-import { createProjectNote, readNote } from '../note';
+import { createConflictCopy, createProjectNote, readNote } from '../note';
+import { keepReplacedText } from '../replaced-text';
+import { userDataDir } from '../user-data-dir';
+import { giveUpWrites, writeWanted } from '../wanted-writes';
 import { parseReadmeCached } from '../parse-cache';
 import { readProjectForExport, readProjectImage } from '../project-export';
 import { getProjectForgeLink } from '../project-forge-link';
@@ -61,13 +66,15 @@ import {
  * renderer and reads or writes the filesystem at that path runs through
  * here first. Realpathed bound check against the current conception
  * root via shared/path-bounds.
+ *
+ * @returns The real path: where a symbolic link leads.
  */
-async function assertUnderConception(path: string): Promise<void> {
+async function assertUnderConception(path: string): Promise<string> {
   const { lastConceptionPath: conceptionPath } = await readSettings();
   if (!conceptionPath) {
     throw new Error('no conception path is set');
   }
-  await requirePathUnder(path, conceptionPath);
+  return requirePathUnder(path, conceptionPath);
 }
 
 /**
@@ -371,6 +378,53 @@ export function registerProjectsIpc(): void {
       return writeNote(path, expectedContent, newContent);
     },
   );
+
+  ipcMain.handle(
+    'saveNote',
+    async (
+      event,
+      path: unknown,
+      expectedContent: unknown,
+      newContent: unknown,
+    ): Promise<NoteSaveOutcome> => {
+      requireMainWindowSender(event);
+      const notePath = requireNonEmptyString('saveNote', path);
+      const expected = requireString('saveNote', expectedContent);
+      const next = requireString('saveNote', newContent);
+      return writeWanted(notePath, next, async (isWanted) => {
+        const { lastConceptionPath } = await readSettings();
+        if (lastConceptionPath && (await locatePath(notePath, lastConceptionPath)) === 'missing') {
+          return 'missing';
+        }
+        // To the real path: a rename over a link would put a file in its place.
+        return saveNote(await assertUnderConception(notePath), expected, next, isWanted);
+      });
+    },
+  );
+
+  ipcMain.handle('createConflictCopy', async (event, path: unknown, content: unknown) => {
+    requireMainWindowSender(event);
+    const notePath = requireNonEmptyString('createConflictCopy', path);
+    const text = requireString('createConflictCopy', content);
+    return writeWanted(notePath, text, async (isWanted) => {
+      // The note itself may be gone.
+      await assertUnderConception(dirname(notePath));
+      return createConflictCopy(notePath, text, isWanted);
+    });
+  });
+
+  // The note only gives its name: its folder may be gone.
+  ipcMain.handle('keepReplacedText', async (event, path: unknown, content: unknown) => {
+    requireMainWindowSender(event);
+    const notePath = requireNonEmptyString('keepReplacedText', path);
+    const text = requireString('keepReplacedText', content);
+    return keepReplacedText(join(userDataDir(), 'replaced-notes'), notePath, text);
+  });
+
+  ipcMain.handle('giveUpNoteSave', (event, path: unknown) => {
+    requireMainWindowSender(event);
+    giveUpWrites(requireNonEmptyString('giveUpNoteSave', path));
+  });
 
   // Raw read of the per-machine `settings.json`. Used by the Settings modal
   // to compute inheritance badges (compare global vs. condash.json values)

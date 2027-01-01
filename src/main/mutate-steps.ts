@@ -31,7 +31,7 @@ export async function toggleStep(
   lineIndex: number,
   expectedMarker: StepMarker,
   newMarker: StepMarker,
-  checkPath?: (path: string) => Promise<void>,
+  checkPath?: (path: string) => Promise<unknown>,
 ): Promise<void> {
   // Runtime-validate both markers — the StepMarker TS type narrows at
   // compile time but a hostile (or buggy) renderer could pass any string

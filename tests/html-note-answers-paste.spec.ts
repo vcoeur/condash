@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { formatAnswerText } from '../src/shared/html-note/answer-text';
 import type { NoteAnswer } from '../src/shared/html-note/questions';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
-import { barEntries, chooseInBar, saveButton } from './fixtures/note-bar';
+import { barEntries, chooseInBar, failedBar, saveState } from './fixtures/note-bar';
 
 /** Answers that come back from an exported note, pasted into the viewer of the note. */
 
@@ -83,7 +83,7 @@ async function openNote(): Promise<OpenNote> {
   };
 }
 
-test('pasted answers are listed, then saved without the other unsaved answers', async () => {
+test('pasted answers are listed, then saved beside what was typed', async () => {
   const { booted, modal, dialog, file, answerTo, check } = await openNote();
   const { window } = booted;
   try {
@@ -101,11 +101,9 @@ test('pasted answers are listed, then saved without the other unsaved answers', 
     await expect(rows.nth(0)).toContainText('Which parts?');
     await expect(rows.nth(0).locator('dd')).toHaveText(['The viewer', 'The viewer\nThe export']);
     await expect(rows.nth(1).locator('dd')).toHaveText([
-      'No answer',
-      'It is <close>\nand fast',
       'My own reason',
+      'It is <close>\nand fast',
     ]);
-    await expect(rows.nth(1)).toContainText('Replaces your unsaved answer');
     await dialog.screenshot({ path: join(SHOTS, 'review-light.png') });
     await window.emulateMedia({ colorScheme: 'dark' });
     await dialog.screenshot({ path: join(SHOTS, 'review-dark.png') });
@@ -118,27 +116,29 @@ test('pasted answers are listed, then saved without the other unsaved answers', 
     await window.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(modal).toBeVisible();
-    await expect(modal.locator('.modal-confirm')).toHaveCount(0);
+    await expect(failedBar(modal)).toHaveCount(0);
     await expect(answerTo('why')).toHaveValue('My own reason');
     await expect(modal.locator('input[value="export"]')).not.toBeChecked();
-    expect(await readFile(file, 'utf8')).toBe(NOTE);
+    const typed = NOTE.replace(
+      '<textarea></textarea>',
+      '<textarea>My own reason</textarea>',
+    ).replace('<textarea></textarea>', '<textarea>Still typing</textarea>');
+    expect(await readFile(file, 'utf8')).toBe(typed);
 
     await check(sent(answers));
     await dialog.getByRole('button', { name: 'Save to the note' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(modal.locator('.modal-saved')).toHaveText('Pasted answers saved');
-    const pasted = NOTE.replace('<input type="checkbox" value="export">', (input) =>
-      input.replace('<input', '<input checked'),
-    ).replace('<textarea></textarea>', '<textarea>It is &lt;close>\nand fast</textarea>');
+    await expect(modal.getByText('Pasted answers saved', { exact: true })).toBeVisible();
+    const pasted = typed
+      .replace('<input type="checkbox" value="export">', (input) =>
+        input.replace('<input', '<input checked'),
+      )
+      .replace('My own reason', 'It is &lt;close>\nand fast');
     expect(await readFile(file, 'utf8')).toBe(pasted);
     await expect(modal.locator('input[value="export"]')).toBeChecked();
     await expect(answerTo('why')).toHaveValue('It is <close>\nand fast');
 
-    // The answer to the other question is still there, still unsaved.
     await expect(answerTo('who')).toHaveValue('Still typing');
-    await window.keyboard.press('Escape');
-    await expect(modal.locator('.modal-confirm')).toContainText('1 answer is not saved');
-    await modal.locator('.modal-confirm').getByRole('button', { name: 'Keep editing' }).click();
 
     // The same text again has nothing to save.
     await check(sent(answers));
@@ -170,7 +170,7 @@ test('answers that do not match the note are refused, and nothing is written', a
     }
     await dialog.screenshot({ path: join(SHOTS, 'refused-light.png') });
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(saveButton(modal)).toHaveCount(0);
+    await expect(saveState(modal)).toHaveCount(0);
     expect(await readFile(file, 'utf8')).toBe(NOTE);
   } finally {
     await booted.cleanup();
@@ -181,7 +181,9 @@ test('the note on disk decides, before the check and after it', async () => {
   const { booted, modal, dialog, file, answerTo, check } = await openNote();
   try {
     await answerTo('who').fill('Typed before');
-    const changed = noteWith(`<p>New text</p>${textQuestion('why', 'Why?')}`);
+    const changed = noteWith(
+      `<p>New text</p>${textQuestion('why', 'Why?')}${textQuestion('who', 'Who?')}`,
+    );
     await writeFile(file, changed);
     await check(sent({ parts: ['export'] }));
     await expect(dialog.getByRole('alert')).toContainText('no question "parts"');
@@ -189,12 +191,12 @@ test('the note on disk decides, before the check and after it', async () => {
     // Between the check and the save, the file changes once more.
     await check(sent({ why: 'pasted' }));
     await expect(dialog.locator('li')).toHaveCount(1);
-    const again = changed.replace('New text', 'Newer text');
+    const again = (await readFile(file, 'utf8')).replace('New text', 'Newer text');
+    expect(again).toContain('Typed before');
     await writeFile(file, again);
     await dialog.getByRole('button', { name: 'Save to the note' }).click();
     await expect(dialog.getByRole('alert')).toContainText('changed on disk in the meantime');
     expect(await readFile(file, 'utf8')).toBe(again);
-    await expect(modal.locator('.html-note')).not.toContainText('New');
     await expect(answerTo('who')).toHaveValue('Typed before');
 
     // The text is still there to check again. Saving shows the new page.
@@ -203,7 +205,7 @@ test('the note on disk decides, before the check and after it', async () => {
     await expect(dialog).toHaveCount(0);
     await expect(modal.locator('.html-note')).toContainText('Newer text');
     await expect(answerTo('why')).toHaveValue('pasted');
-    await expect(modal.locator('.html-note-lost')).toContainText('who: Typed before');
+    await expect(answerTo('who')).toHaveValue('Typed before');
     expect(await readFile(file, 'utf8')).toBe(
       again.replace('<textarea></textarea>', '<textarea>pasted</textarea>'),
     );
@@ -212,8 +214,8 @@ test('the note on disk decides, before the check and after it', async () => {
   }
 });
 
-test('leaving the note from search asks about the pasted answers, then about the others', async () => {
-  const { booted, modal, dialog, answerTo, check } = await openNote();
+test('leaving the note from search asks about the pasted answers, and saves the others', async () => {
+  const { booted, modal, dialog, file, answerTo, check } = await openNote();
   const { app, window } = booted;
   const openPlain = async () => {
     await sendMenu(app, 'search');
@@ -231,19 +233,11 @@ test('leaving the note from search asks about the pasted answers, then about the
     await expect(dialog.locator('li')).toHaveCount(1);
     await openPlain();
     await discardPasted();
-    await modal.locator('.modal-confirm').getByRole('button', { name: 'Keep editing' }).click();
-    await expect(answerTo('who')).toHaveValue('typed');
-    await expect(dialog.locator('li')).toHaveCount(1);
-
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.search-modal')).toHaveCount(0);
-    await answerTo('who').fill('');
-    await check(sent({ why: 'pasted' }));
-    await openPlain();
-    await discardPasted();
     await expect(modal.locator('.modal-title')).toHaveText('Plain');
     await expect(dialog).toHaveCount(0);
+    const saved = await readFile(file, 'utf8');
+    expect(saved).toContain('<textarea>typed</textarea>');
+    expect(saved).not.toContain('pasted');
     // A note without questions takes no answers.
     const entries = await barEntries(modal);
     expect(entries).toContain('Export as HTML…');

@@ -4,6 +4,7 @@ import { Button } from './actions';
 import { createDropdownMenu } from './dropdown-menu';
 import { MoreIcon } from './icons';
 import { keepFocusInField } from './modal-helpers';
+import { COPY_MARK } from './modal-types';
 import './note-bar.css';
 
 /** Every entry of the menu, in the only order there is. A line parts the groups. */
@@ -34,6 +35,8 @@ type BarActions = Partial<Record<Exclude<EntryName, 'copyPath'>, BarAction | fal
 
 const COPY_MARK_MS = 1500;
 
+const SAVE_STATES = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' } as const;
+
 /** The top bar of every note and file window, without its Close button. */
 export function NoteBar(props: {
   title: string;
@@ -44,9 +47,12 @@ export function NoteBar(props: {
   isReadOnly?: boolean;
   /** Says that the file is not what is on show. */
   diskNotice?: JSX.Element;
-  /** What was just done, such as "Saved". */
+  /** Whether the text is on disk, in a window that saves by itself. */
+  saveState?: 'saving' | 'saved' | 'failed' | null;
+  /** What was just done, such as "PDF exported". */
   done?: string | null;
-  /** Saves and keeps the window open. Only given while something is unsaved. */
+  /** Saves and keeps the window open. Only given while something is unsaved, in a window that
+   *  does not save by itself. */
   onSave?: () => void;
   isSaveDisabled?: boolean;
   actions: BarActions;
@@ -88,7 +94,10 @@ export function NoteBar(props: {
         )}
       </Show>
       <span class="modal-title" title={props.path}>
-        {props.title}
+        <Show when={props.title.endsWith(COPY_MARK)} fallback={props.title}>
+          <span class="note-bar-name">{props.title.slice(0, -COPY_MARK.length)}</span>
+          <span class="note-bar-copy-mark">{COPY_MARK}</span>
+        </Show>
       </span>
       <Show when={props.isReadOnly}>
         <span class="modal-readonly-tag" title="Read-only — open in editor to change it">
@@ -97,6 +106,17 @@ export function NoteBar(props: {
       </Show>
       <span class="modal-head-spacer" />
       {props.diskNotice}
+      <Show when={props.saveState}>
+        {(state) => (
+          <span
+            class="modal-saved"
+            classList={{ 'note-bar-failed': state() === 'failed' }}
+            role="status"
+          >
+            {SAVE_STATES[state()]}
+          </span>
+        )}
+      </Show>
       <Show when={done() ?? copied()}>
         {(what) => (
           <span

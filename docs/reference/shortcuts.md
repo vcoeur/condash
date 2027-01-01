@@ -35,12 +35,12 @@ The OS menu bar carries every system-level shortcut. Each item also dispatches a
 | File | Settings | `Ctrl+,` / `Cmd+,` | Open the Settings modal. |
 | File | Search… | `Ctrl+Shift+F` / `Cmd+Shift+F` | Open the global search modal. |
 | File | New project… | `Ctrl+N` / `Cmd+N` | Open the new-project modal. |
-| File | Quit | (no accelerator) | Ask to confirm, then ask about each window with unsaved text. If a note, a folder or a step is still being written, ask whether to quit without waiting. |
+| File | Quit | (no accelerator) | Ask to confirm, save the open notes, then ask about each window with unsaved text. If a note, a folder or a step is still being written, ask whether to quit without waiting. |
 | View ▸ Working pane | Show Code | `Ctrl+Shift+C` / `Cmd+Shift+C` | Show/select Code; selecting it again leaves it visible, unlike a click on its active right-bar button. |
 | View ▸ Working pane | Show Knowledge / Resources / Skills | — | Show/select that working pane without changing Projects visibility. At most one is checked; none is checked when the working pane is hidden. The choice is persisted. |
 | View | Show Terminal | (no accelerator) | Toggle the Terminal pane at the bottom. `` Ctrl+` `` does the same, as a [shortcut of the terminal pane](#embedded-terminal-pane-level). |
 | View | Refresh | `F5` | Drop the git-status TTL cache and re-read every list. |
-| View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). Asks first about each window with unsaved text, and so does the close button of the condash window. If the page does not respond within 5 s of a close, a dialog offers to wait or to close anyway. The terminals keep running. |
+| View | Reload window | `Ctrl+Shift+R` / `Cmd+Shift+R` | Reload the renderer (browser-style hard reload). Saves the open notes and asks about each window with unsaved text, and so does the close button of the condash window. If the page does not respond within 5 s of a close, a dialog offers to wait or to close anyway. The terminals keep running. |
 | Help | About / Welcome / Quick start / … | — | Open the matching `docs/` page in the in-app Help modal. |
 
 The View items round-trip through `getLayout` / `setLayout` — see [Config files — LayoutState](config.md#layoutstate). The visible state is kept in sync with the menu's `checkbox` items. Selecting a working pane persists it; the Terminal toggle does not move the pane selection. Diagnostics has no native View entry: use its button in the right bar.
@@ -150,16 +150,16 @@ Active while the note is the window on top and the focus is not in the terminal 
 |---|---|
 | `Ctrl+F` / `Cmd+F` | Open the in-note Find bar (in **Read** only — in **Edit**, the browser's native find opens) |
 | `Ctrl+E` / `Cmd+E` | Switch between **Read** and **Edit**. The editor takes the focus, and the text takes it back |
-| `Escape` | Close the Find bar if open, else close the modal. `Ctrl+E` closes the Find bar too |
+| `Escape` | Close the Find bar if open, else leave the field or the editor, else close the note. `Ctrl+E` closes the Find bar too |
 | `Enter` / `Shift+Enter` / `F3` | Step to next / previous match (while the Find bar is open). On a focused button or link, `Enter` presses it |
 
 Inside the CodeMirror edit pane:
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+S` / `Cmd+S` | Save (atomic overwrite via the [`writeNote`](ipc-api.md#mutations) IPC verb). Refuses if the file has drifted on disk. |
+| `Ctrl+S` / `Cmd+S` | Save now. A note also [saves itself](../guides/knowledge-tree.md#notes-save-themselves). |
 
-In a visual note, `Ctrl+S` saves the answers. `Ctrl+S` never closes a window, even while it asks about unsaved text.
+In a visual note, `Ctrl+S` saves the answers and `Escape` in a text field only leaves the field. `Ctrl+S` never closes a window.
 
 ## Embedded terminal — pane-level
 

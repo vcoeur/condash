@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './electron-app';
 import { holdFirstCalls } from './ipc-hold';
-import { chooseInBar, modeButton, saveButton } from './note-bar';
+import { chooseInBar, failedBar, modeButton } from './note-bar';
 
-/** Every kind of window that can hold unsaved text, with a second conception to switch to. */
+/** Every kind of window that can hold unsaved text, with a second conception to switch to.
+ *  A note saves itself, so it asks only when it cannot: here, no note can be saved. */
 
 const NOTE = '# Curlew\n\nFirst line.\n';
 const HTML_NOTE =
@@ -129,13 +130,13 @@ export interface Typed {
   /** What holds the focus and the text. */
   field: Locator;
   question: Locator;
-  firstFocus: string;
-  cancel: string;
+  /** Null when the focus stays in the text. */
+  firstFocus: string | null;
+  /** Null for a note: its question stays beside the text, and the user goes on typing. */
+  cancel: string | null;
   discard: string;
   /** Saves while the question is up. */
   save?: Locator;
-  /** A save leaves the window open, so what takes it away has to ask again. */
-  staysAfterSave?: boolean;
   /** What a save changes, by path from the root of the conception. */
   saved?: [path: string, content: RegExp];
   isTyped: () => Promise<void>;
@@ -149,9 +150,48 @@ const discardQuestion = (page: Page) => ({
   discard: 'Discard changes',
 });
 
+/** Of a note: the red bar, once it offers to leave without the text. */
+const discardBar = (modal: Locator) => ({
+  question: failedBar(modal).filter({ has: modal.page().getByRole('button', { name: 'Discard' }) }),
+  firstFocus: null,
+  cancel: null,
+  discard: 'Discard',
+});
+
+/** No note can be saved from now on, as in a folder that is read-only. */
+export const refuseNoteSaves = (app: Fixture['app']): Promise<void> =>
+  app.evaluate(({ ipcMain }) => {
+    const probe = globalThis as { savesNote?: unknown };
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })
+      ._invokeHandlers;
+    probe.savesNote ??= handlers.get('saveNote');
+    handlers.set('saveNote', async () => {
+      throw new Error('EACCES: permission denied, open');
+    });
+  });
+
+/** Notes can be saved again. */
+export const allowNoteSaves = (app: Fixture['app']): Promise<void> =>
+  app.evaluate(({ ipcMain }) => {
+    const probe = globalThis as { savesNote?: unknown };
+    (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers.set(
+      'saveNote',
+      probe.savesNote,
+    );
+  });
+
+/** The user said no: a question is gone, and the red bar of a note stays. */
+export async function expectStayed(typed: Typed): Promise<void> {
+  await expect(typed.question).toHaveCount(typed.cancel === null ? 1 : 0);
+  await typed.isTyped();
+}
+
 /** A question that does not come fails here, and not as a click that finds no button. */
-export async function answer({ question }: Typed, name: string): Promise<void> {
+export async function answer({ question, cancel }: Typed, name: string | null): Promise<void> {
   await expect(question).toBeVisible();
+  // The bar of a note may still be there for an earlier request, which this one replaces.
+  if (cancel === null) await question.page().waitForTimeout(300);
+  if (name === null) return;
   const button = question.getByRole('button', { name, exact: true });
   await button.click().catch((error: unknown) => {
     // The answer can close the window before Playwright hears that it clicked.
@@ -159,27 +199,19 @@ export async function answer({ question }: Typed, name: string): Promise<void> {
   });
 }
 
-/** Save under the question, then leave: a note is asked to leave a second time. */
-export async function saveAndLeave(typed: Typed, leave: () => Promise<void>): Promise<void> {
+/** Save under the question, which leaves. */
+export async function saveAndLeave(typed: Typed): Promise<void> {
   await expect(typed.question).toBeVisible();
   await typed.save!.click();
-  if (!typed.staysAfterSave) return;
-  await expect(typed.question).toHaveCount(0);
-  await typed.isTyped();
-  await leave();
 }
 
-/** A save that fails under the question. A note says why itself, and still asks. */
-export async function saveInVain(typed: Typed, toast = ''): Promise<void> {
+/** A save that fails under the question. */
+export async function saveInVain(typed: Typed, toast: string): Promise<void> {
   const page = typed.question.page();
   await expect(typed.question).toBeVisible();
   await typed.save!.click();
   await expect(page.locator('.modal-error')).toBeVisible();
-  if (typed.staysAfterSave) {
-    await expect(typed.question).toBeVisible();
-    await expect(page.locator('.toast')).toHaveCount(0);
-    await answer(typed, typed.cancel);
-  } else await expect(page.locator('.toast')).toHaveText(toast);
+  await expect(page.locator('.toast')).toHaveText(toast);
   await expect(typed.question).toHaveCount(0);
   await typed.isTyped();
 }
@@ -193,7 +225,8 @@ async function typeInField(
 }
 
 export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
-  'a Markdown note': async ({ window: page }) => {
+  'a Markdown note': async ({ app, window: page }) => {
+    await refuseNoteSaves(app);
     await openCard(page, 'curlew.md');
     await modeButton(page.locator('.note-modal'), 'Edit').click();
     const field = page.locator('.note-modal .cm-content');
@@ -202,34 +235,27 @@ export const SURFACES: Record<string, (fixture: Fixture) => Promise<Typed>> = {
     await page.keyboard.press('Control+End');
     await page.keyboard.type('typed text');
     return {
-      ...discardQuestion(page),
+      ...discardBar(page.locator('.note-modal')),
       field,
+      saved: ['resources/curlew.md', /typed text/],
       isTyped: () => expect(field).toContainText('typed text'),
     };
   },
-  'an HTML note': async ({ window: page }) => {
+  'an HTML note': async ({ app, window: page }) => {
+    await refuseNoteSaves(app);
     await openCard(page, 'heron.note.html');
     return {
       ...(await typeInField(page.locator('.html-note-modal textarea'), 'typed text')),
-      question: page.locator('.html-note-modal .modal-confirm'),
-      firstFocus: 'Keep editing',
-      cancel: 'Keep editing',
-      discard: 'Discard',
-      save: saveButton(page.locator('.html-note-modal')),
-      staysAfterSave: true,
+      ...discardBar(page.locator('.html-note-modal')),
       saved: ['resources/heron.note.html', />typed text<\/textarea>/],
     };
   },
-  'an MDX note': async ({ window: page }) => {
+  'an MDX note': async ({ app, window: page }) => {
+    await refuseNoteSaves(app);
     await openCard(page, 'magpie.mdx');
     return {
       ...(await typeInField(page.locator('.mdx-modal .plan-answer-text'), 'typed text')),
-      question: page.locator('.mdx-modal .modal-confirm'),
-      firstFocus: 'Keep editing',
-      cancel: 'Keep editing',
-      discard: 'Discard',
-      save: saveButton(page.locator('.mdx-modal')),
-      staysAfterSave: true,
+      ...discardBar(page.locator('.mdx-modal')),
       saved: ['resources/magpie.mdx', /answer: "typed text"/],
     };
   },

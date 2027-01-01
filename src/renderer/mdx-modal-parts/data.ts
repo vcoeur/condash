@@ -9,6 +9,7 @@ import type {
   QuestionFormData,
   SourcePlace,
 } from '@shared/plan-blocks/schemas';
+import { addToHistory, isPutBack, type AnswerHistory } from '../answer-history';
 import { escapeHtml } from '../escape-html';
 import { changedSpans } from '../text-difference';
 
@@ -391,6 +392,207 @@ function answersAfter(form: PlanBlock, answers: Answers): (string | string[] | u
     if (isSameAnswer(value, answerIn(before, id))) return answer;
     return filledParts(value).length > 0 ? value : undefined;
   });
+}
+
+/** The questions whose answer the reader changed. */
+const changedQuestions = ({ form, answers }: PendingFormAnswers): Question[] => {
+  const after = answersAfter(form, answers);
+  return questionsOf(form).filter(({ answer }, index) => after[index] !== answer);
+};
+
+/** The unsaved answers, for the reader to keep elsewhere. */
+export function unsavedAsText(pending: readonly PendingFormAnswers[]): string {
+  return pending
+    .flatMap((form) =>
+      changedQuestions(form).map(({ id, title, options = [] }) => {
+        const labels = filledParts(answerIn(form.answers, id)).map(
+          (part) => options.find((option) => option.id === part)?.label ?? part,
+        );
+        return `${title}\n${labels.join(', ') || '(no answer)'}`;
+      }),
+    )
+    .join('\n\n');
+}
+
+/** What the reader did in the forms, by form id. */
+export interface ReaderAnswers {
+  drafts: ReadonlyMap<string, Answers>;
+  /** The answers before the reader first changed them, or the last ones that somebody else
+   *  has written since. */
+  before: ReadonlyMap<string, Answers>;
+  /** What each question of these forms has held in the file. */
+  inFile: ReadonlyMap<string, QuestionHistories>;
+  /** The answered forms that somebody else took out: an older version can bring them back. */
+  gone: readonly GoneForm[];
+}
+
+interface GoneForm {
+  form: PlanBlock;
+  earlier: Answers;
+  histories: QuestionHistories | undefined;
+}
+
+type FileAnswer = string | string[] | undefined;
+type QuestionHistories = ReadonlyMap<string, AnswerHistory<FileAnswer>>;
+
+export const noAnswers: ReaderAnswers = {
+  drafts: new Map(),
+  before: new Map(),
+  inFile: new Map(),
+  gone: [],
+};
+
+const withAnswersOf = (
+  form: PlanBlock,
+  histories: QuestionHistories | undefined,
+  isReaders: boolean,
+): QuestionHistories => {
+  const answers = seedAnswers(questionsOf(form));
+  return new Map(
+    questionsOf(form).map(({ id }) => [
+      id,
+      addToHistory(histories?.get(id), answerIn(answers, id), isReaders, isSameAnswer),
+    ]),
+  );
+};
+
+/**
+ * A save finished. What the reader did stays, since they may have gone on meanwhile.
+ *
+ * @param forms The forms before the save.
+ * @param savedForms The same ones, as the file holds them now.
+ */
+export function finishSave(
+  reader: ReaderAnswers,
+  forms: readonly PlanBlock[],
+  savedForms: readonly PlanBlock[],
+): ReaderAnswers {
+  const inFile = new Map(reader.inFile);
+  for (const form of forms) {
+    const saved = savedForms.find(({ id }) => id === form.id);
+    const before = withAnswersOf(form, inFile.get(form.id), false);
+    if (saved) inFile.set(form.id, withAnswersOf(saved, before, true));
+  }
+  return { ...reader, inFile };
+}
+
+/**
+ * Somebody else changed the document: put what the reader did into the forms it has now, and
+ * the saved answers that it takes back to an earlier value.
+ *
+ * @returns null when an unsaved answer has no place there, or when its question holds another
+ *   new answer: only the reader could choose between the two
+ */
+export function mergeAnswers(
+  forms: readonly PlanBlock[],
+  reader: ReaderAnswers,
+  freshForms: readonly PlanBlock[],
+): ReaderAnswers | null {
+  const drafts = new Map<string, Answers>();
+  const before = new Map<string, Answers>();
+  const inFile = new Map<string, QuestionHistories>();
+  const gone: GoneForm[] = [];
+  const known = [
+    ...forms.map((form) => ({
+      form,
+      draft: reader.drafts.get(form.id),
+      earlier: reader.before.get(form.id),
+      histories: reader.inFile.get(form.id),
+      fresh: sameForm(form, forms, freshForms),
+    })),
+    ...reader.gone.map((entry) => ({
+      ...entry,
+      draft: undefined,
+      fresh: returnedForm(entry.form, forms, freshForms),
+    })),
+  ];
+  for (const { form, draft, earlier, histories, fresh } of known) {
+    const saved = seedAnswers(questionsOf(form));
+    const mine = draft ? changedQuestions({ form, answers: draft }).map(({ id }) => id) : [];
+    if (mine.length === 0 && !earlier) continue;
+    if (!fresh) {
+      if (mine.length > 0) return null;
+      if (earlier) gone.push({ form, earlier, histories });
+      continue;
+    }
+    const theirs = seedAnswers(questionsOf(fresh));
+    const isChangedThere = (id: string): boolean =>
+      !isSameAnswer(answerIn(theirs, id), answerIn(saved, id));
+    const isAsked = (id: string): boolean => questionsOf(form).some((asked) => asked.id === id);
+    // A question that was taken out of the form, and is there again, has its last answer.
+    const shown = (id: string): FileAnswer =>
+      isAsked(id) ? answerIn(draft ?? saved, id) : histories?.get(id)?.latest;
+    const hasPlace = (id: string): boolean => {
+      const question = questionsOf(fresh).find((candidate) => candidate.id === id);
+      return question !== undefined && takesAnswer(question, shown(id) ?? '');
+    };
+    const takenBack = questionsOf(fresh).flatMap(({ id }) =>
+      hasPlace(id) && isPutBack(histories?.get(id), answerIn(theirs, id), shown(id), isSameAnswer)
+        ? [id]
+        : [],
+    );
+    for (const id of mine) {
+      if (!hasPlace(id)) return null;
+      const isOtherAnswer = isChangedThere(id) && !isSameAnswer(answerIn(theirs, id), shown(id));
+      if (isOtherAnswer && !takenBack.includes(id)) return null;
+    }
+    const kept = [...new Set([...mine, ...takenBack])];
+    if (kept.length > 0) {
+      const answers = kept.map((id): [string, string | string[]] => [id, shown(id) ?? '']);
+      drafts.set(fresh.id, { ...theirs, ...Object.fromEntries(answers) });
+    }
+    if (earlier) {
+      const undoTo = questionsOf(fresh).map(({ id }): [string, string | string[]] => [
+        id,
+        answerIn(isChangedThere(id) && !takenBack.includes(id) ? theirs : earlier, id) ?? '',
+      ]);
+      before.set(fresh.id, Object.fromEntries(undoTo));
+    }
+    const next = new Map([...(histories ?? []), ...withAnswersOf(fresh, histories, false)]);
+    for (const id of takenBack) next.set(id, histories!.get(id)!);
+    inFile.set(fresh.id, next);
+  }
+  return { drafts, before, inFile, gone };
+}
+
+/** An id that is not in the file is only a position, which another form can take: such a form
+ *  is known by its questions, and by its rank among those that ask the same. */
+function sameForm(
+  form: PlanBlock,
+  forms: readonly PlanBlock[],
+  freshForms: readonly PlanBlock[],
+): PlanBlock | undefined {
+  const sameId = withSameId(form, freshForms);
+  if (sameId) return sameId;
+  const asked = questionsText(form);
+  const isAlike = (candidate: PlanBlock): boolean => questionsText(candidate) === asked;
+  const alike = forms.filter(isAlike);
+  const freshAlike = freshForms.filter(isAlike);
+  return alike.length === freshAlike.length ? freshAlike[alike.indexOf(form)] : undefined;
+}
+
+/** A form that was gone. When another one asks the same, only its own id tells which it is. */
+const returnedForm = (
+  form: PlanBlock,
+  forms: readonly PlanBlock[],
+  freshForms: readonly PlanBlock[],
+): PlanBlock | undefined =>
+  forms.some((other) => questionsText(other) === questionsText(form))
+    ? withSameId(form, freshForms)
+    : sameForm(form, [form], freshForms);
+
+const hasOwnId = (form: PlanBlock): boolean => form.place?.idAt === undefined;
+const withSameId = (form: PlanBlock, freshForms: readonly PlanBlock[]): PlanBlock | undefined =>
+  hasOwnId(form) ? freshForms.find((fresh) => fresh.id === form.id && hasOwnId(fresh)) : undefined;
+
+const questionsText = (form: PlanBlock): string =>
+  JSON.stringify(questionsOf(form).map(({ answer: _, ...question }) => question));
+
+function takesAnswer({ mode, options = [] }: Question, answer: string | string[]): boolean {
+  const parts = filledParts(answer);
+  if (parts.length === 0) return true;
+  if (Array.isArray(answer) !== (mode === 'multi')) return false;
+  return mode === 'freeform' || parts.every((part) => options.some(({ id }) => id === part));
 }
 
 interface Edit extends SourcePlace {

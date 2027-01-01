@@ -1,7 +1,13 @@
 import { createRoot, createSignal } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { useModals } from './use-modals';
 import type { WindowGuard, WindowPlace } from './window-guards';
+
+// There is no page here in which to move the focus.
+vi.mock('../modal-helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../modal-helpers')>()),
+  focusTopWindow: () => {},
+}));
 
 /** A window that has its own question. */
 function askingWindow(hasUnsaved = true, place?: WindowPlace) {
@@ -139,6 +145,52 @@ describe('leaving the windows for another conception', () => {
     dispose();
   });
 
+  it('lets a newer request take the place of one that waits beside the text', () => {
+    const note = askingWindow();
+    note.guard.question!.mayBeReplaced = () => true;
+    const other = askingWindow();
+    const { modals, dispose } = openModals(other.guard, note.guard);
+    const left: string[] = [];
+    const leave = (way: string): void =>
+      modals.leaveWindowsThen(() => void left.push(way), noReport);
+    leave('first');
+    other.agree();
+    expect(note.pending()).not.toBeNull();
+    expect(modals.isAsking()).toBe(false);
+    leave('second');
+    other.agree();
+    note.agree();
+    expect(left).toEqual(['second']);
+    dispose();
+  });
+
+  it('shows the other windows again beside a note that waits, for any window that opens', () => {
+    const note = askingWindow();
+    note.guard.question!.mayBeReplaced = () => true;
+    const attributes = new Set<string>();
+    const backdrop = {
+      setAttribute: (name: string) => attributes.add(name),
+      removeAttribute: (name: string) => attributes.delete(name),
+    };
+    note.guard.element = () => ({ closest: () => backdrop }) as unknown as Element;
+    const { modals, dispose } = openModals(note.guard);
+    let left = 0;
+    for (const open of [
+      () => modals.setSettingsOpen(true),
+      // Already open, and hidden by the note.
+      () => modals.setSettingsOpen(true),
+      () => modals.setQuitConfirmOpen(true),
+    ]) {
+      modals.leaveWindowsThen(() => (left += 1), noReport);
+      expect([...attributes]).toEqual(['data-asking']);
+      open();
+      expect([...attributes]).toEqual([]);
+    }
+    note.agree();
+    expect(left).toBe(1);
+    dispose();
+  });
+
   it('keeps one question when Quit is chosen while it is asked whether to wait', async () => {
     const { modals, dispose } = openModals();
     const answered = modals.askToLeaveAnyway('close', new Promise(() => {}), 'a note');
@@ -180,6 +232,21 @@ describe('leaving the windows for another conception', () => {
 });
 
 describe('a window that takes the place of another', () => {
+  it('goes on in a copy of its note without a question, and says so in the title', () => {
+    const note = askingWindow(true, 'markdown');
+    const { modals, dispose } = openModals(note.guard);
+    modals.setModal({ path: '/notes/a.md', title: 'Plan' });
+    note.agree();
+    for (const path of ['/notes/copy.md', '/notes/copy-2.md']) {
+      modals.goOnInCopy('markdown', path);
+      expect(modals.modal()).toEqual({ path, title: 'Plan (your copy)' });
+    }
+    modals.goOnInCopy('htmlNote', '/notes/copy.note.html');
+    expect(modals.htmlNotePath()).toBe('/notes/copy.note.html');
+    expect(note.pending()).toBeNull();
+    dispose();
+  });
+
   it('opens once the one with unsaved text agrees', () => {
     const settings = askingWindow(true, 'overlay');
     const { modals, dispose } = openModals(settings.guard);

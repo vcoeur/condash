@@ -29,6 +29,8 @@ import { ConfirmModal, DiscardEditsModal } from './confirm-modal';
 import { ShortcutsOverlay } from './shortcuts-overlay';
 import { focusTopWindow } from './modal-helpers';
 import type { ModalRouter } from './modal-router';
+import type { KeptVersion } from './note-modal-parts/kept-versions';
+import type { NoteCopy } from './note-saver';
 import type { ProjectsStore } from './projects-store';
 import type { DocumentKind, UseModals } from './hooks/use-modals';
 import type { UseProjectActions } from './hooks/use-project-actions';
@@ -89,6 +91,7 @@ export interface ModalHostProps {
   setHtmlNotePath: UseModals['setHtmlNotePath'];
   outsideDocument: UseModals['outsideDocument'];
   setOutsideDocument: UseModals['setOutsideDocument'];
+  goOnInCopy: UseModals['goOnInCopy'];
   documentOrder: UseModals['documentOrder'];
   guardWindow: UseModals['guardWindow'];
   isAskingForWindow: UseModals['isAskingForWindow'];
@@ -245,6 +248,17 @@ export function ModalHost(props: ModalHostProps) {
   // Moving a window that is already open to the top opens nothing.
   createEffect(on(documentOrder, focusTopWindow, { defer: true }));
 
+  const tellAboutCopy = ({ path, original }: NoteCopy): void => {
+    const event = original === 'deleted' ? 'was deleted' : 'changed';
+    const name = path.split('/').pop();
+    flashToast(`The note ${event} on disk while you were writing. Your text is in ${name}.`);
+  };
+
+  const tellAboutKept = ({ note, file }: KeptVersion): void =>
+    flashToast(
+      `A program replaced text that you typed in ${note.split('/').pop()}. Your version is in ${file}.`,
+    );
+
   const documentWindows: Record<DocumentKind, () => JSX.Element> = {
     markdown: () => (
       <Show when={modal()}>
@@ -253,6 +267,9 @@ export function ModalHost(props: ModalHostProps) {
           conceptionPath={conceptionPath()}
           treeEvents={props.liveViewEvents()}
           state={modal()}
+          onGoOnInCopy={(path) => props.goOnInCopy('markdown', path)}
+          onLeaveCopy={tellAboutCopy}
+          onLeaveKept={tellAboutKept}
           deliverables={
             modal()?.deliverables &&
             (props.projects().find((project) => project.path === modal()?.path)?.deliverables ??
@@ -278,6 +295,8 @@ export function ModalHost(props: ModalHostProps) {
         <MdxModal
           guardWindow={props.guardWindow}
           path={mdxPath()!}
+          onGoOnInCopy={(path) => props.goOnInCopy('mdx', path)}
+          onLeaveCopy={tellAboutCopy}
           treeEvents={props.liveViewEvents()}
           onClose={() => router.closeChildModal(() => setMdxPath(null))}
           onOpenInEditor={handleOpenInEditor}
@@ -295,6 +314,8 @@ export function ModalHost(props: ModalHostProps) {
         <HtmlNoteModal
           guardWindow={props.guardWindow}
           path={htmlNotePath()!}
+          onGoOnInCopy={(path) => props.goOnInCopy('htmlNote', path)}
+          onLeaveCopy={tellAboutCopy}
           treeEvents={props.liveViewEvents()}
           dark={isDark()}
           onClose={() => router.closeChildModal(() => setHtmlNotePath(null))}

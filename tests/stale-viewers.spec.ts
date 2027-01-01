@@ -5,7 +5,8 @@ import type { TreeEvent } from '../src/shared/types';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { breakFolderWatch } from './fixtures/folder-watch';
 import { holdFirstCalls } from './fixtures/ipc-hold';
-import { chooseInBar, saveButton } from './fixtures/note-bar';
+import { chooseInBar, failedBar, saveState } from './fixtures/note-bar';
+import { refuseNoteSaves } from './fixtures/unsaved-windows';
 import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
 /** The windows on visual notes, web pages, PDF and images follow their file by themselves. */
@@ -387,6 +388,7 @@ for (const {
         await answer.fill('mine');
         await page.keyboard.press('Control+s');
         await expect.poll(() => readFile(fileOf(name), 'utf8')).toContain(saved);
+        await expect(saveState(modal)).toHaveText('Saved');
         await writeFile(fileOf(name), content({ why: 'theirs' }));
         await expect(answer).toHaveValue('theirs');
         await answer.fill('mine');
@@ -396,18 +398,21 @@ for (const {
     );
 
     test(
-      'an unsaved answer is not overwritten, and the text updates once it is undone',
+      'an answer being typed stays, and the text updates around it',
       withApp(async ({ window: page }, fileOf) => {
         const modal = await open(page, name);
         const answer = modal.locator(field);
-        await answer.fill('mine');
+        await answer.click();
+        await page.keyboard.type('mne');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('ArrowLeft');
         await writeFile(fileOf(name), content({ intro: 'the new text' }));
-        await expect(notice(modal, 'Changed on disk')).toBeVisible();
-        await expect(reloadButton(modal)).toBeVisible();
-        await expect(answer).toHaveValue('mine');
-        await expect(modal).toContainText('the old text');
-        await answer.fill('');
         await expect(modal).toContainText('the new text');
+        await expect(answer).toBeFocused();
+        await page.keyboard.type('i');
+        await expect(answer).toHaveValue('mine');
+        await expect.poll(() => readFile(fileOf(name), 'utf8')).toContain(saved);
+        expect(await readFile(fileOf(name), 'utf8')).toContain('the new text');
         await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
       }),
     );
@@ -451,7 +456,7 @@ for (const {
         await answer.fill('mine');
         await page.keyboard.press('Control+s');
         await expect.poll(() => readFile(fileOf(name), 'utf8')).toContain(saved);
-        await expect(saveButton(modal)).toHaveCount(0);
+        await expect(saveState(modal)).toHaveText('Saved');
         await reads.releaseWithOriginal(0);
         await expect.poll(reads.count).toBeGreaterThan(1);
         await settled(page);
@@ -470,25 +475,6 @@ for (const {
         await writeFile(fileOf(name), content({ intro: 'back again' }));
         await expect(modal).toContainText('back again');
         await expect(notice(modal, 'Deleted on disk')).toHaveCount(0);
-      }),
-    );
-
-    test(
-      'says one thing when the file is deleted after a refused save',
-      withApp(async ({ window: page }, fileOf) => {
-        const modal = await open(page, name);
-        const problem = modal.locator('.modal-error');
-        await modal.locator(field).fill('mine');
-        await writeFile(fileOf(name), content({ intro: 'the new text' }));
-        await expect(notice(modal, 'Changed on disk')).toBeVisible();
-        await page.keyboard.press('Control+s');
-        await expect(problem).toBeVisible();
-        await unlink(fileOf(name));
-        await expect(notice(modal, 'Deleted on disk')).toBeVisible();
-        await expect(problem).toHaveText(
-          'The file was deleted, so it cannot be saved. Copy your text first.',
-        );
-        await expect(modal.locator(field)).toHaveValue('mine');
       }),
     );
 
@@ -529,16 +515,14 @@ for (const {
         async ({ window: page }, fileOf) => {
           const modal = await open(page, name);
           await modal.locator(field).fill('mine');
+          await expect(saveState(modal)).toHaveText('Saved');
           await modal.locator(drawing).click();
           await expect(page.locator(fullScreen)).toBeVisible();
-          await writeFile(fileOf(name), content({ intro: 'the new text' }));
+          await writeFile(fileOf(name), content({ intro: 'the new text', why: 'mine' }));
           await page.keyboard.press('Escape');
-          await expect(notice(modal, 'Changed on disk')).toBeVisible();
-          await expect(modal).toContainText('the old text');
+          await expect(modal).toContainText('the new text');
           await expect(modal.locator(field)).toHaveValue('mine');
 
-          await modal.locator(field).fill('');
-          await expect(modal).toContainText('the new text');
           await modal.locator(drawing).click();
           await expect(page.locator(fullScreen)).toBeVisible();
           await writeFile(fileOf(name), content({ intro: 'the third text' }));
@@ -551,44 +535,35 @@ for (const {
   });
 }
 
-test(
-  'Reload of an HTML note keeps the unsaved answers and the place',
-  withApp(async ({ window: page }, fileOf) => {
-    const file = fileOf('visual.note.html');
-    const modal = await open(page, 'visual.note.html');
-    await modal.locator('textarea').fill('mine');
-    await writeFile(file, NOTE({ intro: 'the new text' }));
-    await reloadButton(modal).click();
-    await expect(modal).toContainText('the new text');
-    await expect(modal.locator('textarea')).toHaveValue('mine');
-    const scrolled = modal.locator('.html-note-frame').evaluate((element) => element.scrollTop);
-    expect(await scrolled).toBeGreaterThan(100);
-    await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
-    await page.keyboard.press('Control+s');
-    await expect.poll(() => readFile(file, 'utf8')).toContain('<textarea>mine</textarea>');
-  }),
-);
-
-test(
-  'Reload of a plan asks before it discards the unsaved answers',
-  withApp(async ({ window: page }, fileOf) => {
-    const modal = await open(page, 'plan.mdx');
-    const answer = modal.locator('.plan-answer-text');
-    const question = page.getByRole('alertdialog');
-    await answer.fill('mine');
-    await writeFile(fileOf('plan.mdx'), PLAN({ intro: 'the new text' }));
-    await reloadButton(modal).click();
-    await expect(question).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(question).toHaveCount(0);
-    await expect(answer).toHaveValue('mine');
-    await reloadButton(modal).click();
-    await question.getByRole('button', { name: /discard/i }).click();
-    await expect(modal).toContainText('the new text');
-    await expect(answer).toHaveValue('');
-    await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
-  }),
-);
+for (const [name, field, content] of [
+  ['visual.note.html', 'textarea', NOTE],
+  ['plan.mdx', '.plan-answer-text', PLAN],
+] as const) {
+  test(
+    `Reload of ${name} asks before it drops an answer that cannot be saved`,
+    withApp(async ({ app, window: page }, fileOf) => {
+      await refuseNoteSaves(app);
+      const modal = await open(page, name);
+      const answer = modal.locator(field);
+      const discard = failedBar(modal).getByRole('button', { name: 'Discard' });
+      await answer.fill('mine');
+      await writeFile(fileOf(name), content({ intro: 'the new text', why: 'theirs' }));
+      await reloadButton(modal).click();
+      await expect(discard).toBeVisible();
+      await expect(answer).toHaveValue('mine');
+      await expect(modal).toContainText('the old text');
+      await discard.click();
+      await expect(modal).toContainText('the new text');
+      await expect(answer).toHaveValue('theirs');
+      await expect(notice(modal, 'Changed on disk')).toHaveCount(0);
+      await expect(failedBar(modal)).toHaveCount(0);
+      if (name === 'visual.note.html') {
+        const place = modal.locator('.html-note-frame').evaluate((element) => element.scrollTop);
+        expect(await place).toBeGreaterThan(100);
+      }
+    }),
+  );
+}
 
 const FORM = (question: string): string =>
   `<QuestionForm questions={[{ id: "${question}", title: "${question}?", mode: "freeform" }]} />`;
@@ -610,7 +585,7 @@ test(
       await answerTo('second').fill('two');
       await page.keyboard.press('Control+s');
       await expect.poll(() => readFile(file, 'utf8')).toContain('answer: "two"');
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expect(saveState(modal)).toHaveText('Saved');
       expect(await readFile(file, 'utf8')).toContain('answer: "one"');
       await expect(answerTo('first')).toHaveValue('one');
       await expect(answerTo('second')).toHaveValue('two');
@@ -638,7 +613,7 @@ test(
         '"freeform", answer: "mine"',
       );
       await expect.poll(() => readFile(fileOf('plan.mdx'), 'utf8')).toBe(saved);
-      await expect(saveButton(modal)).toHaveCount(0);
+      await expect(saveState(modal)).toHaveText('Saved');
       await expect(modal.locator('.plan-answer-text')).toHaveValue('mine');
     },
     { files: { 'plan.mdx': AROUND } },
@@ -658,7 +633,7 @@ test(
       await answer.fill('');
       await page.keyboard.press('Control+s');
       await expect(modal.getByRole('alert')).toContainText('nothing was written');
-      await expect(saveButton(modal)).toBeVisible();
+      await expect(saveState(modal)).toHaveText('Not saved');
       await expect(answer).toHaveValue('');
       expect(await readFile(fileOf('plan.mdx'), 'utf8')).toBe(TWICE);
     },
@@ -667,42 +642,31 @@ test(
 );
 
 test(
-  'a plan deleted with unsaved answers says so plainly, and Reload never drops them for nothing',
+  'Reload of a plan that is gone never drops an answer for nothing',
   withApp(async ({ app, window: page }, fileOf) => {
     const file = fileOf('plan.mdx');
+    await refuseNoteSaves(app);
     const modal = await open(page, 'plan.mdx');
     const answer = modal.locator('.plan-answer-text');
-    const problem = modal.locator('.modal-error');
-    const message = 'The file was deleted, so it cannot be saved. Copy your text first.';
-    const discard = page.getByRole('alertdialog').getByRole('button', { name: /discard/i });
+    const discard = failedBar(modal).getByRole('button', { name: 'Discard' });
     await answer.fill('mine');
-    await writeFile(file, PLAN({ intro: 'the new text' }));
+    await writeFile(file, PLAN({ intro: 'the new text', why: 'theirs' }));
     await reloadButton(modal).click();
     await expect(discard).toBeVisible();
     await unlink(file);
     await expect(notice(modal, 'Deleted on disk')).toBeVisible();
     await discard.click();
-    await expect(discard).toHaveCount(0);
-    await expect(problem).toHaveText(message);
+    await settled(page);
     await expect(answer).toHaveValue('mine');
     await expect(reloadButton(modal)).toHaveCount(0);
 
-    const writes = await holdFirstCalls(app, 'writeNote', 0);
-    await answer.focus();
-    await page.keyboard.press('Control+s');
-    await expect.poll(writes.count).toBe(1);
-    await expect(saveButton(modal)).toBeEnabled();
-    await expect(problem).toHaveText(message);
-
-    // The earlier Discard was for another state of the file.
-    await writeFile(file, PLAN({ intro: 'the third text' }));
+    await writeFile(file, PLAN({ intro: 'the third text', why: 'theirs' }));
     await expect(notice(modal, 'Changed on disk')).toBeVisible();
-    await expect(problem).toHaveCount(0);
     await expect(answer).toHaveValue('mine');
     await reloadButton(modal).click();
     await discard.click();
     await expect(modal).toContainText('the third text');
-    await expect(answer).toHaveValue('');
+    await expect(answer).toHaveValue('theirs');
   }),
 );
 

@@ -4,16 +4,15 @@ import { join } from 'node:path';
 import { sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
 import {
+  allowNoteSaves,
   answer,
+  expectStayed,
   openCard,
   openNamePrompt,
   startChange,
-  saveAndLeave,
-  saveInVain,
   SURFACES,
   windows,
   withFixture,
-  type Fixture,
 } from './fixtures/unsaved-windows';
 
 /** Closing the window, reloading it and quitting from outside the page ask about the
@@ -114,9 +113,8 @@ for (const [name, type] of Object.entries(SURFACES)) {
       for (const way of ['close', 'reload', 'quit'] as const) {
         await leaveBy(fixture, way);
         await answer(typed, typed.cancel);
-        await expect(typed.question).toHaveCount(0);
+        await expectStayed(typed);
         await expect(typed.field).toBeFocused();
-        await typed.isTyped();
       }
       await wait(page);
       expect(await loads()).toBe(0);
@@ -205,26 +203,24 @@ for (const [program, command, names] of [
 
 for (const way of ['close', 'reload'] as const) {
   test(
-    `Save, then ${way}; a save that fails stops it and says so`,
+    `a note that cannot be saved stops a ${way}, and is saved by a later one`,
     withFixture(async (fixture) => {
-      const { window: page, conceptionDir } = fixture;
+      const { app, window: page, conceptionDir } = fixture;
       const { hasExited } = watchExit(fixture);
       const loads = await watchLoads(fixture);
       const typed = await SURFACES['an MDX note'](fixture);
-      const path = join(conceptionDir, typed.saved![0]);
-      const original = await readFile(path, 'utf8');
-      await writeFile(path, 'changed on disk\n');
       await leaveBy(fixture, way);
-      await saveInVain(typed);
+      await answer(typed, typed.cancel);
       await wait(page);
+      await typed.isTyped();
       expect(await loads()).toBe(0);
 
-      await writeFile(path, original);
+      await allowNoteSaves(app);
       await leaveBy(fixture, way);
-      await saveAndLeave(typed, () => leaveBy(fixture, way));
       if (way === 'close') await expect.poll(hasExited).toBe(true);
       else await expectReloaded(page, loads);
-      expect(await readFile(path, 'utf8')).toMatch(typed.saved![1]);
+      const saved = await readFile(join(conceptionDir, typed.saved![0]), 'utf8');
+      expect(saved).toMatch(typed.saved![1]);
     }),
   );
 }
@@ -442,7 +438,7 @@ for (const [first, second] of [
 }
 
 test(
-  'a close asked while a note asks its own question leaves that question alone',
+  'a close asked while a note waits for Discard takes the place of what waited',
   withFixture(async (fixture) => {
     const { window: page } = fixture;
     const { hasExited } = watchExit(fixture);
@@ -451,10 +447,9 @@ test(
     await expect(typed.question).toBeVisible();
     await leaveBy(fixture, 'close');
     await wait(page);
+    await typed.isTyped();
     await answer(typed, typed.discard);
-    await expect(windows(page)).toHaveCount(0);
-    await wait(page);
-    expect(hasExited()).toBe(false);
+    await expect.poll(hasExited).toBe(true);
   }),
 );
 

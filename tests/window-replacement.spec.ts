@@ -4,11 +4,14 @@ import { join } from 'node:path';
 import type { MenuCommand } from '../src/shared/api';
 import { sendMenu, type BootedApp } from './fixtures/electron-app';
 import { holdFirstCalls } from './fixtures/ipc-hold';
+import { failedBar } from './fixtures/note-bar';
 import {
+  allowNoteSaves,
   answer,
   conception,
   isChanging,
   openCard,
+  expectStayed,
   openWaitsFor,
   saveAndLeave,
   saveInVain,
@@ -85,7 +88,7 @@ test(
 
     await writeFile(path, original);
     await sendMenu(app, 'search');
-    await saveAndLeave(typed, () => sendMenu(app, 'search'));
+    await saveAndLeave(typed);
     await expect(page.locator('.search-modal')).toBeVisible();
     expect(await readFile(path, 'utf8')).toMatch(typed.saved![1]);
   }),
@@ -108,10 +111,14 @@ test(
     const before = await files();
     await choose(fixture, 'Dunlin');
     await answer(typed, typed.cancel);
-    await typed.isTyped();
-    // Search is back as it was, for another choice.
-    await expect(page.locator('.search-modal-input')).toHaveValue('Dunlin');
+    await expectStayed(typed);
+    await expect(typed.field).toBeFocused();
+    await expect(page.locator('.search-modal-input')).toBeHidden();
+    // Search is back as it was when it is asked for, for another choice.
+    await sendMenu(fixture.app, 'search');
     await expect(page.locator('.search-modal-input')).toBeVisible();
+    await expect(page.locator('.search-modal-input')).toHaveValue('Dunlin');
+    await expect(page.locator('.search-modal-input')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(typed.field).toBeFocused();
 
@@ -125,7 +132,7 @@ test(
 );
 
 test(
-  'an edited Markdown note asks before the note of a project, which opens nothing on Cancel',
+  'an edited Markdown note asks before the note of a project, which opens nothing meanwhile',
   withFixture(async (fixture) => {
     const { window: page, conceptionDir } = fixture;
     const notes = join(conceptionDir, 'projects', '2026-04', '2026-04-26-sample', 'notes');
@@ -144,7 +151,6 @@ test(
     await answer(typed, typed.cancel);
     await typed.isTyped();
     await expect(page.locator('.project-tab')).toHaveCount(0);
-    await page.keyboard.press('Escape');
 
     await chooseNote();
     await answer(typed, typed.discard);
@@ -226,17 +232,15 @@ test(
 
 for (const choice of ['cancel', 'discard', 'save'] as const) {
   test(
-    `an MDX note with an answer asks before a link to another one: ${choice}`,
+    `an MDX note that cannot be saved asks before a link to another one: ${choice}`,
     withFixture(async (fixture) => {
-      const { window: page, conceptionDir, files } = fixture;
+      const { app, window: page, conceptionDir, files } = fixture;
       const typed = await SURFACES['an MDX note'](fixture);
       const before = await files();
-      const leave = () =>
-        page.locator('.mdx-modal').getByRole('link', { name: 'to Snipe' }).click();
-      await leave();
-      if (choice === 'save') await saveAndLeave(typed, leave);
-      else await answer(typed, typed[choice]);
-      await expect(typed.question).toHaveCount(0);
+      if (choice === 'save') await allowNoteSaves(app);
+      await page.locator('.mdx-modal').getByRole('link', { name: 'to Snipe' }).click();
+      if (choice !== 'save') await answer(typed, typed[choice]);
+      await expect(typed.question).toHaveCount(choice === 'cancel' ? 1 : 0);
       await expect(title(page, 'mdx-modal')).toHaveText(choice === 'cancel' ? 'Magpie' : 'Snipe');
       if (choice === 'cancel') await typed.isTyped();
       const [path, content] = typed.saved!;
@@ -259,14 +263,16 @@ test(
     await choose(fixture, 'Heron');
     const field = page.locator('.html-note-modal textarea');
     await field.fill('typed text');
-    const html = page.locator('.html-note-modal .modal-confirm');
+    const html = failedBar(page.locator('.html-note-modal'));
     const link = page.locator('.html-note-modal').getByRole('link', { name: 'to Snipe' });
     await link.click();
     await html.getByRole('button', { name: 'Discard' }).click();
     await answer(mdx, mdx.cancel);
     await expect(field).toHaveValue('typed text');
     await expect(title(page, 'mdx-modal')).toHaveText('Magpie');
+    await expect(field).toBeHidden();
 
+    await choose(fixture, 'Heron');
     await link.click();
     await html.getByRole('button', { name: 'Discard' }).click();
     await answer(mdx, mdx.discard);
@@ -384,23 +390,21 @@ for (const [name, type] of Object.entries(SURFACES)) {
 }
 
 test(
-  'quitting saves the answers of a note when asked to, and stops when they cannot be',
+  'quitting stops at a note that cannot be saved, and saves it once it can',
   withFixture(async (fixture) => {
-    const { conceptionDir } = fixture;
+    const { app, conceptionDir } = fixture;
     const quits = await countQuits(fixture);
     const typed = await SURFACES['an MDX note'](fixture);
-    const path = join(conceptionDir, typed.saved![0]);
-    const original = await readFile(path, 'utf8');
-    await writeFile(path, 'changed on disk\n');
     await confirmQuit(fixture);
-    await saveInVain(typed);
+    await answer(typed, typed.cancel);
+    await typed.isTyped();
     expect(await quits()).toBe(0);
 
-    await writeFile(path, original);
+    await allowNoteSaves(app);
     await confirmQuit(fixture);
-    await saveAndLeave(typed, () => confirmQuit(fixture));
     await expect.poll(quits).toBe(1);
-    expect(await readFile(path, 'utf8')).toMatch(typed.saved![1]);
+    const saved = await readFile(join(conceptionDir, typed.saved![0]), 'utf8');
+    expect(saved).toMatch(typed.saved![1]);
   }),
 );
 
@@ -567,8 +571,7 @@ test(
 
     const typed = await SURFACES['a Markdown note'](fixture);
     await choosePlace(1);
-    await expect(typed.question).toBeVisible();
-    await page.keyboard.press('Escape');
+    await answer(typed, typed.cancel);
     expect(await ticks()).toEqual([true, false]);
 
     await choosePlace(1);

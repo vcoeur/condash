@@ -30,6 +30,12 @@ export async function readDisk(path: string): Promise<string | null | undefined>
 export const isBeingWritten = (text: string | undefined, shown: string | undefined): boolean =>
   text === '' && Boolean(shown);
 
+/** A text that was saved is on disk no more once its file is deleted. */
+export const savedOnDisk = <State extends string | null>(
+  state: State,
+  diskState: DiskState,
+): State | null => (state === 'saved' && diskState === 'deleted' ? null : state);
+
 /** For a deleted file with unsaved edits: they have no file to go to, and Reload none to read. */
 export function DeletedUnderEdits() {
   return (

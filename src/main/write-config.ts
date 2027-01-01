@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { WRITE_DRIFT_MARKER } from '../shared/ipc-channels';
+import type { NoteSaveOutcome } from '../shared/types';
 import { atomicWrite } from './atomic-write';
 import { isConceptionSettingsPath } from './condash-dir';
 import { withFileQueue } from './mutate-shared';
@@ -13,6 +14,34 @@ import {
   writeSettingsFile,
 } from './settings';
 
+/** The file no longer holds what the caller read: nothing was written. */
+class WriteDriftError extends Error {
+  constructor() {
+    super(`${WRITE_DRIFT_MARKER}; reload before saving`);
+  }
+}
+
+/**
+ * {@link writeNote} for a caller that has an answer to a change by somebody else, which an
+ * error could only tell by its message once it has gone through the IPC.
+ *
+ * @param isWanted Asked just before the text takes its place in the file.
+ */
+export async function saveNote(
+  path: string,
+  expectedContent: string,
+  newContent: string,
+  isWanted?: () => boolean,
+): Promise<NoteSaveOutcome> {
+  try {
+    await writeNote(path, expectedContent, newContent, isWanted);
+    return 'saved';
+  } catch (error) {
+    if (error instanceof WriteDriftError) return 'changed';
+    throw error;
+  }
+}
+
 /**
  * Generic drift-checked note writer plus the settings/config canonicalisation
  * branch. This is the one README/note writer that needs config-schema
@@ -24,6 +53,7 @@ export async function writeNote(
   path: string,
   expectedContent: string,
   newContent: string,
+  isWanted: () => boolean = () => true,
 ): Promise<string> {
   const baseName = basename(path);
   // The global per-machine settings.json is matched by its EXACT path, never by
@@ -60,15 +90,11 @@ export async function writeNote(
       if (settings !== null) parseSettings(path, settings);
       onDisk = settings ?? '';
     } else {
-      try {
-        onDisk = await fs.readFile(path, 'utf8');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-        // File doesn't exist yet — expected baseline must also be empty.
-      }
+      // File doesn't exist yet — expected baseline must also be empty.
+      onDisk = await readOrEmpty(path);
     }
     if (onDisk !== expectedContent) {
-      throw new Error(`${WRITE_DRIFT_MARKER}; reload before saving`);
+      throw new WriteDriftError();
     }
 
     let finalContent = newContent;
@@ -87,7 +113,20 @@ export async function writeNote(
     if (isCanonicalConceptionConfig) {
       await fs.mkdir(dirname(path), { recursive: true });
     }
-    await (isGlobalSettings ? writeSettingsFile : atomicWrite)(path, finalContent);
+    if (isGlobalSettings) await writeSettingsFile(path, finalContent);
+    else if (schema) await atomicWrite(path, finalContent);
+    else {
+      await atomicWrite(path, finalContent, {
+        mode: await modeOf(path),
+        // Writing the new text to the disk takes milliseconds, in which another program may
+        // save the note. What it writes between this read and the rename that follows is still
+        // lost: no system call renames only over a known content.
+        beforeRename: async () => {
+          if ((await readOrEmpty(path)) !== onDisk) throw new WriteDriftError();
+          if (!isWanted()) throw new Error('this save was given up');
+        },
+      });
+    }
     return finalContent;
   };
 
@@ -106,6 +145,25 @@ export async function writeNote(
   );
   if (!result.ok) throw result.error;
   return result.value;
+}
+
+async function readOrEmpty(path: string): Promise<string> {
+  try {
+    return await fs.readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return '';
+  }
+}
+
+/** @returns The permissions of a file, undefined when there is none. */
+async function modeOf(path: string): Promise<number | undefined> {
+  try {
+    return (await fs.stat(path)).mode & 0o7777;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return undefined;
+  }
 }
 
 /** True when `path` sits directly at the active conception root — the only

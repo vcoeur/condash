@@ -15,14 +15,16 @@ import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import type { MountedEditor } from './editor';
 import type { Deliverable, TreeEvent } from '@shared/types';
 import { parseJson } from '@shared/parse-json';
+import { requireUtf8Text } from '@shared/utf8-text';
 import type { ModalState } from './modal-types';
 import { DiscardEditsModal, type DiscardVerb } from './confirm-modal';
 import type { GuardWindow } from './hooks/window-guards';
-import { DialogPanel, UnsavedQuestion } from './modal';
-import { isEnterOnControl, ownsKey, useModalEscHandler } from './modal-helpers';
+import { DialogPanel } from './modal';
+import { isEnterOnControl, leaveField, ownsKey, useModalEscHandler } from './modal-helpers';
 import { Button } from './actions';
 import { IconClose } from './icons';
 import { NoteBar } from './note-bar';
+import { createNoteSaving, SavingNotices, type CopyListener } from './note-saving';
 import {
   clearFindHighlights,
   focusFindMatch,
@@ -32,8 +34,22 @@ import {
   FIND_HIGHLIGHT_CLASS,
   FIND_CURRENT_CLASS,
 } from './note-modal-parts/find';
+import { KeptVersionLine, keepVersion, type KeptVersion } from './note-modal-parts/kept-versions';
+import { withLineEndsOf } from './note-modal-parts/line-ends';
+import {
+  isTypedLineLost,
+  typedLinesAfterSave,
+  typedLinesIn,
+  type LineCounts,
+} from './note-modal-parts/typed-lines';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
-import { DeletedUnderEdits, DiskNotice, isMissing } from './disk-state';
+import {
+  DeletedUnderEdits,
+  DiskNotice,
+  isBeingWritten,
+  isMissing,
+  savedOnDisk,
+} from './disk-state';
 import { OutsideBanner } from './outside-banner';
 import { followImages } from './live-images';
 import { followPath } from './path-changes';
@@ -64,9 +80,19 @@ function isMarkdown(path: string): boolean {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
+/** Half a character, which a file cannot hold: it would read back as another text. */
+function asInFile(text: string): string {
+  return text.replace(/\p{Surrogate}/gu, '\ufffd');
+}
+
 /** The editor turns every line break into one kind. */
 function isSameText(one: string, other: string): boolean {
-  return one.replace(/\r\n?/g, '\n') === other.replace(/\r\n?/g, '\n');
+  return asInFile(one).replace(/\r\n?/g, '\n') === asInFile(other).replace(/\r\n?/g, '\n');
+}
+
+/** A settings file that is half typed would break what reads it: the user says when to save. */
+function isSavedByHand(path: string): boolean {
+  return path.toLowerCase().endsWith('.json');
 }
 
 function isConceptionConfig(path: string): boolean {
@@ -74,13 +100,23 @@ function isConceptionConfig(path: string): boolean {
   return lower.endsWith('/condash.json') || lower.endsWith('/configuration.json');
 }
 
-export function NoteModal(props: {
+const DONE_MARK_MS = 1500;
+
+interface ReadRequest {
+  path: string;
+  kind: 'note' | 'skill' | undefined;
+  root: string | null | undefined;
+}
+
+interface NoteModalProps extends CopyListener {
   conceptionPath?: string | null;
   treeEvents?: TreeEvent[];
   state: ModalState;
   /** Those the README on show lists now. */
   deliverables?: Deliverable[];
   onClose: () => void;
+  /** A program replaced typed text just as the note goes: no line can tell about it here. */
+  onLeaveKept?: (version: KeptVersion) => void;
   onOpenInEditor: (path: string) => void;
   onReveal?: (path: string) => void;
   onOpenDeliverable: (deliverable: Deliverable) => void;
@@ -105,7 +141,9 @@ export function NoteModal(props: {
    *  CodeMirror theme compartment so the cursor/selection/gutter colours
    *  flip live when the user toggles theme without remounting the editor. */
   dark?: boolean;
-}) {
+}
+
+export function NoteModal(props: NoteModalProps) {
   const [mode, setMode] = createSignal<Mode>(
     props.state?.readOnly ? 'view' : (props.state?.initialMode ?? 'view'),
   );
@@ -136,6 +174,12 @@ export function NoteModal(props: {
   const [draft, setDraft] = createSignal<string | null>(null);
   /** The last text that came from the disk and not from this window. */
   const [textBefore, setTextBefore] = createSignal<string | null>(null);
+  /** What the user typed in this note and is in the file. */
+  let typedLines: LineCounts = new Map();
+  /** The user's versions that a program replaced, the oldest first. They stay when the window
+   *  shows another note: one may be nowhere else. */
+  const [keptVersions, setKeptVersions] = createSignal<KeptVersion[]>([]);
+  const [isKeptShown, setKeptShown] = createSignal(false);
   const [reloading, setReloading] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   /** The file against the text it was opened with. A deleted one keeps that text on screen. */
@@ -146,20 +190,11 @@ export function NoteModal(props: {
   let draftRevision = 0;
   let reseeding = false;
   const [error, setError] = createSignal<string | null>(null);
-  const [savedAt, setSavedAt] = createSignal<number | null>(null);
+  const [done, setDone] = createSignal<string | null>(null);
   const [findOpen, setFindOpen] = createSignal(false);
   const [findQuery, setFindQuery] = createSignal('');
   const [findMatch, setFindMatch] = createSignal<{ index: number; total: number } | null>(null);
-  // Toggling out of edit mode tears down the CodeMirror instance, so any
-  // unsaved draft is gone the moment we flip to view. Hold the request in this
-  // signal until the user saves, discards or keeps editing.
-  const [pendingViewSwitch, setPendingViewSwitch] = createSignal(false);
-
-  /** Pending dirty-discard prompt — set when the user attempts a navigation
-   * (Esc-close, backdrop-click, back-button) on a dirty note. The
-   * stacked DiscardEditsModal renders while this is non-null; on confirm, runs
-   * the captured action; on cancel, clears. Replaces the three
-   * window.confirm() sites that pass-9 deferred. */
+  /** Asked before the unsaved edits of a file that is saved by hand are thrown away. */
   const [pendingDirtyAction, setPendingDirtyAction] = createSignal<{
     verb: DiscardVerb;
     run: () => void;
@@ -172,56 +207,82 @@ export function NoteModal(props: {
     }
     setPendingDirtyAction({ verb, run });
   };
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  const showDone = (what: string): void => {
+    clearTimeout(doneTimer);
+    setDone(what);
+    doneTimer = setTimeout(() => setDone(null), DONE_MARK_MS);
+  };
+  onCleanup(() => clearTimeout(doneTimer));
+  const [exporting, setExporting] = createSignal(false);
+
+  const savesItself = (): boolean => !isSavedByHand(props.state?.path ?? '');
+  const { saver, opened, copy, leaveThen, question } = createNoteSaving<ReadRequest>({
+    request: () => ({
+      path: props.state?.path ?? '',
+      kind: props.state?.readWith,
+      root: props.conceptionPath,
+    }),
+    host: props,
+    isChanged: () => savesItself() && dirty(),
+    texts: (): { saved: string; current: string } => {
+      requireUtf8Text(textBefore() ?? '');
+      const saved = content() ?? '';
+      const current = dirty() ? withLineEndsOf(saved, asInFile(draft()!)) : saved;
+      return { saved, current };
+    },
+    onSaved: (text) => {
+      typedLines = typedLinesAfterSave(typedLines, content() ?? '', text);
+      mutateContent(text);
+      setDiskState('same');
+    },
+    // Two versions of a text have no questions to keep apart.
+    merge: async (theirs): Promise<boolean> => {
+      if (dirty()) return false;
+      if (!(await keepBefore(theirs))) {
+        markOutOfDate();
+        // A window that goes cannot hold what was not written: a copy can.
+        return !dirty() && !saver.isLeaving();
+      }
+      setDiskState('same');
+      showText(theirs, false);
+      return true;
+    },
+    onCopied: ({ text }) => {
+      typedLines = typedLinesAfterSave(typedLines, content() ?? '', text);
+      mutateContent(text);
+      setDiskState('same');
+    },
+  });
   props.guardWindow({
     place: 'markdown',
     element: () => bodyRef,
-    hasUnsaved: () => dirty(),
+    hasUnsaved: () => (savesItself() ? saver.isUnsaved() : dirty()),
     question: {
-      ask: (leave) => setPendingDirtyAction({ verb: 'close', run: leave }),
-      isAsking: () => pendingDirtyAction() !== null,
+      ask: (leave, reportFailedSave) => {
+        if (savesItself()) question.ask(leave, reportFailedSave);
+        else setPendingDirtyAction({ verb: 'close', run: leave });
+      },
+      isAsking: () => pendingDirtyAction() !== null || question.isAsking(),
+      mayBeReplaced: savesItself,
     },
   });
-  let savedAtTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleSavedAtClear = (): void => {
-    if (savedAtTimer !== null) clearTimeout(savedAtTimer);
-    savedAtTimer = setTimeout(() => {
-      setSavedAt((t) => (t && Date.now() - t > 1200 ? null : t));
-      savedAtTimer = null;
-    }, 1500);
+  /** Save what is unsaved, or ask about it when it is saved by hand, then go on. */
+  const saveThen = (verb: DiscardVerb, run: () => void): void => {
+    if (savesItself()) leaveThen(run);
+    else guardDirty(verb, run);
   };
-  onCleanup(() => {
-    if (savedAtTimer !== null) clearTimeout(savedAtTimer);
-  });
 
-  // PDF export: busy flag (debounces the menu entry) + a transient "PDF exported"
-  // mirroring "Saved".
-  const [exporting, setExporting] = createSignal(false);
-  const [exportedAt, setExportedAt] = createSignal<number | null>(null);
-  let exportedAtTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleExportedAtClear = (): void => {
-    if (exportedAtTimer !== null) clearTimeout(exportedAtTimer);
-    exportedAtTimer = setTimeout(() => {
-      setExportedAt(null);
-      exportedAtTimer = null;
-    }, 1500);
-  };
-  onCleanup(() => {
-    if (exportedAtTimer !== null) clearTimeout(exportedAtTimer);
-  });
-
-  // Switching to a different file (back/forward, in-modal navigation) must
-  // reset the per-file local state — otherwise an unsaved-edit pill from the
-  // previous file leaks onto the next, and the dirty diff compares against
-  // the wrong base content. The path-keyed createResource above already
-  // re-fetches `content`; we reset everything else explicitly here.
-  let lastPath: string | null = null;
+  let lastDocument: string | null = null;
   let bodyRef: HTMLDivElement | undefined;
   let findInput: HTMLInputElement | undefined;
   let editor: MountedEditor | null = null;
+  /** Another file keeps nothing of the last one. */
   const resetDocument = (): void => {
-    const key = `${props.conceptionPath ?? ''}:${props.state?.readWith ?? 'note'}:${props.state?.path ?? ''}`;
-    if (key === lastPath) return;
-    lastPath = key;
+    const { path, kind, root } = opened();
+    const key = `${root ?? ''}:${kind ?? 'note'}:${path}`;
+    if (key === lastDocument) return;
+    lastDocument = key;
     owner++;
     requestGeneration++;
     draftRevision++;
@@ -230,13 +291,12 @@ export function NoteModal(props: {
     setSaving(false);
     setPendingDirtyAction(null);
     setTextBefore(null);
+    typedLines = new Map();
     setError(null);
-    setSavedAt(null);
-    setExportedAt(null);
+    setDone(null);
     setFindOpen(false);
     setFindQuery('');
     setFindMatch(null);
-    setPendingViewSwitch(false);
   };
 
   const readContent = (path: string, kind?: string) =>
@@ -249,17 +309,43 @@ export function NoteModal(props: {
     });
     return text === '' && (await isMissing(path)) ? null : text;
   };
-  const [content, { mutate: mutateContent, refetch: refetchContent }] = createResource(
+  /**
+   * Keep the user's version when text that the user typed is not in the version of a program.
+   *
+   * @param isWanted Asked again after the write, which takes a moment.
+   * @returns Whether the version of the program may take its place now.
+   */
+  const keepAside = async (
+    mine: string,
+    theirs: string,
+    isWanted: () => boolean,
+  ): Promise<boolean> => {
+    if (!isTypedLineLost(typedLines, mine, theirs)) return true;
+    const version = await keepVersion(props.state?.path ?? '', mine);
+    if (!isWanted()) return false;
+    if (saver.isLeaving()) {
+      if (version.file === null) return false;
+      props.onLeaveKept?.(version);
+    }
+    setKeptVersions((versions) => [...versions, version]);
+    return true;
+  };
+  const [content, { mutate: mutateContent, refetch: refetchContent }] = createResource<
+    string | null,
+    ReadRequest
+  >(
     () => {
       resetDocument();
-      return { path: props.state?.path, kind: props.state?.readWith, root: props.conceptionPath };
+      return opened();
     },
-    async ({ path, kind }) => {
+    async ({ path, kind }, { value: shown }) => {
       if (!path) return null;
       const readOwner = owner;
       const text = props.state?.outsideText ?? (await readContent(path, kind));
-      if (disposed || readOwner !== owner) return null;
+      const isWanted = (): boolean => !disposed && readOwner === owner;
+      if (!isWanted() || !(await keepAside(shown ?? '', text, isWanted))) return null;
       setTextBefore(text);
+      typedLines = typedLinesIn(typedLines, text);
       return text;
     },
   );
@@ -273,9 +359,13 @@ export function NoteModal(props: {
     return typed !== null && !isSameText(typed, readableContent() ?? '');
   });
 
+  /** Only for Read: in Edit, every save would draw the note again under the typing. */
+  const textToRead = (): string | null | undefined =>
+    mode() === 'view' ? readableContent() : undefined;
+
   // markdown-it + highlight.js are lazy-loaded (out of the boot chunk), so the
   // rendered HTML is a resource keyed on the loaded text rather than a memo.
-  const [html] = createResource(readableContent, async (text) => {
+  const [html] = createResource(textToRead, async (text) => {
     if (text == null) return '';
     const path = props.state?.path ?? null;
     const baseDir = path ? path.replace(/\/[^/]*$/, '') : undefined;
@@ -284,7 +374,7 @@ export function NoteModal(props: {
   });
 
   // Read view for a non-markdown file: syntax-highlight the source by extension.
-  const [codeHtml] = createResource(readableContent, async (text) =>
+  const [codeHtml] = createResource(textToRead, async (text) =>
     text == null ? '' : highlightCode(text, props.state?.path ?? ''),
   );
 
@@ -310,11 +400,12 @@ export function NoteModal(props: {
           initial,
           language: inferLanguage(props.state.path),
           dark: props.dark,
-          onSave: () => void save(),
+          onSave: saveNow,
           onChange: (next) => {
             if (reseeding || isGone) return;
             draftRevision++;
             setDraft(next);
+            if (savesItself()) saver.touch();
           },
         });
         setDraft(initial);
@@ -418,7 +509,20 @@ export function NoteModal(props: {
     focusFindMatch(bodyRef, next);
   };
 
-  const save = async (): Promise<void> => {
+  const saveNow = (): void => {
+    if (savesItself()) void saver.save();
+    else void saveByHand();
+  };
+  const copyText = async (text: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showDone('Text copied');
+    } catch (cause) {
+      setError(`Could not copy the text: ${(cause as Error).message}`);
+    }
+  };
+
+  const saveByHand = async (): Promise<void> => {
     const next = draft();
     if (
       !props.state ||
@@ -437,13 +541,11 @@ export function NoteModal(props: {
     const expected = content() ?? '';
     setError(null);
 
-    if (props.state.path.toLowerCase().endsWith('.json')) {
-      try {
-        parseJson(next);
-      } catch (err) {
-        setError(`Not saved: ${(err as Error).message}`);
-        return;
-      }
+    try {
+      parseJson(next);
+    } catch (err) {
+      setError(`Not saved: ${(err as Error).message}`);
+      return;
     }
 
     try {
@@ -452,11 +554,7 @@ export function NoteModal(props: {
       if (disposed || saveOwner !== owner || saveRequest !== requestGeneration) return;
       mutateContent(next);
       setDiskState('same');
-      setSavedAt(Date.now());
-      // Snap the saved-at flag back after a moment so the indicator is
-      // transient. Track the timer ID and clear in onCleanup so a modal
-      // closed mid-grace doesn't fire setSavedAt on a disposed scope.
-      scheduleSavedAtClear();
+      showDone('Saved');
     } catch (err) {
       const isGone = await isMissing(path).catch(() => false);
       if (!disposed && owner === saveOwner && requestGeneration === saveRequest) {
@@ -487,10 +585,7 @@ export function NoteModal(props: {
       const isOutside = state.outsideText !== undefined;
       const doc = await buildNotePdfHtml(text, { baseDir, isOutside, title });
       const saved = await window.condash.exportNotePdf(state.path, doc);
-      if (saved) {
-        setExportedAt(Date.now());
-        scheduleExportedAtClear();
-      }
+      if (saved) showDone('PDF exported');
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -498,9 +593,7 @@ export function NoteModal(props: {
     }
   };
 
-  // Request a switch to view mode. If the editor is dirty, defer until the
-  // user answers the question so edits aren't silently lost when CodeMirror
-  // unmounts.
+  /** Edit goes with its text: that is saved first. */
   const requestMode = (wanted: Mode) => {
     if (props.state?.readOnly || saving() || reloading() || wanted === mode()) return;
     if (wanted === 'edit') {
@@ -508,24 +601,26 @@ export function NoteModal(props: {
       setFindOpen(false);
       return;
     }
-    if (dirty()) {
-      setPendingViewSwitch(true);
-      return;
-    }
-    setMode('view');
-    setFindOpen(false);
+    saveThen('leave', () => {
+      dropUnsaved();
+      setMode('view');
+      setFindOpen(false);
+    });
+  };
+  /** The user may leave without the text that could not be saved. */
+  const dropUnsaved = (): void => {
+    if (saver.isUnsaved()) saver.reset();
+    setDraft(null);
   };
 
-  /** Leaving Edit drops the text. A save already under way still ends: Read then shows
-   *  what it wrote. */
-  const confirmDiscardAndSwitch = () => {
-    setPendingViewSwitch(false);
-    setMode('view');
-    setFindOpen(false);
-  };
-
-  const cancelViewSwitch = () => {
-    setPendingViewSwitch(false);
+  /** {@link keepAside} for what the window shows, which the user may change meanwhile. */
+  const keepBefore = (theirs: string): Promise<boolean> => {
+    const [shownOwner, shown, typed] = [owner, content(), draft()];
+    return keepAside(
+      shown ?? '',
+      theirs,
+      () => !disposed && owner === shownOwner && content() === shown && draft() === typed,
+    );
   };
 
   /** @param isUndoable The editor's undo can bring the text before back. */
@@ -540,6 +635,7 @@ export function NoteModal(props: {
         reseeding = false;
       }
       setTextBefore(text);
+      typedLines = typedLinesIn(typedLines, text);
       if (editor) setDraft(text);
     });
     draftRevision++;
@@ -555,6 +651,7 @@ export function NoteModal(props: {
   const undoAll = (): void => {
     const text = textBefore();
     if (text !== null) editor?.setValue(text, { isUndoable: true, scroller: bodyRef });
+    if (savesItself()) void saver.save();
   };
 
   const reload = async () => {
@@ -575,15 +672,22 @@ export function NoteModal(props: {
       if (disposed || owner !== reloadOwner || requestGeneration !== request) return;
       if (text === null) setDiskState('deleted');
       else if (draftRevision !== revision) setDiskState('changed');
+      else if (!(await keepBefore(text))) markOutOfDate();
       else {
         setDiskState('same');
         showText(text, true);
+        // What the user gave up for this text.
+        if (saver.isUnsaved()) saver.reset();
       }
     } catch (error) {
       if (!disposed && owner === reloadOwner && requestGeneration === request)
         setError((error as Error).message);
     } finally {
-      if (!disposed && owner === reloadOwner && requestGeneration === request) setReloading(false);
+      if (!disposed && owner === reloadOwner && requestGeneration === request) {
+        setReloading(false);
+        // Still there, since there was no text to take its place.
+        if (savesItself() && dirty()) saver.resume();
+      }
     }
   };
 
@@ -592,15 +696,23 @@ export function NoteModal(props: {
     if (!props.state) return;
     const readOwner = owner;
     const request = requestGeneration;
+    const shown = content();
     // When it cannot be read, Reload tells why.
     const text = await readDisk(props.state.path, props.state.readWith).catch(() => undefined);
     if (disposed || owner !== readOwner) return;
-    if (requestGeneration !== request) {
+    if (requestGeneration !== request || saver.isSaving() || content() !== shown) {
       // A save or a Reload started meanwhile: this answer may be older than its result.
       markOutOfDate();
+    } else if (text === content()) setDiskState('same');
+    else if (isBeingWritten(text ?? undefined, shown ?? undefined)) setDiskState('changed');
+    // The save finds the change, and keeps both versions.
+    else if (text !== undefined && savesItself() && dirty()) {
+      void saver.saveByItself().then((isSaved) => {
+        if (!isSaved && owner === readOwner) setDiskState(text === null ? 'deleted' : 'changed');
+      });
     } else if (text === null) setDiskState('deleted');
-    else if (text === content()) setDiskState('same');
     else if (text === undefined || dirty()) setDiskState('changed');
+    else if (!(await keepBefore(text))) markOutOfDate();
     else {
       setDiskState('same');
       showText(text, false);
@@ -610,15 +722,13 @@ export function NoteModal(props: {
     events: () => props.treeEvents,
     // The watcher knows nothing of a file outside the conception.
     path: () => (props.state?.outsideText === undefined ? (props.state?.path ?? null) : null),
-    mayRead: () => !content.loading && !content.error && !saving() && !reloading(),
+    mayRead: () =>
+      !content.loading && !content.error && !saving() && !saver.isSaving() && !reloading(),
     read: followDisk,
   });
   createEffect(
     on(dirty, (isDirty) => {
-      if (!isDirty) {
-        setPendingViewSwitch(false);
-        setPendingDirtyAction(null);
-      }
+      if (!isDirty) setPendingDirtyAction(null);
       if (!isDirty && diskState() === 'changed') markOutOfDate();
     }),
   );
@@ -632,7 +742,7 @@ export function NoteModal(props: {
   const requestReload = (): void => {
     if (reloading() || saving() || pendingDirtyAction()) return;
     const reloadOwner = owner;
-    guardDirty('reload', () => {
+    saveThen('reload', () => {
       if (!disposed && owner === reloadOwner) void reload();
     });
   };
@@ -644,11 +754,29 @@ export function NoteModal(props: {
     bodyRef?.focus();
   };
 
+  let keptLine: HTMLDivElement | undefined;
+  /** What had the focus there may go with the change. */
+  const changeKept = (change: () => void): void => {
+    const hadFocus = keptLine?.contains(document.activeElement);
+    change();
+    if (hadFocus && !keptLine?.contains(document.activeElement)) bodyRef?.focus();
+  };
+  const hideKept = (): void => changeKept(() => setKeptShown(false));
+  const dismissKept = (): void =>
+    changeKept(() =>
+      batch(() => {
+        setKeptShown(false);
+        setKeptVersions((versions) => versions.slice(1));
+      }),
+    );
+
+  const requestClose = (): void => saveThen('close', () => props.onClose());
+
   useModalEscHandler(
     () => {
-      if (pendingViewSwitch()) cancelViewSwitch();
-      else if (findOpen()) closeFind();
-      else guardDirty('close', () => props.onClose());
+      if (findOpen()) closeFind();
+      else if (isKeptShown()) hideKept();
+      else if (!bodyRef || !leaveField(bodyRef, bodyRef)) requestClose();
     },
     () => bodyRef,
   );
@@ -677,7 +805,7 @@ export function NoteModal(props: {
 
     if (mod && e.key.toLowerCase() === 's' && mode() === 'edit') {
       e.preventDefault();
-      void save();
+      saveNow();
       return;
     }
 
@@ -697,14 +825,10 @@ export function NoteModal(props: {
     document.removeEventListener('keydown', handleKeydown, true);
   });
 
-  const handleBackdropClose = () => {
-    guardDirty('close', () => props.onClose());
-  };
-
   const handleBackClick = () => {
-    guardDirty('leave', () => {
-      // The note that comes back takes the place of this one, which has asked.
-      setDraft(null);
+    saveThen('leave', () => {
+      // The note that comes back takes the place of this one, and would ask about it again.
+      dropUnsaved();
       if (props.onBack) props.onBack();
       else props.onClose();
     });
@@ -715,14 +839,14 @@ export function NoteModal(props: {
       class="modal-backdrop"
       onClick={(event) => {
         // The first click of a double click may have closed a message drawn there.
-        if (event.target === event.currentTarget && event.detail < 2) handleBackdropClose();
+        if (event.target === event.currentTarget && event.detail < 2) requestClose();
       }}
     >
       <DialogPanel
         class="modal note-modal"
         ariaLabel={title()}
         firstFocus={() => editor?.view.contentDOM ?? bodyRef}
-        shows={() => props.state?.path}
+        shows={() => opened().path}
       >
         <header class="modal-head">
           <NoteBar
@@ -741,8 +865,9 @@ export function NoteModal(props: {
                 onReload={requestReload}
               />
             }
-            done={savedAt() !== null ? 'Saved' : exportedAt() !== null ? 'PDF exported' : null}
-            onSave={dirty() ? () => void save() : undefined}
+            saveState={savesItself() ? savedOnDisk(saver.state(), diskState()) : null}
+            done={done()}
+            onSave={!savesItself() && dirty() ? () => void saveByHand() : undefined}
             isSaveDisabled={reloading() || saving()}
             actions={{
               reload: props.state?.outsideText === undefined && {
@@ -785,7 +910,7 @@ export function NoteModal(props: {
           <Button
             variant="default"
             class="btn--modal-head"
-            onClick={handleBackdropClose}
+            onClick={requestClose}
             title="Close (Esc)"
             aria-label="Close"
           >
@@ -837,10 +962,30 @@ export function NoteModal(props: {
           </div>
         </Show>
 
-        <Show when={!isDeletedUnderEdits() && error()}>
+        <SavingNotices
+          saver={saver}
+          copy={copy()}
+          onCopyText={() => void copyText(draft() ?? readableContent() ?? '')}
+          onOpenOriginal={() => props.onOpenMarkdown(opened().path)}
+        />
+        <Show when={keptVersions()[0]}>
+          {(version) => (
+            <div ref={(element) => (keptLine = element)}>
+              <KeptVersionLine
+                version={version()}
+                count={keptVersions().length}
+                isShown={isKeptShown()}
+                onToggle={() => setKeptShown(!isKeptShown())}
+                onCopy={() => void copyText(version().text)}
+                onDismiss={dismissKept}
+              />
+            </div>
+          )}
+        </Show>
+        <Show when={(savesItself() || !isDeletedUnderEdits()) && error()}>
           <div class="modal-error">{error()}</div>
         </Show>
-        <Show when={isDeletedUnderEdits()}>
+        <Show when={!savesItself() && isDeletedUnderEdits()}>
           <DeletedUnderEdits />
         </Show>
 
@@ -858,15 +1003,6 @@ export function NoteModal(props: {
             Shipped by condash, but locally edited. Running <code>condash skills install</code> will
             flag this divergence.
           </div>
-        </Show>
-
-        <Show when={pendingViewSwitch()}>
-          <UnsavedQuestion
-            ariaLabel="Unsaved changes"
-            message="Your changes are not saved."
-            onDiscard={confirmDiscardAndSwitch}
-            onKeep={cancelViewSwitch}
-          />
         </Show>
 
         <div
@@ -935,7 +1071,11 @@ export function NoteModal(props: {
             <RenderedHtml class="md-rendered raw-code" html={codeHtml() ?? ''} />
           </Show>
           <Show when={!content.loading && !content.error && mode() === 'edit'}>
-            <div class="cm-host" ref={mountEditorIn} />
+            <div
+              class="cm-host"
+              ref={mountEditorIn}
+              onFocusOut={() => savesItself() && void saver.save()}
+            />
           </Show>
         </div>
       </DialogPanel>

@@ -2,7 +2,8 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootApp, sendMenu, type BootedApp } from './fixtures/electron-app';
-import { modeButton, saveButton } from './fixtures/note-bar';
+import { failedBar, modeButton, saveState } from './fixtures/note-bar';
+import { allowNoteSaves, refuseNoteSaves } from './fixtures/unsaved-windows';
 
 /** The topmost open dialog owns the focus and its keys, whatever opened it and in
  *  whichever order the dialogs under it arrived. */
@@ -61,6 +62,10 @@ async function editNote(page: Page): Promise<Locator> {
   await page.keyboard.type('unsaved');
   return note;
 }
+
+/** What a note offers when it cannot be saved and something takes it away. */
+const discardIn = (note: Locator): Locator =>
+  failedBar(note).getByRole('button', { name: 'Discard' });
 
 async function expectFocusInside(dialog: Locator): Promise<void> {
   await expect
@@ -295,13 +300,12 @@ test('a note that opens under Settings waits its turn', async () => {
   }
 });
 
-test('Enter and Ctrl+F in Settings leave the note and its prompt alone', async () => {
+test('Enter and Ctrl+F in Settings leave the note and its red bar alone', async () => {
   test.setTimeout(60_000);
   const booted = await boot();
   const { app, window } = booted;
   try {
     const settings = window.locator('.settings-modal');
-    const prompt = window.getByRole('alertdialog', { name: 'Close with unsaved changes?' });
     const note = await openNote(window);
 
     await openSettingsField(app, window);
@@ -315,17 +319,18 @@ test('Enter and Ctrl+F in Settings leave the note and its prompt alone', async (
     await note.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(note).toHaveCount(0);
 
+    await refuseNoteSaves(app);
     await editNote(window);
     await note.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(prompt).toBeVisible();
+    await expect(discardIn(note)).toBeVisible();
     await openSettingsField(app, window);
     await window.keyboard.press('Enter');
     await window.waitForTimeout(200);
-    await expect(prompt).toHaveCount(1);
     await expect(note.locator('.cm-content')).toContainText('unsaved');
     await window.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
-    await expect(prompt).toBeVisible();
+    await expect(discardIn(note)).toBeVisible();
+    await expectFocusInside(note);
   } finally {
     await booted.cleanup();
   }
@@ -342,6 +347,7 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
     const note = window.locator('.note-modal');
     await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
+    await refuseNoteSaves(app);
     await window.keyboard.type('unsaved');
     await sendMenu(app, 'show-resources');
     const saves = [
@@ -354,14 +360,18 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
     ];
     for (const { dialog, file, text } of saves) {
       if (dialog !== note) {
+        await refuseNoteSaves(app);
         await window
           .locator('.resources-card', { hasText: 'form.mdx' })
           .locator('.resources-card-body')
           .click();
         await dialog.locator('.plan-answer-text').fill(text);
       }
-      await expect(saveButton(dialog)).toBeVisible();
+      await expect(saveState(dialog)).toBeVisible();
       await openSettingsField(app, window);
+      // The note tried again as its field was left, and does so next in five seconds.
+      await expect(saveState(dialog)).toHaveText('Not saved');
+      await allowNoteSaves(app);
       await window.keyboard.press('Control+s');
       await window.waitForTimeout(300);
       expect(await readFile(file, 'utf8')).not.toContain(text);
@@ -369,8 +379,8 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
       await expect(settings).toHaveCount(0);
       await window.keyboard.press('Control+s');
       await expect.poll(() => readFile(file, 'utf8')).toContain(text);
-      await expect(saveButton(dialog)).toHaveCount(0);
-      await window.keyboard.press('Escape');
+      await expect(saveState(dialog)).toHaveText('Saved');
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       await expect(dialog).toHaveCount(0);
     }
   } finally {
@@ -378,10 +388,10 @@ test('Ctrl+S in Settings does not save the note or the form under it', async () 
   }
 });
 
-type PromptName = 'discard note' | 'force-stop' | 'quit';
+type PromptName = 'discard project' | 'force-stop' | 'quit';
 
 const PROMPTS: Record<PromptName, { title: string; firstFocus: string }> = {
-  'discard note': { title: 'Close with unsaved changes?', firstFocus: 'Close' },
+  'discard project': { title: 'Close with unsaved changes?', firstFocus: 'Close' },
   'force-stop': { title: 'Force-stop fixture-repo?', firstFocus: 'Force-stop' },
   quit: { title: 'Quit Condash?', firstFocus: 'Quit' },
 };
@@ -406,10 +416,18 @@ async function showPane(page: Page, name: string): Promise<void> {
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
 }
 
-/** Bring up the button that opens a prompt, or nothing for the menu's Quit. */
-async function promptOpener(page: Page, name: PromptName): Promise<Locator | null> {
-  if (name === 'discard note') {
-    return (await editNote(page)).getByRole('button', { name: 'Close', exact: true });
+const newProjectTitle = (page: Page): Locator =>
+  page.locator('.new-project-modal').getByLabel('Title');
+
+/** Bring up the button that opens a prompt, or nothing for one that a menu opens. */
+async function promptOpener(
+  { app, window: page }: BootedApp,
+  name: PromptName,
+): Promise<Locator | null> {
+  if (name === 'discard project') {
+    await sendMenu(app, 'new-project');
+    await newProjectTitle(page).fill('unsaved');
+    return null;
   }
   if (name === 'force-stop') {
     await showPane(page, 'Code (Ctrl+Shift+C)');
@@ -419,10 +437,15 @@ async function promptOpener(page: Page, name: PromptName): Promise<Locator | nul
   return null;
 }
 
-async function openPrompt({ app, window }: BootedApp, name: PromptName): Promise<Locator> {
-  const opener = await promptOpener(window, name);
+async function openPrompt(booted: BootedApp, name: PromptName): Promise<Locator> {
+  const { app, window } = booted;
+  const opener = await promptOpener(booted, name);
   if (opener) await opener.press('Enter');
-  else await sendMenu(app, 'request-quit');
+  else if (name === 'quit') await sendMenu(app, 'request-quit');
+  else
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('menu-open-recent', '/another-conception'),
+    );
   const prompt = window.getByRole('alertdialog');
   await expect(prompt).toContainText(PROMPTS[name].title);
   return prompt;
@@ -430,9 +453,8 @@ async function openPrompt({ app, window }: BootedApp, name: PromptName): Promise
 
 /** Close what a cancelled prompt leaves open, so the next one starts afresh. */
 async function closeOwner(page: Page, name: PromptName): Promise<void> {
-  if (name !== 'discard note') return;
+  if (name !== 'discard project') return;
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Discard changes' }).click();
   await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
 }
 
@@ -458,10 +480,8 @@ test('Enter presses the button a prompt focuses first', async () => {
         ).toBeFocused();
         await window.keyboard.press('Enter');
         await expect(prompt).toHaveCount(0);
-        if (name === 'discard note') {
-          await expect(
-            window.locator('.note-modal').getByRole('button', { name: 'Close', exact: true }),
-          ).toBeFocused();
+        if (name === 'discard project') {
+          await expect(newProjectTitle(window)).toBeFocused();
         }
         await closeOwner(window, name);
       });
@@ -472,25 +492,18 @@ test('Enter presses the button a prompt focuses first', async () => {
   }
 });
 
-test('holding Enter on the button that opens a prompt discards nothing', async () => {
+test('holding Enter on Close discards nothing of a note that cannot be saved', async () => {
   test.setTimeout(60_000);
   const { booted } = await bootWithPrompts();
-  const { window } = booted;
+  const { app, window } = booted;
   try {
-    const prompt = window.getByRole('alertdialog');
+    await refuseNoteSaves(app);
     const note = await editNote(window);
-    await note.getByRole('button', { name: 'Close', exact: true }).focus();
+    const close = note.getByRole('button', { name: 'Close', exact: true });
+    await close.focus();
     await holdEnter(window);
-    await expect(note.locator('.cm-content')).toContainText('unsaved');
-    if (await prompt.count()) await window.keyboard.press('Escape');
-    await expect(prompt).toHaveCount(0);
-
-    await note.locator('.cm-content').click();
-    await window.keyboard.press('Escape');
-    await expect(prompt.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
-    await window.keyboard.press('Enter');
-    await expect(prompt).toHaveCount(0);
-    await expect(note.locator('.cm-content')).toBeFocused();
+    await expect(discardIn(note)).toBeVisible();
+    await expect(close).toBeFocused();
     await expect(note.locator('.cm-content')).toContainText('unsaved');
   } finally {
     await booted.cleanup();
@@ -525,7 +538,7 @@ test('Enter typed in a terminal shown beside a prompt answers none', async () =>
         expect(await calls()).toEqual([]);
         await prompt.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(prompt).toHaveCount(0);
-        if (name === 'discard note') {
+        if (name === 'discard project') {
           await window.locator('[aria-modal="true"] .modal-head button').last().focus();
         }
         await closeOwner(window, name);
@@ -610,7 +623,7 @@ test('Quit over a note with its Find bar open takes the keyboard', async () => {
   }
 });
 
-test('holding Enter on "Discard changes" presses nothing in the pane behind', async () => {
+test('holding Enter on "Discard" presses nothing in the pane behind', async () => {
   test.setTimeout(60_000);
   const booted = await boot();
   const { app, window, conceptionDir } = booted;
@@ -621,6 +634,7 @@ test('holding Enter on "Discard changes" presses nothing in the pane behind', as
     await sendMenu(app, 'show-knowledge');
     await window.locator('.knowledge-card', { hasText: 'Save probe' }).click();
     const note = window.locator('.note-modal');
+    await refuseNoteSaves(app);
     await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
@@ -630,7 +644,7 @@ test('holding Enter on "Discard changes" presses nothing in the pane behind', as
     await expect(openFolder).toBeVisible();
 
     await note.getByRole('button', { name: 'Close', exact: true }).click();
-    await window.getByRole('button', { name: 'Discard changes' }).focus();
+    await discardIn(note).focus();
     await holdEnter(window);
     await expect(note).toHaveCount(0);
     expect(await calls()).toEqual([]);
@@ -644,7 +658,7 @@ test('holding Enter on "Discard changes" presses nothing in the pane behind', as
   }
 });
 
-test('with no pane on screen, a held Enter on "Discard changes" stays out of the terminal', async () => {
+test('with no pane on screen, a held Enter on "Discard" stays out of the terminal', async () => {
   test.setTimeout(60_000);
   const booted = await boot();
   const { app, window, conceptionDir } = booted;
@@ -663,12 +677,13 @@ test('with no pane on screen, a held Enter on "Discard changes" stays out of the
       await expect(note).toBeVisible();
     };
 
+    await refuseNoteSaves(app);
     await openFromSearch();
     await modeButton(note, 'Edit').click();
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     await note.getByRole('button', { name: 'Close', exact: true }).click();
-    await window.getByRole('button', { name: 'Discard changes' }).focus();
+    await discardIn(note).focus();
     await holdEnter(window);
     await expect(note).toHaveCount(0);
     await window.waitForTimeout(TERMINAL_SETTLE_MS);

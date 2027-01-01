@@ -23,8 +23,10 @@ import {
   modeButton,
   moreButton,
   openBarMenu,
-  saveButton,
+  failedBar,
+  saveState,
 } from './fixtures/note-bar';
+import { refuseNoteSaves } from './fixtures/unsaved-windows';
 import { saveEnded } from './fixtures/settings-window';
 import { hideFocus, leaveAndComeBack } from './fixtures/window-focus';
 
@@ -677,15 +679,19 @@ test.describe('the open project', () => {
             if (name === 'gone.md') {
               await edit(page);
               await editor(page).click();
+              const gate = await holdFirstCalls(app, 'saveNote', 1);
               await page.keyboard.type('x');
-              await expect(saveButton(noteWindow(page))).toBeVisible();
+              await expect(saveState(noteWindow(page))).toHaveText('Saving…');
               await expectNoNotice(page);
               await page.keyboard.press('Control+s');
-              await expect(saveButton(noteWindow(page))).toHaveCount(0);
+              await expect.poll(gate.count).toBe(1);
+              await gate.releaseWithOriginal(0);
+              await gate.uninstall();
+              await expect(saveState(noteWindow(page))).toHaveText('Saved');
               expect(await readFile(path, 'utf8')).toContain('x');
             }
             await untilListedAgain(page, root, `closed-${name}`, () =>
-              page.keyboard.press('Escape'),
+              noteWindow(page).getByRole('button', { name: 'Close', exact: true }).click(),
             );
             await expect(noteWindow(page)).toHaveCount(0);
           }
@@ -963,6 +969,7 @@ test.describe('a note without unsaved edits', () => {
       await page.keyboard.press('Control+s');
       const cut = LONG_NOTE.replace('line number 8.', '');
       await expect.poll(() => readFile(notePath(root), 'utf8')).toBe(cut);
+      await expect(saveState(noteWindow(page))).toHaveText('Saved');
       await writeFile(notePath(root), changeBothEnds(cut));
       await expect(editor(page)).toContainText('added number 9.');
       await page.keyboard.press('Control+z');
@@ -1128,9 +1135,10 @@ for (const path of ['README.md', 'docs/guide.md', 'tools/local/y.md', 'projects/
 }
 
 test(
-  'a note with unsaved edits is not overwritten, and updates once they are undone',
+  'a note whose edits cannot be saved is not overwritten, and updates once they are undone',
   withApp(async (booted) => {
-    const { window: page, conceptionDir: root } = booted;
+    const { app, window: page, conceptionDir: root } = booted;
+    await refuseNoteSaves(app);
     await openNote(booted);
     await edit(page);
     await editor(page).click();
@@ -1143,71 +1151,41 @@ test(
     await page.keyboard.press('Control+z');
     await expect(editor(page)).toContainText('theirs');
     await expect(noteWindow(page).getByText('Changed on disk')).toHaveCount(0);
+    await expect(failedBar(noteWindow(page))).toHaveCount(0);
   }),
 );
 
 test(
-  'a note deleted with unsaved edits says so plainly, and offers no Reload until it is back',
+  'Reload of a note that is gone never drops edits for nothing, and is off until it is back',
   withApp(async (booted) => {
-    const { window: page, conceptionDir: root } = booted;
+    const { app, window: page, conceptionDir: root } = booted;
     const note = noteWindow(page);
-    const problem = note.locator('.modal-error');
-    const message = 'The file was deleted, so it cannot be saved. Copy your text first.';
+    await refuseNoteSaves(app);
     await openNote(booted);
     await edit(page);
     await editor(page).click();
     await page.keyboard.press('Control+Home');
     await page.keyboard.type('mine ');
 
-    // Deleted while Reload asks: the answer has nothing to load.
     await chooseInBar(note, 'Reload');
-    const discard = page.getByRole('button', { name: /Discard/ });
+    const discard = failedBar(note).getByRole('button', { name: 'Discard' });
     await expect(discard).toBeVisible();
     await unlink(notePath(root));
-    await expect(problem).toHaveText(message);
+    await expect(note.getByText('Deleted on disk')).toBeVisible();
     await discard.click();
-    await expect(discard).toHaveCount(0);
-    await expect(problem).toHaveText(message);
+    await settled(page);
     await expect(editor(page)).toContainText('mine # Long note');
     await openBarMenu(note);
     await expect(barEntry(note, 'Reload')).toBeDisabled();
     await page.keyboard.press('Escape');
 
-    await editor(page).click();
-    const writes = await holdFirstCalls(booted.app, 'writeNote', 0);
-    await page.keyboard.press('Control+s');
-    await expect.poll(writes.count).toBe(1);
-    await expect(saveButton(note)).toBeEnabled();
-    await expect(problem).toHaveText(message);
-    await expect(readFile(notePath(root), 'utf8')).rejects.toThrow('ENOENT');
-
     await writeFile(notePath(root), '# Long note\n\ntheirs\n');
     await expect(note.getByText('Changed on disk')).toBeVisible();
-    await expect(problem).toHaveCount(0);
+    await expect(editor(page)).toContainText('mine # Long note');
     await note.getByRole('button', { name: 'Reload', exact: true }).click();
     await discard.click();
     await expect(editor(page)).toContainText('theirs');
-  }),
-);
-
-test(
-  'a note deleted after a refused save says one thing',
-  withApp(async (booted) => {
-    const { window: page, conceptionDir: root } = booted;
-    const note = noteWindow(page);
-    await openNote(booted);
-    await edit(page);
-    await editor(page).click();
-    await page.keyboard.type('mine ');
-    await writeFile(notePath(root), '# Long note\n\ntheirs\n');
-    await expect(note.getByText('Changed on disk')).toBeVisible();
-    await page.keyboard.press('Control+s');
-    await expect(note.locator('.modal-error')).toContainText('drifted');
-    await unlink(notePath(root));
-    await expect(note.getByText('Deleted on disk')).toBeVisible();
-    await expect(note.locator('.modal-error')).toHaveText(
-      'The file was deleted, so it cannot be saved. Copy your text first.',
-    );
+    await expect(failedBar(note)).toHaveCount(0);
   }),
 );
 

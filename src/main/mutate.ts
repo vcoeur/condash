@@ -22,4 +22,4 @@ export {
   type TransitionResult,
 } from './mutate-status';
 export { changeNext, setNext, clearNext } from './mutate-next';
-export { writeNote } from './write-config';
+export { saveNote, writeNote } from './write-config';

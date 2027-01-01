@@ -88,13 +88,29 @@ With the keyboard, `Tab` reaches the cards and the arrows of the folders, and `E
 
 A card carries a bucket-coloured stripe (general / internal / topics / external, derived from the top-level directory), the file's title, and its first-paragraph summary.
 
+### Notes save themselves
+
+A note has no **Save** button. What you type in a Markdown note, and each answer in a [visual note](plan-documents.md), is saved one second after the last key, and at once when you leave the field, go to **Read**, close the note or press `Ctrl+S`. The top bar says **Saving…** from the first key, and **Saved** once condash has read the file again and found your text in it.
+
+Nothing asks when you close a note, follow a link, go back, open another note, switch conception, reload, close the condash window or quit: the note is saved first.
+
+- **If it cannot be saved**, or if the disk has not answered after five seconds, the top bar says **Not saved** and a red bar gives the reason. condash tries again every few seconds, and the red bar goes once your text is on disk. **Try again** does it now, and **Copy my text** puts what you typed on the clipboard. If you were leaving the note, it stays open and the red bar has one more button, **Discard**, which leaves without your last changes.
+- **If the file changed on disk while you were typing**, nobody's text is overwritten. The file keeps the other version, and yours goes at once to a new file beside it, such as `02-plan-conflict-2026-12-30-0845.md`. You go on writing in that copy, at the same place, and **Open the other version** shows the other one. In a visual note, your answers are put into the new version of the file instead; a copy is made only when the same answer changed on both sides, or when its question is gone.
+- **If the file was deleted** while you were typing, your text goes to such a copy too.
+- **If a program replaces what you typed** and was already saved, as an agent can do that read the note before you typed, a visual note puts your answer into the new version again. A Markdown note shows the version of the program, and keeps yours aside: a line says so, **Show my version** shows your text below it, and **Copy my text** puts it on the clipboard. This happens each time a line that you typed or changed in this window is not in the new version as you wrote it, so also when a program corrects or tidies that line on purpose. Changes of other lines show nothing. The line stays until you press **Dismiss** or close the window; when several versions are kept, it starts with the oldest. A note that is closed is not protected.
+    - Each version kept is a file named after the note, such as `02-plan-2026-12-30-084512.md`, in the `replaced-notes` folder beside the [`settings.json` of condash](../reference/config.md): `~/.config/condash/replaced-notes/` on Linux. It is never put beside the note. The newest 100 stay, for all notes together.
+    - If that file cannot be written, the line says that only this window has your version: copy it before you close the window.
+- **If the file is not valid UTF-8**, it is never saved, because some of its characters would be lost. The red bar says so.
+
+Read-only documents are never written. A settings file is never saved by itself either: a half-typed one could stop condash from working.
+
 ### Open-document freshness
 
 An open note, skill or text file follows its file:
 
-- **Without unsaved edits**, it updates by itself. The paragraph you are reading, the selection, the caret and the search in the note stay where they are, as long as their text is still there, also when one save changes several places. After a very large change (more than 1000 places, or 100 in a file without formatting), the place can be lost. A file without formatting, such as a `.txt`, keeps its scroll position instead: lines added above move the text down.
-- **With unsaved edits**, nothing is overwritten. The top bar says **Changed on disk**, and its **Reload** takes the version on disk, after asking whether to discard your edits. If you undo your edits instead, the note updates.
-- **When the file is deleted**, the top bar says **Deleted on disk** and the window keeps the last text. With unsaved edits, a message says that they cannot be saved: copy your text before you close the window. **Reload** is off until the file is back. If the file comes back, the note follows it again.
+- **When it changes on disk**, the note updates by itself. The paragraph you are reading, the selection, the caret and the search in the note stay where they are, as long as their text is still there, also when one save changes several places. After a very large change (more than 1000 places, or 100 in a file without formatting), the place can be lost. A file without formatting, such as a `.txt`, keeps its scroll position instead: lines added above move the text down.
+- **While your last edits cannot be saved**, nothing is overwritten. The top bar says **Changed on disk**, and its **Reload** takes the version on disk once you press **Discard** in the red bar. If you undo your edits instead, the note updates.
+- **When the file is deleted**, the top bar says **Deleted on disk** and the window keeps the last text. If you type in it, your text goes to a copy. **Reload** is off until the file is back. If the file comes back, the note follows it again.
 - **When the file cannot be read again**, the top bar says **Changed on disk**; **Reload** shows the reason.
 
 This holds also in `resources/local/`, in the `local/` folder of a project, in `docs/` or at the root of the conception, and when the folder of the file goes and comes back. When `projects/`, `knowledge/`, `resources/` or the skills folder itself is deleted and put back, as a `git checkout` can do, everything follows again after a few seconds at most. The skills of the User scope are outside of the conception and are not watched: they are checked when the condash window gets the focus, after a save, or with **Reload** in the menu of the window. A document outside the conception is read once and does not follow its file.
@@ -103,7 +119,7 @@ This holds also in `resources/local/`, in the `local/` folder of a project, in `
 
 An image that an open document shows follows its own file. Only the image changes: your unsaved text or answers and your place in the document stay. A file that is half written does not replace the image. When the file is deleted, the document shows the mark of a missing image until it is back.
 
-The other viewers follow their file too: see [visual notes](plan-documents.md) for the unsaved answers, and [the Resources pane](resources-pane.md#viewers-follow-their-file) for web pages, PDF and images. A drawing that is open in full screen keeps the images it had when you opened it.
+The other viewers follow their file too: see [visual notes](plan-documents.md) for the answers, and [the Resources pane](resources-pane.md#viewers-follow-their-file) for web pages, PDF and images. A drawing that is open in full screen keeps the images it had when you opened it.
 
 ### Verification stamps
 

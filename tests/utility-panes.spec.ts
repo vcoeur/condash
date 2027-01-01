@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bootApp, closeApp, sendMenu, type BootedApp } from './fixtures/electron-app';
 import { modeButton } from './fixtures/note-bar';
+import { refuseNoteSaves } from './fixtures/unsaved-windows';
 import { openGroup } from './fixtures/settings-window';
 
 type Probe = {
@@ -221,7 +222,7 @@ test('a window and its prompt take focus, keep Tab inside, close child first and
       }
     };
 
-    const confirm = window.getByRole('alertdialog');
+    await refuseNoteSaves(booted.app);
     await openNoteFromCard(window);
     const note = window.locator('.note-modal');
     await expect(terminal).toHaveClass(/closed/);
@@ -230,13 +231,12 @@ test('a window and its prompt take focus, keep Tab inside, close child first and
     await note.locator('.cm-content').click();
     await window.keyboard.type('unsaved');
     await window.keyboard.press('Escape');
-    await tabStaysInside(confirm);
     await window.keyboard.press('Escape');
-    await expect(confirm).toHaveCount(0);
-    await expect(note).toBeVisible();
-    await window.keyboard.press('Escape');
+    const discard = note.getByRole('button', { name: 'Discard' });
+    await expect(discard).toBeVisible();
+    await tabStaysInside(note);
     const closeSettle = await repaintsStarted(window);
-    await confirm.getByRole('button', { name: 'Discard changes' }).press('Enter');
+    await discard.press('Enter');
     await expect(note).toHaveCount(0);
     await settleFocus(window, closeSettle);
     await expect(noteCard(window)).toBeFocused();

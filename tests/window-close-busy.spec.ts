@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { startWithoutDebugger, type AppWithoutDebugger } from './fixtures/app-without-debugger';
 import { closeApp } from './fixtures/electron-app';
 import { withFixture } from './fixtures/unsaved-windows';
@@ -9,8 +11,10 @@ import { withFixture } from './fixtures/unsaved-windows';
 type Way = 'close' | 'reload' | 'quit';
 
 /** Run a test in an app that no debugger watches. */
-const withBusyFixture = (run: (app: AppWithoutDebugger) => Promise<void>): (() => Promise<void>) =>
-  withFixture(async ({ app: watched, userDataDir }) => {
+const withBusyFixture = (
+  run: (app: AppWithoutDebugger, conceptionDir: string) => Promise<void>,
+): (() => Promise<void>) =>
+  withFixture(async ({ app: watched, userDataDir, conceptionDir }) => {
     await closeApp(watched);
     const app = await startWithoutDebugger(userDataDir);
     try {
@@ -30,7 +34,7 @@ const withBusyFixture = (run: (app: AppWithoutDebugger) => Promise<void>): (() =
         }) as typeof dialog.showMessageBox;
       });
       await waitFor(app, 'article.row');
-      await run(app);
+      await run(app, conceptionDir);
     } finally {
       await app.end();
     }
@@ -69,24 +73,33 @@ async function typeIn(app: AppWithoutDebugger, selector: string): Promise<void> 
   );
 }
 
-/** Each types a text, and resolves to a script that reads it. */
-const SURFACES: Record<string, (app: AppWithoutDebugger) => Promise<string>> = {
-  'a form': async (app) => {
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].webContents.send('menu-command', 'new-project'),
-    );
-    await typeIn(app, '.new-project-modal input');
-    return 'document.querySelector(".new-project-modal input")?.value';
-  },
-  'a note': async (app) => {
-    await waitFor(app, '.resources-card');
-    await click(app, '.resources-card-body', 'curlew.md');
-    await waitFor(app, '.note-modal .seg-item[aria-pressed="false"]');
-    await click(app, '.note-modal .seg-item[aria-pressed="false"]');
-    await typeIn(app, '.note-modal .cm-content');
-    return 'document.querySelector(".note-modal .cm-content")?.textContent';
-  },
-};
+/** Types a text in a new project, and resolves to a script that reads it. */
+async function typeInForm(app: AppWithoutDebugger): Promise<string> {
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.send('menu-command', 'new-project'),
+  );
+  await typeIn(app, '.new-project-modal input');
+  return 'document.querySelector(".new-project-modal input")?.value';
+}
+
+/** Types a text in a note, and resolves to a script that reads it. */
+async function typeInNote(app: AppWithoutDebugger): Promise<string> {
+  await waitFor(app, '.resources-card');
+  await click(app, '.resources-card-body', 'curlew.md');
+  await waitFor(app, '.note-modal .seg-item[aria-pressed="false"]');
+  await click(app, '.note-modal .seg-item[aria-pressed="false"]');
+  await typeIn(app, '.note-modal .cm-content');
+  return 'document.querySelector(".note-modal .cm-content")?.textContent';
+}
+
+/** Make every save of a note fail from now on. */
+const refuseSaves = ({ evaluate }: AppWithoutDebugger): Promise<void> =>
+  evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('saveNote');
+    ipcMain.handle('saveNote', async () => {
+      throw new Error('EACCES: permission denied, open');
+    });
+  });
 
 /** Ask it as the user or the system does, while the page is busy for some time more. */
 const leaveWhileBusy = ({ evaluate }: AppWithoutDebugger, way: Way, busyMs: number) =>
@@ -117,6 +130,8 @@ const leaveWhileBusy = ({ evaluate }: AppWithoutDebugger, way: Way, busyMs: numb
 
 const FOR_EVER = 1e9;
 const QUESTION = '[role="alertdialog"]';
+/** In the red bar of a note, for which nothing asks. */
+const DISCARD = '.note-strip--failed [data-tone="danger"]';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -128,28 +143,61 @@ async function cancelQuestion(app: AppWithoutDebugger): Promise<void> {
 const expectEnded = ({ process }: AppWithoutDebugger): Promise<void> =>
   expect.poll(() => process.exitCode, { timeout: 5000 }).toBe(0);
 
-for (const [name, type] of Object.entries(SURFACES)) {
-  for (const way of ['close', 'quit', 'reload'] as const) {
-    test(
-      `a ${way} asked while the page is busy keeps the text of ${name}`,
-      withBusyFixture(async (app) => {
-        const typed = await type(app);
-        for (const busyMs of [0, 300, 600, 1000, 3000]) {
-          await leaveWhileBusy(app, way, busyMs);
-          await waitFor(app, QUESTION);
-          expect(await app.inPage(typed), `busy for ${busyMs} ms`).toContain('typed text');
-          await cancelQuestion(app);
-        }
-        expect(await readProbe(app)).toEqual({ loads: 0, questions: [], dismissed: 0 });
+for (const way of ['close', 'quit', 'reload'] as const) {
+  const expectLeft = async (app: AppWithoutDebugger): Promise<void> => {
+    if (way === 'reload') await expect.poll(async () => (await readProbe(app)).loads).toBe(1);
+    else await expectEnded(app);
+  };
 
-        await leaveWhileBusy(app, way, 1000);
+  test(
+    `a ${way} asked while the page is busy keeps the text of a form`,
+    withBusyFixture(async (app) => {
+      const typed = await typeInForm(app);
+      for (const busyMs of [0, 300, 600, 1000, 3000]) {
+        await leaveWhileBusy(app, way, busyMs);
         await waitFor(app, QUESTION);
-        await click(app, `${QUESTION} button`, 'Discard changes');
-        if (way === 'reload') await expect.poll(async () => (await readProbe(app)).loads).toBe(1);
-        else await expectEnded(app);
+        expect(await app.inPage(typed), `busy for ${busyMs} ms`).toContain('typed text');
+        await cancelQuestion(app);
+      }
+      expect(await readProbe(app)).toEqual({ loads: 0, questions: [], dismissed: 0 });
+
+      await leaveWhileBusy(app, way, 1000);
+      await waitFor(app, QUESTION);
+      await click(app, `${QUESTION} button`, 'Discard changes');
+      await expectLeft(app);
+    }),
+  );
+
+  for (const busyMs of [0, 600, 3000]) {
+    test(
+      `a ${way} asked while the page is busy for ${busyMs} ms saves the text of a note first`,
+      withBusyFixture(async (app, conceptionDir) => {
+        await typeInNote(app);
+        await leaveWhileBusy(app, way, busyMs);
+        await expectLeft(app);
+        expect(await readFile(join(conceptionDir, 'resources', 'curlew.md'), 'utf8')).toContain(
+          'typed text',
+        );
       }),
     );
   }
+
+  test(
+    `a ${way} asked while the page is busy keeps the text of a note that cannot be saved`,
+    withBusyFixture(async (app) => {
+      await refuseSaves(app);
+      const typed = await typeInNote(app);
+      for (const busyMs of [0, 300, 600, 1000, 3000]) {
+        await leaveWhileBusy(app, way, busyMs);
+        await waitFor(app, DISCARD);
+        expect(await app.inPage(typed), `busy for ${busyMs} ms`).toContain('typed text');
+      }
+      expect(await readProbe(app)).toEqual({ loads: 0, questions: [], dismissed: 0 });
+
+      await click(app, DISCARD);
+      await expectLeft(app);
+    }),
+  );
 }
 
 for (const first of ['close', 'quit', 'reload'] as const) {
@@ -157,7 +205,7 @@ for (const first of ['close', 'quit', 'reload'] as const) {
     test(
       `a ${second} asked after a ${first}, while the page is busy, loses no text`,
       withBusyFixture(async (app) => {
-        const typed = await SURFACES['a form'](app);
+        const typed = await typeInForm(app);
         const askBoth = async (busyMs: number, laterMs: number): Promise<void> => {
           await leaveWhileBusy(app, first, busyMs);
           await sleep(laterMs);
@@ -195,7 +243,7 @@ for (const [way, button] of [
   test(
     `a page frozen for good ends at a ${way} only when the user says so`,
     withBusyFixture(async (app) => {
-      await SURFACES['a form'](app);
+      await typeInForm(app);
       const questions = async () => (await readProbe(app)).questions;
       await leaveWhileBusy(app, way, FOR_EVER);
       await expect.poll(questions, { timeout: 8000 }).toEqual([['Wait', button]]);
@@ -212,7 +260,7 @@ for (const [way, button] of [
 test(
   'a page that freezes with its question on screen can still be closed',
   withBusyFixture(async (app) => {
-    await SURFACES['a form'](app);
+    await typeInForm(app);
     await leaveWhileBusy(app, 'close', 0);
     await waitFor(app, QUESTION);
     await leaveWhileBusy(app, 'close', FOR_EVER);
@@ -227,7 +275,7 @@ test(
 test(
   'the question about a page that does not respond goes away when the page answers',
   withBusyFixture(async (app) => {
-    const typed = await SURFACES['a form'](app);
+    const typed = await typeInForm(app);
     // The question comes after 5 s, and must be seen before the page answers.
     await leaveWhileBusy(app, 'close', 9000);
     await expect
@@ -243,7 +291,7 @@ test(
 test(
   'the signal that ends a session does not wait for a frozen page',
   withBusyFixture(async (app) => {
-    await SURFACES['a form'](app);
+    await typeInForm(app);
     await leaveWhileBusy(app, 'close', FOR_EVER);
     app.process.kill('SIGTERM');
     await expectEnded(app);

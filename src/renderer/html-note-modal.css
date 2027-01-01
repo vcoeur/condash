@@ -26,13 +26,6 @@
   display: none;
 }
 
-.html-note-lost ul {
-  max-height: 30vh;
-  margin: 4px 0 8px;
-  overflow: auto;
-  white-space: pre-wrap;
-}
-
 .html-note-source {
   flex: 1;
   overflow: auto;
@@ -132,9 +125,6 @@
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-.html-note-paste-list .replaced {
-  color: var(--warn);
 }
 
 /* ---- One of its diagrams in full screen ---------------------------------- */

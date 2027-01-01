@@ -13,17 +13,19 @@ import {
   untrack,
 } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { Modal, UnsavedQuestion } from './modal';
-import { ownsKey } from './modal-helpers';
+import { Modal } from './modal';
+import { leaveField, ownsKey } from './modal-helpers';
+import { copyTitle } from './modal-types';
 import { NoteBar } from './note-bar';
-import { DiscardEditsModal, UndoAnswersModal } from './confirm-modal';
+import { createNoteSaving, SavingNotices, type CopyListener } from './note-saving';
+import { UndoAnswersModal } from './confirm-modal';
 import {
   createDiskState,
-  DeletedUnderEdits,
   DiskNotice,
   isBeingWritten,
-  isMissing,
   readDisk,
+  type DiskState,
+  savedOnDisk,
 } from './disk-state';
 import type { GuardWindow } from './hooks/window-guards';
 import { RenderedHtml } from './note-modal-parts/rendered-html';
@@ -33,6 +35,7 @@ import { highlightCode } from './markdown';
 import { routeMarkdownClick, scrollToAnchor } from './md-link-router';
 import { OutsideBanner } from './outside-banner';
 import type { TreeEvent } from '@shared/types';
+import { requireUtf8Text } from '@shared/utf8-text';
 import type { PlanBlock, PlanDocument, QuestionFormData } from '@shared/plan-blocks/schemas';
 import { BlockView, type AnswerBinding } from './mdx-modal-parts/containers';
 import { PlanDocContext } from './mdx-modal-parts/doc-context';
@@ -40,23 +43,45 @@ import {
   answersEqual,
   applyAllAnswers,
   collectQuestionForms,
+  finishSave,
   keyBlocks,
+  mergeAnswers,
+  noAnswers,
   seedAnswers,
+  unsavedAsText,
   type Answers,
   type KeyedBlock,
   type PendingFormAnswers,
   type ReadDocument,
+  type ReaderAnswers,
 } from './mdx-modal-parts/data';
 import './mdx-modal.css';
 import './mdx-modal-parts/plan-blocks.css';
 
 type MdxMode = 'rendered' | 'source';
 
-/** Answers the reader has typed but not yet written, keyed by block id. */
-type AnswerDrafts = ReadonlyMap<string, Answers>;
+const DONE_MARK_MS = 1500;
 
 interface OpenedDocument extends ReadDocument {
+  /** What the window was asked to show when this was read. */
+  request: { path: string };
+}
+
+interface MdxModalProps extends CopyListener {
   path: string;
+  treeEvents?: readonly TreeEvent[];
+  onClose: () => void;
+  onOpenInEditor: (path: string) => void;
+  /** The text of a document outside the conception: it is shown read-only. */
+  outsideText?: string;
+  onReveal?: (path: string) => void;
+  onWikilink: (slug: string) => void;
+  onOpenMarkdown: (path: string) => void;
+  onOpenPdf: (path: string) => void;
+  onOpenMdx: (path: string) => void;
+  onOpenHtmlNote: (path: string) => void;
+  /** What takes the note away has the answers saved first. */
+  guardWindow: GuardWindow;
 }
 
 /**
@@ -70,27 +95,11 @@ interface OpenedDocument extends ReadDocument {
  * and loads lazily with the first opened document.
  *
  * Question-form answers are owned here, not by the individual form blocks: the
- * document saves as a whole through the Save of the bar or Ctrl+S, so
- * answering questions in several forms and saving once keeps every answer.
+ * document saves itself as a whole, with the answers of all its forms.
  *
- * The document follows its file, except over unsaved answers.
+ * The document follows its file, where the unsaved answers find their place again.
  */
-export function MdxModal(props: {
-  path: string;
-  treeEvents?: readonly TreeEvent[];
-  onClose: () => void;
-  onOpenInEditor: (path: string) => void;
-  /** The text of a document outside the conception: it is shown read-only. */
-  outsideText?: string;
-  onReveal?: (path: string) => void;
-  onWikilink: (slug: string) => void;
-  onOpenMarkdown: (path: string) => void;
-  onOpenPdf: (path: string) => void;
-  onOpenMdx: (path: string) => void;
-  onOpenHtmlNote: (path: string) => void;
-  /** What takes the note away asks about unsaved answers first. */
-  guardWindow: GuardWindow;
-}) {
+export function MdxModal(props: MdxModalProps) {
   const [mode, setMode] = createSignal<MdxMode>('rendered');
   const [issuesOpen, setIssuesOpen] = createSignal(false);
   let bodyRef: HTMLDivElement | undefined;
@@ -99,83 +108,115 @@ export function MdxModal(props: {
   const filename = (): string => props.path.split('/').pop() ?? props.path;
   const baseDir = (): string => props.path.replace(/\/[^/]*$/, '');
 
-  const openDocument = async (path: string, read?: string): Promise<OpenedDocument> => {
-    const source = props.outsideText ?? read ?? (await window.condash.readNote(path));
+  const {
+    saver,
+    opened: request,
+    copy,
+    leaveThen,
+    question,
+  } = createNoteSaving<{ path: string }>({
+    request: () => ({ path: props.path }),
+    host: props,
+    // Until the next note is read, the last one is on show.
+    isChanged: (): boolean => opened()?.request === request() && isDirty(),
+    texts: () => {
+      const current = opened()!;
+      requireUtf8Text(current.source);
+      const answered = applyAllAnswers(current, pendingSaves());
+      if (answered === null) {
+        throw new Error('the rest of the note could have been damaged, so nothing was written');
+      }
+      return { saved: current.source, current: answered };
+    },
+    onSaved: (text) => takeSaved(text),
+    merge: async (theirs) => showFresh(readAgain(theirs)),
+    onCopied: ({ text }) => takeSaved(text),
+  });
+
+  const openDocument = async (asked: { path: string }): Promise<OpenedDocument> => {
+    const text = props.outsideText ?? (await window.condash.readNote(asked.path));
     const { parsePlanMdx } = await import('@shared/plan-blocks/parse-mdx');
-    return { path, source, doc: parsePlanMdx(source), parse: parsePlanMdx };
+    return { request: asked, source: text, doc: parsePlanMdx(text), parse: parsePlanMdx };
   };
-  const [loaded, { mutate: setLoaded, refetch }] = createResource(
-    () => props.path,
-    (path) => openDocument(path),
-  );
+  const [loaded, { mutate: setLoaded, refetch }] = createResource(request, openDocument);
   const opened = (): OpenedDocument | undefined =>
     loaded.state === 'errored' ? undefined : loaded();
+  const readAgain = (text: string): OpenedDocument => {
+    const current = opened()!;
+    return { ...current, source: text, doc: current.parse(text) };
+  };
+  const takeSaved = (text: string): void =>
+    batch(() => {
+      const fresh = readAgain(text);
+      const savedForms = collectQuestionForms(fresh.doc.blocks);
+      setAnswers(finishSave(answers(), questionForms(), savedForms));
+      setLoaded(fresh);
+      setDiskState('same');
+    });
+  /** Show another state of the file.
+   *  @returns False when an unsaved answer has no place in it: nothing has changed then. */
+  const showFresh = (fresh: OpenedDocument): boolean => {
+    const kept = mergeAnswers(questionForms(), answers(), collectQuestionForms(fresh.doc.blocks));
+    if (!kept) return false;
+    batch(() => {
+      setAnswers(kept);
+      setLoaded(fresh);
+      setDiskState('same');
+    });
+    return true;
+  };
   const source = (): string | undefined => opened()?.source;
   const doc = (): PlanDocument | undefined => opened()?.doc;
 
   /** The blocks on show. An update changes only those that differ. */
   const [shown, setShown] = createStore<{ blocks: KeyedBlock[] }>({ blocks: [] });
-  createComputed((shownPath: string | undefined) => {
+  createComputed((shownRequest: { path: string } | undefined) => {
     const current = opened();
-    const isSame = current?.path === shownPath;
+    const isSame = current?.request === shownRequest;
     const blocks = keyBlocks(isSame ? untrack(() => shown.blocks) : [], current?.doc.blocks ?? []);
     setShown('blocks', isSame ? reconcile(blocks, { key: 'key' }) : blocks);
-    return current?.path;
+    return current?.request;
   }, undefined);
 
-  const [drafts, setDrafts] = createSignal<AnswerDrafts>(new Map());
-  /** The answers of each form before the reader first changed them in this window. */
-  const [draftsBefore, setDraftsBefore] = createSignal<AnswerDrafts>(new Map());
-  const [saving, setSaving] = createSignal(false);
-  const [savedAt, setSavedAt] = createSignal<number | null>(null);
-  const [saveError, setSaveError] = createSignal<string | null>(null);
+  const [answers, setAnswers] = createSignal<ReaderAnswers>(noAnswers);
   // Opening a different note in the same modal must not carry the previous
   // document's pending answers over — their block ids would collide.
-  createEffect((previousPath: string | undefined) => {
-    if (previousPath !== undefined && previousPath !== props.path) {
-      setDrafts(new Map());
-      setDraftsBefore(new Map());
-      setSavedAt(null);
-      setSaveError(null);
-    }
-    return props.path;
-  });
+  createEffect(on(request, () => setAnswers(noAnswers), { defer: true }));
 
   const questionForms = createMemo(() => collectQuestionForms(doc()?.blocks ?? []));
   /** Forms whose pending answers differ from what the note already holds. A
    *  draft is kept after its save lands (the re-parse makes it match the seed),
    *  so dirtiness is a comparison, never a flag the save has to clear. */
   const pendingSaves = createMemo((): PendingFormAnswers[] => {
-    const draftsNow = drafts();
+    const { drafts } = answers();
     const out: PendingFormAnswers[] = [];
     for (const form of questionForms()) {
-      const answers = draftsNow.get(form.id);
-      if (answers === undefined) continue;
-      if (!answersEqual(answers, savedAnswersOf(form))) out.push({ form, answers });
+      const draft = drafts.get(form.id);
+      if (draft === undefined) continue;
+      if (!answersEqual(draft, savedAnswersOf(form))) out.push({ form, answers: draft });
     }
     return out;
   });
-  const dirty = (): boolean => pendingSaves().length > 0;
+  const isDirty = (): boolean => pendingSaves().length > 0;
   const isAnythingToUndo = (): boolean =>
     questionForms().some((form) => {
-      const before = draftsBefore().get(form.id);
-      return before && !answersEqual(before, drafts().get(form.id) ?? savedAnswersOf(form));
+      const before = answers().before.get(form.id);
+      const now = answers().drafts.get(form.id) ?? savedAnswersOf(form);
+      return before && !answersEqual(before, now);
     });
 
   const answerBinding: AnswerBinding = {
-    pending: (block) => drafts().get(block.id),
-    onChange: (block, answers) => {
-      if (!draftsBefore().has(block.id)) {
-        const before = drafts().get(block.id) ?? savedAnswersOf(block);
-        setDraftsBefore(new Map(draftsBefore()).set(block.id, before));
-      }
-      changeDrafts(new Map(drafts()).set(block.id, answers));
+    pending: (block) => answers().drafts.get(block.id),
+    onChange: (block, changed) => {
+      const { drafts, before } = answers();
+      const first = before.get(block.id) ?? drafts.get(block.id) ?? savedAnswersOf(block);
+      setAnswers({
+        ...answers(),
+        drafts: new Map(drafts).set(block.id, changed),
+        before: new Map(before).set(block.id, first),
+      });
+      saver.touch();
     },
-  };
-  const changeDrafts = (changed: AnswerDrafts): void => {
-    setDrafts(changed);
-    setSavedAt(null);
-    setSaveError(null);
   };
   const [isAskingToUndo, setAskingToUndo] = createSignal(false);
   // The file may change under the question, and take away what there was to undo.
@@ -184,59 +225,29 @@ export function MdxModal(props: {
   });
   const undoAll = (): void => {
     setAskingToUndo(false);
-    changeDrafts(new Map([...drafts(), ...draftsBefore()]));
+    const { drafts, before } = answers();
+    setAnswers({ ...answers(), drafts: new Map([...drafts, ...before]) });
+    void saver.save();
   };
 
-  // Take "Saved" away after a moment, the same transient the note modal
-  // shows. Cleared on unmount so a modal closed mid-grace never fires into a
-  // disposed scope.
-  let savedAtTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleSavedAtClear = (): void => {
-    if (savedAtTimer !== null) clearTimeout(savedAtTimer);
-    savedAtTimer = setTimeout(() => {
-      setSavedAt(null);
-      savedAtTimer = null;
-    }, 1500);
+  const [done, setDone] = createSignal<string | null>(null);
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  const showDone = (what: string): void => {
+    clearTimeout(doneTimer);
+    setDone(what);
+    doneTimer = setTimeout(() => setDone(null), DONE_MARK_MS);
   };
-  onCleanup(() => {
-    if (savedAtTimer !== null) clearTimeout(savedAtTimer);
-  });
+  onCleanup(() => clearTimeout(doneTimer));
 
-  /** Write every pending form's answers into the note in one pass, then update
-   *  the in-memory source so the rendered document reflects what was saved. */
-  const saveAnswers = async (): Promise<void> => {
-    const current = opened();
-    const pending = pendingSaves();
-    if (!current || pending.length === 0) return;
-    const answered = applyAllAnswers(current, pending);
-    if (answered === null) {
-      setSaveError(
-        'the rest of the note could have been damaged, so nothing was written. ' +
-          'Your answers stay here: copy them before you close the note.',
-      );
-      return;
-    }
-    setSaving(true);
-    setSaveError(null);
+  const [actionError, setActionError] = createSignal<string | null>(null);
+  const copyText = async (): Promise<void> => {
+    setActionError(null);
     try {
-      await window.condash.writeNote(current.path, current.source, answered);
-      const written = await openDocument(current.path, answered);
-      if (current.path !== props.path) return;
-      setLoaded(written);
-      setDiskState('same');
-    } catch (err) {
-      console.error('failed to save question-form answers', err);
-      const isGone = await isMissing(current.path).catch(() => false);
-      if (current.path !== props.path) return;
-      if (isGone) setDiskState('deleted');
-      else setSaveError(messageOf(err));
-      markOutOfDate();
-      return;
-    } finally {
-      setSaving(false);
+      await navigator.clipboard.writeText(unsavedAsText(pendingSaves()));
+      showDone('Text copied');
+    } catch (error) {
+      setActionError(`Could not copy the answers: ${messageOf(error)}`);
     }
-    setSavedAt(Date.now());
-    scheduleSavedAtClear();
   };
 
   // Export the rendered document as a PDF through the same IPC the note
@@ -245,92 +256,70 @@ export function MdxModal(props: {
   // main process, which owns the save dialog and the hidden print window. A
   // `null` result is a cancelled dialog — only a real save says so in the bar.
   const [exporting, setExporting] = createSignal(false);
-  const [exportedAt, setExportedAt] = createSignal<number | null>(null);
-  const [exportError, setExportError] = createSignal<string | null>(null);
-  let exportedAtTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleExportedAtClear = (): void => {
-    if (exportedAtTimer !== null) clearTimeout(exportedAtTimer);
-    exportedAtTimer = setTimeout(() => {
-      setExportedAt(null);
-      exportedAtTimer = null;
-    }, 1500);
-  };
-  onCleanup(() => {
-    if (exportedAtTimer !== null) clearTimeout(exportedAtTimer);
-  });
   const exportPdf = async (): Promise<void> => {
-    const root = bodyRef?.querySelector<HTMLElement>('.plan-doc');
-    if (!root || exporting()) return;
-    setExportError(null);
+    if (exporting()) return;
+    setActionError(null);
     setExporting(true);
     try {
+      const asked = request();
+      if (!(await saver.flush())) throw new Error('the last changes are not saved');
+      const root = bodyRef?.querySelector<HTMLElement>('.plan-doc');
+      if (!root || asked !== request()) return;
       // Lazy: the export module carries the app stylesheet as a string.
       const { buildMdxPdfHtml, serializePlanDoc } = await import('./mdx-modal-parts/export-pdf');
       const html = buildMdxPdfHtml(await serializePlanDoc(root), { title: title() });
       const saved = await window.condash.exportNotePdf(props.path, html);
-      if (saved) {
-        setExportedAt(Date.now());
-        scheduleExportedAtClear();
-      }
-    } catch (err) {
-      setExportError(err instanceof Error ? err.message : String(err));
+      if (saved) showDone('PDF exported');
+    } catch (error) {
+      setActionError(`Could not export the PDF: ${messageOf(error)}`);
     } finally {
       setExporting(false);
     }
   };
 
   const [isFullScreen, setFullScreen] = createSignal(false);
-  const [diskState, setDiskState] = createDiskState(() => props.path);
-  const isDeletedUnderAnswers = (): boolean => dirty() && diskState() === 'deleted';
+  const [diskState, setDiskState] = createDiskState(() => request().path);
   /** Nothing that an update could disturb is under way. */
   const mayRead = (): boolean =>
     (loaded.state === 'ready' || loaded.state === 'errored') &&
-    !saving() &&
+    !saver.isSaving() &&
     !exporting() &&
     !isFullScreen();
-  /** The unsaved answers when the reader asked for a Reload, which may drop these only. */
-  let droppable: AnswerDrafts | undefined;
-  /** Show what is on disk now, or only say so over unsaved answers. */
+  /** The reader wants what is on disk, even an empty file. */
+  let isReloadAsked = false;
+  /** The answers to drop then, once there is a text to take their place. */
+  let givenUp: ReaderAnswers | null = null;
+  /** Show what is on disk now. */
   const followDisk = async (): Promise<void> => {
     const { path } = props;
     const before = source();
-    const isReloadAsked = (): boolean => drafts() === droppable;
-    const mustKeep = (): boolean => dirty() && !isReloadAsked();
-    /** A save or something else started meanwhile: what was read may be older than it. */
-    const isOvertaken = (): boolean => source() !== before || !mayRead();
     const text = await readDisk(path);
     if (path !== props.path) return;
-    if (isOvertaken()) return void markOutOfDate();
-    if (text === null) {
-      droppable = undefined;
-      setDiskState('deleted');
-    } else if (loaded.state === 'errored') {
-      droppable = undefined;
+    // A save or something else started meanwhile: what was read may be older than it.
+    if (source() !== before || !mayRead()) return void markOutOfDate();
+    const wasAsked = isReloadAsked;
+    isReloadAsked = false;
+    if (wasAsked && typeof text === 'string' && answers() === givenUp) {
+      setAnswers(noAnswers);
+      saver.reset();
+    }
+    if (text === null && !isDirty()) setDiskState('deleted');
+    else if (loaded.state === 'errored') {
       setDiskState('same');
       await refetch();
-    } else if (text === before && !isReloadAsked()) setDiskState('same');
-    else if (
-      text === undefined ||
-      mustKeep() ||
-      (!isReloadAsked() && isBeingWritten(text, before))
-    ) {
-      droppable = undefined;
+    } else if (text === before) setDiskState('same');
+    else if (text === undefined || (text !== null && !wasAsked && isBeingWritten(text, before)))
       setDiskState('changed');
-    } else {
-      const fresh = await openDocument(path, text);
-      if (path !== props.path) return;
-      if (isOvertaken()) markOutOfDate();
-      else if (mustKeep()) setDiskState('changed');
-      else
-        batch(() => {
-          // Dropped, or in the file already: a form may have the id that another one had.
-          setDrafts(new Map());
-          setDraftsBefore(new Map());
-          setSaveError(null);
-          setLoaded(fresh);
-          setDiskState('same');
-        });
-    }
+    else if (text === null) saveBeside('deleted');
+    else if (!showFresh(readAgain(text))) saveBeside('changed');
+    else if (isDirty()) saver.resume();
+  };
+  /** The save keeps both versions. When it fails, the bar says what became of the file. */
+  const saveBeside = (state: DiskState): void => {
+    const { path } = props;
+    void saver.saveByItself().then((isSaved) => {
+      if (!isSaved && path === props.path) setDiskState(state);
+    });
   };
   const markOutOfDate = followPath({
     events: () => props.treeEvents,
@@ -340,67 +329,46 @@ export function MdxModal(props: {
     read: followDisk,
   });
   createEffect(
-    on(dirty, (isDirty) => {
-      if (!isDirty && diskState() === 'changed') markOutOfDate();
+    on(isDirty, (isUnsaved) => {
+      if (!isUnsaved && diskState() === 'changed') markOutOfDate();
     }),
   );
   const [body, setBody] = createSignal<HTMLElement>();
   followImages({ events: () => props.treeEvents, root: () => (isOutside() ? undefined : body()) });
-  const [isAskingToReload, setAskingToReload] = createSignal(false);
-  const reload = (): void => {
-    setAskingToReload(false);
-    droppable = drafts();
-    markOutOfDate();
-  };
-  const requestReload = (): void => {
-    if (dirty()) setAskingToReload(true);
-    else reload();
-  };
-
-  /** What closes the document, held while the unsaved-answers gate is up. */
-  const [pendingLeave, setPendingLeave] = createSignal<{ leave: () => void } | null>(null);
-  createEffect(() => {
-    if (!dirty()) setPendingLeave(null);
-  });
-  const requestClose = (): void => {
-    if (!dirty()) {
-      props.onClose();
-      return;
-    }
-    setPendingLeave({ leave: props.onClose });
-  };
-  const closeQuestionAndLeave = (): void => {
-    const request = pendingLeave();
-    batch(() => {
-      setPendingLeave(null);
-      request?.leave();
+  const requestReload = (): void =>
+    leaveThen(() => {
+      // Unsaved still, when the reader gave them up.
+      givenUp = saver.isUnsaved() ? answers() : null;
+      isReloadAsked = true;
+      markOutOfDate();
     });
-  };
+
+  const requestClose = (): void => leaveThen(() => props.onClose());
   props.guardWindow({
     place: 'mdx',
     element: () => bodyRef,
-    hasUnsaved: dirty,
+    hasUnsaved: saver.isUnsaved,
     question: {
-      ask: (leave) => setPendingLeave({ leave }),
-      isAsking: () => pendingLeave() !== null || isAskingToReload() || isAskingToUndo(),
+      ask: question.ask,
+      isAsking: () => question.isAsking() || isAskingToUndo(),
+      mayBeReplaced: () => !isAskingToUndo(),
     },
   });
 
   const handleKeydown = (event: KeyboardEvent): void => {
     if (!ownsKey(event, bodyRef)) return;
-    if (pendingLeave() && event.key === 'Escape') {
+    if (event.key === 'Escape') {
+      if (!bodyRef || !leaveField(bodyRef, bodyRef)) return;
       event.preventDefault();
-      // The Modal shell hears Escape on `window` too, and would ask again.
+      // The Modal shell hears Escape on `window` too, and would close the note.
       event.stopImmediatePropagation();
-      setPendingLeave(null);
       return;
     }
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
     if (event.shiftKey || event.altKey) return;
-    if (!dirty() || saving()) return;
     event.preventDefault();
     event.stopPropagation();
-    void saveAnswers();
+    void saver.save();
   };
   onMount(() => window.addEventListener('keydown', handleKeydown, true));
   onCleanup(() => window.removeEventListener('keydown', handleKeydown, true));
@@ -409,6 +377,7 @@ export function MdxModal(props: {
     const fromDoc = doc()?.frontmatter.title;
     return typeof fromDoc === 'string' && fromDoc !== '' ? fromDoc : filename();
   };
+  const shownTitle = (): string => (copy() ? copyTitle(title()) : title());
   const errors = () => (doc()?.issues ?? []).filter((i) => i.severity === 'error');
   const warnings = () => (doc()?.issues ?? []).filter((i) => i.severity === 'warning');
   // A document-level syntax error yields zero blocks — reading the raw
@@ -443,18 +412,17 @@ export function MdxModal(props: {
   return (
     <Modal
       class="mdx-modal"
-      ariaLabel={title()}
-      path={props.path}
+      ariaLabel={shownTitle()}
+      path={request().path}
       onClose={requestClose}
       firstFocus={() => bodyRef}
       headLeading={
         <NoteBar
-          title={title()}
+          title={shownTitle()}
           path={props.path}
-          diskNotice={<DiskNotice state={diskState()} isBusy={saving()} onReload={requestReload} />}
-          done={savedAt() !== null ? 'Saved' : exportedAt() !== null ? 'PDF exported' : null}
-          onSave={dirty() ? () => void saveAnswers() : undefined}
-          isSaveDisabled={saving()}
+          diskNotice={<DiskNotice state={diskState()} onReload={requestReload} />}
+          saveState={savedOnDisk(saver.state(), diskState())}
+          done={done()}
           actions={{
             showSource: mode() === 'rendered' && { run: () => setMode('source') },
             hideSource: mode() === 'source' && { run: () => setMode('rendered') },
@@ -471,34 +439,20 @@ export function MdxModal(props: {
       <Show when={isOutside()}>
         <OutsideBanner />
       </Show>
-      <Show when={pendingLeave()}>
-        <UnsavedQuestion
-          ariaLabel="Unsaved answers"
-          message={
-            pendingSaves().length === 1
-              ? '1 form has answers that are not saved.'
-              : `${pendingSaves().length} forms have answers that are not saved.`
-          }
-          onDiscard={closeQuestionAndLeave}
-          onKeep={() => setPendingLeave(null)}
-        />
-      </Show>
-      <Show when={!isDeletedUnderAnswers() && saveError()}>
-        <div class="modal-error" role="alert">
-          Could not save the answers — {saveError()}
-        </div>
-      </Show>
-      <Show when={isDeletedUnderAnswers()}>
-        <DeletedUnderEdits />
-      </Show>
+      <SavingNotices
+        saver={saver}
+        copy={copy()}
+        onCopyText={() => void copyText()}
+        onOpenOriginal={() => props.onOpenMdx(request().path)}
+      />
       <Show when={loaded.error}>
         <div class="modal-error" role="alert">
           Could not open the note: {messageOf(loaded.error)}
         </div>
       </Show>
-      <Show when={exportError()}>
+      <Show when={actionError()}>
         <div class="modal-error" role="alert">
-          Could not export the PDF — {exportError()}
+          {actionError()}
         </div>
       </Show>
       <div
@@ -506,6 +460,7 @@ export function MdxModal(props: {
         ref={(el) => setBody((bodyRef = el))}
         tabindex={0}
         onClick={handleBodyClick}
+        onFocusOut={() => void saver.saveByItself()}
       >
         <Show when={doc()?.issues.length}>
           <div class="plan-issues" data-severity={errors().length > 0 ? 'error' : 'warning'}>
@@ -572,13 +527,6 @@ export function MdxModal(props: {
           </div>
         </Show>
       </div>
-      <Show when={isAskingToReload()}>
-        <DiscardEditsModal
-          verb="reload"
-          onCancel={() => setAskingToReload(false)}
-          onConfirm={reload}
-        />
-      </Show>
       <Show when={isAskingToUndo()}>
         <UndoAnswersModal onCancel={() => setAskingToUndo(false)} onConfirm={undoAll} />
       </Show>

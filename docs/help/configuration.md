@@ -120,7 +120,8 @@ The application menu shows up to 5 recently-opened conception paths
 the active conception immediately (no folder dialog) and promotes the
 path to the head of the list. The Settings modal's **Recent
 conceptions** section lets you switch too, remove individual entries or clear
-all. A window with unsaved text asks about it before the switch.
+all. An open note is saved before the switch, and a window with
+unsaved text asks about it.
 
 ## CLI
 

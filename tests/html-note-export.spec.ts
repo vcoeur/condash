@@ -106,7 +106,7 @@ async function exportFromApp(
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never;
   }, output);
   await chooseInBar(modal, 'Export as HTML…');
-  const outcome = modal.locator('.modal-saved, .modal-error');
+  const outcome = modal.locator('.modal-saved:has-text("exported"), .modal-error');
   await expect(outcome).toBeVisible({ timeout: 20_000 });
   await expect(outcome).toHaveText('HTML exported');
 }
@@ -481,8 +481,8 @@ for (const from of ['the app', 'the CLI'] as const) {
       const output = join(folder, 'round-trip.html');
       const modal = window.locator('.html-note-modal');
       try {
-        // On screen and not saved: it is in the app's export, and must not come back as new.
-        await exportFromApp(booted, name, output, () => modal.locator('textarea').fill('Unsaved'));
+        // The export saves it first, and it must not come back as new.
+        await exportFromApp(booted, name, output, () => modal.locator('textarea').fill('Typed'));
         if (from === 'the CLI') {
           await promisify(execFile)(process.execPath, [
             ...[CLI, 'notes', 'export', note, '--output', output],
@@ -499,9 +499,11 @@ for (const from of ['the app', 'the CLI'] as const) {
         await dialog.getByRole('button', { name: 'Save to the note' }).click();
         await expect(dialog).toHaveCount(0);
         expect(await readFile(note, 'utf8')).toBe(
-          source.replace(PARTS_BEFORE, PARTS_BEFORE.replace('<input', '<input checked')),
+          source
+            .replace(PARTS_BEFORE, PARTS_BEFORE.replace('<input', '<input checked'))
+            .replace('<textarea></textarea>', '<textarea>Typed</textarea>'),
         );
-        await expect(modal.locator('textarea')).toHaveValue('Unsaved');
+        await expect(modal.locator('textarea')).toHaveValue('Typed');
       } finally {
         await booted.cleanup();
       }

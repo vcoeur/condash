@@ -79,9 +79,13 @@ test('Export as PDF prints the open visual note, and blocks fill the document wi
     await win.locator('.mdx-modal .plan-option', { hasText: 'Option B' }).locator('input').check();
 
     await chooseInBar(win.locator('.mdx-modal'), 'Export as PDF…');
-    await expect(win.locator('.mdx-modal .modal-saved')).toHaveText('PDF exported', {
+    await expect(win.locator('.mdx-modal').getByText('PDF exported', { exact: true })).toBeVisible({
       timeout: 20000,
     });
+    // The answer was saved first.
+    expect(
+      await readFile(join(booted.conceptionDir, 'resources', 'export-me.mdx'), 'utf8'),
+    ).toMatch(/answer: "b"/);
 
     const pdf = await readFile(target);
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');

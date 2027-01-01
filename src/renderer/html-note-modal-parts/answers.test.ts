@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { NoteAnswer, NoteQuestion, NoteQuestionMode } from '@shared/html-note/questions';
 import {
-  dismissLostAnswers,
+  dropAnswers,
   editAnswer,
   finishPaste,
   finishSave,
   givenAnswers,
   isAnythingToUndo,
   isAnythingUnsaved,
+  mergeAnswers,
   noAnswers,
-  reloadAnswers,
   reviewPaste,
   undoAnswers,
   unsavedAnswers,
@@ -40,7 +40,12 @@ function answered(questions: NoteQuestion[], answers: Record<string, NoteAnswer>
     finishSave(noAnswers, file(...questions)),
   );
 }
-const lostParts = ({ lost }: AnswerState) => lost.map(({ name, missing }) => [name, missing]);
+/** The state after somebody else changed the file, which leaves a place for every answer. */
+function merged(state: AnswerState, saved: ReturnType<typeof file>): AnswerState {
+  const result = mergeAnswers(state, saved);
+  if (!result) throw new Error('an answer has no place');
+  return result;
+}
 
 describe('unsaved answers', () => {
   it('leave out a draft that went back to the saved answer', () => {
@@ -69,143 +74,124 @@ describe('unsaved answers', () => {
   });
 });
 
-describe('a reload', () => {
+describe('a file that somebody else changed', () => {
   const options = ['app', 'view'];
 
-  it('keeps what the changed note still asks', () => {
+  it('takes the unsaved answers to what it still asks', () => {
     const answers = { parts: options, where: ['view'], why: 'speed' };
     const questions = [
       choice('parts', options),
       question('where', 'single', [], options),
       text('why'),
     ];
-    const state = reloadAnswers(answered(questions, answers), file(...questions));
+    const after = file(text('new', 'theirs'), ...questions);
+    const state = merged(answered(questions, answers), after);
     expect(state.drafts).toEqual(answers);
-    expect(state.lost).toEqual([]);
+    expect(state.saved).toBe(after);
   });
 
-  it('keeps a cleared choice', () => {
+  it('takes an answer beside the one that somebody else gave to another question', () => {
+    const typed = answered([text('why'), text('who')], { why: 'mine' });
+    const state = merged(typed, file(text('why'), text('who', 'theirs')));
+    expect(unsavedAnswers(state)).toEqual({ why: 'mine' });
+    expect(givenAnswers(state)).toEqual({ why: 'mine', who: 'theirs' });
+  });
+
+  it('takes a cleared choice', () => {
     const questions = [choice('parts', options, ['app'])];
-    const state = reloadAnswers(answered(questions, { parts: [] }), file(...questions));
+    const state = merged(answered(questions, { parts: [] }), file(...questions));
     expect(unsavedAnswers(state)).toEqual({ parts: [] });
   });
 
-  it('lists answers without a question, an option or the same kind of question', () => {
-    const before = [
-      text('gone'),
-      choice('parts', ['app', 'old']),
-      choice('where', ['old']),
-      choice('why', ['app']),
-    ];
-    const answers = { gone: 'typed', parts: ['app', 'old'], where: ['old'], why: ['app'] };
-    const after = file(
-      choice('parts', options),
-      question('where', 'single', [], options),
-      text('why'),
-    );
-    const state = reloadAnswers(answered(before, answers), after);
-    expect(state.drafts).toEqual({ parts: ['app'] });
-    expect(lostParts(state)).toEqual([
-      ['gone', 'typed'],
-      ['parts', ['old']],
-      ['where', ['old']],
-      ['why', ['app']],
-    ]);
+  it.each<[string, NoteQuestion, NoteAnswer, NoteQuestion[]]>([
+    ['whose question is gone', text('q'), 'typed', []],
+    [
+      'one option of which is gone',
+      choice('q', ['app', 'old']),
+      ['app', 'old'],
+      [choice('q', options)],
+    ],
+    ['to another kind of question', choice('q', ['app']), ['app'], [text('q')]],
+    [
+      'of several choices to a question that now takes one',
+      choice('q', options),
+      options,
+      [question('q', 'single', [], options)],
+    ],
+    ['to a question that holds another new answer', text('q'), 'mine', [text('q', 'theirs')]],
+    ['to a question whose answer was cleared', text('q', 'old'), 'mine', [text('q')]],
+  ])('has no place for an unsaved answer %s', (_, before, answer, after) => {
+    const state = answered([before, text('other')], { q: answer, other: 'typed' });
+    expect(mergeAnswers(state, file(...after, text('other')))).toBeNull();
   });
 
-  it('does not choose between several answers for a question that now takes one', () => {
-    const state = reloadAnswers(
-      answered([choice('where', options)], { where: options }),
-      file(question('where', 'single', [], options)),
-    );
-    expect(state.drafts).toEqual({});
-    expect(lostParts(state)).toEqual([['where', options]]);
+  it('has a place for an answer that somebody else gave too', () => {
+    const typed = answered([text('why')], { why: 'same' });
+    expect(isAnythingUnsaved(merged(typed, file(text('why', 'same'))))).toBe(false);
   });
 
   it('puts a choice in the order of the changed options, so that a save settles it', () => {
     const before = answered([choice('parts', options)], { parts: options });
-    const state = reloadAnswers(before, file(choice('parts', ['view', 'app'])));
+    const state = merged(before, file(choice('parts', ['view', 'app'])));
     expect(state.drafts).toEqual({ parts: ['view', 'app'] });
     const saved = finishSave(state, file(choice('parts', ['view', 'app'], ['view', 'app'])));
     expect(isAnythingUnsaved(saved)).toBe(false);
   });
 
-  it('keeps an answer to a question with a name that objects reserve', () => {
+  it('takes an answer to a question with a name that objects reserve', () => {
     const typed = editAnswer(finishSave(noAnswers, file(text('__proto__'))), '__proto__', 'typed');
-    const kept = reloadAnswers(typed, file(text('__proto__')));
+    const kept = merged(typed, file(text('__proto__')));
     expect(Object.entries(unsavedAnswers(kept))).toEqual([['__proto__', 'typed']]);
-    const lost = reloadAnswers(typed, file());
-    expect(lostParts(lost)).toEqual([['__proto__', 'typed']]);
-    const back = reloadAnswers(lost, file(text('__proto__')));
-    expect(Object.entries(back.drafts)).toEqual([['__proto__', 'typed']]);
+    expect(mergeAnswers(typed, file())).toBeNull();
   });
 
-  it('drops an answer that was saved, so that the file wins', () => {
+  describe('from a version that a program had read earlier', () => {
+    const save = (state: AnswerState, name: string, answer: string) =>
+      finishSave(editAnswer(state, name, answer), file(text('why', answer), text('who')));
+    const opened = finishSave(noAnswers, file(text('why', 'old'), text('who')));
+
+    it('keeps the answers that it takes back, beside what it changes', () => {
+      const twice = save(save(opened, 'why', 'mine'), 'why', 'mine too');
+      for (const earlier of ['old', 'mine']) {
+        const stale = file(text('why', earlier), text('who', 'theirs'));
+        const state = merged(twice, stale);
+        expect(unsavedAnswers(state)).toEqual({ why: 'mine too' });
+        expect(givenAnswers(state)).toEqual({ why: 'mine too', who: 'theirs' });
+        expect(undoAnswers(state).drafts.why).toBe('old');
+        // Again, before the answer is back in the file.
+        expect(unsavedAnswers(merged(state, stale))).toEqual({ why: 'mine too' });
+      }
+    });
+
+    it('keeps one typed since, and one that the reader cleared', () => {
+      const typing = editAnswer(save(opened, 'why', 'mine'), 'why', 'more');
+      expect(unsavedAnswers(merged(typing, file(text('why', 'old'))))).toEqual({ why: 'more' });
+      const cleared = save(opened, 'why', '');
+      expect(unsavedAnswers(merged(cleared, file(text('why', 'old'))))).toEqual({ why: '' });
+    });
+
+    it('lets a new answer win, and what it replaced come back from the program', () => {
+      const state = merged(save(opened, 'why', 'mine'), file(text('why', 'theirs')));
+      expect(isAnythingUnsaved(merged(state, file(text('why', 'old'))))).toBe(false);
+    });
+
+    it('takes the file as it is when the question cannot hold the answer any more', () => {
+      const asked = finishSave(noAnswers, file(choice('parts', options)));
+      const saved = finishSave(asked, file(choice('parts', options, ['view'])));
+      expect(merged(saved, file(choice('parts', ['app']))).drafts).toEqual({});
+    });
+
+    it('takes the file as it is once the reader has given the answers up', () => {
+      const state = dropAnswers(save(opened, 'why', 'mine'));
+      expect(isAnythingUnsaved(merged(state, file(text('why', 'old'))))).toBe(false);
+    });
+  });
+
+  it('wins over an answer that was saved', () => {
     const saved = finishSave(answered([text('why')], { why: 'mine' }), file(text('why', 'mine')));
-    const state = reloadAnswers(saved, file(text('why', 'theirs')));
+    const state = merged(saved, file(text('why', 'theirs')));
     expect(state.drafts).toEqual({});
     expect(isAnythingUnsaved(state)).toBe(false);
-  });
-});
-
-describe('lost answers', () => {
-  const first = answered([text('old'), text('why')], { old: 'Long typed answer', why: 'Because' });
-  const withoutOld = reloadAnswers(first, file(text('why')));
-
-  it('stay through more reloads, next to newly lost ones', () => {
-    const again = reloadAnswers(withoutOld, file(text('why')));
-    expect(lostParts(again)).toEqual([['old', 'Long typed answer']]);
-    expect(lostParts(reloadAnswers(again, file()))).toEqual([
-      ['why', 'Because'],
-      ['old', 'Long typed answer'],
-    ]);
-  });
-
-  it('count as unsaved until they are dismissed', () => {
-    const state = finishSave(withoutOld, file(text('why', 'Because')));
-    expect(unsavedAnswers(state)).toEqual({});
-    expect(isAnythingUnsaved(state)).toBe(true);
-    expect(isAnythingUnsaved(dismissLostAnswers(state))).toBe(false);
-  });
-
-  it('become a draft again when their question is back', () => {
-    const back = reloadAnswers(withoutOld, file(text('old'), text('why')));
-    expect(back.lost).toEqual([]);
-    expect(unsavedAnswers(back)).toEqual({ old: 'Long typed answer', why: 'Because' });
-  });
-
-  it('stay listed when their question is back in another form', () => {
-    const back = reloadAnswers(withoutOld, file(choice('old', ['a'])));
-    expect(back.drafts).toEqual({});
-    expect(lostParts(back)).toContainEqual(['old', 'Long typed answer']);
-  });
-
-  it('never replace a newer answer, saved or not', () => {
-    const inOtherForm = reloadAnswers(withoutOld, file(choice('old', ['a'])));
-    const newer = editAnswer(inOtherForm, 'old', ['a']);
-    const asTextAgain = reloadAnswers(newer, file(text('old')));
-    expect(asTextAgain.drafts).toEqual({});
-    expect(lostParts(asTextAgain)).toContainEqual(['old', 'Long typed answer']);
-    expect(lostParts(asTextAgain)).toContainEqual(['old', ['a']]);
-
-    const retyped = editAnswer(asTextAgain, 'old', 'newer');
-    const saved = finishSave(retyped, file(text('old', 'newer')));
-    expect(reloadAnswers(retyped, file(text('old'))).drafts).toEqual({ old: 'newer' });
-    expect(reloadAnswers(saved, file(text('old', 'newer'))).drafts).toEqual({});
-    expect(lostParts(reloadAnswers(saved, file(text('old', 'newer'))))).toContainEqual([
-      'old',
-      'Long typed answer',
-    ]);
-  });
-
-  it('give a choice back whole when its missing option returns', () => {
-    const before = answered([choice('parts', ['app', 'old'])], { parts: ['app', 'old'] });
-    const partial = reloadAnswers(before, file(choice('parts', ['app'])));
-    expect(partial.drafts).toEqual({ parts: ['app'] });
-    expect(lostParts(partial)).toEqual([['parts', ['old']]]);
-    const whole = reloadAnswers(partial, file(choice('parts', ['app', 'old'])));
-    expect(whole.drafts).toEqual({ parts: ['app', 'old'] });
-    expect(whole.lost).toEqual([]);
   });
 });
 
@@ -249,41 +235,33 @@ describe('undo', () => {
       text('why', 'theirs'),
       text('who', 'me'),
     );
-    const state = reloadAnswers(finishSave(mine, written), theirs);
+    const state = merged(finishSave(mine, written), theirs);
     expect(undoAnswers(state).drafts).toEqual({ who: '' });
-  });
-
-  it('goes to what somebody else wrote under an unsaved answer, also after more typing', () => {
-    const theirs = file(questions[0], text('why', 'theirs'), questions[2]);
-    const kept = reloadAnswers(answered(questions, { why: 'size' }), theirs);
-    expect(unsavedAnswers(kept)).toEqual({ why: 'size' });
-    for (const state of [kept, editAnswer(kept, 'why', 'more')]) {
-      expect(isAnythingToUndo(state)).toBe(true);
-      expect(undoAnswers(state).drafts).toEqual({ why: 'theirs' });
-      expect(isAnythingUnsaved(undoAnswers(state))).toBe(false);
-    }
   });
 
   /** The file, with this answer to `why` and the reader's to `who`. */
   const holding = (why: string, who = '') => file(questions[0], text('why', why), text('who', who));
   const whyAfterUndo = (state: AnswerState) => givenAnswers(undoAnswers(state)).why;
 
-  it('goes to what somebody else wrote, also once the answer kept over it is saved', () => {
-    const typed = answered(questions, { why: 'mine', who: 'me' });
-    const kept = reloadAnswers(typed, holding('theirs'));
-    const saved = finishSave(kept, holding('mine', 'me'));
+  it('goes to what somebody else wrote, also once a later answer is saved', () => {
+    const theirs = merged(answered(questions, {}), holding('theirs'));
+    expect(isAnythingToUndo(theirs)).toBe(false);
+    const typed = editAnswer(theirs, 'why', 'mine');
+    expect(undoAnswers(typed).drafts).toEqual({ why: 'theirs' });
+    expect(isAnythingUnsaved(undoAnswers(typed))).toBe(false);
+    const saved = finishSave(typed, holding('mine'));
     expect(isAnythingToUndo(saved)).toBe(true);
-    expect(unsavedAnswers(undoAnswers(saved))).toEqual({ why: 'theirs', who: '' });
+    expect(unsavedAnswers(undoAnswers(saved))).toEqual({ why: 'theirs' });
     expect(whyAfterUndo(editAnswer(saved, 'why', 'more'))).toBe('theirs');
   });
 
   it('goes to the last answer of somebody else, whatever was saved in between', () => {
-    let state = reloadAnswers(answered(questions, { why: 'mine' }), holding('theirs'));
-    state = finishSave(state, holding('mine'));
-    state = reloadAnswers(state, holding('mine', 'them'));
+    let state = merged(answered(questions, {}), holding('theirs'));
+    state = finishSave(editAnswer(state, 'why', 'mine'), holding('mine'));
+    state = merged(state, holding('mine', 'them'));
     expect(whyAfterUndo(state)).toBe('theirs');
-    state = reloadAnswers(editAnswer(state, 'why', 'more'), holding('theirs again', 'them'));
-    state = finishSave(state, holding('more', 'them'));
+    state = merged(state, holding('theirs again', 'them'));
+    state = finishSave(editAnswer(state, 'why', 'more'), holding('more', 'them'));
     state = finishSave(editAnswer(state, 'why', 'and more'), holding('and more', 'them'));
     expect(whyAfterUndo(state)).toBe('theirs again');
   });
@@ -293,25 +271,18 @@ describe('undo', () => {
     ['another answer', 'theirs', 'theirs'],
   ])('after a question left the note and came back with %s', (_, inFile, undoTo) => {
     const mine = finishSave(answered(questions, { why: 'mine' }), holding('mine'));
-    const gone = reloadAnswers(mine, file(questions[0], questions[2]));
+    const gone = merged(mine, file(questions[0], questions[2]));
     expect(isAnythingToUndo(gone)).toBe(false);
-    const back = reloadAnswers(gone, holding(inFile));
+    const back = merged(gone, holding(inFile));
     expect(whyAfterUndo(back)).toBe(undoTo);
     const saved = finishSave(editAnswer(back, 'why', 'more'), holding('more'));
     expect(whyAfterUndo(saved)).toBe(undoTo);
   });
 
-  it('goes to what came back under an unsaved answer that had lost its question', () => {
-    const typed = answered(questions, { why: 'mine' });
-    const gone = reloadAnswers(typed, file(questions[0], questions[2]));
-    const saved = finishSave(reloadAnswers(gone, holding('theirs')), holding('mine'));
-    expect(whyAfterUndo(saved)).toBe('theirs');
-  });
-
   it('goes back to the opening when only the order of the choices changed', () => {
     const typed = answered([choice('where', ['app', 'view'])], { where: ['app', 'view'] });
     const saved = finishSave(typed, file(choice('where', ['app', 'view'], ['app', 'view'])));
-    const state = reloadAnswers(saved, file(choice('where', ['view', 'app'], ['view', 'app'])));
+    const state = merged(saved, file(choice('where', ['view', 'app'], ['view', 'app'])));
     expect(isAnythingUnsaved(state)).toBe(false);
     expect(unsavedAnswers(undoAnswers(state))).toEqual({ where: [] });
   });
@@ -320,21 +291,13 @@ describe('undo', () => {
     const saved = file(questions[0], text('why', 'size'), questions[2]);
     const mine = finishSave(answered(questions, { why: 'size' }), saved);
     const theirs = file(questions[0], text('why', 'size'), text('who', 'them'));
-    const undone = undoAnswers(reloadAnswers(editAnswer(mine, 'why', 'more'), theirs));
+    const undone = undoAnswers(merged(editAnswer(mine, 'why', 'more'), theirs));
     expect(unsavedAnswers(undone)).toEqual({ why: 'speed' });
-  });
-
-  it('drops the answers that the note has no place for', () => {
-    const state = reloadAnswers(answered(questions, { who: 'me' }), file(questions[0]));
-    expect(state.lost).toHaveLength(1);
-    expect(isAnythingToUndo(state)).toBe(true);
-    expect(isAnythingUnsaved(undoAnswers(state))).toBe(false);
   });
 
   it('puts pasted answers back too', () => {
     const state = answered(questions, {});
     const review = reviewPaste(
-      state,
       { file: 'n', title: 'n', saved: file1 },
       { file: 'n', title: 'n', answers: { why: 'pasted' } },
     );
@@ -371,22 +334,20 @@ describe('pasted answers', () => {
     choice('parts', ['a', 'b', 'c'], ['a']),
     text('why', 'speed'),
   ];
-  const paste = (answers: Record<string, NoteAnswer>, state = answered(questions, {})) =>
+  const paste = (answers: Record<string, NoteAnswer>) =>
     reviewPaste(
-      state,
       { file: 'n.note.html', title: 'A  note', saved: file(...questions) },
       { file: 'n.note.html', title: 'A note', answers },
     );
 
-  it('stand next to the saved answer and the unsaved one they replace', () => {
-    const state = answered(questions, { where: ['view'], parts: ['c'], why: 'typed' });
-    const review = paste({ where: ['view'], parts: ['c', 'b'], why: 'one\r\ntwo' }, state);
+  it('stand next to the saved answer they replace', () => {
+    const review = paste({ where: ['view'], parts: ['c', 'b'], why: 'one\r\ntwo' });
     expect(review).toEqual({
       ok: true,
       pasted: [
-        { question: questions[0], answer: ['view'], unsaved: null },
-        { question: questions[1], answer: ['b', 'c'], unsaved: ['c'] },
-        { question: questions[2], answer: 'one\ntwo', unsaved: 'typed' },
+        { question: questions[0], answer: ['view'] },
+        { question: questions[1], answer: ['b', 'c'] },
+        { question: questions[2], answer: 'one\ntwo' },
       ],
     });
   });
@@ -406,9 +367,8 @@ describe('pasted answers', () => {
 
   it('are refused when they belong to another file or title', () => {
     const note = { file: 'n.note.html', title: null, saved: file(...questions) };
-    const state = answered(questions, {});
     const review = (name: string, title: string) =>
-      reviewPaste(state, note, { file: name, title, answers: { why: 'x' } });
+      reviewPaste(note, { file: name, title, answers: { why: 'x' } });
     expect(review('n.note.html', 'n.note.html').ok).toBe(true);
     expect(review('other.note.html', 'n.note.html')).toMatchObject({
       problem: expect.stringContaining('for the file "other.note.html"'),
@@ -420,7 +380,7 @@ describe('pasted answers', () => {
 
   it('are saved without the other unsaved answers', () => {
     const state = answered(questions, { parts: ['b'], why: 'typed' });
-    const review = paste({ why: 'pasted' }, state);
+    const review = paste({ why: 'pasted' });
     const read = file(...questions);
     const written = file(questions[0], questions[1], text('why', 'pasted'));
     const after = finishPaste(state, read, review.ok ? review.pasted : [], written);
@@ -428,26 +388,29 @@ describe('pasted answers', () => {
     expect(unsavedAnswers(after)).toEqual({ parts: ['b'] });
   });
 
-  it('go into a file that changed, where the unsaved answers find their place again', () => {
-    const state = answered([...questions, text('old')], { old: 'typed', parts: ['b'] });
-    const changed = { source: 'changed', questions };
+  it('go into a file that changed', () => {
+    const state = answered(questions, {});
+    const changed = {
+      source: 'changed',
+      questions: [...questions.slice(0, 2), text('why', 'theirs')],
+    };
     const review = reviewPaste(
-      state,
       { file: 'n', title: 'n', saved: changed },
       { file: 'n', title: 'n', answers: { parts: ['c'] } },
     );
-    expect(review).toMatchObject({ pasted: [{ answer: ['c'], unsaved: ['b'] }] });
-    const written = { source: 'written', questions: [choice('parts', ['a', 'b', 'c'], ['c'])] };
+    const written = {
+      source: 'written',
+      questions: [questions[0], choice('parts', ['a', 'b', 'c'], ['c']), text('why', 'theirs')],
+    };
     const after = finishPaste(state, changed, review.ok ? review.pasted : [], written);
     expect(unsavedAnswers(after)).toEqual({});
-    expect(lostParts(after)).toEqual([['old', 'typed']]);
+    expect(givenAnswers(after)).toEqual({ where: ['app'], parts: ['c'], why: 'theirs' });
   });
 
   it('work for a question with a name that objects reserve', () => {
     const asked = file(text('__proto__'));
     const state = finishSave(noAnswers, asked);
     const review = reviewPaste(
-      state,
       { file: 'n', title: 'n', saved: asked },
       { file: 'n', title: 'n', answers: Object.fromEntries([['__proto__', 'x']]) },
     );

@@ -5,8 +5,23 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export const moreButton = (scope: Page | Locator): Locator =>
   scope.locator('.modal-head .note-bar-more');
 
+/** Only in the windows that do not save by themselves. */
 export const saveButton = (scope: Page | Locator): Locator =>
   scope.locator('.modal-head').getByRole('button', { name: 'Save', exact: true });
+
+/** What the bar says about the text: Saving…, Saved or Not saved. */
+export const saveState = (scope: Page | Locator): Locator =>
+  scope.locator('.modal-head').getByText(/^(Saving…|Saved|Not saved)$/);
+
+/** The red bar of a save that failed. */
+export const failedBar = (scope: Page | Locator): Locator => scope.locator('.note-strip--failed');
+
+/** The line that says the window goes on in a copy. */
+export const copyLine = (scope: Page | Locator): Locator =>
+  scope.locator('.note-strip:not(.note-strip--failed, .note-strip--kept)');
+
+/** The line that says a program replaced typed text, and that the user's version is kept. */
+export const keptLine = (scope: Page | Locator): Locator => scope.locator('.note-strip--kept');
 
 /** The menu is drawn at the end of the page, outside of its window. */
 export const barMenu = (scope: Page | Locator): Locator =>

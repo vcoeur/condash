@@ -28,7 +28,18 @@ import { dirname, join } from 'node:path';
  * one writer's rename would then ship the other's bytes. */
 let tmpSeq = 0;
 
-export async function atomicWrite(path: string, content: string): Promise<void> {
+interface AtomicWriteOptions {
+  /** Permissions of the new file, in place of the usual ones. */
+  mode?: number;
+  /** Runs once the new text is on disk beside the file. An error leaves the file as it is. */
+  beforeRename?: () => Promise<void>;
+}
+
+export async function atomicWrite(
+  path: string,
+  content: string,
+  { mode, beforeRename }: AtomicWriteOptions = {},
+): Promise<void> {
   const dir = dirname(path);
   tmpSeq = (tmpSeq + 1) % Number.MAX_SAFE_INTEGER;
   const tmp = join(dir, `.${Date.now()}.${process.pid}.${tmpSeq}.tmp`);
@@ -36,10 +47,12 @@ export async function atomicWrite(path: string, content: string): Promise<void> 
     const fh = await fs.open(tmp, 'w');
     try {
       await fh.writeFile(content, 'utf8');
+      if (mode !== undefined) await fh.chmod(mode);
       await fh.sync();
     } finally {
       await fh.close();
     }
+    await beforeRename?.();
     await fs.rename(tmp, path);
   } catch (err) {
     // Don't leave the orphaned tmp behind when the write / sync / rename

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { bootApp, sendMenu } from './fixtures/electron-app';
-import { chooseInBar, saveButton } from './fixtures/note-bar';
+import { chooseInBar, saveButton, saveState } from './fixtures/note-bar';
 
 /**
  * End-to-end for the visual-note MDX viewer: a `.mdx` file opens in the
@@ -79,19 +79,18 @@ test('MDX plan opens in the block viewer with issues banner and source toggle', 
     await issuesHead.click();
     await expect(window.locator('.mdx-modal .plan-issues li').first()).toContainText('Bogus');
 
-    // Interactive question-forms: answer in BOTH forms, then save once. The
-    // Save of the bar is the only save control, and it is only there while an
-    // answer is actually pending.
-    const save = saveButton(window.locator('.mdx-modal'));
+    // Interactive question-forms: answer in BOTH forms, then save once. No form
+    // and no bar has a save control: the note saves itself.
+    const state = saveState(window.locator('.mdx-modal'));
     await expect(window.locator('.mdx-modal .plan-answer-save')).toHaveCount(0);
-    await expect(save).toHaveCount(0);
+    await expect(saveButton(window.locator('.mdx-modal'))).toHaveCount(0);
 
     const optionB = window
       .locator('.mdx-modal .plan-option', { hasText: 'Option B' })
       .locator('input');
     await optionB.check();
     await window.locator('.mdx-modal .plan-answer-text').fill('one more thing');
-    await expect(save).toBeEnabled();
+    await expect(state).toHaveText('Saving…');
 
     // Ctrl+S writes every pending form in one pass — pre-fix, the second
     // form's answer was dropped on the floor.
@@ -101,7 +100,7 @@ test('MDX plan opens in the block viewer with issues banner and source toggle', 
     await expect.poll(() => readFile(mdxPath, 'utf8')).toContain('answer: "one more thing"');
     await expect(optionB).toBeChecked();
     await expect(window.locator('.mdx-modal .plan-answer-text')).toHaveValue('one more thing');
-    await expect(save).toHaveCount(0);
+    await expect(state).toHaveText('Saved');
 
     await mkdir(SHOTS, { recursive: true }).catch(() => undefined);
     await window.screenshot({ path: join(SHOTS, 'mdx-rendered.png') }).catch(() => undefined);
@@ -112,22 +111,13 @@ test('MDX plan opens in the block viewer with issues banner and source toggle', 
     await chooseInBar(window.locator('.mdx-modal'), 'Hide source');
     await expect(window.locator('.mdx-modal .mdx-source')).toHaveCount(0);
 
-    // Closing with unsaved answers is gated rather than silently discarding.
-    await window.locator('.mdx-modal .plan-answer-text').fill('not saved yet');
+    // Closing saves what was typed last: the first Escape only leaves the field.
+    await window.locator('.mdx-modal .plan-answer-text').fill('typed last');
     await window.keyboard.press('Escape');
-    await expect(window.locator('.mdx-modal .modal-confirm')).toBeVisible();
-
-    // Escape against the gate itself backs out of the close, keeping both the
-    // document and its pending answers.
-    await window.keyboard.press('Escape');
-    await expect(window.locator('.mdx-modal .modal-confirm')).toHaveCount(0);
     await expect(window.locator('.mdx-modal')).toBeVisible();
-    await expect(window.locator('.mdx-modal .plan-answer-text')).toHaveValue('not saved yet');
-
     await window.keyboard.press('Escape');
-    await window.locator('.mdx-modal .modal-confirm .btn', { hasText: 'Discard' }).click();
     await expect(window.locator('.mdx-modal')).toHaveCount(0);
-    expect(await readFile(mdxPath, 'utf8')).toContain('answer: "one more thing"');
+    expect(await readFile(mdxPath, 'utf8')).toContain('answer: "typed last"');
   } finally {
     await cleanup();
   }
